@@ -1,0 +1,146 @@
+# Deployment topology
+
+Where each part runs, in which environments, and how a change reaches them.
+
+**Nothing is provisioned.** This document separates what was verified about
+Favor's existing conventions from what is proposed. The hosting choice is an
+open decision; see [ADR 0002](../adr/0002-runtime-and-deployment.md).
+
+## What "deployed on Rock" has to mean
+
+The founder asked for a chat page in Rock, for Rock deployments based on
+`rock-pages`, and for Claude credits to be used only from the deployed Rock
+application.
+
+**Verified in rock-pages (2026-12-01).** That repository is the source of truth
+for Rock pages, blocks, Lava and SQL. Changes reach Rock only when a person
+runs an idempotent provisioner against a Rock host. Pages are placed under a
+security-anchor root so they inherit access with no authored access rows. There
+is no build and no automated deployment. Everything a Rock page serves is Lava,
+SQL, HTML, CSS and JavaScript executed by Rock or by the visitor's browser.
+
+That has a direct consequence. **A Rock page cannot hold a secret or run a
+service.** Whatever is in a block is delivered to the browser or stored in
+Rock's database where any administrator can read it. The Claude credential,
+the Basecamp client secret, the Google credential and the encryption key for
+grants must live somewhere else.
+
+So the deployment has two parts:
+
+| Part | Runs in | Holds secrets | Source lives in |
+|---|---|---|---|
+| **Ask Rock page shell** | Rock, under the staff-only page root | No | Open decision: rock-pages, or this repository under rock-pages' rules |
+| **Request Intelligence service** | A hosted runtime outside Rock | Yes, in that host's secret store | This repository |
+
+"Used only on Rock deployed" is honoured by the service being reachable only
+as the backend of the Rock page, in an authorized deployed environment, and by
+the [model gateway](model-gateway.md) refusing to call a model anywhere else.
+
+## The service
+
+Its responsibilities:
+
+- Sign-in callbacks and session checks
+- The Ask Rock conversation API
+- Basecamp OAuth: connect, callback, disconnect
+- Basecamp webhook intake
+- The reconciliation sweep and the webhook liveness check (scheduled)
+- Sending Google Chat messages
+- The model gateway
+
+What it needs from a host: HTTPS endpoints, scheduled jobs, a secret store,
+separate preview and production environments, logs it can keep content out of,
+and a small durable store for grants, mappings, drafts, dedupe keys, checkpoints
+and receipts.
+
+### Host options
+
+Both are in use at Favor.
+
+| | Vercel | Deno Deploy |
+|---|---|---|
+| **Precedent** | `rock-mcp` (TypeScript, Auth0 sign-in resolving to a Rock person, Upstash Redis for state) and the Connect portal | Named in rock-steward as "the new Deno Deploy platform under Favor's deployment organization" for its receiver. That deployment was deferred and not built |
+| **Fit with this scaffold** | TypeScript on Node, as scaffolded | TypeScript; needs Deno-compatible entrypoints |
+| **Preview environments** | Per-branch preview deployments | Available |
+| **Scheduled jobs** | Supported | Supported |
+| **Durable state** | External, for example Upstash Redis as in rock-mcp | Built-in key-value store, or external |
+| **Keyless auth to Claude and Google** | Deployment identity tokens are available; needs verifying against each vendor | Needs verifying |
+| **Ownership and cost** | Existing Favor account | Favor's deployment organization, owned by the Tech lead |
+
+**Recommendation.** Vercel with the `rock-mcp` shape, because it is the closest
+working precedent for exactly this kind of service at Favor: TypeScript,
+Auth0, a Rock person per caller, a small external state store. The decision
+belongs to the founder with the Tech lead, who owns both platforms, and is the
+first ticket on the map.
+
+The scaffold in this repository is host-neutral. It has no web framework and
+no host-specific code, so the decision costs nothing to make either way.
+
+## The page shell
+
+`deploy/rock/ask-rock-page/` holds what a provisioner needs, following
+rock-pages conventions, and **no script that can write to Rock**:
+
+- Fixed Guids for the page, block and route, so every environment has the same
+  identities
+- The parent: the staff-only page root, so access is inherited
+- A thin block that mounts the chat interface from the service, shows which
+  environment it is talking to, and contains no secret, no model call and no
+  business logic
+
+How it is applied, when the time comes, follows rock-pages exactly: idempotent
+by Guid, `preview` by default, production only with `--yes-prod` and separate
+authorization, a backup of the previous state, a cache clear through the
+"System: Clear Cache (API)" workflow resolved by Guid, and a route re-save for
+a new route. A second run reports zero changes.
+
+## Environments
+
+| Environment | Rock | Auth0 | Basecamp | Google Chat | Model |
+|---|---|---|---|---|---|
+| **Local** | None, or fixtures | None | Fixtures | Fixtures | Mock, always |
+| **CI** | None | None | Fixtures | Fixtures | Mock, always |
+| **Deployed preview** | Rock Preview | Preview tenant | A sandbox project | A test space or the founder only | Mock until the founder authorizes; then live with a spend limit |
+| **Deployed production** | Rock | Production tenant | The request pipeline | Staff | **Not authorized** |
+
+Rules:
+
+- A preview deployment never points at production Rock, production Basecamp
+  content or real staff recipients.
+- Each environment has its own Basecamp integration registration, its own Chat
+  app configuration and its own model credential. Nothing is shared between
+  preview and production.
+- Rock Preview mirrors production data. Reads there touch real records; treat
+  them accordingly.
+
+## Deploy facts
+
+Favor repositories state these the same way. For this repository today:
+
+- **Deploy target and branch:** none. No hosting project, domain or Rock page
+  exists.
+- **Merge to main auto-deploys:** no. Nothing is connected to this repository.
+- **Required environment variables:** names only, in `.env.example`. None are
+  set anywhere.
+- **Build gate:** `pnpm run check`, run locally. GitHub Actions is disabled for
+  this repository by the organization.
+- **Rollback:** not applicable until something is deployed.
+- **Verify live:** not applicable.
+
+This section must be updated in the same pull request as any change that makes
+one of these lines untrue.
+
+## Promotion gates
+
+1. **Docs and scaffold** (now): local checks only.
+2. **Deployed preview with mocks:** needs the hosting decision and a preview
+   environment. No real integrations.
+3. **Deployed preview with real integrations:** needs each credential
+   provisioned by its owner, a Basecamp sandbox project, and synthetic
+   recipients.
+4. **Live model calls in preview:** needs the founder's confirmation of
+   entitlement, budget, model allowlist and retention terms.
+5. **Pilot with real staff:** needs a named cohort, the notification policy
+   decision and the data retention decision.
+6. **Production:** needs separate, explicit authorization. Not part of this
+   initialization.

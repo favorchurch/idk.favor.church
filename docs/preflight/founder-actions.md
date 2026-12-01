@@ -1,0 +1,142 @@
+# Founder actions
+
+What only the founder, or a system owner the founder asks, can do. Nothing here
+has been done. Each item names why it is needed, who can do it, and how its
+completion is checked without exposing a secret.
+
+**How credentials are handled, always.** A secret is entered by its owner
+directly into the deployed environment's secret store. It is never pasted into
+a chat, an issue, a pull request, a document, a terminal that an agent is
+reading, or this repository. What comes back for verification is a name, a
+last-rotated date, or the result of a harmless call.
+
+## 1. Decisions needed first
+
+These unblock everything else. Each is a ticket on the
+[issue map](../planning/issue-map.md).
+
+| Decision | Recommendation | Why it is yours |
+|---|---|---|
+| Hosting for the service | Vercel, in the shape `rock-mcp` uses | Cost, ownership, and it needs the Tech lead's agreement |
+| How staff sign in, and where the Ask Rock page source lives | Auth0 sign-on; the page shell in `rock-pages` | Touches `rock-auth0` and `rock-pages`, which the Tech lead owns |
+| Approved model IDs, monthly spend limit, retention terms | `claude-opus-5-5` for drafting; a small preview limit to start | It is your organization's budget and data |
+| Notification policy | Opt-in for the pilot; the five kinds; title and link only | Staff trust, and who may be messaged without asking |
+| Awaiting Reply signal | Read the existing `[DRAFTS / INCOMPLETE]` list plus a mention | It is your daily workflow |
+| Review and access settings for this repository | Keep zero required approvals for now; give your Favor identity access | Your governance |
+
+## 2. GitHub identity
+
+**The situation.** Commits to `favorchurch` repositories on this machine are
+authored as `marco-favor`, the Favor identity created on 2026-12-01. That
+account is not a member of the `favorchurch` organization, so it cannot create
+a repository there and has no access to this one. The repository was created,
+and its pull request opened, by `mbtiongson1`, which is an organization member
+and the active GitHub CLI account. Commits are authored as `marco-favor`.
+
+**What to decide.**
+
+- [ ] Ask an organization owner to add `marco-favor` to `favorchurch`, or to
+      this repository, if it is to be the identity you work as.
+- [ ] Then replace `@mbtiongson1` in `.github/CODEOWNERS` with the identity you
+      choose.
+
+Nothing was switched, invited or granted during initialization.
+
+## 3. Claude API credits
+
+You said you will set this up together. This is the list to work through. No
+call is made until every line is confirmed.
+
+**Confirm**
+
+- [ ] The credits are **programmatic API** usage in the Claude Console, not a
+      Claude subscription. Subscription credits do not transfer to an
+      application.
+- [ ] Which Console organization bills them, and that this application is an
+      approved use.
+- [ ] The retention period in force for that organization, and that inputs and
+      outputs are not used for training.
+- [ ] The approved model IDs. Note that the largest models require a 30-day
+      retention setting.
+- [ ] A monthly spend limit for the preview environment, and what happens when
+      it is reached (recommended: calls stop).
+
+**Provision**, once hosting is decided
+
+- [ ] A dedicated workspace for this application, so its usage and keys are
+      separate.
+- [ ] A spend limit on that workspace.
+- [ ] **Preferred:** a workload identity federation rule bound to the deployed
+      preview environment, so there is no long-lived key.
+- [ ] **Otherwise:** one API key scoped to that workspace, entered by you into
+      the deployed preview environment's secret store.
+- [ ] `RI_MODEL_CALLS=enabled` and `RI_MODEL_ALLOWLIST` set in that environment
+      only.
+
+**Verify, without exposing anything**
+
+- The secret's name and creation date in the host's secret list.
+- One call from the deployed preview, visible in the Console's usage for that
+  workspace and in this system's usage records.
+- A local run and a CI run both showing the mock, with the same settings
+  present.
+
+**Where the rule is enforced.** `src/model-gateway/gateway.ts`. It never builds
+a live provider on a laptop, in an agent session or in CI, whatever variables
+are set.
+
+## 4. Credential checklist
+
+Names follow existing Favor conventions where one exists. See `.env.example`
+for the full list and where each name comes from. Preview and production are
+separate registrations with separate secrets. Production is not to be
+provisioned yet.
+
+### Deployed preview environment
+
+| Purpose | Names | Who provisions | Scope | Verify by |
+|---|---|---|---|---|
+| Hosting project, domain, secret store | (host's own) | Founder with the Tech lead | One project for this application | The preview URL responds on its health path |
+| Runtime gate | `RI_ENVIRONMENT=deployed-preview`, `RI_MODEL_CALLS`, `RI_MODEL_ALLOWLIST` | Founder | Not secret | Startup log shows the resolved environment |
+| Staff sign-in | `AUTH0_DOMAIN`, `AUTH0_AUDIENCE`, `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET` | Tech lead (owner of `rock-auth0`) | A new application on the **preview** tenant; callback on the preview host; the host added to the preview side of the Rock host table | A sign-in resolves to a Rock Preview person |
+| Rock | `ROCK_PUBLIC_URL`, `ROCK_API_URL`, `ROCK_API_KEY` | `rock-security` owner | A **new** REST user for this application, read-only, limited to checking staff standing. Not the maintainer key | A staff check succeeds; a write is refused |
+| Basecamp integration | `BASECAMP_CLIENT_ID`, `BASECAMP_CLIENT_SECRET`, `BASECAMP_REDIRECT_URI`, `BASECAMP_ACCOUNT_ID`, `BASECAMP_USER_AGENT` | Founder, at `launchpad.37signals.com/integrations` | One integration for preview; redirect URI on the preview host | The connect flow completes for your own account |
+| Basecamp webhook | `BASECAMP_WEBHOOK_PATH_SECRET` | Founder creates the webhook on a **sandbox project**; the secret is generated in the host | Types: to-do, comment, step | A test event is received and re-read |
+| Bridge identity | `BASECAMP_BRIDGE_CREDENTIAL` | Depends on the bridge identity decision | Read access to the sandbox project only | The bridge reads a sandbox to-do |
+| Google Chat app | `GOOGLE_CLOUD_PROJECT`, and keyless credentials or `GOOGLE_APPLICATION_CREDENTIALS` | Founder with the Workspace administrator | A Cloud project, the Chat API configured as an app, a service account with the `chat.bot` scope, administrator approval | The app sends you one private message |
+| Grant encryption | `RI_TOKEN_ENCRYPTION_KEY` | Generated in the host | 256-bit, never leaves the host | A stored grant decrypts after a redeploy |
+| State store | Depends on the hosting decision | Founder | One small store for preview | A dedupe key survives a redeploy |
+| Claude | See section 3 | Founder | Dedicated workspace, spend limit | See section 3 |
+
+### Rotation and revocation
+
+| Secret | Rotate | Revoke by |
+|---|---|---|
+| Basecamp client secret | On suspicion, and yearly | Regenerating at Launchpad |
+| A staff member's grant | Refreshes itself every two weeks | The staff member disconnecting, or removing the integration in their Basecamp account |
+| Webhook path secret | On suspicion | Changing the webhook's URL in Basecamp |
+| Rock REST key | Yearly | Disabling the REST user in Rock |
+| Auth0 client secret | Yearly | Rotating in the tenant |
+| Google credentials | Not applicable if keyless; otherwise 90 days | Deleting the key |
+| Claude credential | Not applicable if keyless; otherwise 90 days | Deleting the key in the Console |
+| Grant encryption key | Only with a re-encryption plan | Deleting it revokes every stored grant at once |
+
+## 5. Things to ask other people
+
+Nobody was contacted, assigned or invited during initialization.
+
+| Ask | Of | Why |
+|---|---|---|
+| Agreement on hosting, the Auth0 application and the page shell's home | Tech lead | Owner of the platforms, `rock-auth0` and `rock-pages` |
+| A least-privilege Rock REST user | `rock-security` owner | Owner of Rock grants |
+| Favor's Workspace edition, and approval of a Chat app | Workspace administrator | Chat apps need Business or Enterprise and administrator approval |
+| A sandbox Basecamp project for testing | Basecamp account owner | So no test touches the real pipeline |
+| Which request types need QA, and what proves it | PM and template owners | They own the templates |
+| Retention periods, and notifying people who have not opted in | Data protection owner | Staff data |
+| Enabling GitHub Actions for this repository, if wanted | Organization owner | It is disabled by the organization |
+
+## 6. What you do not need to do yet
+
+- Provision anything for production.
+- Change anything in Basecamp's lists or templates.
+- Ask staff to do anything.

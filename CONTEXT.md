@@ -1,0 +1,125 @@
+# Request Intelligence
+
+The shared vocabulary of this repository. It names the things staff already do
+with requests at Favor, and the few things this system adds, so that code,
+documents and issues mean the same thing by the same word.
+
+## Language
+
+### The request, as Favor already runs it
+
+**Request**:
+A piece of work a staff member asks Tech for, recorded as a to-do in Basecamp.
+The Basecamp to-do is the request. Nothing else is.
+_Avoid_: Ticket, task, incident, case
+
+**Requester**:
+The staff member who wants the work and owns the request. They answer when
+information is missing.
+_Avoid_: Customer, client, reporter, user
+
+**Request processor**:
+The staff member in Tech who triages requests and does or routes the work.
+_Avoid_: Agent, assignee (assignment is a Basecamp fact, not a role)
+
+**Template**:
+One of the authoritative request forms kept in the GUIDE list in Basecamp. The
+text in Basecamp is the source; everything here is derived from it.
+_Avoid_: Form (a form is something built in Rock), schema, prompt
+
+**Request type**:
+What a request is for: general issue, feature or enhancement, form, email,
+dashboard, app deployment.
+_Avoid_: Category, queue
+
+**Awaiting Reply**:
+The state where the next action belongs to the requester because Tech has asked
+for something. The requester owns the reply.
+_Avoid_: Blocked, on hold, pending, incomplete
+
+**Completion tick**:
+The request's to-do being checked off in Basecamp. Together with a QA stamp
+where QA applies, it is what "approved" and "done" mean.
+_Avoid_: Closed, resolved, approved (on its own)
+
+**QA stamp**:
+Recorded evidence that the required quality check passed, for example a
+department head's sign-off on content. Separate from the completion tick.
+_Avoid_: Approval (ambiguous), review
+
+**Mention**:
+A person tagged in Basecamp through Basecamp's own mention feature. A name
+typed in text is not a mention.
+_Avoid_: Tag (in code), ping, @-reference
+
+### What this system adds
+
+**Ask Rock**:
+The chat page in Rock where a staff member describes what they need and gets a
+complete request prepared in the right template.
+_Avoid_: The bot, the assistant, the AI
+
+**Draft**:
+A request being prepared in Ask Rock that has not been submitted. It is
+temporary and is never the record.
+_Avoid_: Ticket, pending request
+
+**Confirmation**:
+The requester's explicit agreement to submit one exact version of a draft. Any
+change to the draft voids it.
+_Avoid_: Approval, consent, acknowledgement
+
+**Attestation**:
+A statement only the requester can make about the world, such as "my department
+head has QA'd this". The model never supplies one.
+_Avoid_: Approval field, checkbox
+
+**Template registry**:
+The versioned, machine-readable form of each template, each version tied to the
+Basecamp source it was built from.
+_Avoid_: Schema store, prompt library, service catalog
+
+**Template drift**:
+The Basecamp source of a template having changed since the registry version was
+built from it.
+_Avoid_: Staleness, mismatch
+
+**Notification**:
+One private message in Google Chat telling one staff member one thing that
+concerns them: their request was received, they were mentioned, they were
+assigned, a reply is awaited from them, or their request is complete.
+_Avoid_: Alert, update, mirror, digest
+
+**Bridge**:
+The part of this system that turns a Basecamp event into at most one
+notification per person per change.
+_Avoid_: Sync, integration, bot
+
+**Grant**:
+A staff member's own authorization for this system to act in Basecamp as them.
+It is theirs, bound to their Rock person, and they can withdraw it.
+_Avoid_: Token (the token is how a grant is exercised), connection, login
+
+**Lifecycle projection**:
+A read-only view of where a request stands and who owns the next action,
+derived from Basecamp. It never changes Basecamp and is never the truth.
+_Avoid_: Status, state machine, workflow
+
+**Execution proposal**:
+A specific operation this system offers to perform in Rock for a staff member,
+shown with a preview and performed only after the required approval.
+_Avoid_: Action, automation, job
+
+**Request provider**:
+Whichever system holds requests. Today that is Basecamp. The core talks to it
+only through a port.
+_Avoid_: Backend, tracker, Basecamp (in core code)
+
+**Deployed environment**:
+An authorized hosted environment. The only place a live model may be called.
+_Avoid_: Server, prod (preview is deployed too)
+
+**Synthetic**:
+Invented for testing, with no real person, record or identifier in it. Every
+fixture in this repository is synthetic.
+_Avoid_: Sample, anonymized (anonymized real data is not synthetic)
