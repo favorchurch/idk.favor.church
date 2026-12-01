@@ -93,12 +93,18 @@ the fresh read is.
 | Level | Key | Guards against |
 |---|---|---|
 | Ingress | Provider event ID | Basecamp retrying the same delivery |
-| Meaning | `deliveryDedupeKey`: kind, request, recipient, state version | A webhook and a sweep both finding the same change; overlapping events |
+| Meaning | `deliveryDedupeKey`: kind, request, the record that carried the change, recipient, state version | A webhook and a sweep both finding the same change; overlapping events |
 | Destination | `chatMessageId`: a client-assigned Google Chat message ID derived from the dedupe key | A crash between sending and recording the receipt |
 
 The state version comes from the fresh read (for a completion, the completion
 time). A request that is reopened and completed again therefore has a new key
 and notifies again, which is correct.
+
+The record that carried the change is the comment for a mention made in a
+comment, and the request itself otherwise. Two comments that each mention the
+same person are two notices. For a mention the state version is a value that
+does not change when the comment is edited, so an edit does not tell the same
+person twice.
 
 All three functions exist and are tested in `src/domain/notification.ts`.
 

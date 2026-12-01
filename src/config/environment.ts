@@ -28,30 +28,57 @@ function isTruthy(value: string | undefined): boolean {
   return value !== undefined && TRUTHY.has(value.trim().toLowerCase());
 }
 
+export type DeployedEnvironment = 'deployed-preview' | 'deployed-production';
+
+export function isDeployed(environment: RuntimeEnvironment): environment is DeployedEnvironment {
+  return environment === 'deployed-preview' || environment === 'deployed-production';
+}
+
 /**
  * Resolve the runtime environment, failing closed.
  *
- * A CI runner is never a deployed environment, whatever else is set, so `CI`
- * and `GITHUB_ACTIONS` win over `RI_ENVIRONMENT`. An unset value means a local
- * machine. An unrecognised value is an error rather than a guess.
+ * - An unset `RI_ENVIRONMENT` means a local machine.
+ * - An unrecognised value is an error rather than a guess.
+ * - A CI runner (`CI` or `GITHUB_ACTIONS`) is never a deployed environment. If
+ *   a process is on a CI runner and also declares itself deployed, the signals
+ *   conflict and this throws: it neither treats the runner as deployed nor
+ *   quietly downgrades a deployment to mock behaviour.
  */
 export function resolveEnvironment(env: EnvSource): RuntimeEnvironment {
+  const raw = env['RI_ENVIRONMENT']?.trim();
+  let declared: RuntimeEnvironment | undefined;
+  if (raw !== undefined && raw !== '') {
+    declared = RUNTIME_ENVIRONMENTS.find((candidate) => candidate === raw);
+    if (declared === undefined) {
+      throw new EnvironmentError(
+        `RI_ENVIRONMENT is not a recognised value. Expected one of: ${RUNTIME_ENVIRONMENTS.join(', ')}.`,
+      );
+    }
+  }
+
   if (isTruthy(env['CI']) || isTruthy(env['GITHUB_ACTIONS'])) {
+    if (declared !== undefined && isDeployed(declared)) {
+      throw new EnvironmentError(
+        'RI_ENVIRONMENT declares a deployed environment, but this process is on a CI runner. ' +
+          'Refusing to choose between them.',
+      );
+    }
     return 'ci';
   }
-  const raw = env['RI_ENVIRONMENT']?.trim();
-  if (raw === undefined || raw === '') {
-    return 'local';
-  }
-  const match = RUNTIME_ENVIRONMENTS.find((candidate) => candidate === raw);
-  if (match === undefined) {
-    throw new EnvironmentError(
-      `RI_ENVIRONMENT is not a recognised value. Expected one of: ${RUNTIME_ENVIRONMENTS.join(', ')}.`,
-    );
-  }
-  return match;
+  return declared ?? 'local';
 }
 
-export function isDeployed(environment: RuntimeEnvironment): boolean {
-  return environment === 'deployed-preview' || environment === 'deployed-production';
+/**
+ * For a deployed entrypoint to call at startup. A deployment that does not say
+ * what it is refuses to start, so it can never run as "local" and serve mock
+ * answers to staff as if they were real.
+ */
+export function requireDeployedEnvironment(env: EnvSource): DeployedEnvironment {
+  const environment = resolveEnvironment(env);
+  if (!isDeployed(environment)) {
+    throw new EnvironmentError(
+      `This entrypoint must run in a deployed environment, but the environment resolved to "${environment}".`,
+    );
+  }
+  return environment;
 }

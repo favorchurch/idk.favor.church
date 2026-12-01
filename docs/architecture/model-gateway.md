@@ -20,7 +20,7 @@ environment alone:
 | Environment | `RI_MODEL_CALLS` | Result |
 |---|---|---|
 | `local`, `test`, `ci` | anything | Mock. No setting changes this. |
-| A CI runner claiming to be deployed | anything | Mock. `CI` and `GITHUB_ACTIONS` win. |
+| A CI runner that also declares itself deployed | anything | Error. The signals conflict, so nothing is called and nothing is mocked. |
 | `deployed-preview` | unset or anything else | Error. No guessing. |
 | `deployed-preview` | `mock` | Mock, explicitly |
 | `deployed-preview` | `enabled`, with an allowlist | Live, for allowlisted model IDs only |
@@ -34,6 +34,9 @@ Three properties follow, each covered by a test:
   quietly falling back to a mock or to a live call.
 - There is no live provider in this repository at all. One is injected by a
   deployed entrypoint that does not yet exist.
+- A deployment that forgets to say what it is does not run as "local" and serve
+  mock answers to staff. A deployed entrypoint calls
+  `requireDeployedEnvironment` at startup and refuses to start otherwise.
 
 A build check (`pnpm run check:boundaries`) fails if a model vendor's SDK,
 host or credential name appears anywhere outside `src/model-gateway/`.
@@ -109,10 +112,15 @@ A proposal. The gateway returns text and a stop reason, and that is all.
 
 ## What is recorded
 
-`UsageRecord` has nine fields: purpose, model, environment, provider kind,
-input tokens, output tokens, latency, stop reason and time. There is no field
-that could hold content, and a test asserts that prompt and response text do
-not appear in what is recorded.
+`UsageRecord` has ten fields: purpose, model, environment, provider kind,
+outcome, input tokens, output tokens, latency, stop reason and time. There is
+no field that could hold content, and a test asserts that prompt and response
+text do not appear in what is recorded.
+
+A failed attempt is recorded too, with its token counts unknown rather than
+zero, because the vendor may have billed it. If the usage store itself fails,
+the answer is still returned and the failure is reported separately, so a
+bookkeeping fault never discards a paid result or causes a second call.
 
 Spend is tracked from these records and reconciled against the vendor's own
 usage reporting for the workspace.

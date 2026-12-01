@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { fingerprint, sha256Hex } from './fingerprint.js';
+import { compareCodeUnits, fingerprint, sha256Hex } from './fingerprint.js';
 
 /**
  * Where a field's value came from.
@@ -44,7 +44,12 @@ export const RequestDraftSchema = z
       })
       .strict(),
     requester: z.object({ rockPersonId: z.string().min(1) }).strict(),
-    fields: z.array(DraftFieldSchema),
+    /** One value per key. Two fields with the same key would make a draft ambiguous. */
+    fields: z
+      .array(DraftFieldSchema)
+      .refine((fields) => new Set(fields.map((field) => field.key)).size === fields.length, {
+        message: 'Field keys must be unique',
+      }),
     /** Questions still open. A draft with unknowns is not complete. */
     unknowns: z.array(z.object({ key: z.string().min(1), question: z.string().min(1) }).strict()),
     /** Approvals the template requires. Recorded, never asserted by the system. */
@@ -71,7 +76,7 @@ export function draftContentFingerprint(draft: RequestDraft): string {
     template: draft.template,
     requester: draft.requester,
     fields: [...draft.fields]
-      .sort((a, b) => a.key.localeCompare(b.key))
+      .sort((a, b) => compareCodeUnits(a.key, b.key))
       .map((field) => ({ key: field.key, value: field.value, provenance: field.provenance })),
     unknowns: draft.unknowns.map((unknown) => ({ key: unknown.key, question: unknown.question })),
     approvalsNeeded: draft.approvalsNeeded.map((approval) => ({
@@ -86,6 +91,7 @@ export function draftContentFingerprint(draft: RequestDraft): string {
 }
 
 export const SUBMISSION_BLOCKERS = [
+  'draft-invalid',
   'acting-person-is-not-requester',
   'template-source-changed',
   'unknowns-outstanding',
@@ -119,6 +125,11 @@ export type SubmissionDecision =
  * changed underneath it, and nothing required is missing or invented.
  */
 export function evaluateSubmission(draft: RequestDraft, context: SubmissionContext): SubmissionDecision {
+  // The type alone does not prove the shape. A draft that does not validate is never submitted.
+  if (!RequestDraftSchema.safeParse(draft).success) {
+    return { allowed: false, blockers: ['draft-invalid'] };
+  }
+
   const blockers: SubmissionBlocker[] = [];
   const contentFingerprint = draftContentFingerprint(draft);
 

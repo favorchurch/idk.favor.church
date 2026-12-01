@@ -33,10 +33,21 @@ a repository there and has no access to this one. The repository was created,
 and its pull request opened, by `mbtiongson1`, which is an organization member
 and the active GitHub CLI account. Commits are authored as `marco-favor`.
 
+**Why it matters at merge time.** A squash merge writes one new commit to
+`main`, and GitHub chooses its author. It normally uses the account that opened
+the pull request and lists other commit authors as co-authors. The founding pull
+request was opened by `mbtiongson1`, so the commit on `main` may carry that name
+even though every commit in it is `marco-favor`. This could not be confirmed
+from Favor's own history, where the opener, the merger and the commit author
+were always the same account.
+
 **What to decide.**
 
 - [ ] Ask an organization owner to add `marco-favor` to `favorchurch`, or to
       this repository, if it is to be the identity you work as.
+- [ ] If the commit on `main` should carry `marco-favor`, have that account open
+      the pull request once it has access. The existing one can be closed in its
+      favour; the branch and the issues stay as they are.
 - [ ] Then replace `@mbtiongson1` in `.github/CODEOWNERS` with the identity you
       choose.
 

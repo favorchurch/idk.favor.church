@@ -20,8 +20,10 @@ model integration exists at Favor today.
 1. **One module is the only path to a model:** `src/model-gateway/`. A build
    check fails if a vendor SDK, host or credential name appears anywhere else.
 2. **The environment decides, and nothing overrides it.** Local, test and CI
-   always get a mock. A CI runner cannot claim to be deployed. A deployed
-   environment must say `enabled` or `mock` explicitly or it fails.
+   always get a mock. A CI runner cannot claim to be deployed: conflicting
+   signals are an error. A deployed environment must say `enabled` or `mock`
+   explicitly or it fails, and a deployed entrypoint refuses to start unless it
+   has been told which deployed environment it is.
 3. **Production is not on the list** of environments allowed to make live
    calls. Adding it is a reviewed change with its own decision.
 4. **Model IDs are an approved allowlist in configuration.** No code names a

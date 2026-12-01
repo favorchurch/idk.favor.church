@@ -76,8 +76,13 @@ export interface ModelGatewayOptions {
    */
   readonly liveProviderFactory?: (env: EnvSource) => ModelProvider;
   readonly mockProvider?: ModelProvider;
-  /** Receives metadata only. See `UsageRecord`. */
+  /** Receives metadata only, for every attempt including failed ones. See `UsageRecord`. */
   readonly recordUsage?: (record: UsageRecord) => void;
+  /**
+   * Called if `recordUsage` itself throws. The model's answer is still returned:
+   * a failed bookkeeping write must not discard a paid result or cause a second call.
+   */
+  readonly onUsageRecordingError?: (error: unknown) => void;
   readonly now?: () => number;
 }
 
@@ -116,17 +121,37 @@ export function createModelGateway(options: ModelGatewayOptions): ModelGateway {
         throw new ModelAccessError('The requested model ID is not on the approved allowlist.');
       }
       const startedAt = now();
-      const result = await provider.complete(request);
-      options.recordUsage?.({
-        purpose: request.purpose,
-        model: request.model,
-        environment: access.environment,
-        providerKind: provider.kind,
+      const record = (
+        outcome: Pick<UsageRecord, 'outcome' | 'inputTokens' | 'outputTokens' | 'stopReason'>,
+      ): void => {
+        try {
+          options.recordUsage?.({
+            purpose: request.purpose,
+            model: request.model,
+            environment: access.environment,
+            providerKind: provider.kind,
+            ...outcome,
+            latencyMs: Math.max(0, now() - startedAt),
+            at: new Date(startedAt).toISOString(),
+          });
+        } catch (error) {
+          options.onUsageRecordingError?.(error);
+        }
+      };
+
+      let result: ModelResult;
+      try {
+        result = await provider.complete(request);
+      } catch (error) {
+        // The vendor may have billed this attempt. Record that it happened, with usage unknown.
+        record({ outcome: 'failed', inputTokens: null, outputTokens: null, stopReason: null });
+        throw error;
+      }
+      record({
+        outcome: 'completed',
         inputTokens: result.usage.inputTokens,
         outputTokens: result.usage.outputTokens,
-        latencyMs: Math.max(0, now() - startedAt),
         stopReason: result.stopReason,
-        at: new Date(startedAt).toISOString(),
       });
       return result;
     },

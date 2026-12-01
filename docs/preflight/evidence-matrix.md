@@ -24,7 +24,7 @@ account, and no call to the Claude API.
 | Check | Status | Evidence |
 |---|---|---|
 | Model and effort | Verified | Session set to Claude Fable 5.2 (`claude-fable-5-2`) at maximum effort. No substitution |
-| Agent roster | Verified | One lead session. No sub-agents, swarm or workflow was started |
+| Agent roster | Verified | One lead session. The harness's code review ran once as a forked background reviewer on the same model. No other sub-agent, swarm or workflow was started |
 | Canonical `rock-favor` skill | Verified | Loaded from the `rock-favor` plugin, version 1.10.4 |
 | `wayfinder`, `grilling`, `domain-modeling` skills | **Not installed in this harness** | They live in `favorchurch/rock-pages` under `.agents/skills/`. The wayfinder text was read from `origin/main` and its "chart the map" procedure followed by hand. Its live grilling step with the founder and its research sub-agents were **not** run |
 | Review tooling | Verified | The harness's own code review command is available. The automated reviewer rock-steward refers to was not assumed |
@@ -95,8 +95,9 @@ account, and no call to the Claude API.
 
 ## Rock RMS
 
-All calls were read-only and went to **Rock Preview** (`rock-preview.favor.church`).
-No production call was made. No write was made in either environment.
+All calls were read-only and went to **Rock Preview** (`rock-preview.favor.church`):
+25 GET requests in total. No production call was made. No write was made in
+either environment.
 
 | Check | Status | Evidence |
 |---|---|---|

@@ -17,6 +17,10 @@ name: CI & Governance Guard
 #      run the job. The window lapses on its own; `gh variable delete CI_CLOUD_WINDOW`
 #      ends it early. Unset or empty means budget-saving mode, where the job-level
 #      `if:` leaves the job unrun and the run bills zero minutes.
+#      Known limit, inherited: for a push the comparison uses the head commit's own
+#      timestamp, which carries the committer's UTC offset, so near midnight a push
+#      can fall on the other side of a day window. Pull requests compare in UTC. An
+#      exact check would need a gate job, which would bill minutes on every push.
 #
 # This workflow never receives model, Basecamp, Google, Auth0 or Rock credentials.
 # It uses no third-party actions (local-actions-only policy): checkout is native and

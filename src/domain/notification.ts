@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { sha256Hex } from './fingerprint.js';
+import { fingerprint } from './fingerprint.js';
 import { ExternalRequestRefSchema } from './refs.js';
 
 /** The five notifications the founder asked for. Nothing else is mirrored. */
@@ -19,12 +19,20 @@ export const NotificationEventSchema = z
     /** The provider's own event identifier. Used to drop redelivered events at ingress. */
     sourceEventId: z.string().min(1),
     request: ExternalRequestRefSchema,
+    /**
+     * The record that carried this change. For a mention made in a comment it
+     * is the comment; otherwise it is the request itself. Two comments that
+     * each mention the same person are two things to tell them.
+     */
+    sourceRecordId: z.string().min(1),
     /** The verified intended recipient, as the provider identifies them. */
     recipient: z.object({ providerPersonId: z.string().min(1) }).strict(),
     /**
      * Marks the state of the record this event describes, taken from a fresh
      * read of the record and never from the inbound payload. A request that is
      * reopened and completed again has a new state version and notifies again.
+     * For a mention, use a value that does not change when the text is edited,
+     * so an edit does not tell the same person twice.
      */
     stateVersion: z.string().min(1),
     policyVersion: z.string().min(1),
@@ -39,17 +47,17 @@ export type NotificationEvent = z.infer<typeof NotificationEventSchema>;
  * the same change must produce the same key and therefore one message.
  */
 export function deliveryDedupeKey(event: NotificationEvent): string {
-  return sha256Hex(
-    [
-      event.kind,
-      event.request.provider,
-      event.request.account,
-      event.request.container,
-      event.request.recordId,
-      event.recipient.providerPersonId,
-      event.stateVersion,
-    ].join('\u001f'),
-  );
+  // Serialised as a JSON array, so no value can run into the next one.
+  return fingerprint([
+    event.kind,
+    event.request.provider,
+    event.request.account,
+    event.request.container,
+    event.request.recordId,
+    event.sourceRecordId,
+    event.recipient.providerPersonId,
+    event.stateVersion,
+  ]);
 }
 
 /**

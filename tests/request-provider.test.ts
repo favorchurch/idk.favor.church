@@ -77,6 +77,7 @@ describe('the synthetic examples', () => {
         recordId: identifierToString(payload.recording.id),
         url: payload.recording.app_url,
       },
+      sourceRecordId: identifierToString(payload.recording.id),
       recipient: { providerPersonId: 'resolved-from-a-fresh-read' },
       stateVersion: 'resolved-from-a-fresh-read',
       policyVersion: 'policy-1',

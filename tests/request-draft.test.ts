@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { compareCodeUnits } from '../src/domain/fingerprint.js';
 import {
   draftContentFingerprint,
   evaluateSubmission,
@@ -53,6 +54,15 @@ describe('RequestDraftSchema', () => {
     expect(RequestDraftSchema.safeParse(draft()).success).toBe(true);
   });
 
+  it('rejects two fields with the same key', () => {
+    const base = draft();
+    const duplicated = {
+      ...base,
+      fields: [...base.fields, { key: 'title', value: 'A second title', provenance: 'requester-stated' }],
+    };
+    expect(RequestDraftSchema.safeParse(duplicated).success).toBe(false);
+  });
+
   it('rejects unexpected properties, so a destination ID cannot ride along', () => {
     const smuggled = { ...draft(), destinationListId: '10153537397' };
     expect(RequestDraftSchema.safeParse(smuggled).success).toBe(false);
@@ -73,6 +83,14 @@ describe('draftContentFingerprint', () => {
     edited.fields[0] = { key: 'title', value: 'Newcomers Dinner Signup', provenance: 'requester-stated' };
     expect(draftContentFingerprint(edited)).not.toBe(base);
     expect(draftContentFingerprint(draft({ attachments: [{ name: 'banner', reference: 'file-1' }] }))).not.toBe(base);
+  });
+});
+
+describe('compareCodeUnits', () => {
+  it('orders keys the same way on every machine, unlike a locale-aware sort', () => {
+    const keys = ['eventType', 'event-name', 'Event_date', 'event_date'];
+    expect([...keys].sort(compareCodeUnits)).toEqual(['Event_date', 'event-name', 'eventType', 'event_date']);
+    expect(compareCodeUnits('a', 'a')).toBe(0);
   });
 });
 
@@ -142,6 +160,21 @@ describe('evaluateSubmission', () => {
       allowed: false,
       blockers: ['attestation-not-stated-by-requester'],
     });
+  });
+
+  it('refuses a draft that does not validate, whatever else is true', () => {
+    const base = draft();
+    // A second, requester-stated copy of an attestation must not be able to mask a model-suggested one.
+    const masked = confirmed({
+      ...base,
+      fields: [
+        ...base.fields.map((field) =>
+          field.key === 'department_head_qa' ? { ...field, provenance: 'model-suggested' as const } : field,
+        ),
+        { key: 'department_head_qa', value: 'yes', provenance: 'requester-stated' as const },
+      ],
+    });
+    expect(evaluateSubmission(masked, context)).toEqual({ allowed: false, blockers: ['draft-invalid'] });
   });
 
   it('reports every blocker at once', () => {

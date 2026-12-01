@@ -18,6 +18,7 @@ function event(overrides: Partial<NotificationEvent> = {}): NotificationEvent {
       recordId: '42',
       url: 'https://requests.example.test/records/42',
     },
+    sourceRecordId: '42',
     recipient: { providerPersonId: 'person-7' },
     stateVersion: 'completed@2026-01-15T09:30:00Z',
     policyVersion: 'policy-1',
@@ -51,6 +52,20 @@ describe('deliveryDedupeKey', () => {
   it('notifies again when a reopened request is completed again', () => {
     const again = event({ stateVersion: 'completed@2026-01-20T03:00:00Z' });
     expect(deliveryDedupeKey(again)).not.toBe(deliveryDedupeKey(event()));
+  });
+
+  it('tells a person about each comment that mentions them, once each', () => {
+    const inCommentA = event({ kind: 'mentioned', sourceRecordId: 'comment-a', stateVersion: 'mention' });
+    const inCommentB = event({ kind: 'mentioned', sourceRecordId: 'comment-b', stateVersion: 'mention' });
+    const commentAAgain = event({
+      kind: 'mentioned',
+      sourceRecordId: 'comment-a',
+      stateVersion: 'mention',
+      sourceEventId: 'reconcile-2026-01-15',
+    });
+
+    expect(deliveryDedupeKey(inCommentB)).not.toBe(deliveryDedupeKey(inCommentA));
+    expect(deliveryDedupeKey(commentAAgain)).toBe(deliveryDedupeKey(inCommentA));
   });
 
   it('is distinct per recipient, per kind and per request', () => {

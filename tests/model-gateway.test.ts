@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { EnvironmentError } from '../src/config/environment.js';
 import {
   createModelGateway,
   decideModelAccess,
@@ -54,9 +55,13 @@ describe('the credit boundary: local, test and CI never reach a live model', () 
     });
   }
 
-  it('uses the mock on a CI runner that claims to be a deployed preview', () => {
-    const access = decideModelAccess({ ...fullyEnabled, CI: 'true', RI_ENVIRONMENT: 'deployed-preview' });
-    expect(access).toMatchObject({ mode: 'mock', environment: 'ci' });
+  it('refuses a CI runner that claims to be a deployed preview, and builds nothing', () => {
+    const factory = vi.fn(() => fakeLiveProvider());
+    const env = { ...fullyEnabled, CI: 'true', RI_ENVIRONMENT: 'deployed-preview' };
+
+    expect(() => decideModelAccess(env)).toThrow(EnvironmentError);
+    expect(() => createModelGateway({ env, liveProviderFactory: factory })).toThrow(EnvironmentError);
+    expect(factory).not.toHaveBeenCalled();
   });
 
   it('uses the mock when nothing is configured at all', () => {
@@ -168,6 +173,7 @@ describe('usage records', () => {
       model: 'approved-model',
       environment: 'test',
       providerKind: 'mock',
+      outcome: 'completed',
       stopReason: 'end',
       latencyMs: 250,
     });
@@ -177,6 +183,7 @@ describe('usage records', () => {
       'inputTokens',
       'latencyMs',
       'model',
+      'outcome',
       'outputTokens',
       'providerKind',
       'purpose',
@@ -184,6 +191,47 @@ describe('usage records', () => {
     ]);
     expect(JSON.stringify(records)).not.toContain('SECRET-MARKER');
     expect(JSON.stringify(records)).not.toContain('Which date');
+  });
+});
+
+describe('usage records when things go wrong', () => {
+  const failing: ModelProvider = {
+    kind: 'mock',
+    complete: () => Promise.reject(new Error('upstream timed out')),
+  };
+
+  it('record a failed attempt, with usage unknown rather than zero', async () => {
+    const records: UsageRecord[] = [];
+    const gateway = createModelGateway({
+      env: { RI_ENVIRONMENT: 'test' },
+      mockProvider: failing,
+      recordUsage: (record) => records.push(record),
+    });
+
+    await expect(gateway.complete(request)).rejects.toThrow('upstream timed out');
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({
+      outcome: 'failed',
+      inputTokens: null,
+      outputTokens: null,
+      stopReason: null,
+      purpose: 'compiler.clarify',
+    });
+  });
+
+  it('never lose an answer because the usage sink failed', async () => {
+    const sinkErrors: unknown[] = [];
+    const gateway = createModelGateway({
+      env: { RI_ENVIRONMENT: 'test' },
+      mockProvider: new MockModelProvider({ 'compiler.clarify': 'Which date is the lunch?' }),
+      recordUsage: () => {
+        throw new Error('usage store unavailable');
+      },
+      onUsageRecordingError: (error) => sinkErrors.push(error),
+    });
+
+    await expect(gateway.complete(request)).resolves.toMatchObject({ text: 'Which date is the lunch?' });
+    expect(sinkErrors).toHaveLength(1);
   });
 });
 

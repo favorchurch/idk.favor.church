@@ -13,12 +13,13 @@ under a second and are the merge gate.
 |---|---|
 | Local, test and CI never reach a live model | `tests/model-gateway.test.ts` |
 | A deployed environment must be explicit, and production is not authorized | `tests/model-gateway.test.ts` |
-| Usage records carry no content | `tests/model-gateway.test.ts` |
+| Usage records carry no content, and a failed attempt is still recorded | `tests/model-gateway.test.ts` |
+| Conflicting environment signals are refused; a deployment must say what it is | `tests/environment.test.ts` |
 | Nothing is submitted without the requester's confirmation of the exact content | `tests/request-draft.test.ts` |
 | The model cannot supply an attestation | `tests/request-draft.test.ts` |
 | A changed template blocks submission | `tests/request-draft.test.ts` |
 | A recipient is never inferred from a name | `tests/basecamp-mentions.test.ts` |
-| One change produces one notice, and a re-completion notifies again | `tests/notification.test.ts` |
+| One change produces one notice; a re-completion, or a second comment, notifies again | `tests/notification.test.ts` |
 | Identifiers survive parsing | `tests/lossless-json.test.ts` |
 | Submitting twice creates one request | `tests/request-provider.test.ts` |
 | The core names no provider; fixtures are synthetic | `pnpm run check:boundaries` |

@@ -17,6 +17,14 @@ export function canonicalJson(value: Json): string {
   return `{${entries.join(',')}}`;
 }
 
+/**
+ * Order strings by code unit. Unlike `localeCompare`, the result is the same
+ * on every machine, which a fingerprint that is compared across processes needs.
+ */
+export function compareCodeUnits(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 export function sha256Hex(text: string): string {
   return createHash('sha256').update(text, 'utf8').digest('hex');
 }

@@ -53,9 +53,12 @@ export interface UsageRecord {
   readonly model: string;
   readonly environment: RuntimeEnvironment;
   readonly providerKind: ModelProvider['kind'];
-  readonly inputTokens: number;
-  readonly outputTokens: number;
+  /** `failed` means the provider threw. The attempt may still have been billed. */
+  readonly outcome: 'completed' | 'failed';
+  /** Null when the call failed before usage was reported. Unknown is not zero. */
+  readonly inputTokens: number | null;
+  readonly outputTokens: number | null;
   readonly latencyMs: number;
-  readonly stopReason: ModelStopReason;
+  readonly stopReason: ModelStopReason | null;
   readonly at: string;
 }

@@ -40,7 +40,7 @@ const sourceFiles = walk(join(root, 'src')).filter((file) => file.endsWith('.ts'
 const CORE_PREFIXES = ['src/config/', 'src/domain/', 'src/ports/', 'src/model-gateway/'];
 const MODEL_VENDOR = /@anthropic-ai\/|api\.anthropic\.com|ANTHROPIC_[A-Z_]+/;
 const PROVIDER_NAMES = /basecamp|bc3|37signals|launchpad|googleapis|google[ -]?chat/i;
-const ADAPTER_IMPORT = /from\s+['"][^'"]*\/adapters\//;
+const ADAPTER_IMPORT = /(?:from\s+|import\s*\(\s*|import\s+)['"][^'"]*adapters\//;
 
 for (const file of sourceFiles) {
   const path = toPosix(file);

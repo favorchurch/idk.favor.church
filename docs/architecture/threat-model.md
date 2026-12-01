@@ -113,7 +113,7 @@ decides using facts it fetched itself.
 |---|---|---|---|
 | N1 | A forged webhook triggers a notice with attacker-chosen content | Only an ID, a kind and a pointer are taken from a payload. Content and recipients come from a fresh read | Designed |
 | N2 | A forged webhook names a record in another project | The project must be the configured one, and the bridge identity can only read that project | Designed |
-| N3 | A notice goes to the wrong person because of a similar name | Recipients come from structured mentions and assignee IDs only | **Enforced** (`extractStructuredMentions`) |
+| N3 | A notice goes to the wrong person because of a similar name, or because of markup crafted to look like a mention | Recipients come from structured mentions and assignee IDs only. The parser walks every tag to its real end, ignores comments and attribute values, requires the signed ID, and distrusts repeated attributes | **Enforced** (`extractStructuredMentions`) |
 | N4 | A person is notified about a request they can no longer see | Before sending, confirm the recipient still has access. The notice carries no body | Designed |
 | N5 | The same change notifies twice | Three levels of idempotency | **Enforced** for key derivation; storage is designed |
 | N6 | The bridge reacts to its own writes and loops | Events from the system's own identity are dropped. Delegated writes are recognised | Designed |

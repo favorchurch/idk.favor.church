@@ -76,6 +76,11 @@ first ticket on the map.
 The scaffold in this repository is host-neutral. It has no web framework and
 no host-specific code, so the decision costs nothing to make either way.
 
+One thing to check on whichever host is chosen: some hosts set `CI` while they
+build. The environment resolver refuses a process that is on a CI runner and
+also declares itself deployed, so `RI_ENVIRONMENT` must be a runtime variable
+and not a build-time one.
+
 ## The page shell
 
 `deploy/rock/ask-rock-page/` holds what a provisioner needs, following

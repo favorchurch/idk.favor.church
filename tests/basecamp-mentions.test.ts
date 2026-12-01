@@ -42,13 +42,13 @@ describe('extractStructuredMentions', () => {
   });
 
   it('ignores a mention that names no person, or more than one', () => {
-    const none = `<bc-attachment content-type="${MENTION}" content="&lt;bc-mention&gt;"></bc-attachment>`;
-    const two = `<bc-attachment content-type="${MENTION}" content="gid://bc3/Person/1 gid://bc3/Person/2"></bc-attachment>`;
+    const none = `<bc-attachment sgid="S" content-type="${MENTION}" content="&lt;bc-mention&gt;"></bc-attachment>`;
+    const two = `<bc-attachment sgid="S" content-type="${MENTION}" content="gid://bc3/Person/1 gid://bc3/Person/2"></bc-attachment>`;
     expect(extractStructuredMentions(none + two)).toEqual([]);
   });
 
   it('does not take a person from the avatar markup alone', () => {
-    const html = `<bc-attachment content-type="${MENTION}"><img data-avatar-for-person-id="9900000301"></bc-attachment>`;
+    const html = `<bc-attachment sgid="S" content-type="${MENTION}"><img data-avatar-for-person-id="9900000301"></bc-attachment>`;
     expect(extractStructuredMentions(html)).toEqual([]);
   });
 
@@ -63,12 +63,56 @@ describe('extractStructuredMentions', () => {
   });
 
   it('does not confuse a longer element name with bc-attachment', () => {
-    const other = `<bc-attachment-gallery content-type="${MENTION}" content="gid://bc3/Person/5"></bc-attachment-gallery>`;
+    const other = `<bc-attachment-gallery sgid="S" content-type="${MENTION}" content="gid://bc3/Person/5"></bc-attachment-gallery>`;
     expect(extractStructuredMentions(other)).toEqual([]);
   });
 
+  it('finds a mention after text whose lowercase form is longer than the original', () => {
+    // "İ" lowercases to two characters. Indexing a lowercased copy would shift every later offset.
+    const html = `<p>İstanbul İİİ trip ${mention('42')}</p><TEXTAREA>İ</TEXTAREA>${mention('43')}`;
+    expect(extractStructuredMentions(html)).toEqual([{ personId: '42' }, { personId: '43' }]);
+  });
+
+  it('does not trust a mention whose identifying attributes are repeated', () => {
+    // HTML keeps the first of a repeated attribute. A reader that kept the last would name someone else.
+    const twoContents =
+      `<bc-attachment sgid="S" content-type="${MENTION}" content="gid://bc3/Person/111" ` +
+      `content="gid://bc3/Person/222"></bc-attachment>`;
+    const twoTypes =
+      `<bc-attachment sgid="S" content-type="image/png" content-type="${MENTION}" ` +
+      `content="gid://bc3/Person/333"></bc-attachment>`;
+    expect(extractStructuredMentions(twoContents + twoTypes)).toEqual([]);
+  });
+
+  it('requires the signed ID that every real mention carries', () => {
+    const unsigned = `<bc-attachment content-type="${MENTION}" content="gid://bc3/Person/5"></bc-attachment>`;
+    const blank = `<bc-attachment sgid=" " content-type="${MENTION}" content="gid://bc3/Person/5"></bc-attachment>`;
+    expect(extractStructuredMentions(unsigned + blank)).toEqual([]);
+  });
+
+  it('ignores mention markup hidden inside another element’s attribute', () => {
+    const smuggled =
+      `<a href="https://example.test" title="<bc-attachment sgid='S' content-type='${MENTION}' ` +
+      `content='gid://bc3/Person/5'>">a link</a>`;
+    expect(extractStructuredMentions(smuggled)).toEqual([]);
+  });
+
+  it('ignores mention markup inside a comment or a text-only element', () => {
+    const fake = `<bc-attachment sgid="S" content-type="${MENTION}" content="gid://bc3/Person/5"></bc-attachment>`;
+    expect(extractStructuredMentions(`<!-- ${fake} -->`)).toEqual([]);
+    expect(extractStructuredMentions(`<textarea>${fake}</textarea>`)).toEqual([]);
+    expect(extractStructuredMentions(`<SCRIPT>${fake}</SCRIPT>`)).toEqual([]);
+  });
+
+  it('still finds a real mention after other markup, a comment and a stray <', () => {
+    const html = `<p>3 < 5 <a title="a > b">x</a><!-- note --><textarea>t</textarea>${mention('7')}</p>`;
+    expect(extractStructuredMentions(html)).toEqual([{ personId: '7' }]);
+  });
+
   it('survives truncated or malformed markup without inventing a mention', () => {
-    expect(extractStructuredMentions(`<bc-attachment content-type="${MENTION}" content="gid://bc3/Person/5`)).toEqual([]);
+    expect(extractStructuredMentions(`<bc-attachment sgid="S" content-type="${MENTION}" content="gid://bc3/Person/5`)).toEqual([]);
+    expect(extractStructuredMentions(`<!-- never closed ${mention('5')}`)).toEqual([]);
+    expect(extractStructuredMentions(`<textarea>never closed ${mention('5')}`)).toEqual([]);
     expect(extractStructuredMentions('<bc-attachment')).toEqual([]);
     expect(extractStructuredMentions('')).toEqual([]);
   });
