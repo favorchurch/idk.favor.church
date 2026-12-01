@@ -27,8 +27,13 @@ export interface ModelRequest {
 export type ModelStopReason = 'end' | 'max_tokens' | 'refusal';
 
 export interface ModelUsage {
+  /** Input tokens billed at the full input rate, excluding cache reads and writes. */
   readonly inputTokens: number;
   readonly outputTokens: number;
+  /** Input tokens served from the prompt cache. Absent means the provider has no cache. */
+  readonly cacheReadInputTokens?: number;
+  /** Input tokens written to the prompt cache. Absent means the provider has no cache. */
+  readonly cacheWriteInputTokens?: number;
 }
 
 export interface ModelResult {
@@ -37,6 +42,24 @@ export interface ModelResult {
   readonly stopReason: ModelStopReason;
   readonly usage: ModelUsage;
 }
+
+/**
+ * Why a provider call failed, in vendor-neutral terms. `retryable` says whether
+ * trying again later could succeed; it is advice, and nothing retries on it
+ * automatically above the provider.
+ */
+export type ModelProviderFailure =
+  | 'authentication'
+  | 'permission'
+  | 'billing'
+  | 'invalid_request'
+  | 'rate_limited'
+  | 'overloaded'
+  | 'server'
+  | 'timeout'
+  | 'connection'
+  | 'unexpected_response'
+  | 'unknown';
 
 /** The port every model backend implements. */
 export interface ModelProvider {
@@ -58,6 +81,9 @@ export interface UsageRecord {
   /** Null when the call failed before usage was reported. Unknown is not zero. */
   readonly inputTokens: number | null;
   readonly outputTokens: number | null;
+  /** Counts only, needed to cost a call. Null when usage is unknown. */
+  readonly cacheReadInputTokens: number | null;
+  readonly cacheWriteInputTokens: number | null;
   readonly latencyMs: number;
   readonly stopReason: ModelStopReason | null;
   readonly at: string;

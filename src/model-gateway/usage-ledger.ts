@@ -1,0 +1,19 @@
+import type { UsageRecord } from './types.js';
+
+/**
+ * Read access to the usage records the gateway has written, for the spend
+ * guard. Writing stays with `ModelGatewayOptions.recordUsage`; a durable
+ * implementation is expected to serve both from the same store.
+ *
+ * A live gateway refuses to start without a ledger, and refuses to call a
+ * model when the ledger cannot be read. A ledger held in one process's memory
+ * is not enough for a deployment that runs many short-lived instances: each
+ * would see only its own calls. See docs/architecture/model-gateway.md.
+ */
+export interface UsageLedger {
+  /**
+   * Every record whose `at` falls in `[from, to)`. Records outside the range
+   * may be returned too; the caller filters again.
+   */
+  recordsBetween(from: Date, to: Date): Promise<readonly UsageRecord[]>;
+}
