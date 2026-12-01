@@ -68,6 +68,17 @@ describe('deliveryDedupeKey', () => {
     expect(deliveryDedupeKey(commentAAgain)).toBe(deliveryDedupeKey(inCommentA));
   });
 
+  it('treats "mentioned" and "awaiting reply" for one mention as one thing to be told', () => {
+    const mention = { sourceRecordId: 'comment-a', stateVersion: 'mention' };
+    const asMention = deliveryDedupeKey(event({ ...mention, kind: 'mentioned' }));
+    const asAwaitingReply = deliveryDedupeKey(event({ ...mention, kind: 'awaiting-reply' }));
+    expect(asAwaitingReply).toBe(asMention);
+    expect(deliveryDedupeKey(event({ ...mention, kind: 'awaiting-reply', sourceRecordId: 'comment-b' }))).not.toBe(
+      asMention,
+    );
+    expect(deliveryDedupeKey(event({ ...mention, kind: 'assigned' }))).not.toBe(asMention);
+  });
+
   it('is distinct per recipient, per kind and per request', () => {
     const base = deliveryDedupeKey(event());
     expect(deliveryDedupeKey(event({ recipient: { providerPersonId: 'person-8' } }))).not.toBe(base);
@@ -105,6 +116,19 @@ describe('DeliveryReceiptSchema', () => {
     const receipt = { outcome: 'skipped', dedupeKey, reason: 'no-direct-message-space', at: '2026-01-15T09:31:00.000Z' };
     expect(DeliveryReceiptSchema.safeParse(receipt).success).toBe(true);
     expect(DeliveryReceiptSchema.safeParse({ ...receipt, reason: 'because' }).success).toBe(false);
+  });
+
+  it('records the opt-in and lifecycle reasons the notification engine uses', () => {
+    for (const reason of [
+      'not-opted-in',
+      'before-opt-in',
+      'too-old',
+      'awaiting-reply-ended',
+      'completion-evidence-missing',
+    ]) {
+      const receipt = { outcome: 'skipped', dedupeKey, reason, at: '2026-01-15T09:31:00.000Z' };
+      expect(DeliveryReceiptSchema.safeParse(receipt).success).toBe(true);
+    }
   });
 
   it('has no place for message content', () => {
