@@ -23,6 +23,19 @@ under a second and are the merge gate.
 | Identifiers survive parsing | `tests/lossless-json.test.ts` |
 | Submitting twice creates one request | `tests/request-provider.test.ts` |
 | The core names no provider; fixtures are synthetic | `pnpm run check:boundaries` |
+| A deployment that has not said what it is refuses to serve | `tests/service.test.ts`, `tests/vercel-entrypoint.test.ts` |
+| Health reports three fields and nothing else | `tests/service.test.ts` |
+| A deployment serves no file from this repository | `tests/deployment-surface.test.ts` |
+| Set-if-absent is one atomic command; the store's token never appears in an error | `tests/upstash-state-store.test.ts` |
+| A token for the wrong audience, issuer, key or algorithm is refused, and so is one with no usable Rock person | `tests/auth0-staff-identity.test.ts` |
+| A sign-in resolved against another Rock instance, or a pending account, is refused | `tests/auth0-staff-identity.test.ts` |
+| An event is only a pointer: a forged one changes nothing | `tests/notification-engine.test.ts` |
+| Nobody is notified who has not opted in, and never by a name match | `tests/notification-engine.test.ts` |
+| One mention is one notice, whether it reads as "mentioned" or "awaiting reply" | `tests/notification-engine.test.ts`, `tests/notification.test.ts` |
+| A retry after a crash reuses the message ID; a failed read reports unknown | `tests/notification-engine.test.ts` |
+| A live model client can only be built from a decision the gateway issued | `tests/claude-client.test.ts` |
+| Request input never reaches the system prompt | `tests/claude-provider.test.ts` |
+| The monthly spend limit refuses before calling, across month and year edges | `tests/spend-guard.test.ts` |
 
 Every new rule arrives with its test. As the adapters are built, the same
 level adds replay tests: a recorded sequence of synthetic events (duplicates,

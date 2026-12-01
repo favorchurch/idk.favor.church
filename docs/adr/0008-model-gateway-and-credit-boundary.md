@@ -28,8 +28,11 @@ model integration exists at Favor today.
    calls. Adding it is a reviewed change with its own decision.
 4. **Model IDs are an approved allowlist in configuration.** No code names a
    model.
-5. **No live provider ships in this repository yet.** One is injected by a
-   deployed entrypoint, so no path here can reach a real model.
+5. **A live provider can only be built from a live decision the gateway itself
+   issued.** The provider now exists, under `src/model-gateway/`. Nothing wires
+   it into the deployed entrypoint yet, and the gateway never issues a live
+   decision for a local, test or CI environment, so no path here reaches a real
+   model.
 6. **The model proposes; code decides.** Its output never authorizes, never
    selects a recipient and never triggers an action.
 7. **Staff input and retrieved content are typed separately.** Retrieved

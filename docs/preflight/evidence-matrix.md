@@ -199,3 +199,14 @@ nothing here duplicates one.
 | The founder's Vercel connector acts as the founder | Asked the connector who it is | **No.** It is signed in as the Tech lead's Vercel account |
 | A Basecamp sandbox exists that is not the pipeline | Created through the founder's Basecamp connector, then listed its members | **Verified.** Invite-only, one member, nine empty lists |
 | `marco-favor` has access to this repository | GitHub collaborator endpoint, after the founder added it | **Verified.** Admin |
+
+## Added after merging and testing (2026-12-01)
+
+| Claim | How it was checked | Result |
+|---|---|---|
+| The four builds work together | Clean clone of `main` at `3b0bcb5`: typecheck, lint, boundary check, tests, build, gitleaks | **Verified.** 363 tests in 18 files |
+| `main` runs on the preview | Deployed `3b0bcb5` by hand; requested `/health` and a document path through the team's sign-in | **Verified.** Health answers; the document path is a JSON 404 |
+| Sign-in protects every address of the preview | Requested three addresses without signing in | **No.** Two redirect to sign-in. `request-intelligence-preview.vercel.app` answers publicly, with the health path only |
+| A deploy hook deploys `main` when it changes | Merged six pull requests with the webhook and hook in place | **No.** Every hook deployment was blocked, like the push deployments. The webhook and the hook were removed |
+| A Google Chat app can be created under the founder's account | Created through a signed-in browser after the founder accepted Google Cloud's terms | **Verified.** Project `favor-request-intel-preview`; app live and visible to the founder only |
+| The Chat app can reach the service, or message anyone | Not tried | **Unknown.** No route, no service account, and its endpoint is behind sign-in |
