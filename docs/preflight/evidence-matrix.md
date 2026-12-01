@@ -182,7 +182,8 @@ nothing here duplicates one.
 | Vercel builds the service entrypoint as written | Deployed the service shell's branch to `request-intelligence-preview` | **Verified.** Built and ready in about ten seconds |
 | The catch-all rewrite leaves the original path for the router | `GET /health` and `GET /nope` on the live deployment | **Verified.** 200 with three fields; 404 in JSON |
 | A deployment serves no file from this repository | Requested ten repository paths on the live deployment, including documents, source, the lockfile and `.env.example` | **Verified.** Every one is a 404. Before the fix this would have failed: with no output directory Vercel serves the repository root |
-| Deployments in Favor's Vercel team are behind sign-in | Read the new project's settings | **No.** Sign-in protection is off by default and the connector's account may not turn it on |
+| Deployments in Favor's Vercel team are behind sign-in | Read the new project's settings; later requested the deployment without signing in | **Not by default.** Off for a new project, and the connector's account may not turn it on. Turned on in the dashboard afterwards: requests now redirect to sign-in |
+| A push to this repository reaches the deploy hook | GitHub's delivery log for the webhook | **Verified for the test delivery**, which Vercel accepted. No deployment of `main` has run yet |
 | Vercel deploys a push by `marco-favor` | Pushed to the branch | **No.** Blocked: the commit author is not on the Vercel team. A deployment started by a team member runs |
 | The founder's Vercel connector acts as the founder | Asked the connector who it is | **No.** It is signed in as the Tech lead's Vercel account |
 | A Basecamp sandbox exists that is not the pipeline | Created through the founder's Basecamp connector, then listed its members | **Verified.** Invite-only, one member, nine empty lists |

@@ -10,11 +10,12 @@ Canonical guidance for any agent or person working in this repository.
   environment only. There is no production project, no custom domain and no
   Rock page. `main` is the default branch and the only one pull requests
   target.
-- **Merge to main auto-deploys prod:** no. There is no production. A push to
-  any branch asks Vercel for a preview-environment deployment, which is skipped
-  unless the branch contains `api/index.ts`, and which Vercel blocks when the
-  commit author is not on its team. Until that is resolved, a deployment is
-  started by hand by someone on the team.
+- **Merge to main auto-deploys prod:** no. There is no production. A merge to
+  `main` does deploy the **preview**: a GitHub webhook on this repository calls
+  a Vercel deploy hook for `main` on every push, and Vercel skips the build
+  unless the branch contains `api/index.ts`. Vercel's own deploy-on-push is
+  blocked for commits by anyone not on its team, so a feature branch is
+  deployed by hand by someone on the team.
 - **Required env vars (names only):** see `.env.example`. Set on the Vercel
   project today: `RI_ENVIRONMENT` and `RI_MODEL_CALLS` (`mock`). No secret is
   set anywhere. Local work, tests and CI need none of the secrets.
@@ -29,7 +30,8 @@ Canonical guidance for any agent or person working in this repository.
   bypass.
 - **Rollback:** redeploy the previous deployment from the Vercel project. The
   preview holds no state yet.
-- **Verify live:** `GET /health` on the deployment URL returns `status`,
+- **Verify live:** every deployment URL is behind Vercel sign-in, so sign in as
+  a member of Favor's Vercel team first. Then `GET /health` returns `status`,
   `environment` and `modelMode` and nothing else; any other path, including
   any file in this repository, returns a 404 in JSON.
 
