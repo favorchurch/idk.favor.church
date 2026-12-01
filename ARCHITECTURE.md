@@ -45,43 +45,44 @@ Details and the reasoning: [domain boundaries](docs/architecture/domain-boundari
 
 ```mermaid
 flowchart TB
-    staff["Favor staff member<br/>signed in to Rock"]
-
-    subgraph rock["Rock RMS"]
-        page["Ask Rock page<br/>thin shell, staff-only"]
-        rockapi["Rock REST API<br/>people, permissions, email, forms"]
-    end
+    staff["Favor staff member"]
+    auth0["Auth0<br/>staff sign-in"]
+    page["Ask Rock page in Rock<br/>thin shell, staff-only"]
 
     subgraph ri["Request Intelligence (this repository)"]
-        compiler["Request compiler<br/>and template registry"]
         bridge["Notification bridge"]
+        compiler["Request compiler<br/>and template registry"]
         fulfil["Fulfillment proposals"]
         policy["Identity, policy and audit"]
         gateway["Model gateway"]
     end
 
+    chat["Google Chat<br/>private message to one person"]
     basecamp["Basecamp<br/>request record and collaboration"]
-    chat["Google Chat<br/>private app messages"]
-    auth0["Auth0<br/>staff sign-in"]
     claude["Claude API<br/>deployed environments only"]
+    rockapi["Rock RMS<br/>people, permissions, email, forms"]
     github["GitHub and Rock Steward<br/>engineering and governance"]
 
     staff --> page
-    page --> compiler
     staff -. "signs in" .-> auth0
     auth0 -. "Rock person claim" .-> policy
-    compiler -- "submit as the requester" --> basecamp
-    basecamp -- "events (unsigned hints)" --> bridge
-    bridge -- "fresh read" --> basecamp
-    bridge -- "private message" --> chat
-    chat --> staff
+    page --> compiler
+    page --> fulfil
+    bridge --> chat
+    bridge <--> basecamp
+    compiler -- "files as the requester" --> basecamp
     compiler --> gateway
     fulfil --> gateway
     gateway --> claude
-    fulfil -- "as the staff member, preview first" --> rockapi
+    fulfil -- "as the staff member" --> rockapi
     policy --> rockapi
-    fulfil -. "approved engineering work" .-> github
+    fulfil -.-> github
 ```
+
+Solid arrows are calls this system makes. Dotted arrows are sign-in and links.
+The bridge treats a Basecamp event as a hint and reads the record again before
+it tells anyone anything. Identity and policy checks staff standing in Rock.
+Fulfillment links approved engineering work to GitHub and never runs it.
 
 ## Inside Request Intelligence
 

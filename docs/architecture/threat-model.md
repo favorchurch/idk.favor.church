@@ -44,7 +44,8 @@ decision or a fact is missing.
 
 ```mermaid
 flowchart LR
-    subgraph untrusted["Untrusted"]
+    subgraph untrusted["Untrusted input"]
+        direction TB
         browser["Staff browser"]
         payload["Webhook payloads"]
         content["Request text, comments,<br/>attachments"]
@@ -52,12 +53,14 @@ flowchart LR
     end
 
     subgraph service["Request Intelligence service"]
-        edge["Edge: authenticate,<br/>validate, minimize"]
-        rules["Rules: authorize,<br/>decide, audit"]
+        direction TB
+        edge["Edge<br/>authenticate, validate, minimize"]
+        rules["Rules<br/>authorize, decide, audit"]
         gw["Model gateway"]
     end
 
-    subgraph systems["Systems of record"]
+    subgraph effects["Where effects happen"]
+        direction TB
         bc["Basecamp"]
         rock["Rock"]
         chat["Google Chat"]
@@ -65,19 +68,16 @@ flowchart LR
 
     model["Claude API"]
 
-    browser --> edge
-    payload --> edge
+    untrusted --> edge
     edge --> rules
-    content --> rules
-    rules --> gw --> model
-    model --> modelout --> rules
-    rules --> bc
-    rules --> rock
-    rules --> chat
+    rules <--> gw
+    gw <--> model
+    rules --> effects
 ```
 
-Everything on the left is input to be checked. Only the "rules" box may cause
-an effect in a system of record, and it decides using facts it fetched itself.
+Everything on the left is input to be checked, and that includes what a model
+returns. Only the "rules" box may cause an effect in a system of record, and it
+decides using facts it fetched itself.
 
 ## Threats and controls
 

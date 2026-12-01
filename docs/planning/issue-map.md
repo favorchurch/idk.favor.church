@@ -90,42 +90,40 @@ anyone.
 
 ## What blocks what
 
+**Foundations, the model credential and sign-in**
+
 ```mermaid
-flowchart LR
-    subgraph m0["M0: Foundations and preflight"]
-        i2["2 · Hosting and environments"]
-        i3["3 · Sign-in and page ownership"]
-        i4(["4 · Acting in Rock as the person"])
-        i5(["5 · Claude entitlement and keyless auth"])
-        i6["6 · Model, budget and data policy"]
-        i7["7 · Review, CI and access"]
-        i8{{"8 · Provision preview environment"}}
-        i9{{"9 · Provision Claude credential"}}
-    end
-    subgraph m1["M1: Notification bridge pilot"]
-        i10(["10 · Basecamp events on a sandbox"])
-        i11(["11 · Basecamp service identities"])
-        i12(["12 · Google Chat reach"])
-        i13["13 · Bridge identity and webhook"]
-        i14["14 · Notification policy and cohort"]
-        i15["15 · Awaiting Reply and QA evidence"]
-        i16{{"16 · Create Google Chat app"}}
-        i17{{"17 · Register Basecamp integration"}}
-        i18["18 · Five notification messages"]
-        i22["22 · Pilot measures and baseline"]
-    end
-    subgraph m2["M2: Ask Rock compiler pilot"]
-        i19["19 · Template registry ownership"]
-        i20["20 · Ask Rock conversation"]
-        i21{{"21 · Auth0 application for preview"}}
-    end
-    subgraph m3["M3: Authorized fulfillment"]
-        i23(["23 · Email and form work in Rock"])
-    end
+flowchart TB
+    i5(["5 · Claude entitlement and keyless auth"])
+    i2["2 · Hosting and environments"]
+    i3["3 · Sign-in and page ownership"]
+    i6["6 · Model, budget and data policy"]
+    i8{{"8 · Provision preview environment"}}
+    i9{{"9 · Provision Claude credential"}}
+    i21{{"21 · Auth0 application for preview"}}
     i5 --> i6
     i2 --> i8
     i6 --> i9
     i8 --> i9
+    i3 --> i21
+    i8 --> i21
+```
+
+**Notification bridge**
+
+```mermaid
+flowchart TB
+    i11(["11 · Basecamp service identities"])
+    i10(["10 · Basecamp events on a sandbox"])
+    i12(["12 · Google Chat reach"])
+    i2["2 · Hosting and environments"]
+    i13["13 · Bridge identity and webhook"]
+    i15["15 · Awaiting Reply and QA evidence"]
+    i14["14 · Notification policy and cohort"]
+    i8{{"8 · Provision preview environment"}}
+    i16{{"16 · Create Google Chat app"}}
+    i17{{"17 · Register Basecamp integration"}}
+    i2 --> i8
     i10 --> i13
     i11 --> i13
     i10 --> i14
@@ -135,12 +133,14 @@ flowchart LR
     i12 --> i16
     i8 --> i17
     i13 --> i17
-    i3 --> i21
-    i8 --> i21
 ```
 
-Rounded boxes are research, hexagons are tasks, rectangles are decisions and
-prototypes. An arrow means "must close before".
+Rounded boxes are research, hexagons are tasks, rectangles are decisions. An
+arrow means "must close before". Numbers are issue numbers. Hosting and the
+preview environment appear in both diagrams because both chains wait on them.
+
+Not in the diagram, because nothing blocks them and they block nothing:
+[Research: acting in Rock as the staff member, and a least-privilege service key](https://github.com/favorchurch/request-intelligence/issues/4), [Decision: review, CI and access settings for this repository](https://github.com/favorchurch/request-intelligence/issues/7), [Prototype: the five notification messages](https://github.com/favorchurch/request-intelligence/issues/18), [Decision: template registry ownership, review of changes and the first template](https://github.com/favorchurch/request-intelligence/issues/19), [Prototype: the Ask Rock conversation and draft review](https://github.com/favorchurch/request-intelligence/issues/20), [Decision: pilot measures and how the baseline is captured](https://github.com/favorchurch/request-intelligence/issues/22), [Research: what email and form work staff can already do in Rock, and its approval gates](https://github.com/favorchurch/request-intelligence/issues/23).
 
 ## The frontier today
 
