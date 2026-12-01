@@ -1,36 +1,27 @@
 # Issue map
-
 How the work is planned, where each open decision lives, and what blocks what.
 Generated from GitHub on 2026-12-01; GitHub is the truth and this page is a
 convenience.
-
 ## The mechanism
-
 Favor plans large efforts with **wayfinder**: one map issue, child tickets that
 each resolve a decision, native "blocked by" relationships, and the undecided
 remainder written on the map as fog. The skill lives in `favorchurch/rock-pages`
 at `.agents/skills/wayfinder/`, and maps exist in rock-steward, rock-pages and
 rock-dashboards.
-
 Three consequences for reading this page:
-
 - **Tickets are decisions, not build slices.** There are no build issues yet,
   on purpose. They are filed when the decisions they rest on are made.
 - **The frontier** is every open ticket that nothing blocks and nobody has
   claimed. That is what can be picked up now.
 - **Fog** is in-scope work that cannot yet be stated sharply. It is written on
   the map, not turned into speculative tickets.
-
 **The map:** [Wayfinder: Request Intelligence, from foundations to two pilots](https://github.com/favorchurch/request-intelligence/issues/1) (#1)
-
 **How this was charted.** From the founder's written intent on 2026-12-01. The
 wayfinder skills are not installed in the charting harness, so the skill text was
 followed by hand. The live grilling conversation with the founder did not happen,
 and no research sub-agents were started. The first session on each decision
 ticket is that conversation.
-
 ## Milestones
-
 | Milestone | Outcome | Tickets |
 |---|---|---:|
 | [M0 · Foundations and preflight](https://github.com/favorchurch/request-intelligence/milestone/1) | Hosting, sign-in and model policy decided. The preview environment and the Claude credential provisioned by their owners. No product behaviour ships. | 8 |
@@ -40,11 +31,8 @@ ticket is that conversation.
 | [M4 · Future integrations](https://github.com/favorchurch/request-intelligence/milestone/5) | Explicitly shared intake, the engineering handoff, and the provider contract for a future platform. Fog only. | 0 |
 
 Milestones have no dates. None has been committed.
-
 ## Tickets
-
 ### M0 · Foundations and preflight
-
 | # | Ticket | Kind | Priority | Blocked by |
 |---:|---|---|---|---|
 | 2 | [Decision: runtime, hosting and environments for the service](https://github.com/favorchurch/request-intelligence/issues/2) | Decision, with the founder | P1 | nothing |
@@ -57,7 +45,6 @@ Milestones have no dates. None has been committed.
 | 9 | [Task: provision the Claude credential in the deployed preview environment](https://github.com/favorchurch/request-intelligence/issues/9) | Task | P1 | #6, #8 |
 
 ### M1 · Notification bridge pilot
-
 | # | Ticket | Kind | Priority | Blocked by |
 |---:|---|---|---|---|
 | 10 | [Research: Basecamp events, mentions and list moves on a sandbox project](https://github.com/favorchurch/request-intelligence/issues/10) | Research, agent alone | P1 | nothing |
@@ -72,7 +59,6 @@ Milestones have no dates. None has been committed.
 | 22 | [Decision: pilot measures and how the baseline is captured](https://github.com/favorchurch/request-intelligence/issues/22) | Decision, with the founder | P2 | nothing |
 
 ### M2 · Ask Rock compiler pilot
-
 | # | Ticket | Kind | Priority | Blocked by |
 |---:|---|---|---|---|
 | 19 | [Decision: template registry ownership, review of changes and the first template](https://github.com/favorchurch/request-intelligence/issues/19) | Decision, with the founder | P2 | nothing |
@@ -80,18 +66,14 @@ Milestones have no dates. None has been committed.
 | 21 | [Task: Auth0 application and host mapping for Ask Rock in preview](https://github.com/favorchurch/request-intelligence/issues/21) | Task | P2 | #3, #8 |
 
 ### M3 · Authorized fulfillment
-
 | # | Ticket | Kind | Priority | Blocked by |
 |---:|---|---|---|---|
 | 23 | [Research: what email and form work staff can already do in Rock, and its approval gates](https://github.com/favorchurch/request-intelligence/issues/23) | Research, agent alone | P3 | nothing |
 
 Priorities are proposals for the founder to confirm. No ticket is assigned to
 anyone.
-
 ## What blocks what
-
 **Foundations, the model credential and sign-in**
-
 ```mermaid
 flowchart TB
     i5(["5 · Claude entitlement and keyless auth"])
@@ -108,9 +90,7 @@ flowchart TB
     i3 --> i21
     i8 --> i21
 ```
-
 **Notification bridge**
-
 ```mermaid
 flowchart TB
     i11(["11 · Basecamp service identities"])
@@ -134,18 +114,13 @@ flowchart TB
     i8 --> i17
     i13 --> i17
 ```
-
 Rounded boxes are research, hexagons are tasks, rectangles are decisions. An
 arrow means "must close before". Numbers are issue numbers. Hosting and the
 preview environment appear in both diagrams because both chains wait on them.
-
 Not in the diagram, because nothing blocks them and they block nothing:
 [Research: acting in Rock as the staff member, and a least-privilege service key](https://github.com/favorchurch/request-intelligence/issues/4), [Decision: review, CI and access settings for this repository](https://github.com/favorchurch/request-intelligence/issues/7), [Prototype: the five notification messages](https://github.com/favorchurch/request-intelligence/issues/18), [Decision: template registry ownership, review of changes and the first template](https://github.com/favorchurch/request-intelligence/issues/19), [Prototype: the Ask Rock conversation and draft review](https://github.com/favorchurch/request-intelligence/issues/20), [Decision: pilot measures and how the baseline is captured](https://github.com/favorchurch/request-intelligence/issues/22), [Research: what email and form work staff can already do in Rock, and its approval gates](https://github.com/favorchurch/request-intelligence/issues/23).
-
 ## The frontier today
-
 Open, unblocked and unclaimed. Any of these can start now.
-
 | Ticket | Needs |
 |---|---|
 | [Decision: runtime, hosting and environments for the service](https://github.com/favorchurch/request-intelligence/issues/2) | The founder and the Tech lead |
@@ -162,13 +137,10 @@ Open, unblocked and unclaimed. Any of these can start now.
 | [Decision: pilot measures and how the baseline is captured](https://github.com/favorchurch/request-intelligence/issues/22) | The founder |
 | [Research: what email and form work staff can already do in Rock, and its approval gates](https://github.com/favorchurch/request-intelligence/issues/23) | An agent session with the `rock-favor` skill; read-only on Rock Preview |
 
-**Suggested first three**, because the most hangs on them: 
+**Suggested first three**, because the most hangs on them:
 [Decision: runtime, hosting and environments for the service](https://github.com/favorchurch/request-intelligence/issues/2), [Research: Claude API entitlement, workspace, spend limit, retention and keyless auth](https://github.com/favorchurch/request-intelligence/issues/5) and [Research: Basecamp events, mentions and list moves on a sandbox project](https://github.com/favorchurch/request-intelligence/issues/10).
-
 ## Fog
-
 Written in full on the map under "Not yet specified". In short:
-
 - The build plans for each pilot
 - Onboarding as one flow
 - Requests filed for someone else
@@ -184,18 +156,14 @@ Written in full on the map under "Not yet specified". In short:
 - What a production release would need
 
 ## Out of scope
-
 Also on the map. Replacing or restructuring Basecamp, a competing request
 board, mirroring chat, autonomous or bulk sending, production writes, a second
 engineering pipeline, features over member records, and building the unified
 platform itself.
-
 ## How the handoff packet's candidates were used
-
 The packet proposed eighteen epics (`RI-F01` to `RI-X03`). They were treated as
 references, as instructed. Under wayfinder, an epic whose shape depends on an
 open decision is fog, so:
-
 | Packet candidate | Became |
 |---|---|
 | RI-F01 bootstrap | Done by the founding pull request |
@@ -210,4 +178,3 @@ open decision is fog, so:
 | RI-E01 to RI-E03 email and forms | #23, #4; the rest is fog |
 | RI-O01 daily triage briefing | Fog |
 | RI-X01 to RI-X03 intake, handoff, adapters | Fog |
-
