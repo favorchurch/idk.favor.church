@@ -1,0 +1,132 @@
+import { describe, expect, it } from 'vitest';
+import { UpstashStateStore } from '../src/adapters/upstash/index.js';
+import type { StateStore } from '../src/ports/state-store.js';
+import { FakeUpstashTransport } from '../src/testing/fake-upstash-transport.js';
+import { InMemoryStateStore } from '../src/testing/in-memory-state-store.js';
+
+class Clock {
+  private ms = 1_000_000;
+  readonly now = (): number => this.ms;
+  advanceSeconds(seconds: number): void {
+    this.ms += seconds * 1000;
+  }
+}
+
+/**
+ * What every StateStore must do. The in-memory double and the Upstash adapter
+ * (over a fake that answers as Redis does) run the same rules, so the double
+ * cannot drift from the real thing.
+ */
+function behavesAsAStateStore(name: string, build: (clock: Clock) => StateStore): void {
+  describe(name, () => {
+    it('returns what was set, and null for a key that was never set', async () => {
+      const store = build(new Clock());
+      await store.set('draft:1', 'synthetic value');
+      await expect(store.get('draft:1')).resolves.toBe('synthetic value');
+      await expect(store.get('draft:2')).resolves.toBeNull();
+    });
+
+    it('keeps an entry without a ttl until it is deleted', async () => {
+      const clock = new Clock();
+      const store = build(clock);
+      await store.set('k', 'v');
+      clock.advanceSeconds(10 * 365 * 24 * 3600);
+      await expect(store.get('k')).resolves.toBe('v');
+      await store.delete('k');
+      await expect(store.get('k')).resolves.toBeNull();
+    });
+
+    it('forgets an entry when its ttl is reached, and not before', async () => {
+      const clock = new Clock();
+      const store = build(clock);
+      await store.set('k', 'v', { ttlSeconds: 60 });
+      clock.advanceSeconds(59);
+      await expect(store.get('k')).resolves.toBe('v');
+      clock.advanceSeconds(1);
+      await expect(store.get('k')).resolves.toBeNull();
+    });
+
+    it('lets a plain set replace the value and the earlier expiry', async () => {
+      const clock = new Clock();
+      const store = build(clock);
+      await store.set('k', 'old', { ttlSeconds: 10 });
+      await store.set('k', 'new');
+      clock.advanceSeconds(3600);
+      await expect(store.get('k')).resolves.toBe('new');
+    });
+
+    it('setIfAbsent stores once and reports who won', async () => {
+      const store = build(new Clock());
+      await expect(store.setIfAbsent('dedupe:1', 'first')).resolves.toBe(true);
+      await expect(store.setIfAbsent('dedupe:1', 'second')).resolves.toBe(false);
+      await expect(store.get('dedupe:1')).resolves.toBe('first');
+    });
+
+    it('setIfAbsent gives exactly one of many concurrent callers the win', async () => {
+      const store = build(new Clock());
+      const results = await Promise.all(
+        Array.from({ length: 10 }, (_, index) => store.setIfAbsent('dedupe:2', `caller-${index}`)),
+      );
+      expect(results.filter(Boolean)).toHaveLength(1);
+    });
+
+    it('setIfAbsent succeeds again once the earlier value has expired or been deleted', async () => {
+      const clock = new Clock();
+      const store = build(clock);
+      await store.setIfAbsent('k', 'a', { ttlSeconds: 5 });
+      clock.advanceSeconds(5);
+      await expect(store.setIfAbsent('k', 'b', { ttlSeconds: 5 })).resolves.toBe(true);
+      await store.delete('k');
+      await expect(store.setIfAbsent('k', 'c')).resolves.toBe(true);
+      await expect(store.get('k')).resolves.toBe('c');
+    });
+
+    it('setIfAbsent leaves a live value and its expiry untouched when it loses', async () => {
+      const clock = new Clock();
+      const store = build(clock);
+      await store.set('k', 'a', { ttlSeconds: 10 });
+      await store.setIfAbsent('k', 'b', { ttlSeconds: 1000 });
+      clock.advanceSeconds(10);
+      await expect(store.get('k')).resolves.toBeNull();
+    });
+
+    it('treats deleting an absent key as fine', async () => {
+      await expect(build(new Clock()).delete('never-set')).resolves.toBeUndefined();
+    });
+
+    it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])('refuses a ttl of %s', async (ttlSeconds) => {
+      const store = build(new Clock());
+      await expect(store.set('k', 'v', { ttlSeconds })).rejects.toThrow(RangeError);
+      await expect(store.setIfAbsent('k', 'v', { ttlSeconds })).rejects.toThrow(RangeError);
+      await expect(store.get('k')).resolves.toBeNull();
+    });
+  });
+}
+
+behavesAsAStateStore('InMemoryStateStore', (clock) => new InMemoryStateStore(clock.now));
+
+behavesAsAStateStore('UpstashStateStore over a fake Redis', (clock) => {
+  const fake = new FakeUpstashTransport({ token: 'synthetic-token', now: clock.now });
+  return new UpstashStateStore({
+    url: 'https://synthetic-db.example.test',
+    token: 'synthetic-token',
+    transport: fake.transport,
+  });
+});
+
+describe('InMemoryStateStore', () => {
+  it('uses the real clock when none is injected', async () => {
+    const store = new InMemoryStateStore();
+    await store.set('k', 'v', { ttlSeconds: 60 });
+    await expect(store.get('k')).resolves.toBe('v');
+  });
+
+  it('does not count expired entries', async () => {
+    const clock = new Clock();
+    const store = new InMemoryStateStore(clock.now);
+    await store.set('a', '1', { ttlSeconds: 1 });
+    await store.set('b', '2');
+    clock.advanceSeconds(1);
+    expect(store.size).toBe(1);
+  });
+});
