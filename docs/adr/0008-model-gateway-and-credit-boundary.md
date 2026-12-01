@@ -91,9 +91,12 @@ How this record reads two of those, to be corrected if wrong:
   reference as cached on 2026-11-03). The ID is configuration
   (`RI_MODEL_ALLOWLIST`), and effort is configuration too, so either can be
   changed without a code change. No other model is on the allowlist.
-- **"History is the user's"** is read as: a staff member's conversation history
-  belongs to that staff member. It is visible only to them, they can delete it,
-  and it is gone after 30 days at the latest.
+- **"History is the user's"** means the chat history. The founder confirmed it
+  on 2026-12-01: "history is the chat history". A staff member's chat history
+  with the assistant belongs to that staff member. This record still reads
+  that as: visible only to them, deletable by them, and gone after 30 days at
+  the latest. Those three consequences are this record's, not the founder's
+  words.
 
 The spend limit is enforced in two places: on the Console workspace, which is
 the authority, and by the gateway, which stops calling once its own usage

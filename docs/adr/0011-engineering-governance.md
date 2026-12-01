@@ -78,3 +78,20 @@ access to `rock-steward` and `rock-dashboards` and **no access to this
 repository**, and is not visible as an organization member. GitHub ignores a
 code owner without write access, so that line takes effect once the account is
 added here.
+
+## Commit identity for deployable work (founder decision, 2026-12-01)
+
+Vercel deploys only commits authored by a member of its team. The founder
+decided against buying a seat. Instead:
+
+- **Commits are authored as `rico-favor`,** the Tech team's account, which is
+  on the Vercel team. The founder reported checking that such commits deploy.
+- **The commit body names who actually did the work and pushed it:** a
+  `Pushed-by: marco-favor` line.
+- This replaces the earlier instruction to author as `marco-favor`.
+
+One thing this does not settle. Under squash merging, GitHub writes the commit
+on `main` itself, and has so far given it the identity of the account that
+opened and merged the pull request, not of the commits inside it. Whether a
+branch authored this way produces a deployable commit on `main` is recorded in
+the evidence matrix once tried.

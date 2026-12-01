@@ -139,6 +139,10 @@ safety, not incidental structure.
 
 - **Branch, then pull request.** Never push to `main`. Enable the local hook
   once with `git config core.hooksPath .githooks`.
+- **Commit as `rico-favor`, and say who pushed.** The founder's rule, so that
+  Vercel will deploy: author commits as the Tech team's account, and end the
+  commit body with `Pushed-by:` and the account that actually did the work
+  (ADR 0011).
 - **Squash merge only.** Do not merge your own pull request unless the founder
   has told you to.
 - **Keep pull requests focused** and fill in the template, including what was
