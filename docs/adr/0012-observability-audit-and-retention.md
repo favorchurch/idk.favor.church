@@ -2,7 +2,7 @@
 
 Status: Proposed
 
-Ratified by: [[ticket: Decision: model, budget, data handling and retention policy]]
+Ratified by: [Decision: model, budget, data handling and retention policy](https://github.com/favorchurch/request-intelligence/issues/6)
 
 ## Context
 

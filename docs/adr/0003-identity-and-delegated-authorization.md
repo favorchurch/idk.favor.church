@@ -2,7 +2,7 @@
 
 Status: Proposed
 
-Ratified by: [[ticket: Decision: staff sign-in, session and ownership of the Ask Rock page]]
+Ratified by: [Decision: staff sign-in, session and ownership of the Ask Rock page](https://github.com/favorchurch/request-intelligence/issues/3)
 
 ## Context
 

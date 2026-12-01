@@ -6,7 +6,7 @@ The rule in the title is **accepted**: it is forced by verified facts about
 Basecamp and there is no safe alternative. The bridge's identity and the
 ownership of the webhook are **proposed**.
 
-Ratified by: [[ticket: Decision: the bridge's Basecamp identity and who owns the webhook]]
+Ratified by: [Decision: the bridge's Basecamp identity and who owns the webhook](https://github.com/favorchurch/request-intelligence/issues/13)
 
 ## Context
 

@@ -2,7 +2,7 @@
 
 Status: Proposed
 
-Ratified by: [[ticket: Decision: notification policy and the pilot cohort]]
+Ratified by: [Decision: notification policy and the pilot cohort](https://github.com/favorchurch/request-intelligence/issues/14)
 
 ## Context
 

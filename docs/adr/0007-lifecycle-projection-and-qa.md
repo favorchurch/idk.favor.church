@@ -2,7 +2,7 @@
 
 Status: Proposed
 
-Ratified by: [[ticket: Decision: Awaiting Reply, completion and QA evidence]]
+Ratified by: [Decision: Awaiting Reply, completion and QA evidence](https://github.com/favorchurch/request-intelligence/issues/15)
 
 ## Context
 

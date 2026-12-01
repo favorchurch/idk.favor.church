@@ -7,7 +7,7 @@ by the deployed Rock application, never from local development, agent sessions
 or CI, which use mocks. **Proposed**: which model, the budget, and the
 data-handling details.
 
-Ratified by: [[ticket: Decision: model, budget, data handling and retention policy]]
+Ratified by: [Decision: model, budget, data handling and retention policy](https://github.com/favorchurch/request-intelligence/issues/6)
 
 ## Context
 

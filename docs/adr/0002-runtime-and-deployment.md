@@ -2,7 +2,7 @@
 
 Status: Proposed
 
-Ratified by: [[ticket: Decision: runtime, hosting and environments for the service]]
+Ratified by: [Decision: runtime, hosting and environments for the service](https://github.com/favorchurch/request-intelligence/issues/2)
 
 ## Context
 
