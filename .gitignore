@@ -1,0 +1,46 @@
+# Local environment and credentials (names live in .env.example; values never in git)
+.env
+.env.*
+!.env.example
+*.pem
+*.p12
+*.key
+credentials.json
+service-account*.json
+
+# Dependencies and build output
+node_modules/
+dist/
+build/
+coverage/
+.vite/
+*.tsbuildinfo
+
+# Runtime state and protected artifacts (may contain staff or request content)
+.state/
+receipts/
+snapshots/
+artifacts/private/
+backups/
+out/
+*.log
+*.log.csv
+
+# Captured provider payloads are never committed. Only synthetic fixtures under
+# examples/ and tests/fixtures/ belong in git (see SECURITY.md, "Fixtures").
+captures/
+
+# Editors, operating systems and agent harness state
+.DS_Store
+.idea/
+.vscode/
+.claude/*
+!.claude/skills/
+*.swp
+
+# Linked worktrees and local office/frontier receipts
+.worktrees/
+.office/
+
+# graft's local graph cache is regenerable and not committed (run `graft build`).
+/graft/
