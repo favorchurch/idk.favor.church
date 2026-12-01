@@ -124,15 +124,20 @@ Rules:
 
 Favor repositories state these the same way. For this repository today:
 
-- **Deploy target and branch:** decided as Vercel, not created. No hosting
-  project, domain or Rock page exists.
-- **Merge to main auto-deploys:** no. Nothing is connected to this repository.
-- **Required environment variables:** names only, in `.env.example`. None are
-  set anywhere.
+- **Deploy target and branch:** the Vercel project `request-intelligence-preview`,
+  connected to this repository. Preview environment only. No production
+  project, custom domain or Rock page exists.
+- **Merge to main auto-deploys:** not to production; there is none. A merge to
+  `main` deploys the preview through a GitHub webhook that calls a Vercel deploy
+  hook, skipped unless the branch has `api/index.ts`. Feature branches are
+  deployed by hand.
+- **Required environment variables:** names only, in `.env.example`. Set on the
+  project: `RI_ENVIRONMENT` and `RI_MODEL_CALLS` (`mock`). No secret is set.
 - **Build gate:** `pnpm run check`, run locally. GitHub Actions is disabled for
   this repository by the organization.
-- **Rollback:** not applicable until something is deployed.
-- **Verify live:** not applicable.
+- **Rollback:** redeploy the previous deployment. The preview holds no state.
+- **Verify live:** behind Vercel sign-in. `GET /health` returns three fields;
+  every other path is a JSON 404.
 
 This section must be updated in the same pull request as any change that makes
 one of these lines untrue.
@@ -151,3 +156,32 @@ one of these lines untrue.
    decision and the data retention decision.
 6. **Production:** needs separate, explicit authorization. Not part of this
    initialization.
+
+## What exists, as of 2026-12-01
+
+Created on the founder's go-ahead. Nothing here is production.
+
+| Thing | State | Notes |
+|---|---|---|
+| Vercel project `request-intelligence-preview` | Created | In Favor's team, connected to this repository. Created through the founder's connector, which is signed in as the Tech lead's Vercel account, so Vercel records him as its creator |
+| Runtime gate | Set | `RI_ENVIRONMENT=deployed-preview` and `RI_MODEL_CALLS=mock`, on both of Vercel's targets |
+| First deployment | Verified | From the service shell's branch. Health answers; no repository file is served |
+| State store | Not created | Upstash Redis, still to provision. The shell serves its health path without one |
+| Sign-in protection on deployments | **On** | Vercel Authentication, standard protection, turned on in the Vercel dashboard on the founder's decision. Checked: deployment URLs now redirect to sign-in. It covers everything except a production custom domain, and there is none. Inbound callbacks and webhooks will need a way through it when they are built |
+| Deployment when `main` changes | Set up, not yet exercised | The founder chose a deploy hook over a paid seat. A GitHub webhook on this repository calls a Vercel deploy hook for `main` on every push. GitHub's test delivery was accepted. A real deployment of `main` waits until `main` contains the entrypoint |
+| Vercel's own deploy-on-push | Blocked by Vercel | The commit author `marco-favor` is not on the Vercel team; a seat costs US$20 a month. Feature branches are deployed by hand |
+| Basecamp sandbox project | Created | "RI SANDBOX (test only, not the request pipeline)", invite-only, the founder as its only member, with the pipeline's nine list names and no to-dos |
+| Basecamp webhook, integration, bridge identity | Not created | |
+| Google Chat app, Cloud project | Not created | The Cloud console asked the founder for a passkey |
+| Auth0 application, Rock key, Claude credential | Not created | |
+
+### One project per environment
+
+Proposed by this record, for the founder and the Tech lead to confirm: each
+Request Intelligence environment is its own Vercel project. This project is
+the preview and both of Vercel's targets in it, "production" and "preview",
+run as `deployed-preview`. A real production release gets a separate project,
+with its own variables, its own state store and its own identity for keyless
+credentials. That keeps the rule that nothing is shared between preview and
+production true by construction, and it means a federation rule written for
+this project can never be satisfied by a production deployment.
