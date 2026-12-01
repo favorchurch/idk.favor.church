@@ -67,7 +67,14 @@ authorized. So the question is which existing signal means it.
 | **C. An explicit action in this system** | The request processor marks it awaiting reply from Ask Rock or a chat action | Unambiguous | A new habit for Tech; the state lives outside Basecamp, which strains the ownership rule |
 | **D. A written convention in Basecamp** | A short agreed phrase or a dedicated step on the to-do | Lives in Basecamp; unambiguous | Needs agreement from the template owners; a step is a structural addition |
 
-**Recommendation.** Start with **A plus B**: treat a request moved to
+**Decided (founder, 2026-12-01): option B.** A mention of the requester on an
+open request means awaiting reply. `[DRAFTS / INCOMPLETE]` is not used as the
+signal, because it "reflects the state of the ask itself and may be more
+internal". The details that follow from B are in
+[ADR 0007](../adr/0007-lifecycle-projection-and-qa.md). The paragraphs below
+are the original recommendation, kept for the reasoning.
+
+**Original recommendation.** Start with **A plus B**: treat a request moved to
 `[DRAFTS / INCOMPLETE]` as awaiting reply, and let a mention of the requester
 carry the question to them. Both are things Tech already does. Add nothing new
 until the pilot shows that these two signals miss real cases.
@@ -76,7 +83,7 @@ This recommendation depends on a fact not yet proven: that the bridge can see a
 to-do move between lists. If it cannot, the reconciliation sweep can still
 observe the list a request is in, at the cost of delay.
 
-The choice is the founder's and is a decision ticket.
+Option B does not depend on that unproven fact.
 
 ## Completion and QA
 

@@ -3,8 +3,9 @@
 Where each part runs, in which environments, and how a change reaches them.
 
 **Nothing is provisioned.** This document separates what was verified about
-Favor's existing conventions from what is proposed. The hosting choice is an
-open decision; see [ADR 0002](../adr/0002-runtime-and-deployment.md).
+Favor's existing conventions from what is proposed. The host was **decided by
+the founder with the Tech lead on 2026-12-01: Vercel**, with Upstash Redis for
+state; see [ADR 0002](../adr/0002-runtime-and-deployment.md).
 
 ## What "deployed on Rock" has to mean
 
@@ -67,11 +68,10 @@ Both are in use at Favor.
 | **Keyless auth to Claude and Google** | Deployment identity tokens are available; needs verifying against each vendor | Needs verifying |
 | **Ownership and cost** | Existing Favor account | Favor's deployment organization, owned by the Tech lead |
 
-**Recommendation.** Vercel with the `rock-mcp` shape, because it is the closest
+**Decided: Vercel.** The recommendation was Vercel with the `rock-mcp` shape, because it is the closest
 working precedent for exactly this kind of service at Favor: TypeScript,
-Auth0, a Rock person per caller, a small external state store. The decision
-belongs to the founder with the Tech lead, who owns both platforms, and is the
-first ticket on the map.
+Auth0, a Rock person per caller, a small external state store. The founder and
+the Tech lead agreed.
 
 The scaffold in this repository is host-neutral. It has no web framework and
 no host-specific code, so the decision costs nothing to make either way.
@@ -122,8 +122,8 @@ Rules:
 
 Favor repositories state these the same way. For this repository today:
 
-- **Deploy target and branch:** none. No hosting project, domain or Rock page
-  exists.
+- **Deploy target and branch:** decided as Vercel, not created. No hosting
+  project, domain or Rock page exists.
 - **Merge to main auto-deploys:** no. Nothing is connected to this repository.
 - **Required environment variables:** names only, in `.env.example`. None are
   set anywhere.

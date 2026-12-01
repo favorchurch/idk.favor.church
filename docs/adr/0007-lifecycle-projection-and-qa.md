@@ -1,6 +1,6 @@
 # ADR 0007: A read-only projection of who owns the next action
 
-Status: Proposed
+Status: Accepted in part
 
 Ratified by: [Decision: Awaiting Reply, completion and QA evidence](https://github.com/favorchurch/request-intelligence/issues/15)
 
@@ -54,3 +54,24 @@ and two checklists.
 
 Live read of the request pipeline lists and templates. See
 [lifecycle mapping](../architecture/lifecycle-mapping.md).
+
+## Resolution so far (2026-12-01)
+
+**Accepted** (founder decision, recorded in [founder actions](../preflight/founder-actions.md)): "Awaiting Reply" is
+**option B, a mention of the requester on an open request**. The
+`[DRAFTS / INCOMPLETE]` list is not the signal. In the founder's words it
+"reflects the state of the ask itself and may be more internal".
+
+Consequences, proposed by this record and not yet confirmed:
+
+- A mention of the requester on their own open request is one notice, of the
+  kind "awaiting reply". It does not also produce a "mentioned" notice.
+- The mention has to come from someone other than the requester.
+- Awaiting reply ends when the requester next comments on the request, or when
+  the request is completed. Both are read from Basecamp; nothing is stored as
+  a status here.
+- The known weakness stands: not every mention is a question.
+
+**Also recorded:** QA is done by Department Heads (for example Global,
+Brisbane). Which request types need it, and what counts as evidence, still
+needs their detail and stays on the ticket.

@@ -8,9 +8,9 @@ of which model, or which vendor, is behind it.
 > not consume them from local development, agent sessions or CI. Use mocks for
 > local testing.
 
-The credit boundary is **accepted** (founder instruction). The rest is
-*proposed* until [ADR 0008](../adr/0008-model-gateway-and-credit-boundary.md)
-is ratified.
+The credit boundary is **accepted** (founder instruction). The model, budget
+and retention were **decided by the founder on 2026-12-01**; see
+[ADR 0008](../adr/0008-model-gateway-and-credit-boundary.md).
 
 ## The credit boundary, as code
 
@@ -55,16 +55,25 @@ Nothing is provisioned. What the founder needs to confirm is in
   deployment prove who it is and receive short-lived credentials, so there is
   no long-lived key to leak, and the credential cannot work from anywhere
   else. Whether the chosen host supports it is part of the hosting decision.
-- **Otherwise a workspace-scoped key**, stored only in the deployed
-  environment's secret store, entered there by the founder, never pasted into
-  chat, an issue, a document or a terminal.
+- **Otherwise a workspace-scoped key**, held only by the deployed
+  application, entered by the founder through the host's secret store or the
+  founder-only settings surface
+  ([ADR 0013](../adr/0013-founder-only-credential-settings.md)), never pasted
+  into chat, an issue, a document or a terminal.
 
 ## Which model
 
 Model IDs are configuration (`RI_MODEL_ALLOWLIST`), approved by the founder.
 Nothing in the code names one.
 
-Recommendation, for the founder to confirm. Prices are Anthropic's first-party
+**Decided (founder, 2026-12-01): Sonnet for drafts at medium effort, with a
+limit of US$120 a month resetting on the 23rd.** "Sonnet" is read as
+`claude-sonnet-5-5`, at US$2 input and US$10 output per million tokens. At
+those rates the planning range below is roughly halved, to 10 to 25 US cents
+per conversation, which puts the monthly limit at several hundred
+conversations. That is arithmetic, not a measurement.
+
+The original recommendation follows for comparison. Prices are Anthropic's first-party
 rates in US dollars per million tokens, from the Claude API reference as cached
 on 2026-11-03. Check current pricing before setting a budget.
 

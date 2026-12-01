@@ -1,6 +1,6 @@
 # ADR 0012: Metadata-only records, short retention, honest "unknown"
 
-Status: Proposed
+Status: Accepted in part
 
 Ratified by: [Decision: model, budget, data handling and retention policy](https://github.com/favorchurch/request-intelligence/issues/6)
 
@@ -50,3 +50,15 @@ The proposed periods are in
 
 `DeliveryReceiptSchema` and `UsageRecord`, with tests asserting neither can
 carry content.
+
+## Resolution so far (2026-12-01)
+
+**Accepted** (founder decision as data protection owner, recorded in [founder actions](../preflight/founder-actions.md)):
+retention is **30 days**, and a staff member's conversation history is theirs.
+See [ADR 0008](0008-model-gateway-and-credit-boundary.md) for how "history is
+the user's" is read.
+
+**Still proposed:** the retention period of each other class of record
+(delivery receipts, dedupe keys, audit entries), which the
+[data classification](../architecture/data-classification-and-retention.md)
+lists.

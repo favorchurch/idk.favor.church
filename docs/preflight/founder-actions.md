@@ -46,6 +46,9 @@ were always the same account.
 
 - [x] Ask an organization owner to add `marco-favor` to `favorchurch`, or to
       this repository, if it is to be the identity you work as. *(Done: `marco-favor` is already added.)*
+      *Checked on GitHub the same day: the account has write access to
+      `rock-steward` and `rock-dashboards`, no access to this repository, and is
+      not visible as an organization member. It still needs adding here.*
 - [x] If the commit on `main` should carry `marco-favor`, have that account open
       the pull request once it has access. *(Decision: no need to reopen the founding PR; proceed with squash commit.)*
 - [ ] Then replace `@mbtiongson1` in `.github/CODEOWNERS` with the identity you

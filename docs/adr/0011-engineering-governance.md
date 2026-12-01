@@ -60,3 +60,21 @@ undecided remainder written down as fog.
 
 GitHub API read-back of both repositories' settings and rulesets. See the
 [evidence matrix](../preflight/evidence-matrix.md).
+
+## Founder decisions (2026-12-01)
+
+Recorded in [founder actions](../preflight/founder-actions.md):
+
+- **No required approvals.** The `main` ruleset stays at zero.
+- **Local checks are the merge evidence.** GitHub Actions stays off for this
+  repository; the organization's monthly allowance is small.
+- **Code owners** are both of the founder's accounts, `@mbtiongson1` and
+  `@marco-favor`.
+- **The founding pull request** is squash-merged as it stands, without being
+  reopened by the other account.
+
+Read from GitHub on 2026-12-01 after those decisions: `marco-favor` has write
+access to `rock-steward` and `rock-dashboards` and **no access to this
+repository**, and is not visible as an organization member. GitHub ignores a
+code owner without write access, so that line takes effect once the account is
+added here.

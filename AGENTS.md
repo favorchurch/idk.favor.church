@@ -5,8 +5,8 @@ Canonical guidance for any agent or person working in this repository.
 
 ## Deploy facts
 
-- **Deploy target and branch:** none. No hosting project, domain or Rock page
-  exists for this application. `main` is the default branch and the only one
+- **Deploy target and branch:** decided as Vercel (Favor's team), not created.
+  No hosting project, domain or Rock page exists for this application. `main` is the default branch and the only one
   pull requests target.
 - **Merge to main auto-deploys prod:** no. Nothing is connected to this
   repository. A merge deploys nothing.

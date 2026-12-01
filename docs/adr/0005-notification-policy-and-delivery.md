@@ -1,6 +1,6 @@
 # ADR 0005: Five private notices, minimal content, verified recipients
 
-Status: Proposed
+Status: Accepted in part
 
 Ratified by: [Decision: notification policy and the pilot cohort](https://github.com/favorchurch/request-intelligence/issues/14)
 
@@ -71,3 +71,15 @@ tech alerts space, which cannot send a private message.
 Google Chat API documentation (app authentication, `spaces.findDirectMessage`,
 `spaces.setup`, sending messages); `favorchurch/rock-lifecycle`
 `tech_alerts.py`. See the [evidence matrix](../preflight/evidence-matrix.md).
+
+## Resolution so far (2026-12-01)
+
+**Accepted** (founder decision, recorded in [founder actions](../preflight/founder-actions.md)): notifications are
+**opt-in**. Nobody receives a private notice from this system until they have
+turned it on themselves. The founder is also the data protection owner for
+this decision.
+
+**Still proposed**, and still on the ticket: who is in the pilot cohort, the
+exact wording of the five messages
+([Prototype: the five notification messages](https://github.com/favorchurch/request-intelligence/issues/18)),
+and whether Google Chat can reach a person who has never messaged the app.

@@ -162,3 +162,15 @@ application.
 
 No existing Favor system does what Request Intelligence sets out to do, and
 nothing here duplicates one.
+
+## Added after the founder's decisions (2026-12-01)
+
+| Claim | How it was checked | Result |
+|---|---|---|
+| Favor has a Vercel team this service can live in | Read through the founder's Vercel connector | **Verified.** One team; it hosts `rock-mcp` among 36 projects; none for this application |
+| Favor's Vercel services use Upstash Redis for state | GitHub code search across the organization | **Verified** in six repositories, including `rock-mcp` |
+| A Favor repository already has a Basecamp integration to reuse | GitHub code search; read `rock-automations` `experience/basecamp.py` and the `rock-dashboards` consumer | **No.** The events dashboard reads a hand-captured file. No OAuth client, API host or credential name exists anywhere |
+| `marco-favor` can act on this repository | GitHub collaborator and membership endpoints | **No, not yet.** Write on `rock-steward` and `rock-dashboards`; none here; not visible as a member. Pending invitations cannot be read without owner rights |
+| Vercel can prove a deployment's identity to another service | Vercel documentation | **Read, not exercised.** Functions receive an OIDC token |
+| The Claude API accepts federated identities | Claude API reference | **Read, not exercised.** Federation issuers and rules exist |
+| The current Sonnet model and its price | Claude API reference, cached 2026-11-03 | `claude-sonnet-5-5`, US$2 input and US$10 output per million tokens. Check current pricing before relying on it |

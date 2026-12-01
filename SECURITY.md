@@ -19,8 +19,10 @@ If a credential may be exposed, the first action is to revoke it at its source.
 - No secret is ever committed, pasted into an issue, a pull request, a chat or
   a document, or read aloud into an agent session.
 - `.env.example` holds names only.
-- Real values live only in a deployed environment's secret store, entered there
-  by their owner.
+- Real values live only in a deployed environment: in the host's secret store,
+  entered there by their owner, or entered by the founder through the
+  founder-only settings surface, which is write-only and encrypts them
+  ([ADR 0013](docs/adr/0013-founder-only-credential-settings.md)).
 - Before every commit: `gitleaks dir . --config .gitleaks.toml --redact`.
 - Never weaken `.gitleaks.toml` to get past a finding. An exception must match
   both the exact path and the exact value.

@@ -1,6 +1,6 @@
 # ADR 0003: Sign in through Auth0; act with the person's own authority
 
-Status: Proposed
+Status: Accepted (founder decision with the Tech lead, 2026-12-01)
 
 Ratified by: [Decision: staff sign-in, session and ownership of the Ask Rock page](https://github.com/favorchurch/request-intelligence/issues/3)
 
@@ -68,3 +68,18 @@ Verified on 2026-12-01:
 `rock-portal-auth` skill; Basecamp API authentication guide; a read-only probe
 of Rock Preview. See the [evidence matrix](../preflight/evidence-matrix.md) and
 [identity and authorization](../architecture/identity-and-authorization.md).
+
+## Resolution (2026-12-01)
+
+The founder decided, with the Tech lead's agreement: **Auth0** sign-on, resolving
+to a Rock person. Recorded in [founder actions](../preflight/founder-actions.md).
+
+The founder's record says the Tech lead agreed to "hosting, the Auth0
+application and the page shell's home" without naming the home. This record
+reads that as agreement to the recommendation: the page shell's provisioner
+lives in `rock-pages`. If that reading is wrong, say so before the shell is
+built; nothing has been written to `rock-pages`.
+
+Still open: the Auth0 application on the preview tenant and the host mapping,
+which is
+[Task: Auth0 application and host mapping for Ask Rock in preview](https://github.com/favorchurch/request-intelligence/issues/21).

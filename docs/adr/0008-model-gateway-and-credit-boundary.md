@@ -1,11 +1,11 @@
 # ADR 0008: One gateway; live model calls only from an authorized deployed environment
 
-Status: Accepted in part
+Status: Accepted (founder instruction and founder decision, 2026-12-01)
 
 **Accepted** (founder instruction): organizational Claude credits are used only
 by the deployed Rock application, never from local development, agent sessions
-or CI, which use mocks. **Proposed**: which model, the budget, and the
-data-handling details.
+or CI, which use mocks. **Accepted** (founder decision, see Resolution): the
+model, the budget and the retention terms.
 
 Ratified by: [Decision: model, budget, data handling and retention policy](https://github.com/favorchurch/request-intelligence/issues/6)
 
@@ -36,8 +36,9 @@ model integration exists at Favor today.
    content is data and never becomes an instruction.
 8. **Usage records are metadata only.** There is no field for content.
 9. **The credential is keyless where the host allows it,** otherwise a key
-   scoped to a dedicated workspace with a spend limit, held only in the
-   deployed secret store and entered there by the founder.
+   scoped to a dedicated workspace with a spend limit, held only by
+   the deployed application. See [ADR 0013](0013-founder-only-credential-settings.md)
+   for how the founder enters it.
 
 Points 1 to 5 and 8 are implemented and tested.
 
@@ -66,3 +67,35 @@ Points 1 to 5 and 8 are implemented and tested.
 `src/model-gateway/gateway.ts`, `tests/model-gateway.test.ts`,
 `scripts/check-boundaries.mjs`. Model IDs and prices from the Claude API
 reference cached 2026-11-03. See [model gateway](../architecture/model-gateway.md).
+
+## Resolution (2026-12-01)
+
+The founder confirmed and decided, recorded in [founder actions](../preflight/founder-actions.md):
+
+| | Decision |
+|---|---|
+| Entitlement | Programmatic API usage in the Claude Console, organization "Favor Database - Marco". This application is an approved use |
+| Model | **Sonnet**, for drafts, at **medium** effort |
+| Spend limit | **US$120 a month**, resetting on the 23rd |
+| Retention | **30 days**. Inputs and outputs are not used for training. "History is the user's" |
+| Credential | Workload identity federation from Vercel preferred; a workspace-scoped key if federation is not available |
+
+How this record reads two of those, to be corrected if wrong:
+
+- **"Sonnet"** is read as the current Sonnet, model ID `claude-sonnet-5-5`
+  (US$2 input and US$10 output per million tokens, from the Claude API
+  reference as cached on 2026-11-03). The ID is configuration
+  (`RI_MODEL_ALLOWLIST`), and effort is configuration too, so either can be
+  changed without a code change. No other model is on the allowlist.
+- **"History is the user's"** is read as: a staff member's conversation history
+  belongs to that staff member. It is visible only to them, they can delete it,
+  and it is gone after 30 days at the latest.
+
+The spend limit is enforced in two places: on the Console workspace, which is
+the authority, and by the gateway, which stops calling once its own usage
+records reach the month's limit. When the limit is reached, calls stop and the
+staff member is told they can file by hand.
+
+Still open: the dedicated workspace and the credential itself, which is
+[Task: provision the Claude credential in the deployed preview environment](https://github.com/favorchurch/request-intelligence/issues/9).
+Production remains unauthorized.
