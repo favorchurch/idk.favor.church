@@ -1,10 +1,11 @@
 import { resolveEnvironment, type EnvSource, type RuntimeEnvironment } from '../config/environment.js';
+import { ModelAccessError } from './errors.js';
 import { MockModelProvider } from './mock-provider.js';
+import { assertWithinSpendLimit, parseSpendLimitConfig, SPEND_ENV, type SpendLimitConfig } from './spend-guard.js';
 import type { ModelProvider, ModelRequest, ModelResult, UsageRecord } from './types.js';
+import type { UsageLedger } from './usage-ledger.js';
 
-export class ModelAccessError extends Error {
-  override readonly name = 'ModelAccessError';
-}
+export { ModelAccessError, ModelProviderError, ModelSpendLimitError } from './errors.js';
 
 export type ModelAccess =
   | { readonly mode: 'mock'; readonly environment: RuntimeEnvironment; readonly reason: string }
@@ -14,12 +15,27 @@ export type ModelAccess =
       readonly allowedModels: readonly string[];
     };
 
+export type LiveModelAccess = Extract<ModelAccess, { readonly mode: 'live' }>;
+
 /**
  * Environments that may reach a live model. Production is deliberately absent:
  * a production release is not authorized, and adding it here is a reviewed
  * change that needs a decision record.
  */
 const LIVE_ENVIRONMENTS: readonly RuntimeEnvironment[] = ['deployed-preview'];
+
+/**
+ * Every live decision this module has issued. A live provider factory checks
+ * membership before it builds anything, so an object that merely looks like a
+ * live decision cannot unlock a real client. Only `decideModelAccess` adds to
+ * it, and only for an environment on `LIVE_ENVIRONMENTS`.
+ */
+const issuedLiveAccess = new WeakSet<object>();
+
+/** True only for a live decision returned by `decideModelAccess` in this process. */
+export function isIssuedLiveAccess(access: unknown): access is LiveModelAccess {
+  return typeof access === 'object' && access !== null && issuedLiveAccess.has(access);
+}
 
 function parseAllowlist(raw: string | undefined): string[] {
   return (raw ?? '')
@@ -65,19 +81,37 @@ export function decideModelAccess(env: EnvSource): ModelAccess {
       'RI_MODEL_ALLOWLIST must name at least one approved model ID before live calls are enabled.',
     );
   }
-  return { mode: 'live', environment, allowedModels };
+  const access: LiveModelAccess = Object.freeze({
+    mode: 'live' as const,
+    environment,
+    allowedModels: Object.freeze(allowedModels),
+  });
+  issuedLiveAccess.add(access);
+  return access;
 }
+
+/**
+ * Builds the live provider. It receives the live decision the gateway has
+ * already made, and must refuse anything `isIssuedLiveAccess` rejects.
+ */
+export type LiveProviderFactory = (env: EnvSource, access: LiveModelAccess) => ModelProvider;
 
 export interface ModelGatewayOptions {
   readonly env: EnvSource;
   /**
-   * Builds the live provider. Supplied only by a deployed entrypoint. This
-   * repository ships none, so no code path here can reach a real model.
+   * Builds the live provider. Supplied only by a deployed entrypoint, and
+   * called only after the gateway has decided the mode is live. See
+   * `createClaudeProviderFactory` in `./claude-client.ts`.
    */
-  readonly liveProviderFactory?: (env: EnvSource) => ModelProvider;
+  readonly liveProviderFactory?: LiveProviderFactory;
   readonly mockProvider?: ModelProvider;
   /** Receives metadata only, for every attempt including failed ones. See `UsageRecord`. */
   readonly recordUsage?: (record: UsageRecord) => void;
+  /**
+   * Reads back what `recordUsage` wrote, for the monthly spend limit. Required
+   * when the mode is live; ignored otherwise.
+   */
+  readonly usageLedger?: UsageLedger;
   /**
    * Called if `recordUsage` itself throws. The model's answer is still returned:
    * a failed bookkeeping write must not discard a paid result or cause a second call.
@@ -91,12 +125,45 @@ export interface ModelGateway {
   complete(request: ModelRequest): Promise<ModelResult>;
 }
 
+interface LiveGuard {
+  readonly ledger: UsageLedger;
+  readonly spend: SpendLimitConfig;
+}
+
+/**
+ * Everything a live gateway needs besides the provider, checked before the
+ * provider is built so that a misconfigured deployment fails without touching
+ * a credential.
+ */
+function prepareLiveGuard(options: ModelGatewayOptions, access: LiveModelAccess): LiveGuard {
+  const spend = parseSpendLimitConfig(options.env);
+  const unpriced = access.allowedModels.filter((model) => spend.prices[model] === undefined);
+  if (unpriced.length > 0) {
+    throw new ModelAccessError(
+      'Every model on RI_MODEL_ALLOWLIST needs a price so its spend can be limited. ' +
+        `Unpriced: ${unpriced.join(', ')}. Add them to ${SPEND_ENV.prices}.`,
+    );
+  }
+  if (options.usageLedger === undefined) {
+    throw new ModelAccessError(
+      'Live model calls are enabled but no usage ledger is configured, so the monthly spend limit cannot be enforced.',
+    );
+  }
+  return { ledger: options.usageLedger, spend };
+}
+
+type RecordedOutcome = Pick<
+  UsageRecord,
+  'outcome' | 'inputTokens' | 'outputTokens' | 'cacheReadInputTokens' | 'cacheWriteInputTokens' | 'stopReason'
+>;
+
 /** The only way the rest of the codebase talks to a model. */
 export function createModelGateway(options: ModelGatewayOptions): ModelGateway {
   const access = decideModelAccess(options.env);
   const now = options.now ?? Date.now;
 
   let provider: ModelProvider;
+  let liveGuard: LiveGuard | null = null;
   if (access.mode === 'mock') {
     provider = options.mockProvider ?? new MockModelProvider();
     if (provider.kind !== 'mock') {
@@ -108,7 +175,8 @@ export function createModelGateway(options: ModelGatewayOptions): ModelGateway {
         'Live model calls are enabled but no live provider is configured for this deployment.',
       );
     }
-    provider = options.liveProviderFactory(options.env);
+    liveGuard = prepareLiveGuard(options, access);
+    provider = options.liveProviderFactory(options.env, access);
     if (provider.kind !== 'live') {
       throw new ModelAccessError('The live provider factory returned a provider that is not live.');
     }
@@ -120,10 +188,12 @@ export function createModelGateway(options: ModelGatewayOptions): ModelGateway {
       if (access.mode === 'live' && !access.allowedModels.includes(request.model)) {
         throw new ModelAccessError('The requested model ID is not on the approved allowlist.');
       }
+      if (liveGuard !== null) {
+        // Before the call, never after: a refused call costs nothing and records nothing.
+        await assertWithinSpendLimit(liveGuard.ledger, liveGuard.spend, new Date(now()));
+      }
       const startedAt = now();
-      const record = (
-        outcome: Pick<UsageRecord, 'outcome' | 'inputTokens' | 'outputTokens' | 'stopReason'>,
-      ): void => {
+      const record = (outcome: RecordedOutcome): void => {
         try {
           options.recordUsage?.({
             purpose: request.purpose,
@@ -144,13 +214,22 @@ export function createModelGateway(options: ModelGatewayOptions): ModelGateway {
         result = await provider.complete(request);
       } catch (error) {
         // The vendor may have billed this attempt. Record that it happened, with usage unknown.
-        record({ outcome: 'failed', inputTokens: null, outputTokens: null, stopReason: null });
+        record({
+          outcome: 'failed',
+          inputTokens: null,
+          outputTokens: null,
+          cacheReadInputTokens: null,
+          cacheWriteInputTokens: null,
+          stopReason: null,
+        });
         throw error;
       }
       record({
         outcome: 'completed',
         inputTokens: result.usage.inputTokens,
         outputTokens: result.usage.outputTokens,
+        cacheReadInputTokens: result.usage.cacheReadInputTokens ?? 0,
+        cacheWriteInputTokens: result.usage.cacheWriteInputTokens ?? 0,
         stopReason: result.stopReason,
       });
       return result;
