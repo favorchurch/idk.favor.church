@@ -66,6 +66,14 @@ this section is what changed.
 These are the first build issues. Each rests only on decisions that are made,
 and none needs a credential, a deployment or a call to another system.
 
+**Added with the founder's own-agent requirement (2026-12-01)**
+
+| # | Ticket | Kind | Milestone | Blocked by |
+|---:|---|---|---|---|
+| 36 | [Research: connecting rock-mcp from Claude, ChatGPT and Codex, and Antigravity, and what a copy prompt can set up](https://github.com/favorchurch/request-intelligence/issues/36) | Research, agent alone | M2 | nothing |
+| 37 | [Decision: the own-agent path through rock-mcp: operations, confirmation and where the tools live](https://github.com/favorchurch/request-intelligence/issues/37) | Decision, with the founder | M2 | nothing |
+| 38 | [Prototype: the "Use your own agent" panel and its copy prompt](https://github.com/favorchurch/request-intelligence/issues/38) | Prototype, with the founder | M2 | #36, #37 |
+
 **Unblocked by the closures:**
 [Task: provision the deployed preview environment and its secret store](https://github.com/favorchurch/request-intelligence/issues/8).
 It creates a project in Favor's Vercel team, so it waits for the founder's

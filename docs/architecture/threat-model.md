@@ -138,6 +138,22 @@ decides using facts it fetched itself.
 | D9 | Member records reach a model | No feature reads them. The model gateway's inputs are a short typed list | Designed |
 | D10 | A direct push bypasses review | Ruleset on `main`: pull request required, no bypass, squash only | **Enforced** (verified through the API) |
 
+### The own-agent path
+
+Added with [ADR 0014](../adr/0014-own-agent-path-through-rock-mcp.md). Nothing
+here is built.
+
+| # | Threat | Control | Status |
+|---|---|---|---|
+| A1 | A staff member's agent submits a request the person never saw | Confirmation happens outside the agent: the person confirms the exact content in Rock, signed in as themselves | Designed |
+| A2 | A harness set to approve its own tool calls is treated as the person's consent | A tool call is never consent. Only the confirmation in Rock is | Designed |
+| A3 | The agent sends a draft that skips a required field or invents an approval | The same checks as Ask Rock: the template schema, provenance, and attestations only the requester can make | Designed; the checks exist (`evaluateSubmission`) |
+| A4 | A request written by someone else carries instructions that the person's agent obeys, using its other tools | Returned content is minimal and marked as data. The person's harness and its other tools are outside this system | Designed, and a **residual risk** |
+| A5 | Staff-only content is retained or used for training by the staff member's own AI provider | Minimal content returned; the page says where content goes; the data protection owner decides which subscriptions are acceptable | **Open decision** |
+| A6 | The copy prompt is altered in transit, or a look-alike prompt points an agent at another server | The prompt carries no secret and names only rock-mcp's address; sign-in is on Favor's own sign-on page, which shows who is asking | Designed |
+| A7 | The agent reaches operations beyond requests through the same connection | rock-mcp already scopes what each caller may do. The tools added for this path do nothing beyond the listed operations | Designed |
+| A8 | A caller claims to be rock-mcp, or rock-mcp passes on the wrong person | How rock-mcp proves the person to this service is not designed yet | **Open** |
+
 ## Residual risks to accept or resolve
 
 - **No independent review exists yet.** One person can open and merge a pull

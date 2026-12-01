@@ -59,8 +59,19 @@ The chat page in Rock where a staff member describes what they need and gets a
 complete request prepared in the right template.
 _Avoid_: The bot, the assistant, the AI
 
+**Own-agent path**:
+The second way to use Request Intelligence: from the staff member's own AI
+agent, connected through rock-mcp. Offered as "Already subscribed? Use your own
+agent". The same rules apply as in Ask Rock.
+_Avoid_: BYO, plugin, integration
+
+**Copy prompt**:
+The text a staff member copies from the Ask Rock page into their own agent to
+set up its connection to rock-mcp. It contains no secret.
+_Avoid_: Setup script, API key
+
 **Draft**:
-A request being prepared in Ask Rock that has not been submitted. It is
+A request being prepared in Ask Rock, or through the own-agent path, that has not been submitted. It is
 temporary and is never the record.
 _Avoid_: Ticket, pending request
 
