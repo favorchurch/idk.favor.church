@@ -106,6 +106,27 @@ In the founder's order:
   are not authorized by the initialization task.
 - Models, credentials, skills and environments are never substituted silently.
 
+## 6. A second way in: the staff member's own agent (2026-12-01)
+
+Added by the founder after the first decisions, and introduced with "listen
+carefully":
+
+> Add a path where the user uses rock-mcp (and have it set up) so they can utilize request intelligence directly using their own agent. Simply put "Already subscribed? Use your own agent" and can work well with their own harness like Claude, ChatGPT/Codex, Antigravity as long as their MCP is set up (which the copy prompt will do)
+
+What this fixes, in the founder's terms:
+
+- There is a second way to use Request Intelligence besides the chat page in
+  Rock: the staff member's own AI agent.
+- It goes through **rock-mcp**.
+- It is offered with the words **"Already subscribed? Use your own agent"**.
+- It has to work with the harness the person already has: Claude, ChatGPT or
+  Codex, Antigravity.
+- The only precondition is that their MCP connection is set up, and **a prompt
+  they copy does that setup**.
+
+How it is designed is in
+[ADR 0014](../adr/0014-own-agent-path-through-rock-mcp.md).
+
 ## How to read this
 
 The founder's clarification in section 2 supersedes the earlier suggestion that
@@ -126,6 +147,7 @@ What the founder decided, and what is still only a design suggestion:
 | Tech engineering stays in GitHub | Retention periods and pilot measures |
 | The repo is squash-only and inherits rock-steward triage | |
 | Claude credits are used only from the deployed Rock application | |
+| Staff can use Request Intelligence from their own agent, through rock-mcp, set up by a copy prompt | Which operations the agent gets, how confirmation works there, and where the tools live |
 
 The founder did not authorize production release, autonomous mass sends,
 arbitrary production writes or replacing Basecamp. Where those boundaries need

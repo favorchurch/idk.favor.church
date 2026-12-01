@@ -35,3 +35,5 @@ accepted.
 | [0012](0012-observability-audit-and-retention.md) | Metadata-only records, short retention, honest "unknown" | Accepted in part | [Decision: model, budget, data handling and retention policy](https://github.com/favorchurch/request-intelligence/issues/6) |
 
 | [0013](0013-founder-only-credential-settings.md) | Founder-only settings for entering bot credentials | Accepted in part | [Decision: founder-only settings for bot credentials](https://github.com/favorchurch/request-intelligence/issues/25) |
+
+| [0014](0014-own-agent-path-through-rock-mcp.md) | A second door: staff use their own agent through rock-mcp | Accepted in part | [Decision: the own-agent path through rock-mcp: operations, confirmation and where the tools live](https://github.com/favorchurch/request-intelligence/issues/37) |

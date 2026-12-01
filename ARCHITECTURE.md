@@ -97,6 +97,19 @@ Fulfillment links approved engineering work to GitHub and never runs it.
 | **Identity, policy and audit** | Who the staff member is, what they connected, what they may do, what was done | Designed. [Details](docs/architecture/identity-and-authorization.md) |
 | **Provider ports** | The interfaces the core depends on, so Basecamp is an adapter and not an assumption | Request provider port implemented with an in-memory reference |
 
+### Two ways in
+
+Staff reach the request compiler through either of two doors, and both obey
+the same rules:
+
+- **Ask Rock**, the chat page in Rock, where Favor's own model does the
+  thinking through the model gateway.
+- **Their own agent**, connected through rock-mcp, where their own assistant
+  does the thinking and Favor's model is not involved.
+
+The second was added by the founder on 2026-12-01. See
+[ADR 0014](docs/adr/0014-own-agent-path-through-rock-mcp.md).
+
 ## Rules that hold everywhere
 
 Each is enforced by a test or a build check where one exists today, and each

@@ -150,3 +150,11 @@ The owner's platform vision is provider-independent. The gateway's port
 (`ModelProvider`) is the seam: a second backend is another implementation of
 one interface, behind the same environment gate and the same content rules.
 Nothing outside `src/model-gateway/` changes.
+
+## The own-agent path does not come through here
+
+Staff who use their own AI agent through rock-mcp
+([ADR 0014](../adr/0014-own-agent-path-through-rock-mcp.md)) do their thinking
+on their own subscription. The gateway is not called, no Favor credit is spent,
+and the monthly limit does not apply. What does apply is every rule about what
+may be submitted, because those rules are in the operations both doors call.
