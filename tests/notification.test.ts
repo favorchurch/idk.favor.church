@@ -107,6 +107,19 @@ describe('DeliveryReceiptSchema', () => {
     expect(DeliveryReceiptSchema.safeParse({ ...receipt, reason: 'because' }).success).toBe(false);
   });
 
+  it('records the opt-in and lifecycle reasons the notification engine uses', () => {
+    for (const reason of [
+      'not-opted-in',
+      'before-opt-in',
+      'too-old',
+      'awaiting-reply-ended',
+      'completion-evidence-missing',
+    ]) {
+      const receipt = { outcome: 'skipped', dedupeKey, reason, at: '2026-01-15T09:31:00.000Z' };
+      expect(DeliveryReceiptSchema.safeParse(receipt).success).toBe(true);
+    }
+  });
+
   it('has no place for message content', () => {
     const receipt = { outcome: 'sent', dedupeKey, attempt: 1, at: '2026-01-15T09:31:00.000Z', text: 'Your request is done' };
     expect(DeliveryReceiptSchema.safeParse(receipt).success).toBe(false);

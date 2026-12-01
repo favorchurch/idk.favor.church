@@ -81,7 +81,19 @@ export const DELIVERY_SKIP_REASONS = [
   'recipient-lacks-access',
   'no-verified-chat-identity',
   'no-direct-message-space',
+  /** Notifications are opt-in. The person never turned this kind on, or their choice is unknown. */
+  'not-opted-in',
+  /** The change happened before the person turned this kind on. Nobody is told about the past. */
+  'before-opt-in',
+  /** The change is older than the engine will still announce. */
+  'too-old',
+  /** The requester already replied, or the request was completed, before the notice could go out. */
+  'awaiting-reply-ended',
+  /** Ticked, but the completion evidence rule is not satisfied, so it is not announced as complete. */
+  'completion-evidence-missing',
 ] as const;
+
+export type DeliverySkipReason = (typeof DELIVERY_SKIP_REASONS)[number];
 
 /** What happened to one notification. Carries no message content. */
 export const DeliveryReceiptSchema = z.discriminatedUnion('outcome', [
