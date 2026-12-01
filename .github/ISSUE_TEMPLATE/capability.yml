@@ -1,0 +1,100 @@
+name: "Capability or change"
+description: "Propose bounded engineering work on Request Intelligence"
+title: "[Capability]: "
+labels: ["enhancement", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this for engineering work on Request Intelligence itself. A staff request (a form, an email, a fix, an app) belongs in Basecamp, not here.
+        Do not paste secrets, real request bodies or personal data.
+  - type: dropdown
+    id: context
+    attributes:
+      label: Bounded context
+      options:
+        - "Foundations (governance, preflight, identity, deployment)"
+        - "Notification bridge"
+        - "Ask Rock compiler and template registry"
+        - "Fulfillment (email, forms, execution proposals)"
+        - "Intake (explicitly shared meeting or chat content)"
+        - "Engineering handoff"
+        - "Provider ports and adapters"
+        - "Model gateway"
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What is happening today, for whom, and why it matters. Describe the problem before the solution.
+    validations:
+      required: true
+  - type: input
+    id: intent
+    attributes:
+      label: Founder intent or source reference
+      description: Link the section of docs/context/founder-intent.md, the decision record or the wayfinder ticket this follows from.
+      placeholder: "docs/context/founder-intent.md, section 2, item 5"
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope and exclusions
+      description: What is in, and what is explicitly out. Name the external systems touched and whether each is read or written.
+    validations:
+      required: true
+  - type: textarea
+    id: prerequisites
+    attributes:
+      label: Prerequisites and dependencies
+      description: Decisions, credentials, environments or other issues that must be done first. Use the native "blocked by" relationship as well.
+    validations:
+      required: false
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance tests
+      description: Observable, checkable outcomes. Include the negative cases (duplicates, reopened items, missing access, unknown identity).
+    validations:
+      required: true
+  - type: dropdown
+    id: approval
+    attributes:
+      label: Approval needed before this runs against a real system
+      options:
+        - "None (docs, scaffold or offline tests only)"
+        - "Founder approval for a non-production environment"
+        - "System owner approval (Rock, Auth0, Google Workspace or Basecamp admin)"
+        - "Department head or QA approval for content"
+        - "Explicit production authorization (separate from this issue)"
+    validations:
+      required: true
+  - type: dropdown
+    id: data
+    attributes:
+      label: Most sensitive data this work touches
+      description: See docs/architecture/data-classification-and-retention.md.
+      options:
+        - "Public or synthetic"
+        - "Internal (request titles, list names, staff roles)"
+        - "Confidential (request bodies, comments, attachments, staff contact details)"
+        - "Restricted (credentials, tokens, member or congregant records)"
+    validations:
+      required: true
+  - type: textarea
+    id: risk
+    attributes:
+      label: Risk and residual risk
+      description: What could go wrong, how it is contained, and what stays open.
+    validations:
+      required: false
+  - type: input
+    id: owner
+    attributes:
+      label: Proposed owner role
+      description: A role, not a person. Do not assign staff without their agreement.
+      placeholder: "Request processor / Tech lead / Engineering agent under founder review"
+    validations:
+      required: false

@@ -1,0 +1,50 @@
+name: "Wayfinder decision ticket"
+description: "One question whose resolution is a decision, a fact or an unblocking task"
+title: "Decision: "
+labels: ["needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A wayfinder ticket resolves a decision. It is not a slice of a build. Size it to one working session.
+        Add it as a sub-issue of its map, give it one `wayfinder:<type>` label, and wire what blocks it with the native "blocked by" relationship.
+        Title prefixes: `Decision:` (grilling), `Research:`, `Prototype:`, `Task:`.
+  - type: dropdown
+    id: type
+    attributes:
+      label: Ticket type
+      options:
+        - "Research (agent alone): surface a fact a decision waits on"
+        - "Grilling (with a human): a decision reached in conversation"
+        - "Prototype (with a human): a cheap artifact to react to"
+        - "Task (human or agent): manual work that unblocks a decision"
+    validations:
+      required: true
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+      description: The decision or investigation this ticket resolves, stated sharply enough that the answer is recognisable.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence and constraints
+      description: What is already verified, with sources and dates. What is only documented. What the founder has already decided and must not be reopened.
+    validations:
+      required: true
+  - type: textarea
+    id: resolution
+    attributes:
+      label: A resolution must contain
+      description: What the resolution comment has to state before this closes (the answer, the evidence, the decision record to write or update, what it unblocks).
+    validations:
+      required: true
+  - type: input
+    id: map
+    attributes:
+      label: Parent map
+      description: Link the map by its name.
+    validations:
+      required: true

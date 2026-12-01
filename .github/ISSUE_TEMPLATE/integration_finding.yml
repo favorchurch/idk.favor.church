@@ -1,0 +1,68 @@
+name: "Integration or preflight finding"
+description: "Record what an external system can or cannot do for Request Intelligence, with evidence"
+title: "[Preflight]: "
+labels: ["integration", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        One capability per issue. State what was tested, by which identity, in which environment.
+        Never paste a token, key, webhook URL or personal data. Redact before you attach.
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options:
+        - "Basecamp"
+        - "Google Chat or Google Workspace"
+        - "Rock RMS (preview)"
+        - "Rock RMS (production, read-only)"
+        - "Auth0"
+        - "GitHub"
+        - "Claude API"
+        - "Hosting or deployment"
+    validations:
+      required: true
+  - type: input
+    id: capability
+    attributes:
+      label: Capability
+      placeholder: "App-initiated direct message to a staff member who has never messaged the app"
+    validations:
+      required: true
+  - type: dropdown
+    id: status
+    attributes:
+      label: Status
+      options:
+        - "Verified (tested, evidence attached)"
+        - "Documented only (official docs say so; not tested here)"
+        - "Not tested"
+        - "Denied (tested and refused)"
+        - "Inaccessible (could not reach it with available access)"
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: Timestamp, acting identity, environment, exact call or page, and the redacted result. Link official documentation with the date it was read.
+    validations:
+      required: true
+  - type: dropdown
+    id: scope
+    attributes:
+      label: Read or write
+      options:
+        - "Read only"
+        - "Write (reversible, synthetic data)"
+        - "Write (not attempted)"
+    validations:
+      required: true
+  - type: textarea
+    id: blocker
+    attributes:
+      label: Blocker and owner
+      description: What stands in the way, who owns the next action (a role), and what that action is.
+    validations:
+      required: false
