@@ -1,0 +1,23 @@
+# CODEOWNERS for request-intelligence
+#
+# Founder decision, 2026-12-01: both of the founder's accounts are owners.
+# Owners must have write access to this repository, or GitHub ignores them.
+# Read from GitHub on 2026-12-01: @marco-favor has no access to this repository
+# yet, so its entries take effect when the account is added here.
+# See docs/preflight/founder-actions.md, "GitHub identity".
+* @mbtiongson1 @marco-favor
+
+# Authority surfaces. Blanket coverage above remains in force.
+/.github/ @mbtiongson1 @marco-favor
+/SECURITY.md @mbtiongson1 @marco-favor
+/AGENTS.md @mbtiongson1 @marco-favor
+/docs/adr/ @mbtiongson1 @marco-favor
+/deploy/ @mbtiongson1 @marco-favor
+/src/model-gateway/ @mbtiongson1 @marco-favor
+
+# Proposed, not active: the owner of rock-pages, rock-auth0 and the Rock host
+# as a second owner for the surfaces that touch those systems. Activating this
+# requests that person's review on every matching pull request, so it waits for
+# their agreement.
+# /deploy/rock/ @mbtiongson1 @rico-favor
+# /docs/adr/0003-identity-and-delegated-authorization.md @mbtiongson1 @rico-favor

@@ -1,0 +1,162 @@
+name: CI & Governance Guard
+
+# Inherited from rock-steward's budget-first CI policy (operator ruling D1, 2026-11-06).
+#
+# STATUS: GitHub Actions is disabled for this repository by the organization, so
+# this workflow cannot run until an organization owner enables it. It is not a
+# required check, and the `main` ruleset requires no status checks. Whether and
+# how to enable it is an open founder decision (docs/preflight/founder-actions.md).
+#
+# Local validation is the default merge evidence:
+#   pnpm run check     (see AGENTS.md, "Validation")
+# Cloud runs happen only when explicitly authorized:
+#   1. Manual: `gh workflow run ci.yml --ref <branch>`.
+#   2. Budget window: a repo admin sets the Actions variable CI_CLOUD_WINDOW to a UTC
+#      day (YYYY-MM-DD) or month (YYYY-MM). While the pull request update time or the
+#      pushed commit time starts with that value, pull_request and main-push events
+#      run the job. The window lapses on its own; `gh variable delete CI_CLOUD_WINDOW`
+#      ends it early. Unset or empty means budget-saving mode, where the job-level
+#      `if:` leaves the job unrun and the run bills zero minutes.
+#      Known limit, inherited: for a push the comparison uses the head commit's own
+#      timestamp, which carries the committer's UTC offset, so near midnight a push
+#      can fall on the other side of a day window. Pull requests compare in UTC. An
+#      exact check would need a gate job, which would bill minutes on every push.
+#
+# This workflow never receives model, Basecamp, Google, Auth0 or Rock credentials.
+# It uses no third-party actions (local-actions-only policy): checkout is native and
+# every downloaded tool is SHA256-verified against a checksum pinned in this file.
+
+on:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: "Ref or SHA to compare against (default: merge-base with main)"
+        required: false
+        default: ""
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    name: Offline checks & policy
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (vars.CI_CLOUD_WINDOW != '' && contains(vars.CI_CLOUD_WINDOW, '-') &&
+       startsWith(github.event.pull_request.updated_at || github.event.head_commit.timestamp, vars.CI_CLOUD_WINDOW))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # Job-level, not workflow-level: a budget-mode run must never enter the group
+    # and cancel an authorized dispatch or window run.
+    concurrency:
+      group: ci-${{ github.workflow }}-${{ github.ref }}
+      cancel-in-progress: true
+    env:
+      # A CI runner is never a deployed environment. The model gateway also derives
+      # this from GITHUB_ACTIONS, so live model calls cannot be enabled from here.
+      RI_ENVIRONMENT: ci
+    steps:
+      - name: SHA-verified native checkout (local-actions policy)
+        shell: bash
+        env:
+          GH_READ_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git init -q .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth="$(printf 'x-access-token:%s' "$GH_READ_TOKEN" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" fetch --no-tags origin "$GITHUB_REF"
+          actual="$(git rev-parse FETCH_HEAD)"
+          if [[ "$actual" != "$GITHUB_SHA" ]]; then
+            echo "::error::Checkout SHA drift: refusing to test an unexpected commit"
+            exit 1
+          fi
+          git checkout -q --detach "$GITHUB_SHA"
+          git show -s --format='Tested commit: %H%nParents: %P' HEAD
+
+      - name: Resolve comparison base (PR base, pushed-from commit, or dispatch merge-base)
+        shell: bash
+        env:
+          EVENT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          INPUT_BASE: ${{ inputs.base }}
+          GH_READ_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$EVENT_BASE" ]]; then
+            base="$EVENT_BASE"
+          else
+            auth="$(printf 'x-access-token:%s' "$GH_READ_TOKEN" | base64 -w0)"
+            git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" fetch --no-tags origin "${INPUT_BASE:-refs/heads/main}"
+            base="$(git merge-base FETCH_HEAD HEAD)"
+          fi
+          if [[ ! "$base" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Unable to resolve a comparison base"
+            exit 1
+          fi
+          echo "Comparison base: $base"
+          echo "BASE_SHA=$base" >> "$GITHUB_ENV"
+
+      - name: Scan source tree and PR history with pinned Gitleaks
+        shell: bash
+        env:
+          GH_READ_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          auth="$(printf 'x-access-token:%s' "$GH_READ_TOKEN" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" fetch --no-tags origin "$BASE_SHA"
+          [[ "$(git rev-parse FETCH_HEAD)" == "$BASE_SHA" ]] || { echo "::error::Base SHA mismatch"; exit 1; }
+          version="8.30.1"
+          checksum="551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+          curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${version}/gitleaks_${version}_linux_x64.tar.gz" -o /tmp/gitleaks.tar.gz
+          echo "${checksum}  /tmp/gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+          # Scan before install and build create untracked files.
+          /tmp/gitleaks dir . --config .gitleaks.toml --redact --exit-code 1
+          /tmp/gitleaks git . --config .gitleaks.toml --log-opts="${BASE_SHA}..${GITHUB_SHA}" --redact --exit-code 1
+
+      - name: Install SHA256-pinned Node.js
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="22.23.5"
+          checksum="cdeb8670a0c81f51b4dc4ac61919f9b1ad917b304bf8221eb939570663d240f8"
+          curl -fsSL "https://nodejs.org/dist/v${version}/node-v${version}-linux-x64.tar.xz" -o /tmp/node.tar.xz
+          echo "${checksum}  /tmp/node.tar.xz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/node"
+          tar -xJf /tmp/node.tar.xz -C "$RUNNER_TEMP/node" --strip-components=1
+          echo "$RUNNER_TEMP/node/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/node/bin/node" --version
+
+      - name: Install the pinned package manager and frozen dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          # package.json "packageManager" is the single source of truth for the pnpm version.
+          pnpm_spec="$(node -p "require('./package.json').packageManager")"
+          [[ "$pnpm_spec" =~ ^pnpm@[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::packageManager must pin an exact pnpm version"; exit 1; }
+          npm install --global --no-fund --no-audit "$pnpm_spec"
+          pnpm --version
+          # No lifecycle scripts: dependencies do not run code at install time.
+          pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Typecheck, lint, boundary policy, offline tests and build
+        shell: bash
+        run: pnpm run check
+
+      - name: Lint workflows with SHA256-pinned actionlint
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="1.7.7"
+          checksum="023070a287cd8cccd71515fedc843f1985bf96c436b7effaecce67290e7e0757"
+          curl -fsSL "https://github.com/rhysd/actionlint/releases/download/v${version}/actionlint_${version}_linux_amd64.tar.gz" -o /tmp/actionlint.tar.gz
+          echo "${checksum}  /tmp/actionlint.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/actionlint.tar.gz -C /tmp actionlint
+          mapfile -t workflow_files < <(find .github/workflows -maxdepth 1 -type f \
+            \( -name '*.yml' -o -name '*.yaml' \) | sort)
+          test "${#workflow_files[@]}" -gt 0
+          /tmp/actionlint -color "${workflow_files[@]}"

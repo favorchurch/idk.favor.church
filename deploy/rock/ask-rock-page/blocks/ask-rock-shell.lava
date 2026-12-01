@@ -1,0 +1,21 @@
+{%- comment -%}
+  Ask Rock page shell. DRAFT, not deployed.
+
+  A mount point and nothing else. No secret, no model call, no person data,
+  and no access check that anything relies on: the service authenticates the
+  staff member and checks staff standing itself.
+
+  SERVICE_ORIGIN and ENVIRONMENT_LABEL are substituted by the provisioner from
+  its --env argument. They are not secrets.
+{%- endcomment -%}
+<section id="ask-rock" class="ask-rock-shell" aria-label="Ask Rock">
+  <p class="ask-rock-shell__environment" data-ask-rock-environment="{{ '__ENVIRONMENT_LABEL__' | Escape }}">
+    Ask Rock ({{ '__ENVIRONMENT_LABEL__' | Escape }})
+  </p>
+  <div id="ask-rock-root" data-service-origin="{{ '__SERVICE_ORIGIN__' | Escape }}">
+    <noscript>Ask Rock needs JavaScript. You can always file a request directly in Basecamp.</noscript>
+  </div>
+  <p class="ask-rock-shell__fallback" hidden>
+    Ask Rock is not available right now. You can always file a request directly in Basecamp.
+  </p>
+</section>

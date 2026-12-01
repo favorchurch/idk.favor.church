@@ -1,0 +1,11 @@
+{
+  "_comment": "Fixed identities for the Ask Rock page shell. Generated once on 2026-12-01 and never changed. Nothing has been created in Rock with them.",
+  "page_guid": "39b87e9d-d4ce-4760-a63a-9500cbbb7a84",
+  "block_guid": "d5cd4ede-2a5d-45ab-83ba-85f502136243",
+  "route_guid": "0f6b9395-8450-432d-bc43-f2d729bddbc9",
+  "page_route": "ask-rock",
+  "page_internal_name": "Ask Rock",
+  "parent_page_guid": "df0336b8-02bc-480e-9f7d-b35c412a1e4f",
+  "parent_page_note": "The staff-tier security-anchor root named in rock-pages' create-rock-page skill. Verify it against rock-pages before use.",
+  "layout_name": "Full Width"
+}

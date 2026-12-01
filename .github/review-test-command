@@ -1,0 +1,3 @@
+RI_ENVIRONMENT=test pnpm install --frozen-lockfile --ignore-scripts
+RI_ENVIRONMENT=test pnpm run check
+git diff --check origin/main...HEAD

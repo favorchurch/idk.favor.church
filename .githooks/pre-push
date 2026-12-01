@@ -1,0 +1,18 @@
+#!/bin/sh
+# Prevent direct pushes to the main branch.
+# Run 'git config core.hooksPath .githooks' to enable repository hooks.
+# The server-side ruleset is the real control; this is a fast local reminder.
+
+protected_branch="main"
+
+while read local_ref local_sha remote_ref remote_sha; do
+    if [ "$remote_ref" = "refs/heads/$protected_branch" ]; then
+        echo "=================================================================="
+        echo "BLOCKED: direct push to '$protected_branch' is not permitted."
+        echo "All changes go through a feature branch and a squash-merged pull request."
+        echo "=================================================================="
+        exit 1
+    fi
+done
+
+exit 0

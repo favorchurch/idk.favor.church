@@ -1,0 +1,176 @@
+# Preflight evidence matrix
+
+What was checked during initialization on **2026-12-01** (Asia/Manila), by
+which identity, against which environment, and what it showed. No secret value
+appears here. Where something was not checked, it says so.
+
+**Status words**
+
+| Status | Meaning |
+|---|---|
+| **Verified** | Tested against the live system, or read from the primary source, on the date given |
+| **Documented only** | Official documentation says so; not tested here |
+| **Not tested** | Could have been tested with more access or a later step; was not |
+| **Denied** | Tried and refused |
+| **Inaccessible** | Could not be reached with the access available |
+
+**What was written to external systems during initialization:** the GitHub
+repository, its settings, ruleset, labels, milestones, issues and one pull
+request. Nothing else. No write to Basecamp, Rock, Google, Auth0 or any hosting
+account, and no call to the Claude API.
+
+## Harness
+
+| Check | Status | Evidence |
+|---|---|---|
+| Model and effort | Verified | Session set to Claude Fable 5.2 (`claude-fable-5-2`) at maximum effort. No substitution |
+| Agent roster | Verified | One lead session. The harness's code review ran once as a forked background reviewer on the same model. No other sub-agent, swarm or workflow was started |
+| Canonical `rock-favor` skill | Verified | Loaded from the `rock-favor` plugin, version 1.10.4 |
+| `wayfinder`, `grilling`, `domain-modeling` skills | **Not installed in this harness** | They live in `favorchurch/rock-pages` under `.agents/skills/`. The wayfinder text was read from `origin/main` and its "chart the map" procedure followed by hand. Its live grilling step with the founder and its research sub-agents were **not** run |
+| Review tooling | Verified | The harness's own code review command is available. The automated reviewer rock-steward refers to was not assumed |
+| Basecamp connector | Verified, read only | Signed in as the founder, account `5049369` |
+| Google Chat connector | Inaccessible | None exists in this harness |
+| Working folder | Verified | `request-intelligence/` sat inside a git repository rooted at the home directory with an unrelated remote. A separate repository was initialized in the folder and its top level confirmed before any commit |
+
+## GitHub
+
+| Check | Status | Evidence |
+|---|---|---|
+| Acting account | Verified | `gh` active account `mbtiongson1`: active member of `favorchurch`, role member |
+| Founder's Favor identity | Verified | `marco-favor`, created 2026-12-01. Git is configured to author commits as this identity for `favorchurch` remotes. It is **not** an organization member and can push only to `rock-steward` and `rock-dashboards` |
+| Organization policy | Verified (member view) | Team plan. Members may create private repositories. Web commit sign-off required |
+| Organization rulesets and Actions policy | Inaccessible | Needs organization admin scope |
+| Repository availability | Verified | `favorchurch/request-intelligence` did not exist (404) before creation |
+| Repository created | Verified | Private, default branch `main`, wiki off. Created by `mbtiongson1` |
+| Squash only | Verified | Read-back: squash on, merge commit off, rebase off, delete branch on merge on, auto-merge off |
+| Branch ruleset | Verified | Ruleset `main`, ID `28455743`, active, default branch, no bypass actors: no deletion, no force push, linear history, pull request required with squash as the only method and zero required approvals. Effective rules read back from the branch |
+| Bootstrap order | Verified | Root commit pushed first, ruleset applied second. Everything after is by pull request |
+| Triage labels | Verified | 42 labels: rock-steward's priority and size set, wayfinder labels, work-type and domain labels |
+| Milestones | Verified | Five, `M0` to `M4` |
+| GitHub Actions | **Denied by organization** | "GitHub Actions is disabled on this repository by the organization." The CI workflow cannot run. No required checks are configured |
+| Secret scanning | Not available | Disabled on rock-steward as well. Gitleaks 8.30.1 is the control, run locally and in the CI workflow |
+| Dependabot alerts | Not enabled | Matches rock-steward. Version-update configuration is committed |
+| Repository access | Verified | Admin: the creating account and three organization owners. `marco-favor` has no access |
+
+## rock-steward conventions inherited
+
+| Convention | Status | Source |
+|---|---|---|
+| Ruleset shape | Verified | API read of ruleset `main` on rock-steward |
+| Labels and their meanings | Verified | Label list; `.pi/skills/rock-triage.md` |
+| Issue forms, blank issues off | Verified | `.github/ISSUE_TEMPLATE/` |
+| Pull request template, `CODEOWNERS`, pre-push hook | Verified | `.github/`, `.githooks/` |
+| Budget-first CI, no third-party actions, checksum-pinned tools | Verified | `.github/workflows/ci.yml`, `AGENTS.md` |
+| Handoff location | Verified | `docs/handovers/` |
+| Issue fog mechanism | Verified | `wayfinder` skill in rock-pages; maps and tickets in rock-steward, rock-pages and rock-dashboards |
+
+## Basecamp
+
+| Capability | Status | Scope | Evidence and gaps |
+|---|---|---|---|
+| Request pipeline project | Verified | Read | Project `47278003`, tools and nine lists read |
+| Templates | Verified | Read | All seven GUIDE to-dos read in full, with update times |
+| Real requests, comments, attachments | Not tested | | Deliberately not read |
+| Structured mentions | Verified in templates | Read | `bc-attachment` with the mention content type. Not checked on real comments |
+| QA step | Verified in one template | Read | "Content: QA Approved" on the form template. Use on real requests not sampled |
+| OAuth 2 for integrations | Documented only | | Registration at Launchpad, two-week access tokens, refresh tokens. No Favor integration is registered: none found in organization code, and rock-automations records that none existed in October |
+| Scoped or read-only tokens | Documented only | | Described for tokens Basecamp issues itself. Whether a registered integration can obtain one is unknown |
+| Agent identity | Documented only | | An `Agent` person type with its own credential exists. Availability and cost on Favor's plan unknown |
+| Webhooks | Documented only | | Per project, unsigned, ten retries then deactivated. The connector offers no webhook operation. Whether the founder's account may create one on this project was not tested |
+| Event coverage for mentions, assignments, completion, steps, list moves | Documented only, partly unknown | | No mention event exists. Whether a list move is observable is unknown |
+| Connector as an application credential | Not applicable | | The connector's access belongs to this harness and the founder. A deployed service cannot use it |
+
+## Google Chat
+
+| Capability | Status | Evidence and gaps |
+|---|---|---|
+| Existing Favor integration | Verified | One incoming webhook to a tech alerts space, in `favorchurch/rock-lifecycle`. It cannot send a private message. No Chat app exists |
+| App authentication | Documented only | Service account with the `chat.bot` scope |
+| Finding an existing direct message | Documented only | `spaces.findDirectMessage`, by numeric user ID |
+| Creating a direct message as the app | Documented only | `spaces.setup` requires user authentication |
+| Reaching a person who has never messaged the app | **Not verified** | Decides onboarding. Needs a live test |
+| Workspace edition | **Not verified** | Chat apps need Business or Enterprise. Favor's edition is unknown |
+| Other campuses' domains | **Not verified** | Requests for Global arrive in chat. Their Workspace domain is unknown |
+| Idempotent send | Documented only | Client-assigned message ID. 32,000-byte limit |
+
+## Rock RMS
+
+All calls were read-only and went to **Rock Preview** (`rock-preview.favor.church`):
+25 GET requests in total. No production call was made. No write was made in
+either environment.
+
+| Check | Status | Evidence |
+|---|---|---|
+| Credentials file | Verified | Present outside any repository, owner-only permissions. Production and preview key names both present |
+| Preview key is not the production key | Verified | Compared by hash without printing either |
+| Preview key is enabled | Verified | `People/GetCurrentPerson` returned 200 against the preview host. The script refuses to run against any other host |
+| Key identity | Verified | A dedicated REST user (record type "RestUser"), not a person |
+| Key permissions | Verified | Member of the Rock administration role and an API integrations role. **Administrator scope** |
+| Read access | Verified | Pages, blocks, routes, HTML content, workflow types and forms, communications and templates, campuses, REST controllers: each returned one row with ID only |
+| Rock as an OpenID provider | Verified | No clients configured |
+| Lava application endpoints over REST v1 | Verified absent | 404 |
+| Rock version | Not verified | The version endpoint tried returned 404. The rock-favor skill records 17.6.1 |
+| Preview write experiments | **Skipped** | Nothing in initialization needs one, the key is an administrator, and Preview mirrors production data. A page shell cannot be provisioned until hosting and page ownership are decided |
+| Email, SMS and form tooling | Exists, not exercised | The `rock-communication` and `rock-workflow-forms` skills and Rock's own tools. An inventory is a research ticket |
+| Acting as a staff member through a forwarded sign-in token | Not tested | `rock-mcp` does this. Whether it covers the operations planned here is a research ticket |
+
+**Conclusion for the Rock Preview gate.** The canonical skill is loaded, the
+key is enabled, the environment is confirmed as preview, and the identity and
+scope are known. The scope is wider than a deployed service should have, so
+this key is suitable for a maintainer's read-only discovery and not for the
+application.
+
+## Auth0
+
+| Check | Status | Evidence |
+|---|---|---|
+| Sign-in mechanism | Verified by reading | `favorchurch/rock-auth0`: a post-login Action sets Rock person claims; the redirect host selects the Rock instance |
+| Preview and production tenants | Verified by reading | Two tenants, described in `docs/sso/` |
+| A client for this application | Does not exist | Needs the system owner |
+| Live sign-in | Not tested | No application to test with |
+
+## Hosting and deployment
+
+| Check | Status | Evidence |
+|---|---|---|
+| rock-pages deployment model | Verified by reading | `AGENTS.md` "Deploy facts": idempotent provisioners run by a person, preview by default, no automation |
+| Page placement and access | Verified by reading | `create-rock-page` skill: staff-only page root, no authored access rows, fixed Guids |
+| Vercel precedent | Verified by reading | `rock-mcp` README |
+| Deno Deploy | Verified by reading | Named in rock-steward; that deployment was deferred |
+| Any account, project, domain or secret store for this application | **Not provisioned** | |
+| Keyless authentication from the host to Claude or Google | Not verified | Depends on the host |
+
+## Claude API
+
+| Check | Status | Evidence |
+|---|---|---|
+| Organizational entitlement | **Not verified** | The founder has organizational credits. Whether they are programmatic API credits is to be confirmed |
+| Workspace, key, spend limit | Not provisioned | |
+| Approved models | Not decided | A recommendation is in [model gateway](../architecture/model-gateway.md) |
+| Retention terms | Not verified | |
+| Calls made during initialization | None | No key was read, requested or used. Nothing in the scaffold can call a model |
+
+## Existing systems checked for overlap
+
+| System | Finding |
+|---|---|
+| `favorchurch/rock-automations` `experience/` | A read-only "safe capture" port for Basecamp project status. No API transport, different purpose. Its rule of refusing narrative fields is the same instinct as this system's minimal notices |
+| `favorchurch/rock-lifecycle` tech alerts | A space webhook for operational alerts. Not a private message path |
+| `favorchurch/rock-mcp` | The precedent for sign-in, per-caller Rock identity and guarded writes. Not a request system |
+| `favorchurch/favor-skills` `speak-like-favor` | Favor's voice and QA guidance. To be used for notification wording and email help |
+| `favorchurch/tech-toolkit` | The app development playbook. Names Basecamp as the place for requester collaboration and GitHub for engineering |
+
+No existing Favor system does what Request Intelligence sets out to do, and
+nothing here duplicates one.
+
+## Added after the founder's decisions (2026-12-01)
+
+| Claim | How it was checked | Result |
+|---|---|---|
+| Favor has a Vercel team this service can live in | Read through the founder's Vercel connector | **Verified.** One team; it hosts `rock-mcp` among 36 projects; none for this application |
+| Favor's Vercel services use Upstash Redis for state | GitHub code search across the organization | **Verified** in six repositories, including `rock-mcp` |
+| A Favor repository already has a Basecamp integration to reuse | GitHub code search; read `rock-automations` `experience/basecamp.py` and the `rock-dashboards` consumer | **No.** The events dashboard reads a hand-captured file. No OAuth client, API host or credential name exists anywhere |
+| `marco-favor` can act on this repository | GitHub collaborator and membership endpoints | **No, not yet.** Write on `rock-steward` and `rock-dashboards`; none here; not visible as a member. Pending invitations cannot be read without owner rights |
+| Vercel can prove a deployment's identity to another service | Vercel documentation | **Read, not exercised.** Functions receive an OIDC token |
+| The Claude API accepts federated identities | Claude API reference | **Read, not exercised.** Federation issuers and rules exist |
+| The current Sonnet model and its price | Claude API reference, cached 2026-11-03 | `claude-sonnet-5-5`, US$2 input and US$10 output per million tokens. Check current pricing before relying on it |
