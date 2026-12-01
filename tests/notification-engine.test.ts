@@ -266,6 +266,75 @@ describe('the notification engine, end to end on synthetic sequences', () => {
     expect(find(result, 'awaiting-reply', REQUESTER)).toEqual([]);
   });
 
+  it('does not tell the requester twice about one comment when a reopen turns its mention into awaiting reply', async () => {
+    const h = harness();
+    const comment = { recordId: 'c1', author: TECH, writtenAt: '2026-03-10T10:30:00Z', mentions: [REQUESTER] };
+    h.reader.put(
+      request({ completion: { completedAt: '2026-03-10T10:00:00Z', completedBy: TECH }, comments: [comment] }),
+    );
+    const whileCompleted = await h.sweep();
+
+    h.reader.put(request({ comments: [comment] })); // reopened; the requester has not commented since
+    const afterReopen = await h.sweep();
+
+    expect(find(whileCompleted, 'mentioned', REQUESTER)).toMatchObject([{ status: 'sent' }]);
+    expect(find(afterReopen, 'awaiting-reply', REQUESTER)).toMatchObject([{ status: 'skipped', reason: 'duplicate' }]);
+    const aboutTheComment = h.delivery
+      .messagesTo(chat(REQUESTER))
+      .filter((m) => m.notice.text.includes('mentioned') || m.notice.text.includes('awaiting your reply'));
+    expect(aboutTheComment).toHaveLength(1);
+  });
+
+  it('does not tell the requester twice about one comment when its awaiting reply is later read as a mention', async () => {
+    const h = harness();
+    const comment = { recordId: 'c1', author: TECH, writtenAt: '2026-03-10T10:30:00Z', mentions: [REQUESTER] };
+    h.reader.put(request({ comments: [comment] }));
+    const asked = await h.sweep();
+
+    // The provider can no longer vouch for who the requester is, so the same
+    // comment now reads as an ordinary mention of that person.
+    h.reader.put(request({ requester: null, comments: [comment] }));
+    const reread = await h.sweep();
+
+    expect(find(asked, 'awaiting-reply', REQUESTER)).toMatchObject([{ status: 'sent' }]);
+    expect(find(reread, 'mentioned', REQUESTER)).toMatchObject([{ status: 'skipped', reason: 'duplicate' }]);
+    const aboutTheComment = h.delivery
+      .messagesTo(chat(REQUESTER))
+      .filter((m) => m.notice.text.includes('mentioned') || m.notice.text.includes('awaiting your reply'));
+    expect(aboutTheComment).toHaveLength(1);
+  });
+
+  it('sends no second copy when a crash before the receipt is followed by the mention changing kind', async () => {
+    const h = harness();
+    const comment = { recordId: 'c1', author: TECH, writtenAt: '2026-03-10T10:30:00Z', mentions: [REQUESTER] };
+    h.reader.put(
+      request({ completion: { completedAt: '2026-03-10T10:00:00Z', completedBy: TECH }, comments: [comment] }),
+    );
+    h.preferences.optOut(REQUESTER, 'request-received');
+    h.preferences.optOut(REQUESTER, 'request-completed');
+    h.ledger.failSentReceipts = 1;
+    await h.sweep(); // "mentioned" reaches the destination, but its receipt is lost
+
+    h.reader.put(request({ comments: [comment] }));
+    const retried = await h.sweep();
+
+    expect(find(retried, 'awaiting-reply', REQUESTER)).toMatchObject([
+      { status: 'sent', alreadyAtDestination: true },
+    ]);
+    expect(h.delivery.messagesTo(chat(REQUESTER))).toHaveLength(1);
+  });
+
+  it('reports a notice already delivered as a duplicate even if the person has since opted out', async () => {
+    const h = harness();
+    h.reader.put(request());
+    await h.sweep();
+    h.preferences.optOut(REQUESTER, 'request-received');
+
+    const again = await h.sweep();
+
+    expect(find(again, 'request-received', REQUESTER)).toMatchObject([{ status: 'skipped', reason: 'duplicate' }]);
+  });
+
   it('does not notify a requester who mentions themselves', async () => {
     const h = harness();
     h.reader.put(

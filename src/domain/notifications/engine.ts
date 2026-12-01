@@ -215,6 +215,19 @@ export class NotificationEngine {
     };
     const unknown = (reason: NoticeUnknownReason): NoticeOutcome => ({ ...identity, status: 'unknown', reason });
 
+    // Meaning-level dedupe first: once a notice was delivered, that is the
+    // fact to report on every later read, whatever has changed since (an
+    // opt-out, a pause, a mention now read as another kind).
+    let receipts: readonly DeliveryReceipt[];
+    try {
+      receipts = await this.ports.ledger.receiptsFor(dedupeKey);
+    } catch {
+      return unknown('ledger-unavailable');
+    }
+    if (receipts.some((receipt) => receipt.outcome === 'sent')) {
+      return skip('duplicate');
+    }
+
     if (candidate.withheld !== undefined) {
       return skip(candidate.withheld);
     }
@@ -254,17 +267,6 @@ export class NotificationEngine {
     }
     if (isTooOld(candidate.occurredAt, this.now(), this.maxNoticeAgeMs)) {
       return skip('too-old');
-    }
-
-    // Meaning-level dedupe: one notice per key, ever.
-    let receipts: readonly DeliveryReceipt[];
-    try {
-      receipts = await this.ports.ledger.receiptsFor(dedupeKey);
-    } catch {
-      return unknown('ledger-unavailable');
-    }
-    if (receipts.some((receipt) => receipt.outcome === 'sent')) {
-      return skip('duplicate');
     }
 
     // Never point someone at a request they cannot open.

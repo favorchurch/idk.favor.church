@@ -42,6 +42,18 @@ export const NotificationEventSchema = z
 export type NotificationEvent = z.infer<typeof NotificationEventSchema>;
 
 /**
+ * "Mentioned" and "awaiting reply" are two readings of one thing: a structured
+ * mention of a person in one record. Which reading applies can change between
+ * reads (a reopen, the requester becoming known), so both share one key and
+ * therefore one client-assigned message ID. A person is told about one mention
+ * once, under whichever kind applied when it was first sent. Every other kind
+ * keys on itself.
+ */
+function dedupeKindOf(kind: NotificationKind): string {
+  return kind === 'mentioned' || kind === 'awaiting-reply' ? 'mention-of-person' : kind;
+}
+
+/**
  * One key per distinct thing a person should be told. It ignores the source
  * event identifier on purpose: a webhook and a reconciliation sweep that find
  * the same change must produce the same key and therefore one message.
@@ -49,7 +61,7 @@ export type NotificationEvent = z.infer<typeof NotificationEventSchema>;
 export function deliveryDedupeKey(event: NotificationEvent): string {
   // Serialised as a JSON array, so no value can run into the next one.
   return fingerprint([
-    event.kind,
+    dedupeKindOf(event.kind),
     event.request.provider,
     event.request.account,
     event.request.container,

@@ -68,6 +68,17 @@ describe('deliveryDedupeKey', () => {
     expect(deliveryDedupeKey(commentAAgain)).toBe(deliveryDedupeKey(inCommentA));
   });
 
+  it('treats "mentioned" and "awaiting reply" for one mention as one thing to be told', () => {
+    const mention = { sourceRecordId: 'comment-a', stateVersion: 'mention' };
+    const asMention = deliveryDedupeKey(event({ ...mention, kind: 'mentioned' }));
+    const asAwaitingReply = deliveryDedupeKey(event({ ...mention, kind: 'awaiting-reply' }));
+    expect(asAwaitingReply).toBe(asMention);
+    expect(deliveryDedupeKey(event({ ...mention, kind: 'awaiting-reply', sourceRecordId: 'comment-b' }))).not.toBe(
+      asMention,
+    );
+    expect(deliveryDedupeKey(event({ ...mention, kind: 'assigned' }))).not.toBe(asMention);
+  });
+
   it('is distinct per recipient, per kind and per request', () => {
     const base = deliveryDedupeKey(event());
     expect(deliveryDedupeKey(event({ recipient: { providerPersonId: 'person-8' } }))).not.toBe(base);
