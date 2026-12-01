@@ -87,10 +87,16 @@ The same confirmed content submitted twice creates one request.
 | A turn's connection drops | "The reply stopped before it finished", with "Try again" |
 | `submitted` without a verified receipt | Action required, with "Check again" |
 | A submission with no usable answer | "We couldn't confirm that Basecamp received this", with "Check status". No submit and no new message until the draft is read |
+| A submission refused with `409` or `422` | The service's `message`, then it reads the draft again before another try |
+| An artifact in `submitting` that the page did not start | "Basecamp is still filing this", with "Check status" |
+| A field edit refused with `409` or `412` | "This request changed while you were editing", and it reads the draft again |
 
 ## Needed from this service before the page can talk to it
 
 - The routes above.
 - CORS for the Rock host with credentials allowed, and `OPTIONS` answered.
+- Filing keyed on the confirmed content, so a request sent twice files once.
+  A browser may resend a `POST` whose connection was reset.
+- Line endings in the stream may be `LF` or `CRLF`; the page reads both.
 - A session the browser will send from a Rock page to this origin. Open:
   see ADR 0015, "What this does not decide".

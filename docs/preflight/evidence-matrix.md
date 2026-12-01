@@ -223,4 +223,3 @@ nothing here duplicates one.
 | A browser may resend a submission whose connection was reset | Seen in that harness: one click produced two `POST`s when the first connection was destroyed | **Observed.** The fixture filed once because it keys on the confirmed content. The real route must do the same |
 | The page's session reaches this origin from a Rock page | Not tried | **Unknown.** No sign-in exists for Ask Rock, and the two hosts are different sites |
 | Model calls made for this work | None | No model was called, no key was read. The fixture's replies are written text |
-
