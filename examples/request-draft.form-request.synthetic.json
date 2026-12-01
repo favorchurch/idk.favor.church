@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "draftId": "draft-synthetic-0001",
+  "template": {
+    "id": "form-request",
+    "version": "synthetic-1",
+    "sourceFingerprint": "synthetic-template-source-fingerprint"
+  },
+  "requester": {
+    "rockPersonId": "synthetic-rock-person-1001"
+  },
+  "fields": [
+    {
+      "key": "title",
+      "value": "Newcomers Lunch Signup",
+      "provenance": "requester-stated"
+    },
+    {
+      "key": "requesting_team",
+      "value": "Synthetic Connect Team",
+      "provenance": "requester-stated"
+    },
+    {
+      "key": "needs_rsvp_or_checkin",
+      "value": "RSVP only",
+      "provenance": "requester-stated"
+    },
+    {
+      "key": "content_document",
+      "value": "https://docs.example.test/synthetic-form-content",
+      "provenance": "requester-stated"
+    },
+    {
+      "key": "department_head_qa",
+      "value": "yes",
+      "provenance": "requester-stated"
+    },
+    {
+      "key": "summary",
+      "value": "A signup form for the January newcomers lunch, with a meal preference question.",
+      "provenance": "model-suggested"
+    },
+    {
+      "key": "lead_time_note",
+      "value": "Submitted more than 48 hours before the requested date.",
+      "provenance": "derived-by-rule"
+    }
+  ],
+  "unknowns": [],
+  "approvalsNeeded": [
+    {
+      "role": "department-head",
+      "reason": "Content QA before the form is built"
+    }
+  ],
+  "attachments": [
+    {
+      "name": "banner.synthetic.jpg",
+      "reference": "synthetic-upload-1"
+    }
+  ],
+  "confirmation": {
+    "byRockPersonId": "synthetic-rock-person-1001",
+    "contentFingerprint": "724b46fae3924b027792a4de654743eaac2d78645f58b0b40a10c58e5aa3edba",
+    "at": "2026-01-15T09:00:00.000Z"
+  }
+}
