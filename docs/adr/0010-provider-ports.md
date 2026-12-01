@@ -28,7 +28,9 @@ and event names.
    adapts. There is no lowest common denominator to pretend to.
 5. **Only adapters import adapters.** A build check enforces it, and also that
    no provider is named in `src/domain`, `src/ports`, `src/config` or
-   `src/model-gateway`.
+   `src/model-gateway`. The one exception is the composition root, `api/`,
+   the host entrypoint that wires adapters into the service. It was added with
+   the service shell on 2026-12-01 and nothing else is exempt.
 
 ## Considered options
 
