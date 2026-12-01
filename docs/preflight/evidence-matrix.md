@@ -187,4 +187,4 @@ nothing here duplicates one.
 | Vercel deploys a push by `marco-favor` | Pushed to the branch | **No.** Blocked: the commit author is not on the Vercel team. A deployment started by a team member runs |
 | The founder's Vercel connector acts as the founder | Asked the connector who it is | **No.** It is signed in as the Tech lead's Vercel account |
 | A Basecamp sandbox exists that is not the pipeline | Created through the founder's Basecamp connector, then listed its members | **Verified.** Invite-only, one member, nine empty lists |
-| `marco-favor` has access to this repository | GitHub collaborator and membership endpoints, after the founder reported adding it | **Not visible** from `mbtiongson1`. Likely a pending invitation |
+| `marco-favor` has access to this repository | GitHub collaborator endpoint, after the founder added it | **Verified.** Admin |

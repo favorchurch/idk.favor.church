@@ -49,9 +49,9 @@ were always the same account.
       *Checked on GitHub the same day: the account has write access to
       `rock-steward` and `rock-dashboards`, no access to this repository, and is
       not visible as an organization member. It still needs adding here.*
-      *The founder later said the account was added as an admin. A second check
-      from `mbtiongson1` the same day still showed no access and no visible
-      membership, which is what a pending invitation looks like.*
+      *Later the same day the founder added the account, and GitHub confirms it:
+      `marco-favor` is an admin on this repository. Its code-owner lines are in
+      effect.*
 - [x] If the commit on `main` should carry `marco-favor`, have that account open
       the pull request once it has access. *(Decision: no need to reopen the founding PR; proceed with squash commit.)*
 - [ ] Then replace `@mbtiongson1` in `.github/CODEOWNERS` with the identity you
