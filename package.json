@@ -27,6 +27,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.14.0",
+    "jose": "6.2.18",
     "zod": "^4.6.7"
   }
 }

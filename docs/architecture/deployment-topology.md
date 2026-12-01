@@ -73,8 +73,10 @@ working precedent for exactly this kind of service at Favor: TypeScript,
 Auth0, a Rock person per caller, a small external state store. The founder and
 the Tech lead agreed.
 
-The scaffold in this repository is host-neutral. It has no web framework and
-no host-specific code, so the decision costs nothing to make either way.
+The service core in `src/` is host-neutral and uses no web framework: the
+router is a function from a web-standard `Request` to a `Response`. The only
+host-specific code is the thin entrypoint in `api/` and `vercel.json`, which
+wire that function to Vercel. Moving to another host means rewriting those two.
 
 One thing to check on whichever host is chosen: some hosts set `CI` while they
 build. The environment resolver refuses a process that is on a CI runner and

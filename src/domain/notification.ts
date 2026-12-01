@@ -42,6 +42,18 @@ export const NotificationEventSchema = z
 export type NotificationEvent = z.infer<typeof NotificationEventSchema>;
 
 /**
+ * "Mentioned" and "awaiting reply" are two readings of one thing: a structured
+ * mention of a person in one record. Which reading applies can change between
+ * reads (a reopen, the requester becoming known), so both share one key and
+ * therefore one client-assigned message ID. A person is told about one mention
+ * once, under whichever kind applied when it was first sent. Every other kind
+ * keys on itself.
+ */
+function dedupeKindOf(kind: NotificationKind): string {
+  return kind === 'mentioned' || kind === 'awaiting-reply' ? 'mention-of-person' : kind;
+}
+
+/**
  * One key per distinct thing a person should be told. It ignores the source
  * event identifier on purpose: a webhook and a reconciliation sweep that find
  * the same change must produce the same key and therefore one message.
@@ -49,7 +61,7 @@ export type NotificationEvent = z.infer<typeof NotificationEventSchema>;
 export function deliveryDedupeKey(event: NotificationEvent): string {
   // Serialised as a JSON array, so no value can run into the next one.
   return fingerprint([
-    event.kind,
+    dedupeKindOf(event.kind),
     event.request.provider,
     event.request.account,
     event.request.container,
@@ -81,7 +93,19 @@ export const DELIVERY_SKIP_REASONS = [
   'recipient-lacks-access',
   'no-verified-chat-identity',
   'no-direct-message-space',
+  /** Notifications are opt-in. The person never turned this kind on, or their choice is unknown. */
+  'not-opted-in',
+  /** The change happened before the person turned this kind on. Nobody is told about the past. */
+  'before-opt-in',
+  /** The change is older than the engine will still announce. */
+  'too-old',
+  /** The requester already replied, or the request was completed, before the notice could go out. */
+  'awaiting-reply-ended',
+  /** Ticked, but the completion evidence rule is not satisfied, so it is not announced as complete. */
+  'completion-evidence-missing',
 ] as const;
+
+export type DeliverySkipReason = (typeof DELIVERY_SKIP_REASONS)[number];
 
 /** What happened to one notification. Carries no message content. */
 export const DeliveryReceiptSchema = z.discriminatedUnion('outcome', [
