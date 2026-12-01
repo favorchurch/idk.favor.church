@@ -21,8 +21,10 @@ In order. Each is a ticket on the [issue map](../docs/planning/issue-map.md).
 4. Create the Auth0 application for preview and add its host to the Rock host
    table in `rock-auth0`.
 5. Request a least-privilege Rock key for the service from `rock-security`.
-6. Write the service's entrypoints for the chosen host. None exist yet; the
-   core in `src/` is host-neutral.
+6. Write the service's entrypoints for the chosen host. The shell exists:
+   `api/index.ts` and `vercel.json` serve the health path and nothing else,
+   and refuse to start unless the deployment says what it is. The core in
+   `src/` is host-neutral. It has not run on Vercel yet.
 7. Deploy to preview with every integration mocked, and verify the health path
    and the sign-in.
 8. Add real integrations one at a time, each against a sandbox.

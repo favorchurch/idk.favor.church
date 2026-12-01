@@ -5,6 +5,7 @@
 //   1. Only the model gateway may know about a model vendor.        (ADR 0008)
 //   2. The core never names a specific request or chat provider.    (ADR 0010)
 //   3. Only adapters, and nothing in the core, import adapters.     (ADR 0010)
+//      The one exception is the composition root, api/ (see COMPOSITION_ROOTS).
 //   4. Fixtures are synthetic, say so, and carry no real identifiers.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
@@ -35,7 +36,15 @@ const toPosix = (path) => relative(root, path).split(sep).join('/');
 const violations = [];
 const report = (file, rule, detail) => violations.push(`${file}: [${rule}] ${detail}`);
 
-const sourceFiles = walk(join(root, 'src')).filter((file) => file.endsWith('.ts'));
+// `api/` holds the host entrypoint. It is scanned like `src/`, with one exemption below.
+const sourceFiles = [...walk(join(root, 'src')), ...walk(join(root, 'api'))].filter((file) =>
+  file.endsWith('.ts'),
+);
+
+// The composition root. The host entrypoint must import an adapter to wire it into the
+// service, so rule 3 does not apply to this one directory. Nothing else is exempt: not
+// src/service, not src/config, not any other directory. Add to this list only with a decision record.
+const COMPOSITION_ROOTS = ['api/'];
 
 const CORE_PREFIXES = ['src/config/', 'src/domain/', 'src/ports/', 'src/model-gateway/'];
 const MODEL_VENDOR = /@anthropic-ai\/|api\.anthropic\.com|ANTHROPIC_[A-Z_]+/;
@@ -52,7 +61,11 @@ for (const file of sourceFiles) {
   if (CORE_PREFIXES.some((prefix) => path.startsWith(prefix)) && PROVIDER_NAMES.test(text)) {
     report(path, 'provider-neutral-core', 'the core must not name a specific request or chat provider');
   }
-  if (ADAPTER_IMPORT.test(text) && !path.startsWith('src/adapters/')) {
+  if (
+    ADAPTER_IMPORT.test(text) &&
+    !path.startsWith('src/adapters/') &&
+    !COMPOSITION_ROOTS.some((prefix) => path.startsWith(prefix))
+  ) {
     report(path, 'adapter-direction', 'only adapters import adapters; the core depends on ports');
   }
 }
