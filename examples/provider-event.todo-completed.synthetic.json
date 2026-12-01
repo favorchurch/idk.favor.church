@@ -1,0 +1,35 @@
+{
+  "id": 9900000000000001,
+  "kind": "todo_completed",
+  "details": { "notified_recipient_ids": [] },
+  "created_at": "2026-01-15T09:30:00.000Z",
+  "recording": {
+    "id": 9900000000000101,
+    "status": "active",
+    "created_at": "2026-01-12T02:00:00.000Z",
+    "updated_at": "2026-01-15T09:30:00.000Z",
+    "title": "FORM | Synthetic Newcomers Lunch Signup",
+    "inherits_status": true,
+    "type": "Todo",
+    "url": "https://requests.example.test/9900001/buckets/9900002/todos/9900000000000101.json",
+    "app_url": "https://requests.example.test/9900001/buckets/9900002/todos/9900000000000101",
+    "parent": {
+      "id": 9900000000000201,
+      "title": "FORM REQUESTS",
+      "type": "Todolist"
+    },
+    "bucket": { "id": 9900002, "name": "Synthetic Request Pipeline", "type": "Project" },
+    "creator": {
+      "id": 9900000301,
+      "name": "Synthetic Requester",
+      "email_address": "requester@example.test",
+      "personable_type": "User"
+    }
+  },
+  "creator": {
+    "id": 9900000302,
+    "name": "Synthetic Processor",
+    "email_address": "processor@example.test",
+    "personable_type": "User"
+  }
+}

@@ -1,0 +1,243 @@
+import { describe, expect, it, vi } from 'vitest';
+import { EnvironmentError } from '../src/config/environment.js';
+import {
+  createModelGateway,
+  decideModelAccess,
+  ModelAccessError,
+} from '../src/model-gateway/gateway.js';
+import { MockModelProvider } from '../src/model-gateway/mock-provider.js';
+import type { ModelProvider, ModelRequest, UsageRecord } from '../src/model-gateway/types.js';
+
+const request: ModelRequest = {
+  purpose: 'compiler.clarify',
+  model: 'approved-model',
+  system: 'Help a staff member complete a request template.',
+  input: [{ role: 'staff', text: 'I need a signup form for a newcomers lunch.' }],
+  maxOutputTokens: 512,
+};
+
+function fakeLiveProvider(): ModelProvider & { calls: number } {
+  return {
+    kind: 'live',
+    calls: 0,
+    complete() {
+      this.calls += 1;
+      return Promise.resolve({
+        text: 'live answer',
+        stopReason: 'end' as const,
+        usage: { inputTokens: 10, outputTokens: 5 },
+      });
+    },
+  };
+}
+
+// Everything a deployed preview would set, including a credential-shaped variable.
+const fullyEnabled = {
+  RI_MODEL_CALLS: 'enabled',
+  RI_MODEL_ALLOWLIST: 'approved-model',
+  ANTHROPIC_API_KEY: 'placeholder-not-a-real-key',
+};
+
+describe('the credit boundary: local, test and CI never reach a live model', () => {
+  for (const environment of ['local', 'test', 'ci']) {
+    it(`uses the mock in ${environment} even when every live setting is present`, async () => {
+      const live = fakeLiveProvider();
+      const factory = vi.fn(() => live);
+      const gateway = createModelGateway({
+        env: { ...fullyEnabled, RI_ENVIRONMENT: environment },
+        liveProviderFactory: factory,
+      });
+
+      expect(gateway.access.mode).toBe('mock');
+      await gateway.complete(request);
+      expect(factory).not.toHaveBeenCalled();
+      expect(live.calls).toBe(0);
+    });
+  }
+
+  it('refuses a CI runner that claims to be a deployed preview, and builds nothing', () => {
+    const factory = vi.fn(() => fakeLiveProvider());
+    const env = { ...fullyEnabled, CI: 'true', RI_ENVIRONMENT: 'deployed-preview' };
+
+    expect(() => decideModelAccess(env)).toThrow(EnvironmentError);
+    expect(() => createModelGateway({ env, liveProviderFactory: factory })).toThrow(EnvironmentError);
+    expect(factory).not.toHaveBeenCalled();
+  });
+
+  it('uses the mock when nothing is configured at all', () => {
+    expect(decideModelAccess({})).toMatchObject({ mode: 'mock', environment: 'local' });
+  });
+
+  it('rejects a live provider passed off as the mock', () => {
+    expect(() =>
+      createModelGateway({ env: { RI_ENVIRONMENT: 'test' }, mockProvider: fakeLiveProvider() }),
+    ).toThrow(ModelAccessError);
+  });
+});
+
+describe('a deployed environment must be explicit', () => {
+  it('refuses to guess when RI_MODEL_CALLS is missing', () => {
+    expect(() => decideModelAccess({ RI_ENVIRONMENT: 'deployed-preview' })).toThrow(ModelAccessError);
+  });
+
+  it('refuses a value that is neither enabled nor mock', () => {
+    expect(() =>
+      decideModelAccess({ RI_ENVIRONMENT: 'deployed-preview', RI_MODEL_CALLS: 'true' }),
+    ).toThrow(ModelAccessError);
+  });
+
+  it('honours an explicit mock', () => {
+    expect(
+      decideModelAccess({ RI_ENVIRONMENT: 'deployed-preview', RI_MODEL_CALLS: 'mock' }),
+    ).toMatchObject({ mode: 'mock', environment: 'deployed-preview' });
+  });
+
+  it('needs an allowlist before live calls are enabled', () => {
+    expect(() =>
+      decideModelAccess({ RI_ENVIRONMENT: 'deployed-preview', RI_MODEL_CALLS: 'enabled' }),
+    ).toThrow(/RI_MODEL_ALLOWLIST/);
+    expect(() =>
+      decideModelAccess({
+        RI_ENVIRONMENT: 'deployed-preview',
+        RI_MODEL_CALLS: 'enabled',
+        RI_MODEL_ALLOWLIST: ' , ',
+      }),
+    ).toThrow(/RI_MODEL_ALLOWLIST/);
+  });
+
+  it('does not authorize live calls in production', () => {
+    expect(() =>
+      decideModelAccess({ ...fullyEnabled, RI_ENVIRONMENT: 'deployed-production' }),
+    ).toThrow(/not authorized in the deployed-production environment/);
+  });
+
+  it('fails closed when live is enabled but no live provider exists', () => {
+    expect(() =>
+      createModelGateway({ env: { ...fullyEnabled, RI_ENVIRONMENT: 'deployed-preview' } }),
+    ).toThrow(/no live provider is configured/);
+  });
+});
+
+describe('a live gateway in a deployed preview', () => {
+  const env = { ...fullyEnabled, RI_ENVIRONMENT: 'deployed-preview' };
+
+  it('calls the injected provider for an approved model', async () => {
+    const live = fakeLiveProvider();
+    const gateway = createModelGateway({ env, liveProviderFactory: () => live });
+
+    expect(gateway.access).toMatchObject({ mode: 'live', allowedModels: ['approved-model'] });
+    await expect(gateway.complete(request)).resolves.toMatchObject({ text: 'live answer' });
+    expect(live.calls).toBe(1);
+  });
+
+  it('refuses a model that is not on the allowlist, before calling anything', async () => {
+    const live = fakeLiveProvider();
+    const gateway = createModelGateway({ env, liveProviderFactory: () => live });
+
+    await expect(gateway.complete({ ...request, model: 'some-other-model' })).rejects.toThrow(
+      ModelAccessError,
+    );
+    expect(live.calls).toBe(0);
+  });
+
+  it('rejects a factory that returns a mock', () => {
+    expect(() =>
+      createModelGateway({ env, liveProviderFactory: () => new MockModelProvider() }),
+    ).toThrow(ModelAccessError);
+  });
+});
+
+describe('usage records', () => {
+  it('carry metadata and never content', async () => {
+    const records: UsageRecord[] = [];
+    let clock = 1_000;
+    const gateway = createModelGateway({
+      env: { RI_ENVIRONMENT: 'test' },
+      mockProvider: new MockModelProvider({ 'compiler.clarify': 'Which date is the lunch?' }),
+      recordUsage: (record) => records.push(record),
+      now: () => {
+        clock += 250;
+        return clock;
+      },
+    });
+
+    await gateway.complete({
+      ...request,
+      input: [{ role: 'untrusted-record', text: 'SECRET-MARKER request body' }],
+    });
+
+    expect(records).toHaveLength(1);
+    const [record] = records;
+    expect(record).toMatchObject({
+      purpose: 'compiler.clarify',
+      model: 'approved-model',
+      environment: 'test',
+      providerKind: 'mock',
+      outcome: 'completed',
+      stopReason: 'end',
+      latencyMs: 250,
+    });
+    expect(Object.keys(record ?? {}).sort()).toEqual([
+      'at',
+      'environment',
+      'inputTokens',
+      'latencyMs',
+      'model',
+      'outcome',
+      'outputTokens',
+      'providerKind',
+      'purpose',
+      'stopReason',
+    ]);
+    expect(JSON.stringify(records)).not.toContain('SECRET-MARKER');
+    expect(JSON.stringify(records)).not.toContain('Which date');
+  });
+});
+
+describe('usage records when things go wrong', () => {
+  const failing: ModelProvider = {
+    kind: 'mock',
+    complete: () => Promise.reject(new Error('upstream timed out')),
+  };
+
+  it('record a failed attempt, with usage unknown rather than zero', async () => {
+    const records: UsageRecord[] = [];
+    const gateway = createModelGateway({
+      env: { RI_ENVIRONMENT: 'test' },
+      mockProvider: failing,
+      recordUsage: (record) => records.push(record),
+    });
+
+    await expect(gateway.complete(request)).rejects.toThrow('upstream timed out');
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({
+      outcome: 'failed',
+      inputTokens: null,
+      outputTokens: null,
+      stopReason: null,
+      purpose: 'compiler.clarify',
+    });
+  });
+
+  it('never lose an answer because the usage sink failed', async () => {
+    const sinkErrors: unknown[] = [];
+    const gateway = createModelGateway({
+      env: { RI_ENVIRONMENT: 'test' },
+      mockProvider: new MockModelProvider({ 'compiler.clarify': 'Which date is the lunch?' }),
+      recordUsage: () => {
+        throw new Error('usage store unavailable');
+      },
+      onUsageRecordingError: (error) => sinkErrors.push(error),
+    });
+
+    await expect(gateway.complete(request)).resolves.toMatchObject({ text: 'Which date is the lunch?' });
+    expect(sinkErrors).toHaveLength(1);
+  });
+});
+
+describe('the mock provider', () => {
+  it('marks unscripted output so it cannot pass for a real answer', async () => {
+    const result = await new MockModelProvider().complete(request);
+    expect(JSON.parse(result.text)).toMatchObject({ mock: true, purpose: 'compiler.clarify' });
+  });
+});
