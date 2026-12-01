@@ -1,0 +1,102 @@
+{
+  "draftId": "draft-synthetic-0002",
+  "revision": 7,
+  "state": "submitted",
+  "template": {
+    "id": "general-issue",
+    "label": "General issue request"
+  },
+  "title": "Team schedule page shows last week's services",
+  "destination": {
+    "provider": "basecamp",
+    "project": "SYNTHETIC REQUEST PIPELINE",
+    "list": "[FOR TRIAGE]",
+    "verified": true
+  },
+  "actingAs": {
+    "displayName": "Sample Staff"
+  },
+  "fields": [
+    {
+      "key": "title",
+      "label": "Request title",
+      "kind": "text",
+      "value": "Team schedule page shows last week's services",
+      "required": true,
+      "editable": true,
+      "provenance": "model-suggested"
+    },
+    {
+      "key": "requester_team",
+      "label": "Requester and team",
+      "kind": "text",
+      "value": "Sample Staff, Synthetic Volunteer Care Team",
+      "required": true,
+      "editable": true,
+      "provenance": "derived-by-rule"
+    },
+    {
+      "key": "first_reported",
+      "label": "First reported by, and when",
+      "kind": "text",
+      "value": "A team leader, Nov 29",
+      "required": true,
+      "editable": true,
+      "provenance": "requester-stated",
+      "hint": "Who noticed it first, and on what date?"
+    },
+    {
+      "key": "site_url",
+      "label": "Site URL",
+      "kind": "link",
+      "value": "rock.example.test/team-schedule/42",
+      "required": true,
+      "editable": true,
+      "provenance": "requester-stated",
+      "hint": "The address of the page where it happens"
+    },
+    {
+      "key": "description",
+      "label": "What happens, and what you expected",
+      "kind": "longtext",
+      "value": "The team schedule page still shows last week's services for our volunteers. It should show this Sunday's services.",
+      "required": true,
+      "editable": true,
+      "provenance": "requester-stated"
+    },
+    {
+      "key": "severity",
+      "label": "Severity",
+      "kind": "choice",
+      "value": "S2: a workaround is available",
+      "required": true,
+      "editable": true,
+      "provenance": "model-suggested",
+      "choices": [
+        "S1: weekly operations affected",
+        "S2: a workaround is available"
+      ]
+    },
+    {
+      "key": "workarounds",
+      "label": "Workarounds tried",
+      "kind": "longtext",
+      "value": "Reading out the roster by hand for now.",
+      "required": false,
+      "editable": true,
+      "provenance": "requester-stated"
+    }
+  ],
+  "unknowns": [],
+  "approvalsNeeded": [],
+  "attachments": [],
+  "contentFingerprint": "1111111111111111111111111111111111111111111111111111111111111111",
+  "problem": null,
+  "receipt": {
+    "title": "Team schedule page shows last week's services",
+    "url": "https://3.basecamp.com/0000000/buckets/00000000/todos/0000000000",
+    "destination": "SYNTHETIC REQUEST PIPELINE \u203a [FOR TRIAGE]",
+    "submittedAt": "2026-01-15T09:00:00.000Z",
+    "verified": true
+  }
+}

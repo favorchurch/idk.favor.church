@@ -1,5 +1,16 @@
 # Ask Rock page shell
 
+> **Superseded in part (2026-12-01).** The page now lives in
+> `favorchurch/rock-pages` at `pages/internal/requests/ask_rock/`, with its own
+> provisioner, and it is no longer a mount point that loads an interface from
+> this service's origin: the interface is the block itself, reviewed inline,
+> and it talks to this service over the proposed
+> [wire contract](../../../docs/architecture/ask-rock-wire-contract.md)
+> ([ADR 0015](../../../docs/adr/0015-ask-rock-wire-contract.md)). The fixed
+> identities in `data/guids.json` and the "must never contain" list below
+> still hold, and rock-pages enforces that list before every apply. The rest
+> of this file is kept as the record of the first sketch.
+
 The contract for the one Rock page this application needs. **Not deployed.
 Nothing here can write to Rock:** there is deliberately no provisioner in this
 directory.
