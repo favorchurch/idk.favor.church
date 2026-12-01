@@ -82,7 +82,8 @@ The founder confirmed and decided, recorded in [founder actions](../preflight/fo
 
 How this record reads two of those, to be corrected if wrong:
 
-- **"Sonnet"** is read as the current Sonnet, model ID `claude-sonnet-5-5`
+- **"Sonnet"** is `claude-sonnet-5-5`. The founder confirmed this reading on
+  2026-12-01, to stand until further notice. Model ID `claude-sonnet-5-5`
   (US$2 input and US$10 output per million tokens, from the Claude API
   reference as cached on 2026-11-03). The ID is configuration
   (`RI_MODEL_ALLOWLIST`), and effort is configuration too, so either can be
