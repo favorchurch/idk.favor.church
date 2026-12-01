@@ -174,3 +174,16 @@ nothing here duplicates one.
 | Vercel can prove a deployment's identity to another service | Vercel documentation | **Read, not exercised.** Functions receive an OIDC token |
 | The Claude API accepts federated identities | Claude API reference | **Read, not exercised.** Federation issuers and rules exist |
 | The current Sonnet model and its price | Claude API reference, cached 2026-11-03 | `claude-sonnet-5-5`, US$2 input and US$10 output per million tokens. Check current pricing before relying on it |
+
+## Added after provisioning the preview (2026-12-01)
+
+| Claim | How it was checked | Result |
+|---|---|---|
+| Vercel builds the service entrypoint as written | Deployed the service shell's branch to `request-intelligence-preview` | **Verified.** Built and ready in about ten seconds |
+| The catch-all rewrite leaves the original path for the router | `GET /health` and `GET /nope` on the live deployment | **Verified.** 200 with three fields; 404 in JSON |
+| A deployment serves no file from this repository | Requested ten repository paths on the live deployment, including documents, source, the lockfile and `.env.example` | **Verified.** Every one is a 404. Before the fix this would have failed: with no output directory Vercel serves the repository root |
+| Deployments in Favor's Vercel team are behind sign-in | Read the new project's settings | **No.** Sign-in protection is off by default and the connector's account may not turn it on |
+| Vercel deploys a push by `marco-favor` | Pushed to the branch | **No.** Blocked: the commit author is not on the Vercel team. A deployment started by a team member runs |
+| The founder's Vercel connector acts as the founder | Asked the connector who it is | **No.** It is signed in as the Tech lead's Vercel account |
+| A Basecamp sandbox exists that is not the pipeline | Created through the founder's Basecamp connector, then listed its members | **Verified.** Invite-only, one member, nine empty lists |
+| `marco-favor` has access to this repository | GitHub collaborator and membership endpoints, after the founder reported adding it | **Not visible** from `mbtiongson1`. Likely a pending invitation |
