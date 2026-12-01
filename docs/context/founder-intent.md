@@ -124,6 +124,18 @@ What this fixes, in the founder's terms:
 - The only precondition is that their MCP connection is set up, and **a prompt
   they copy does that setup**.
 
+The founder then answered the design's open questions, the same day:
+
+> Confirmation needed -- best if we can showcase it through design.
+
+> All are okay as long as they have rock mcp. If they cannot access rock mcp, they probably are not authorized. It is gated there, not here.
+
+> Additional: they need a basecamp connector either through our own assistant app (linked to their account) or through their own harness connector (like ours). Otherwise, nothing works. So make sure they understand this and they are logged in. Fallback is simply a downloadable page the agent will share--but this is in the agent's discretion. So allow downloads on our end as long as it is for the topic.
+
+And on what "history is the user's" meant in the model policy:
+
+> Now History is the user's history is the chat history. Thats what I mean.
+
 How it is designed is in
 [ADR 0014](../adr/0014-own-agent-path-through-rock-mcp.md).
 
