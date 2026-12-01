@@ -174,3 +174,14 @@ nothing here duplicates one.
 | Vercel can prove a deployment's identity to another service | Vercel documentation | **Read, not exercised.** Functions receive an OIDC token |
 | The Claude API accepts federated identities | Claude API reference | **Read, not exercised.** Federation issuers and rules exist |
 | The current Sonnet model and its price | Claude API reference, cached 2026-11-03 | `claude-sonnet-5-5`, US$2 input and US$10 output per million tokens. Check current pricing before relying on it |
+
+## Added with the live model provider (2026-12-01)
+
+| Claim | How it was checked | Result |
+|---|---|---|
+| The live provider sends the request shape the SDK expects | `@anthropic-ai/sdk` 1.14.0 driven over a fake `fetch` in `tests/claude-client.test.ts` | **Verified offline.** No request left the process. The real API has never received one |
+| Federation through the SDK: exchange, then bearer token, cached between calls | Same fake transport | **Verified offline** against the SDK's own exchange code. Never exercised against the real token endpoint |
+| Sonnet 5.5 prices, including cache reads (US$0.10) and 5-minute cache writes (US$2.50) | Anthropic pricing page, read 2026-12-01 | Matches the default price table in `src/model-gateway/spend-guard.ts` |
+| Vercel function OIDC tokens | Vercel OIDC documentation, read 2026-12-01 | **Read, not exercised.** In the `x-vercel-oidc-token` request header, RS256 with a `kid`, two-hour lifetime, `sub` ends in `environment:preview`, no `jti` in the documented example |
+| Anthropic federation accepts a two-hour token | Anthropic WIF reference, read 2026-12-01 | **Not by default.** An issuer's maximum token lifetime is one hour unless raised in the Console |
+| Calls made while building the provider | None | No key or token was read, requested or used. Every test injects a fake |
