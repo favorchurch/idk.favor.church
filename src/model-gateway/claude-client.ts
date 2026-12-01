@@ -1,0 +1,206 @@
+import Anthropic, { type ClientOptions } from '@anthropic-ai/sdk';
+import { identityTokenFromFile } from '@anthropic-ai/sdk/lib/credentials/identity-token';
+import { oidcFederationProvider } from '@anthropic-ai/sdk/lib/credentials/oidc-federation';
+import type { AccessTokenProvider, IdentityTokenProvider } from '@anthropic-ai/sdk/lib/credentials/types';
+import type { EnvSource } from '../config/environment.js';
+import { ClaudeModelProvider, MODEL_EFFORTS, type ModelEffort } from './claude-provider.js';
+import { ModelAccessError } from './errors.js';
+import { isIssuedLiveAccess, type LiveModelAccess, type LiveProviderFactory } from './gateway.js';
+
+/**
+ * Builds the real SDK client, and from it the live provider.
+ *
+ * This is the only file that constructs an `Anthropic` client. It does so only
+ * for a live decision issued by `decideModelAccess`, which never issues one in
+ * a local, test or CI environment. It is deliberately not exported from
+ * `src/index.ts`: a deployed entrypoint imports it directly and hands
+ * `createClaudeProviderFactory()` to `createModelGateway`.
+ *
+ * Credentials are passed to the SDK explicitly, never left to its own
+ * environment lookup, so a stray variable cannot change which credential is
+ * used. Which one is used is itself configuration (`RI_CLAUDE_CREDENTIAL`):
+ * a fallback from federation to a key is a decision, not something the code
+ * does on its own. Neither path has been exercised against the real API; see
+ * docs/architecture/model-gateway.md for what must be checked at provisioning.
+ */
+
+export const CLAUDE_ENV = {
+  credential: 'RI_CLAUDE_CREDENTIAL',
+  effort: 'RI_MODEL_EFFORT',
+  apiKey: 'ANTHROPIC_API_KEY',
+  authToken: 'ANTHROPIC_AUTH_TOKEN',
+  profile: 'ANTHROPIC_PROFILE',
+  federationRuleId: 'ANTHROPIC_FEDERATION_RULE_ID',
+  organizationId: 'ANTHROPIC_ORGANIZATION_ID',
+  serviceAccountId: 'ANTHROPIC_SERVICE_ACCOUNT_ID',
+  workspaceId: 'ANTHROPIC_WORKSPACE_ID',
+  identityTokenFile: 'ANTHROPIC_IDENTITY_TOKEN_FILE',
+  identityToken: 'ANTHROPIC_IDENTITY_TOKEN',
+} as const;
+
+/**
+ * Pinned rather than read from `ANTHROPIC_BASE_URL`, so that neither the
+ * federation assertion nor the access token can be sent to another host by an
+ * environment variable.
+ */
+export const CLAUDE_API_BASE_URL = 'https://api.anthropic.com';
+
+export type ClaudeCredentialMode = 'federation' | 'api-key';
+
+export interface ClaudeClientDependencies {
+  /** Transport for both the API and the federation token exchange. Tests pass a fake. */
+  readonly fetch?: NonNullable<ClientOptions['fetch']>;
+  /**
+   * Returns the host's current OIDC identity token, for federation. A deployed
+   * entrypoint on a host that hands each function a token in the request
+   * context (Vercel does, in the `x-vercel-oidc-token` header) supplies this.
+   * Otherwise `ANTHROPIC_IDENTITY_TOKEN_FILE` names a file that is reread on
+   * every exchange.
+   */
+  readonly identityTokenProvider?: IdentityTokenProvider;
+}
+
+function present(env: EnvSource, name: string): boolean {
+  return (env[name]?.trim() ?? '') !== '';
+}
+
+function required(env: EnvSource, name: string, mode: ClaudeCredentialMode): string {
+  const value = env[name]?.trim() ?? '';
+  if (value === '') {
+    throw new ModelAccessError(`${name} must be set when ${CLAUDE_ENV.credential}=${mode}.`);
+  }
+  return value;
+}
+
+function optional(env: EnvSource, name: string): string | undefined {
+  const value = env[name]?.trim() ?? '';
+  return value === '' ? undefined : value;
+}
+
+function refuseIfPresent(env: EnvSource, names: readonly string[], reason: string): void {
+  const found = names.filter((name) => present(env, name));
+  if (found.length > 0) {
+    throw new ModelAccessError(`${found.join(', ')} must not be set: ${reason}. Refusing to choose.`);
+  }
+}
+
+/** Read the effort level. Required: the API default differs by model. */
+export function parseEffort(env: EnvSource): ModelEffort {
+  const raw = env[CLAUDE_ENV.effort]?.trim();
+  const effort = MODEL_EFFORTS.find((candidate) => candidate === raw);
+  if (effort === undefined) {
+    throw new ModelAccessError(
+      `${CLAUDE_ENV.effort} must be one of ${MODEL_EFFORTS.join(', ')} before live model calls are enabled.`,
+    );
+  }
+  return effort;
+}
+
+function parseCredentialMode(env: EnvSource): ClaudeCredentialMode {
+  const raw = env[CLAUDE_ENV.credential]?.trim();
+  if (raw === 'federation' || raw === 'api-key') {
+    return raw;
+  }
+  throw new ModelAccessError(
+    `${CLAUDE_ENV.credential} must be "federation" or "api-key" before live model calls are enabled. ` +
+      'Refusing to guess which credential to use.',
+  );
+}
+
+const FEDERATION_NAMES = [
+  CLAUDE_ENV.federationRuleId,
+  CLAUDE_ENV.organizationId,
+  CLAUDE_ENV.serviceAccountId,
+  CLAUDE_ENV.workspaceId,
+  CLAUDE_ENV.identityTokenFile,
+  CLAUDE_ENV.identityToken,
+] as const;
+
+function federationCredentials(
+  env: EnvSource,
+  deps: ClaudeClientDependencies,
+): AccessTokenProvider {
+  refuseIfPresent(env, [CLAUDE_ENV.apiKey], `${CLAUDE_ENV.credential}=federation uses no key`);
+  refuseIfPresent(
+    env,
+    [CLAUDE_ENV.identityToken],
+    'a fixed identity token expires; use a token file or a provider from the host',
+  );
+  const federationRuleId = required(env, CLAUDE_ENV.federationRuleId, 'federation');
+  const organizationId = required(env, CLAUDE_ENV.organizationId, 'federation');
+  const tokenFile = optional(env, CLAUDE_ENV.identityTokenFile);
+  if (deps.identityTokenProvider !== undefined && tokenFile !== undefined) {
+    throw new ModelAccessError(
+      `An identity token provider was supplied and ${CLAUDE_ENV.identityTokenFile} is set. Refusing to choose.`,
+    );
+  }
+  const identityTokenProvider =
+    deps.identityTokenProvider ?? (tokenFile === undefined ? undefined : identityTokenFromFile(tokenFile));
+  if (identityTokenProvider === undefined) {
+    throw new ModelAccessError(
+      `Federation needs the host's identity token: supply an identity token provider or set ${CLAUDE_ENV.identityTokenFile}.`,
+    );
+  }
+  return oidcFederationProvider({
+    identityTokenProvider,
+    federationRuleId,
+    organizationId,
+    serviceAccountId: optional(env, CLAUDE_ENV.serviceAccountId),
+    workspaceId: optional(env, CLAUDE_ENV.workspaceId),
+    baseURL: CLAUDE_API_BASE_URL,
+    fetch: deps.fetch ?? globalThis.fetch,
+  });
+}
+
+/**
+ * Build the SDK client for a live decision. Throws `ModelAccessError` for
+ * anything else, and for any missing or conflicting credential setting.
+ * Constructing the client makes no network request; the first request (and,
+ * for federation, the first token exchange) happens on the first call.
+ */
+export function createClaudeClient(
+  env: EnvSource,
+  access: LiveModelAccess,
+  deps: ClaudeClientDependencies = {},
+): Anthropic {
+  if (!isIssuedLiveAccess(access)) {
+    throw new ModelAccessError(
+      'A live model client can only be built for a live decision issued by the model gateway.',
+    );
+  }
+  refuseIfPresent(
+    env,
+    [CLAUDE_ENV.authToken, CLAUDE_ENV.profile],
+    'this application passes its credential explicitly',
+  );
+
+  const mode = parseCredentialMode(env);
+  const common = { baseURL: CLAUDE_API_BASE_URL, fetch: deps.fetch } as const;
+  if (mode === 'federation') {
+    return new Anthropic({ ...common, credentials: federationCredentials(env, deps) });
+  }
+  refuseIfPresent(env, FEDERATION_NAMES, `${CLAUDE_ENV.credential}=api-key does not federate`);
+  if (deps.identityTokenProvider !== undefined) {
+    throw new ModelAccessError(
+      `An identity token provider was supplied but ${CLAUDE_ENV.credential}=api-key. Refusing to choose.`,
+    );
+  }
+  return new Anthropic({ ...common, apiKey: required(env, CLAUDE_ENV.apiKey, 'api-key') });
+}
+
+/**
+ * The live provider factory a deployed entrypoint passes to
+ * `createModelGateway`. The gateway calls it only after deciding the mode is
+ * live; it checks that decision again before reading any setting.
+ */
+export function createClaudeProviderFactory(deps: ClaudeClientDependencies = {}): LiveProviderFactory {
+  return (env, access) => {
+    if (!isIssuedLiveAccess(access)) {
+      throw new ModelAccessError(
+        'A live model provider can only be built for a live decision issued by the model gateway.',
+      );
+    }
+    const effort = parseEffort(env);
+    return new ClaudeModelProvider(createClaudeClient(env, access, deps), { effort });
+  };
+}

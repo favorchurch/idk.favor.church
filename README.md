@@ -80,7 +80,9 @@ src/
   ports/            interfaces the core depends on
   model-gateway/    the only path to a model, and the rule about where it may be called
   adapters/         everything specific to one external system
+  service/          the request router and the deployed-startup gate
   testing/          in-memory stand-ins
+api/                the host entrypoint (the one place that wires an adapter in)
 tests/              the rules, as tests
 examples/           synthetic fixtures
 scripts/            the boundary check

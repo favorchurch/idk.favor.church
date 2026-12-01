@@ -7,6 +7,7 @@ import {
 } from '../src/model-gateway/gateway.js';
 import { MockModelProvider } from '../src/model-gateway/mock-provider.js';
 import type { ModelProvider, ModelRequest, UsageRecord } from '../src/model-gateway/types.js';
+import { InMemoryUsageLedger } from '../src/testing/in-memory-usage-ledger.js';
 
 const request: ModelRequest = {
   purpose: 'compiler.clarify',
@@ -35,6 +36,17 @@ function fakeLiveProvider(): ModelProvider & { calls: number } {
 const fullyEnabled = {
   RI_MODEL_CALLS: 'enabled',
   RI_MODEL_ALLOWLIST: 'approved-model',
+  RI_MODEL_MONTHLY_LIMIT_USD: '120',
+  RI_MODEL_BILLING_RESET_DAY: '23',
+  RI_MODEL_PRICES: JSON.stringify({
+    'approved-model': {
+      inputPerMTok: 1,
+      outputPerMTok: 5,
+      cacheReadPerMTok: 0.1,
+      cacheWritePerMTok: 1.25,
+      unknownCallUsd: 0.5,
+    },
+  }),
   ANTHROPIC_API_KEY: 'placeholder-not-a-real-key',
 };
 
@@ -123,7 +135,11 @@ describe('a live gateway in a deployed preview', () => {
 
   it('calls the injected provider for an approved model', async () => {
     const live = fakeLiveProvider();
-    const gateway = createModelGateway({ env, liveProviderFactory: () => live });
+    const gateway = createModelGateway({
+      env,
+      liveProviderFactory: () => live,
+      usageLedger: new InMemoryUsageLedger(),
+    });
 
     expect(gateway.access).toMatchObject({ mode: 'live', allowedModels: ['approved-model'] });
     await expect(gateway.complete(request)).resolves.toMatchObject({ text: 'live answer' });
@@ -132,7 +148,11 @@ describe('a live gateway in a deployed preview', () => {
 
   it('refuses a model that is not on the allowlist, before calling anything', async () => {
     const live = fakeLiveProvider();
-    const gateway = createModelGateway({ env, liveProviderFactory: () => live });
+    const gateway = createModelGateway({
+      env,
+      liveProviderFactory: () => live,
+      usageLedger: new InMemoryUsageLedger(),
+    });
 
     await expect(gateway.complete({ ...request, model: 'some-other-model' })).rejects.toThrow(
       ModelAccessError,
@@ -142,8 +162,25 @@ describe('a live gateway in a deployed preview', () => {
 
   it('rejects a factory that returns a mock', () => {
     expect(() =>
-      createModelGateway({ env, liveProviderFactory: () => new MockModelProvider() }),
-    ).toThrow(ModelAccessError);
+      createModelGateway({
+        env,
+        liveProviderFactory: () => new MockModelProvider(),
+        usageLedger: new InMemoryUsageLedger(),
+      }),
+    ).toThrow(/not live/);
+  });
+
+  it('hands the factory the frozen live decision it made', () => {
+    const factory = vi.fn(() => fakeLiveProvider());
+    const gateway = createModelGateway({
+      env,
+      liveProviderFactory: factory,
+      usageLedger: new InMemoryUsageLedger(),
+    });
+
+    expect(factory).toHaveBeenCalledWith(env, gateway.access);
+    expect(Object.isFrozen(gateway.access)).toBe(true);
+    expect(gateway.access.mode === 'live' && Object.isFrozen(gateway.access.allowedModels)).toBe(true);
   });
 });
 
@@ -177,8 +214,11 @@ describe('usage records', () => {
       stopReason: 'end',
       latencyMs: 250,
     });
+    expect(record).toMatchObject({ cacheReadInputTokens: 0, cacheWriteInputTokens: 0 });
     expect(Object.keys(record ?? {}).sort()).toEqual([
       'at',
+      'cacheReadInputTokens',
+      'cacheWriteInputTokens',
       'environment',
       'inputTokens',
       'latencyMs',
@@ -214,6 +254,8 @@ describe('usage records when things go wrong', () => {
       outcome: 'failed',
       inputTokens: null,
       outputTokens: null,
+      cacheReadInputTokens: null,
+      cacheWriteInputTokens: null,
       stopReason: null,
       purpose: 'compiler.clarify',
     });

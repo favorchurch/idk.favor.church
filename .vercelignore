@@ -1,0 +1,15 @@
+# Nothing but the function and what it imports is uploaded to the host.
+# The host serves the output directory (public/) as static files, and with no
+# output directory it would serve the repository root. Staff-only documents,
+# fixtures and tests must never be in a deployment, protected or not.
+/docs
+/deploy
+/examples
+/tests
+/scripts
+/.github
+/.githooks
+/graft
+/*.md
+/.env.example
+/.gitleaks.toml
