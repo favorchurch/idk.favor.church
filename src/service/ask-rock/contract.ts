@@ -3,7 +3,7 @@ import { FIELD_PROVENANCE } from '../../domain/request-draft.js';
 
 /**
  * The wire contract between the Ask Rock page and this service. PROPOSED
- * (ADR 0015): no route in this repository serves it yet.
+ * (ADR 0016). Served by `routes.ts` when a deployment can say who is signed in.
  *
  * The page presents what the service decides. Nothing in a response is an
  * instruction to the page beyond "show this", and nothing the page sends is
@@ -196,6 +196,15 @@ export const AskRockTurnEventSchema = z.discriminatedUnion('event', [
     .strict(),
   z.object({ event: z.literal('message.delta'), data: z.object({ text: z.string().min(1) }).strict() }).strict(),
   z.object({ event: z.literal('artifact.updated'), data: z.object({ artifact: AskRockArtifactSchema }).strict() }).strict(),
+  /**
+   * The turn was not a request to Tech (scope guardrails, approved 2026-12-02).
+   * The page shows a quiet notice under the reply, not an error. For
+   * `unrelated` it also points to the person's own AI and the Favor AI
+   * Guidelines. Nothing was drafted and no tool was called.
+   */
+  z
+    .object({ event: z.literal('scope'), data: z.object({ kind: z.enum(['other_team', 'unrelated']) }).strict() })
+    .strict(),
   z.object({ event: z.literal('turn.completed'), data: z.object({}).strict() }).strict(),
   z
     .object({

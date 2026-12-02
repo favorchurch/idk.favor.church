@@ -1,0 +1,375 @@
+import { describe, expect, it } from 'vitest';
+import { createModelGateway, ModelSpendLimitError, type ModelGateway } from '../src/model-gateway/gateway.js';
+import { MockModelProvider } from '../src/model-gateway/mock-provider.js';
+import {
+  AskRockDraftResponseSchema,
+  AskRockReadinessSchema,
+  AskRockTurnEventSchema,
+  createAskRockRoutes,
+  DECLINE_TEXT,
+  DRAFT_PURPOSE,
+  SCOPE_PURPOSE,
+  type AskRockArtifact,
+  type AskRockCaller,
+  type AskRockDependencies,
+  type AskRockTurnEvent,
+} from '../src/service/ask-rock/index.js';
+import { createService } from '../src/service/router.js';
+import { InMemoryAskRockFiler, StaticTemplateCatalog, syntheticIssueTemplate } from '../src/testing/ask-rock-doubles.js';
+import { InMemoryStateStore } from '../src/testing/in-memory-state-store.js';
+
+const ORIGIN = 'https://rock-page.example.test';
+const HOST = 'https://ask.example.test';
+const ALEX: AskRockCaller = { kind: 'staff', viewer: { rockPersonId: '9001', displayName: 'Alex Synthetic' } };
+const SAM: AskRockCaller = { kind: 'staff', viewer: { rockPersonId: '9002', displayName: 'Sam Synthetic' } };
+
+const DRAFT_ANSWER = JSON.stringify({
+  reply: 'Thanks. Where does this happen?',
+  templateId: 'synthetic-issue',
+  fields: { summary: 'Team page shows last week', details: 'It still lists last week’s roster.', 'head-approved': 'yes' },
+  unknowns: [{ key: 'link', question: 'Which page is it?' }],
+});
+
+interface Harness {
+  call: (path: string, init?: { method?: string; body?: unknown; origin?: string | null }) => Promise<Response>;
+  setCaller: (caller: AskRockCaller) => void;
+  mock: MockModelProvider;
+  filer: InMemoryAskRockFiler;
+  catalog: StaticTemplateCatalog;
+}
+
+function harness(
+  options: {
+    script?: Record<string, string>;
+    gateway?: ModelGateway | null;
+    filer?: boolean;
+    verified?: boolean;
+  } = {},
+): Harness {
+  let caller: AskRockCaller = ALEX;
+  let id = 0;
+  const mock = new MockModelProvider(
+    options.script ?? { [SCOPE_PURPOSE]: '{"kind":"in_scope"}', [DRAFT_PURPOSE]: DRAFT_ANSWER },
+  );
+  const gateway =
+    options.gateway === undefined ? createModelGateway({ env: { RI_ENVIRONMENT: 'test' }, mockProvider: mock }) : options.gateway;
+  const filer = new InMemoryAskRockFiler(() => Date.parse('2026-12-02T08:00:00Z'));
+  const catalog = new StaticTemplateCatalog([
+    syntheticIssueTemplate(
+      options.verified === false
+        ? {}
+        : { destination: { provider: 'basecamp', project: 'Synthetic sandbox', list: 'Synthetic list', verified: true } },
+    ),
+  ]);
+  const deps: AskRockDependencies = {
+    environment: 'test',
+    allowedOrigin: ORIGIN,
+    store: new InMemoryStateStore(),
+    identify: () => Promise.resolve(caller),
+    templates: catalog,
+    gateway,
+    model: 'synthetic-model',
+    filer: options.filer === false ? null : filer,
+    now: () => Date.parse('2026-12-02T08:00:00Z'),
+    newId: () => `id-${String((id += 1))}`,
+  };
+  const handler = createService({ environment: 'test', modelMode: 'mock', routes: createAskRockRoutes(deps) });
+  return {
+    mock,
+    filer,
+    catalog,
+    setCaller: (next) => {
+      caller = next;
+    },
+    call: (path, init = {}) => {
+      const headers: Record<string, string> = { 'content-type': 'application/json' };
+      const origin = init.origin === undefined ? ORIGIN : init.origin;
+      if (origin !== null) headers['origin'] = origin;
+      return handler(
+        new Request(`${HOST}/v1/ask-rock${path}`, {
+          method: init.method ?? 'GET',
+          headers,
+          ...(init.body === undefined || init.method === undefined || init.method === 'GET' ? {} : { body: JSON.stringify(init.body) }),
+        }),
+      );
+    },
+  };
+}
+
+/** Read an event stream the way the page does, and check every event against the contract. */
+async function events(response: Response): Promise<AskRockTurnEvent[]> {
+  expect(response.headers.get('content-type')).toContain('text/event-stream');
+  const text = await response.text();
+  return text
+    .split('\n\n')
+    .filter((block) => block.trim() !== '')
+    .map((block) => {
+      const name = /^event: (.+)$/m.exec(block)?.[1];
+      const data = /^data: (.+)$/m.exec(block)?.[1] ?? '{}';
+      return AskRockTurnEventSchema.parse({ event: name, data: JSON.parse(data) });
+    });
+}
+
+const turn = (h: Harness, message: string, clientTurnId = 'turn-1', conversationId: string | null = null) =>
+  h.call('/turns', { method: 'POST', body: { conversationId, clientTurnId, message } });
+
+async function startDraft(h: Harness): Promise<AskRockArtifact> {
+  const list = await events(await turn(h, 'The team page shows last week'));
+  const update = list.find((event) => event.event === 'artifact.updated');
+  if (update?.event !== 'artifact.updated') throw new Error('no artifact');
+  return update.data.artifact;
+}
+
+const edit = (h: Harness, artifact: AskRockArtifact, key: string, value: string, baseRevision = artifact.revision) =>
+  h.call(`/drafts/${artifact.draftId}/fields/${key}`, { method: 'PATCH', body: { value, baseRevision } });
+
+describe('who may call Ask Rock', () => {
+  const paths: Array<[string, string]> = [
+    ['GET', '/readiness'],
+    ['POST', '/turns'],
+    ['GET', '/drafts/id-1'],
+    ['PATCH', '/drafts/id-1/fields/summary'],
+    ['POST', '/drafts/id-1/submissions'],
+  ];
+
+  it.each(paths)('answers 401 to %s %s when nobody is signed in, and 403 to someone who is not staff', async (method, path) => {
+    const h = harness();
+    h.setCaller({ kind: 'anonymous' });
+    expect((await h.call(path, { method, body: {} })).status).toBe(401);
+    h.setCaller({ kind: 'not_staff' });
+    expect((await h.call(path, { method, body: {} })).status).toBe(403);
+  });
+
+  it('answers the Rock page origin’s preflight with credentials allowed', async () => {
+    const response = await harness().call('/turns', { method: 'OPTIONS' });
+    expect(response.status).toBe(204);
+    expect(response.headers.get('access-control-allow-origin')).toBe(ORIGIN);
+    expect(response.headers.get('access-control-allow-credentials')).toBe('true');
+  });
+
+  it('refuses any other origin, and a change with no origin at all, before identifying anyone', async () => {
+    const h = harness();
+    expect((await h.call('/readiness', { origin: 'https://elsewhere.example.test' })).status).toBe(403);
+    expect((await h.call('/turns', { method: 'POST', origin: null, body: {} })).status).toBe(403);
+    expect(h.mock.calls).toHaveLength(0);
+  });
+});
+
+describe('readiness', () => {
+  it('says who is signed in, that replies are scripted in mock mode, and what is not set up', async () => {
+    const response = await harness({ filer: false }).call('/readiness');
+    const body = AskRockReadinessSchema.parse(await response.json());
+    expect(body.viewer).toEqual({ displayName: 'Alex Synthetic' });
+    expect(body.conversation.status).toBe('available');
+    expect(body.conversation.reason).toMatch(/scripted/);
+    expect(body.connectors.basecamp.status).toBe('unavailable');
+    expect(body.history.supported).toBe(false);
+  });
+
+  it('says conversation is off when the deployment has no gateway', async () => {
+    const body = AskRockReadinessSchema.parse(await (await harness({ gateway: null }).call('/readiness')).json());
+    expect(body.conversation.status).toBe('unavailable');
+  });
+});
+
+describe('a turn', () => {
+  it('streams the contract’s events in order, and the draft it built', async () => {
+    const h = harness();
+    const list = await events(await turn(h, 'The team page shows last week'));
+    expect(list.map((event) => event.event)).toEqual([
+      'turn.started',
+      'activity',
+      'activity',
+      'activity',
+      'activity',
+      'artifact.updated',
+      'message.delta',
+      'turn.completed',
+    ]);
+    const artifact = list.find((event) => event.event === 'artifact.updated');
+    expect(artifact?.event === 'artifact.updated' && artifact.data.artifact.state).toBe('needs_information');
+  });
+
+  it('never lets a model state an attestation for the requester', async () => {
+    const artifact = await startDraft(harness());
+    const attestation = artifact.fields.find((field) => field.key === 'head-approved');
+    expect(attestation?.value).toBe('');
+    expect(attestation?.provenance).toBeNull();
+  });
+
+  it('marks what the model wrote as a suggestion, never as the requester’s words', async () => {
+    const artifact = await startDraft(harness());
+    expect(artifact.fields.find((field) => field.key === 'summary')?.provenance).toBe('model-suggested');
+  });
+
+  it('declines an unrelated message in one fixed line, with a scope notice, no draft and no drafting call', async () => {
+    const h = harness({ script: { [SCOPE_PURPOSE]: '{"kind":"unrelated"}' } });
+    const list = await events(await turn(h, 'Write my sermon intro'));
+    expect(list.map((event) => event.event)).toEqual([
+      'turn.started',
+      'activity',
+      'activity',
+      'message.delta',
+      'scope',
+      'turn.completed',
+    ]);
+    expect(list).toContainEqual({ event: 'message.delta', data: { text: DECLINE_TEXT.unrelated } });
+    expect(list).toContainEqual({ event: 'scope', data: { kind: 'unrelated' } });
+    expect(h.mock.calls.map((call) => call.purpose)).toEqual([SCOPE_PURPOSE]);
+  });
+
+  it('answers a retried turn once, from what the first attempt said, without another model call', async () => {
+    const h = harness();
+    const first = await (await turn(h, 'The team page shows last week')).text();
+    const callsAfterFirst = h.mock.calls.length;
+    const second = await (await turn(h, 'The team page shows last week')).text();
+    expect(second).toBe(first);
+    expect(h.mock.calls).toHaveLength(callsAfterFirst);
+  });
+
+  it('fails retryably when the model’s answer cannot be read, and lets the same turn be tried again', async () => {
+    const h = harness({ script: { [SCOPE_PURPOSE]: 'not json' } });
+    const list = await events(await turn(h, 'Hello'));
+    expect(list.at(-1)).toMatchObject({ event: 'turn.failed', data: { code: 'reply_unreadable', retryable: true } });
+    await turn(h, 'Hello');
+    expect(h.mock.calls).toHaveLength(2);
+  });
+
+  it('tells the person they can file by hand when the monthly limit is reached', async () => {
+    const gateway: ModelGateway = {
+      access: { mode: 'mock', environment: 'test' } as ModelGateway['access'],
+      complete: () =>
+        Promise.reject(new ModelSpendLimitError(120, 120, new Date('2026-11-23T00:00:00Z'), new Date('2026-12-23T00:00:00Z'))),
+    };
+    const list = await events(await turn(harness({ gateway }), 'The team page shows last week'));
+    expect(list.at(-1)).toMatchObject({ event: 'turn.failed', data: { code: 'spend_limit', retryable: false } });
+  });
+
+  it('does not continue someone else’s conversation', async () => {
+    const h = harness();
+    const list = await events(await turn(h, 'The team page shows last week'));
+    const started = list[0];
+    const conversationId = started?.event === 'turn.started' ? started.data.conversationId : '';
+    h.setCaller(SAM);
+    const theirs = await events(await turn(h, 'Show me', 'turn-2', conversationId));
+    expect(theirs.at(-1)).toMatchObject({ event: 'turn.failed', data: { code: 'conversation_not_found' } });
+  });
+});
+
+describe('editing and reading a draft', () => {
+  it('makes an edited value the requester’s own, and a later turn does not overwrite it', async () => {
+    const h = harness();
+    const artifact = await startDraft(h);
+    const edited = AskRockDraftResponseSchema.parse(await (await edit(h, artifact, 'summary', 'My own words')).json());
+    expect(edited.artifact.fields.find((field) => field.key === 'summary')).toMatchObject({
+      value: 'My own words',
+      provenance: 'requester-stated',
+    });
+    expect(edited.artifact.revision).toBe(artifact.revision + 1);
+  });
+
+  it('refuses an edit made against an older revision', async () => {
+    const h = harness();
+    const artifact = await startDraft(h);
+    await edit(h, artifact, 'summary', 'First');
+    expect((await edit(h, artifact, 'details', 'Second')).status).toBe(412);
+  });
+
+  it('refuses to edit an attestation in place', async () => {
+    const h = harness();
+    const artifact = await startDraft(h);
+    expect((await edit(h, artifact, 'head-approved', 'yes')).status).toBe(422);
+  });
+
+  it('hides another person’s draft as if it did not exist', async () => {
+    const h = harness();
+    const artifact = await startDraft(h);
+    h.setCaller(SAM);
+    expect((await h.call(`/drafts/${artifact.draftId}`)).status).toBe(404);
+    expect((await edit(h, artifact, 'summary', 'Taken over')).status).toBe(404);
+  });
+});
+
+async function readyDraft(h: Harness): Promise<AskRockArtifact> {
+  const artifact = await startDraft(h);
+  const response = await edit(h, artifact, 'link', 'https://site.example.test/team');
+  const ready = AskRockDraftResponseSchema.parse(await response.json()).artifact;
+  expect(ready.state).toBe('ready_for_review');
+  return ready;
+}
+
+const submit = (h: Harness, artifact: AskRockArtifact, fingerprint = artifact.contentFingerprint) =>
+  h.call(`/drafts/${artifact.draftId}/submissions`, { method: 'POST', body: { confirmedContentFingerprint: fingerprint } });
+
+describe('submitting', () => {
+  it('files the confirmed content once and answers with the verified receipt', async () => {
+    const h = harness();
+    const ready = await readyDraft(h);
+    const body = AskRockDraftResponseSchema.parse(await (await submit(h, ready)).json());
+    expect(body.artifact.state).toBe('submitted');
+    expect(body.artifact.receipt).toMatchObject({ verified: true, url: 'https://requests.example.test/synthetic/1' });
+    expect([...h.filer.filed.values()][0]).toMatchObject({ title: 'Team page shows last week', viewer: { rockPersonId: '9001' } });
+  });
+
+  it('files once when the same confirmation is sent twice', async () => {
+    const h = harness();
+    const ready = await readyDraft(h);
+    await submit(h, ready);
+    const again = AskRockDraftResponseSchema.parse(await (await submit(h, ready)).json());
+    expect(again.artifact.state).toBe('submitted');
+    expect(h.filer.calls).toBe(1);
+  });
+
+  it('refuses a confirmation of content that has since changed, and files nothing', async () => {
+    const h = harness();
+    const ready = await readyDraft(h);
+    await edit(h, ready, 'details', 'Changed after review');
+    expect((await submit(h, ready)).status).toBe(409);
+    expect(h.filer.calls).toBe(0);
+  });
+
+  it('files nothing when filing is not set up here, and says so', async () => {
+    const h = harness({ filer: false });
+    const ready = await readyDraft(h);
+    const response = await submit(h, ready);
+    expect(response.status).toBe(422);
+    expect(((await response.json()) as { message: string }).message).toMatch(/Nothing was filed/);
+  });
+
+  it('files nothing while the destination is unverified, and never shows the draft as ready', async () => {
+    const h = harness({ verified: false });
+    const artifact = await startDraft(h);
+    const after = AskRockDraftResponseSchema.parse(
+      await (await edit(h, artifact, 'link', 'https://site.example.test/team')).json(),
+    ).artifact;
+    expect(after.state).toBe('needs_information');
+    expect((await submit(h, after)).status).toBe(422);
+    expect(h.filer.calls).toBe(0);
+  });
+
+  it('treats a dropped filing as unknown, offers only "check status", and a read resolves it from the request system', async () => {
+    const h = harness();
+    const ready = await readyDraft(h);
+    h.filer.failNext = 'after-filing';
+    const unclear = AskRockDraftResponseSchema.parse(await (await submit(h, ready)).json()).artifact;
+    expect(unclear.state).toBe('action_required');
+    expect(unclear.problem?.action).toBe('check_status');
+    // A second submit while unknown never files again.
+    await submit(h, ready);
+    expect(h.filer.calls).toBe(1);
+    const read = AskRockDraftResponseSchema.parse(await (await h.call(`/drafts/${ready.draftId}`)).json()).artifact;
+    expect(read.state).toBe('submitted');
+  });
+
+  it('lets the person try again when a read shows the dropped filing never arrived', async () => {
+    const h = harness();
+    const ready = await readyDraft(h);
+    h.filer.failNext = 'before-filing';
+    await submit(h, ready);
+    const read = AskRockDraftResponseSchema.parse(await (await h.call(`/drafts/${ready.draftId}`)).json()).artifact;
+    expect(read.state).toBe('ready_for_review');
+    const retried = AskRockDraftResponseSchema.parse(await (await submit(h, read)).json()).artifact;
+    expect(retried.state).toBe('submitted');
+    expect(h.filer.filed.size).toBe(1);
+  });
+});
