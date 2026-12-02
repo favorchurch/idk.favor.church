@@ -161,9 +161,12 @@ Prompt caching is used for the stable operator, template and guidance text,
 which is the bulk of each request and is identical across staff. The provider
 puts one cache breakpoint, with a one-hour lifetime (founder's decision,
 2026-12-02), on the last system block. A one-hour write costs 2x base input
-against 1.25x for five minutes, so it pays off after two reads instead of one;
-it keeps a staff member's conversation cheap when they step away and come back
-within the hour. Callers must keep `system` byte-identical across requests (no
+against 1.25x for five minutes, so it pays off after two reads instead of one.
+The cache holds only this shared system text, which is identical for every
+staff member; it does not hold any conversation. Conversations are kept by the
+service in its state store, separately, and are re-sent in full on each turn.
+The page's one-hour "start a new request" hint follows the same hour as a
+nudge, not because a conversation expires. Callers must keep `system` byte-identical across requests (no
 dates, names or IDs in it), or nothing is ever read back from the cache. The
 growing conversation is not cached yet; whether it should be is a question
 for the first measured pilot.
@@ -249,7 +252,8 @@ test in `tests/spend-guard.test.ts`.
   have a price, or the gateway refuses to start.
 - **Unknown usage is costed high.** A failed call's token counts are unknown,
   and it may have been billed. It is charged the larger of the model's
-  `unknownCallUsd` (US$0.52 for `claude-sonnet-5-5`: an assumed 100,000 input
+  `unknownCallUsd` (US$0.72 for `claude-sonnet-5-5`: an assumed 100,000 input
+  tokens priced as a one-hour cache write, the dearest way input can be billed,
   and 32,000 output tokens) and the dearest known call in the period. A failed
   token exchange, which never reached the model, is costed the same way.
 - **Only live calls count.** Mock calls cost nothing.

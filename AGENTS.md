@@ -10,11 +10,13 @@ Canonical guidance for any agent or person working in this repository.
   environment only. There is no production project, no custom domain and no
   Rock page. `main` is the default branch and the only one pull requests
   target.
-- **Merge to main auto-deploys prod:** no. There is no production. A merge does
-  not deploy the preview either: Vercel blocks every deployment whose commit
-  author is not on its team, including ones started by a deploy hook, and
-  nobody who commits here is on it. The preview is deployed by hand, by someone
-  on the Vercel team starting a deployment of the commit.
+- **Merge to main auto-deploys prod:** no. There is no production. Vercel
+  deploys a commit only when its author is on the Vercel team, and `rico-favor`
+  is (ADR 0011). So every pushed commit authored as `rico-favor` deploys: a
+  branch push to a preview deployment URL, and a squash merge to `main` (whose
+  author is the pull request's opener) to the project's `production` target,
+  which is the public preview address. Commits by anyone else are `BLOCKED`.
+  Seen 2026-12-02: five branch commits on `ccr-25ac71d9-h4ry9y`, each `READY`.
 - **Required env vars (names only):** see `.env.example`. Set on the Vercel
   project today: `RI_ENVIRONMENT` and `RI_MODEL_CALLS` (`mock`). No secret is
   set anywhere. Local work, tests and CI need none of the secrets.

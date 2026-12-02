@@ -360,3 +360,13 @@ describe('a live gateway does not start without what the spend limit needs', () 
     await expect(gateway.complete(request)).resolves.toMatchObject({ stopReason: 'end' });
   });
 });
+
+describe('the default estimate for a call whose usage is unknown', () => {
+  it('is never below 100,000 input tokens at the dearest input rate plus 32,000 output tokens', () => {
+    for (const [model, price] of Object.entries(DEFAULT_MODEL_PRICES)) {
+      const dearestInput = Math.max(price.inputPerMTok, price.cacheWritePerMTok);
+      const floor = (100_000 * dearestInput + 32_000 * price.outputPerMTok) / 1_000_000;
+      expect(price.unknownCallUsd, model).toBeGreaterThanOrEqual(floor - 1e-9);
+    }
+  });
+});
