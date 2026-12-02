@@ -9,7 +9,7 @@ import { EnvironmentError, type DeployedEnvironment, type EnvSource } from './en
  * `csn:prod:`. The Redis owner assigns it, and a scoped ACL user is limited to
  * it. This service follows the same convention.
  *
- * - Set: used as given, after two checks. It must have the `<app>:...:` shape,
+ * - Set: used as given (a missing trailing colon is added), after two checks. It must have the `<app>:...:` shape,
  *   and one of its segments must name this deployment's environment (`preview`
  *   in preview; `prod` or `production` in production). A placeholder, or a
  *   preview deployment given a production prefix, refuses to start rather
@@ -24,8 +24,10 @@ const ENVIRONMENT_SEGMENTS: Record<DeployedEnvironment, readonly string[]> = {
 };
 
 export function resolveRedisKeyPrefix(env: EnvSource, environment: DeployedEnvironment): string {
-  const given = env['REDIS_KEY_PREFIX']?.trim() ?? '';
-  if (given === '') return `ri:${environment}:`;
+  const raw = env['REDIS_KEY_PREFIX']?.trim() ?? '';
+  if (raw === '') return `ri:${environment}:`;
+  // `ri:preview` and `ri:preview:` mean the same namespace; keys always follow a colon.
+  const given = raw.endsWith(':') ? raw : `${raw}:`;
   if (given.length > 80 || !SHAPE.test(given)) {
     throw new EnvironmentError(
       'REDIS_KEY_PREFIX must look like "<app>:<environment>:", in lower case and ending with a colon.',

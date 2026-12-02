@@ -136,7 +136,7 @@ or delete every other application's keys. Redis 6 can enforce a boundary with
 an ACL user. Owner step, on the server, not done from here:
 
 ```
-ACL SETUSER ri-preview on >(a new password) ~<prefix>* -@all +get +set +del +zadd +zrangebyscore +zremrangebyscore +ping +auth
+ACL SETUSER ri-preview on >(a new password) ~ri:preview:* -@all +get +set +del +zadd +zrangebyscore +zremrangebyscore +ping +auth
 ```
 
 Then `REDIS_URL=rediss://ri-preview:(password)@redis.favor.church:6380` goes
@@ -150,7 +150,7 @@ so losing the ledger in a restart would reopen the whole US$120. Two fixes:
 1. *Owner, on the server:* `appendonly yes` with `appendfsync everysec`
    (at most about a second lost), or at least a snapshot schedule.
 2. *Built here:* live calls now need the ledger to be **armed**. An operator
-   writes `SET <prefix>model-usage:armed (marker)` after checking
+   writes `SET ri:preview:model-usage:armed (marker)` after checking
    the period's spend at the vendor, and sets the same marker as
    `RI_USAGE_LEDGER_ARMED`. The marker never expires and lives with the
    records, so a wiped store loses it and every live call is refused until
@@ -237,9 +237,11 @@ logged without the password). That refuses the current placeholder, and it refus
 preview deployment given a production prefix. Unset, the prefix stays `ri:<environment>:`. The ACL
 user's key pattern must be the same prefix followed by `*`.
 
-**For Rico:** assign the value. The suggestion is `ri:preview:`, which follows the
-convention and is free on the server. Put it in Vercel as `REDIS_KEY_PREFIX`,
-next to the scoped `REDIS_URL`.
+**Decided (founder, 2026-12-02): `ri:preview`.** The service reads it as
+`ri:preview:` (a missing trailing colon is added). It follows the convention, and
+no key on the server uses it. Still to do: put it in Vercel as `REDIS_KEY_PREFIX`
+next to the scoped `REDIS_URL`, and give the scoped ACL user the key pattern
+`~ri:preview:*`.
 
 ## Code review (2026-12-02, `/code-review`, before readiness)
 
