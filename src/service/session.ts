@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
-import type { SignInProvider, StaffDirectory } from '../ports/sign-in.js';
+import type { SignInProvider, InternalRockAccess } from '../ports/sign-in.js';
 import type { StateStore } from '../ports/state-store.js';
 import type { AskRockCaller } from './ask-rock/dependencies.js';
 import { jsonResponse, type RouteDefinition } from './router.js';
@@ -27,7 +27,7 @@ const PendingSchema = z.object({ verifier: z.string().min(43), returnTo: z.strin
 export interface SessionOptions {
   readonly store: StateStore;
   readonly signIn: SignInProvider;
-  readonly staff: StaffDirectory;
+  readonly access: InternalRockAccess;
   /** This service's own origin, for example `https://ask-preview.example.test`. */
   readonly serviceOrigin: string;
   /** The Rock page's origin. Sign-in returns only to a page there. */
@@ -38,7 +38,7 @@ export interface SessionOptions {
 
 export interface Sessions {
   readonly routes: RouteDefinition[];
-  /** Who is calling, from the cookie. Staff-ness is asked fresh every time. */
+  /** Who is calling, from the cookie. Internal-Rock access is asked fresh every time. */
   identify(request: Request): Promise<AskRockCaller>;
 }
 
@@ -135,8 +135,8 @@ export function createSessions(options: SessionOptions): Sessions {
     if (raw === null) return { kind: 'anonymous' };
     const session = SessionSchema.safeParse(JSON.parse(raw));
     if (!session.success || session.data.expiresAt <= now()) return { kind: 'anonymous' };
-    if (!(await options.staff.isStaff(session.data.rockPersonId))) return { kind: 'not_staff' };
-    return { kind: 'staff', viewer: { rockPersonId: session.data.rockPersonId, displayName: session.data.displayName } };
+    if (!(await options.access.canSeeInternalRock(session.data.rockPersonId))) return { kind: 'no_internal_access' };
+    return { kind: 'internal', viewer: { rockPersonId: session.data.rockPersonId, displayName: session.data.displayName } };
   }
 
   return {

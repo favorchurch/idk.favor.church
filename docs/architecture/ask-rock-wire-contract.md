@@ -8,7 +8,8 @@ The page that speaks it is in `favorchurch/rock-pages` at
 `pages/internal/requests/ask_rock/`.
 
 Everything is under `/v1/ask-rock`, JSON unless stated, sent with credentials
-from the Rock page's origin. `401` means not signed in, `403` means not staff.
+from the Rock page's origin. `401` means not signed in, `403`
+means the person cannot see internal Rock.
 Both leave the page saying so and doing nothing else.
 
 ## Readiness
@@ -41,7 +42,7 @@ Each event has a name and a JSON body (`AskRockTurnEventSchema`):
 | `artifact.updated` | `artifact` | Replaces the request it shows, unless its `revision` is older |
 | `scope` | `kind`: `other_team` or `unrelated` | Shows a quiet notice under the reply, not an error. For `unrelated` it also points to "Use your own AI" and the Favor AI Guidelines. Nothing was drafted |
 | `turn.completed` | empty | Ends the turn |
-| `turn.failed` | `code`, `message`, `retryable` | Shows the message, with "Try again" when retryable |
+| `turn.failed` | `code`, `message`, `retryable` | Shows the message, with "Try again" when retryable. `busy` (retryable) means the model was rate limited or overloaded; `spend_limit` (not retryable) means the month's limit is reached |
 
 A stream that ends without `turn.completed` or `turn.failed` is treated as
 failed. A retry sends the same `clientTurnId`, so a turn the service did
@@ -97,7 +98,7 @@ The same confirmed content submitted twice creates one request.
 ## What the service does
 
 - **Every route identifies the caller first.** `401` when not signed in, `403`
-  when not staff. A draft or conversation belonging to someone else answers
+  when they cannot see internal Rock. A draft or conversation belonging to someone else answers
   `404`, as if it did not exist.
 - **One origin.** The Rock page's origin gets `OPTIONS` and CORS with
   credentials. Any other origin, and any change sent with no origin, is

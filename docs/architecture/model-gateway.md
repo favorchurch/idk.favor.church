@@ -218,8 +218,8 @@ A proposal. The gateway returns text and a stop reason, and that is all.
 
 ## What is recorded
 
-`UsageRecord` has twelve fields: purpose, model, environment, provider kind,
-outcome, input tokens, output tokens, cache-read tokens, cache-write tokens,
+`UsageRecord` has thirteen fields: purpose, model, environment, provider kind,
+outcome, failure kind, input tokens, output tokens, cache-read tokens, cache-write tokens,
 latency, stop reason and time. Every one is a name, a kind, a number or a time.
 There is no field that could hold content, and a test asserts that prompt and
 response text do not appear in what is recorded.
@@ -231,6 +231,13 @@ bookkeeping fault never discards a paid result or causes a second call.
 
 Spend is tracked from these records and reconciled against the vendor's own
 usage reporting for the workspace.
+
+Rate-limit hits are counted from the same records, not taken on trust from the
+vendor's console (the founder, 2026-12-02). `failure` is `rate_limited` for an
+HTTP 429 and `overloaded` when the vendor says so. `summarizeUsage` counts
+calls, failures and both kinds per UTC day, and `GET /v1/admin/model-usage`
+serves that, counts only, to the Rock people in `RI_USAGE_VIEWERS`. There is no
+in-app spend alert; the monthly limit below refuses calls instead.
 
 ## The monthly spend limit
 

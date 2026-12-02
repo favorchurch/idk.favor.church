@@ -6,7 +6,7 @@ import {
   type RequestDraft,
   type SubmissionBlocker,
 } from '../../domain/request-draft.js';
-import { ModelSpendLimitError } from '../../model-gateway/errors.js';
+import { ModelProviderError, ModelSpendLimitError } from '../../model-gateway/errors.js';
 import type { ModelInputPart } from '../../model-gateway/types.js';
 import { jsonResponse, type RouteDefinition } from '../router.js';
 import {
@@ -136,7 +136,8 @@ async function readJson(request: Request): Promise<unknown> {
 /**
  * The Ask Rock routes of the wire contract (ADR 0016), on the dependencies a
  * deployment supplies. Every route identifies the caller first: `401` when not
- * signed in, `403` when not staff. A draft or conversation belonging to
+ * signed in, `403` when they cannot see
+ * internal Rock. A draft or conversation belonging to
  * someone else answers `404`, as if it did not exist.
  */
 export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[] {
@@ -165,7 +166,7 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
   ): Promise<Response> {
     const caller = await deps.identify(request);
     if (caller.kind === 'anonymous') return jsonResponse(401, { error: 'not_signed_in' });
-    if (caller.kind === 'not_staff') return jsonResponse(403, { error: 'not_staff' });
+    if (caller.kind === 'no_internal_access') return jsonResponse(403, { error: 'no_internal_access' });
     return then(caller.viewer);
   }
 
@@ -356,6 +357,10 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
           "Ask Rock has reached this month's limit. You can still file your request in Basecamp the usual way.",
           false,
         );
+      }
+      if (error instanceof ModelProviderError && (error.failure === 'rate_limited' || error.failure === 'overloaded')) {
+        // Said plainly, so a rate-limit hit is visible to the person it happened to.
+        return failed('busy', 'Ask Rock is busy right now. Try again in a minute.', true);
       }
       return failed('unavailable', 'Ask Rock could not answer just now. Try again in a moment.', true);
     }

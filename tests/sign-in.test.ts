@@ -1,7 +1,7 @@
 import { generateKeyPair, SignJWT, type CryptoKey } from 'jose';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createAuth0SignInProvider, createAuth0StaffIdentityVerifier, ROCK_CLAIMS } from '../src/adapters/auth0/index.js';
-import type { SignInProvider, StaffDirectory } from '../src/ports/sign-in.js';
+import type { SignInProvider, InternalRockAccess } from '../src/ports/sign-in.js';
 import { createService, createSessions, SESSION_COOKIE } from '../src/service/index.js';
 import { InMemoryStateStore } from '../src/testing/in-memory-state-store.js';
 
@@ -58,13 +58,13 @@ function provider(tokenBody: () => Promise<unknown>, sent: RequestInit[] = []): 
   });
 }
 
-function setup(signIn: SignInProvider, staff: StaffDirectory = { isStaff: () => Promise.resolve(true) }) {
+function setup(signIn: SignInProvider, access: InternalRockAccess = { canSeeInternalRock: () => Promise.resolve(true) }) {
   const store = new InMemoryStateStore(() => NOW);
   let n = 0;
   const sessions = createSessions({
     store,
     signIn,
-    staff,
+    access,
     serviceOrigin: SERVICE,
     pageOrigin: PAGE,
     now: () => NOW,
@@ -103,7 +103,7 @@ describe('signing in on the service host', () => {
     const cookie = callback.headers.get('set-cookie') ?? '';
     expect(cookie).toMatch(new RegExp(`^${SESSION_COOKIE}=[A-Za-z0-9_-]+; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=3600$`));
     const caller = await s.sessions.identify(withCookie(cookie.split(';')[0] ?? ''));
-    expect(caller).toEqual({ kind: 'staff', viewer: { rockPersonId: '9001', displayName: 'Alex Synthetic' } });
+    expect(caller).toEqual({ kind: 'internal', viewer: { rockPersonId: '9001', displayName: 'Alex Synthetic' } });
   });
 
   it('never returns to a page off the Rock origin', async () => {
@@ -156,12 +156,12 @@ describe('who a request is from', () => {
     expect(await s.sessions.identify(withCookie(cookie))).toEqual({ kind: 'anonymous' });
   });
 
-  it('is not staff the moment the directory says so, whatever the session holds', async () => {
-    let staff = true;
-    const s = setup(provider(async () => ({ access_token: await accessToken() })), { isStaff: () => Promise.resolve(staff) });
+  it('loses access the moment Rock says they cannot see internal Rock, whatever the session holds', async () => {
+    let allowed = true;
+    const s = setup(provider(async () => ({ access_token: await accessToken() })), { canSeeInternalRock: () => Promise.resolve(allowed) });
     const cookie = (await signInThrough(s)).callback.headers.get('set-cookie')?.split(';')[0] ?? '';
-    expect((await s.sessions.identify(withCookie(cookie))).kind).toBe('staff');
-    staff = false;
-    expect((await s.sessions.identify(withCookie(cookie))).kind).toBe('not_staff');
+    expect((await s.sessions.identify(withCookie(cookie))).kind).toBe('internal');
+    allowed = false;
+    expect((await s.sessions.identify(withCookie(cookie))).kind).toBe('no_internal_access');
   });
 });

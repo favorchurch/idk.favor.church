@@ -4,6 +4,7 @@ import {
   createModelGateway,
   decideModelAccess,
   ModelAccessError,
+  ModelProviderError,
 } from '../src/model-gateway/gateway.js';
 import { MockModelProvider } from '../src/model-gateway/mock-provider.js';
 import type { ModelProvider, ModelRequest, UsageRecord } from '../src/model-gateway/types.js';
@@ -222,6 +223,7 @@ describe('usage records', () => {
       'cacheReadInputTokens',
       'cacheWriteInputTokens',
       'environment',
+      'failure',
       'inputTokens',
       'latencyMs',
       'model',
@@ -256,6 +258,7 @@ describe('usage records when things go wrong', () => {
     expect(records).toHaveLength(1);
     expect(records[0]).toMatchObject({
       outcome: 'failed',
+      failure: 'unknown',
       inputTokens: null,
       outputTokens: null,
       cacheReadInputTokens: null,
@@ -309,5 +312,20 @@ describe('the mock provider', () => {
   it('marks unscripted output so it cannot pass for a real answer', async () => {
     const result = await new MockModelProvider().complete(request);
     expect(JSON.parse(result.text)).toMatchObject({ mock: true, purpose: 'compiler.clarify' });
+  });
+});
+
+describe('rate-limit hits', () => {
+  it('are recorded as such, so they can be counted', async () => {
+    const records: UsageRecord[] = [];
+    const gateway = createModelGateway({
+      env: { RI_ENVIRONMENT: 'test' },
+      mockProvider: { kind: 'mock', complete: () => Promise.reject(new ModelProviderError('rate_limited', true, 429)) },
+      recordUsage: (record) => {
+        records.push(record);
+      },
+    });
+    await expect(gateway.complete(request)).rejects.toBeInstanceOf(ModelProviderError);
+    expect(records[0]).toMatchObject({ outcome: 'failed', failure: 'rate_limited' });
   });
 });

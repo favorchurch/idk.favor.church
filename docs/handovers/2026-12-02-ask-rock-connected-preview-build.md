@@ -58,13 +58,12 @@ for either.
 Each names who acts and where. No secret should be pasted into chat; each is
 entered by its owner directly into the store named.
 
-1. **State store (founder decision, spends money).** The Upstash marketplace
-   offers no free plan to this team: every plan needs a payment method, the
-   cheapest being pay-as-you-go at US$0.20 per 100,000 commands. Not
-   provisioned. If approved: `vercel integration add upstash/upstash-kv
-   --plan paid --prefix UPSTASH_ -e preview -e production --no-env-pull`
-   against `request-intelligence-preview`. The variables then appear in Vercel
-   only.
+1. **State store: deferred by the founder,** who asked for alternatives. The
+   Upstash marketplace offers no free plan to this team (every plan needs a
+   payment method; the cheapest is pay-as-you-go at US$0.20 per 100,000
+   commands). Not provisioned. The alternatives are in the session report and
+   PR #43; the current adapter is Redis-shaped, so a SQL store means a new
+   adapter behind the same `StateStore` port.
 2. **Auth0 application (Rico).** Choose the tenant (above). Create a Regular
    Web Application there with callback
    `https://ask-preview.favor.church/v1/auth/callback`. Review and merge
@@ -74,15 +73,32 @@ entered by its owner directly into the store named.
    `AUTH0_CLIENT_SECRET`.
 3. **DNS (whoever holds Cloudflare for favor.church).** CNAME
    `ask-preview.favor.church` to Vercel, then add the domain to the project.
-4. **Which Rock check defines staff (founder decision).** The service asks a
-   `StaffDirectory` on every request. Proposed: a member of any group that
-   grants View on Page 1071, read with a preview Rock key the service holds.
-   That key is a further secret for its owner to enter.
-5. **Basecamp sandbox (founder).** Name or create the sandbox project that
-   filing may write to, register the Launchpad integration, and enter its
-   secret in Vercel. Until then the routes draft and never file.
-6. **Spend alert below US$120 (founder),** and whether the Console shows
-   rate-limit hits. Both still unverified.
+4. **Who may use Ask Rock: decided.** The founder: anyone who can see the
+   internal version of Rock, not "staff". The service asks Rock on every
+   request (`InternalRockAccess`, `src/adapters/rock/internal-access.ts`),
+   evaluating Rock's own View rules for Internal Homepage (Page 12) then the
+   Rock RMS site (Site 1). It needs a read-only preview Rock key held by the
+   service (`ROCK_API_URL`, `ROCK_API_KEY`), a secret its owner enters in
+   Vercel. **Open (founder and Rico):** the page itself, Page 1200, sits under
+   the Staff-Tier Root (Page 1071), which is narrower than internal Rock. It
+   leaves out Staff Workers, Staff Like Workers and the Department Admin
+   groups, so some people the service would allow cannot open the page. Either
+   move the page under an anchor that inherits internal Rock, or widen 1071 in
+   `rock-security`.
+5. **Basecamp sandbox: found, already there.** The founder said "any, check
+   where it can be". Read-only, 2026-12-02: project 49756851, "RI SANDBOX
+   (test only, not the request pipeline)", invite-only, made on 2026-12-01
+   and recorded in `docs/architecture/deployment-topology.md`. Filing in
+   preview goes there and nowhere else. Still needed: the Launchpad
+   integration, its secret in Vercel, and the filer itself. Until then the
+   routes draft and never file. Nothing in Basecamp was created or changed.
+6. **Spend alert: none in-app (founder). Rate-limit hits: shown.** Every usage
+   record now carries `failure` (`rate_limited`, `overloaded`, and so on). A
+   person who hits a limit is told "Ask Rock is busy right now. Try again in a
+   minute." (`busy`, retryable). `GET /v1/admin/model-usage?days=N` gives calls,
+   failures and rate-limit hits per day, counts only, to the Rock people
+   listed in `RI_USAGE_VIEWERS` and to nobody else (a `404`). Who is on that
+   list is the founder's call.
 
 When 1 to 4 are done, the entrypoint can mount the routes and a connected
 preview can be checked signed in with the Vercel CLI and ego-browser. Until
@@ -90,7 +106,7 @@ then the deployed service answers `/health` only, as `AGENTS.md` says.
 
 ## Verified, read, not done
 
-- **Verified:** `pnpm run check` (438 tests), rock-pages package tests (55),
+- **Verified:** `pnpm run check` (459 tests after the internal-Rock check and rate-limit visibility), rock-pages package tests (55),
   the `scope` harness section with axe at zero violations in desktop light and
   mobile dark, `pnpm test` in rock-auth0, the Rock Preview apply and verify,
   the Vercel deployments listed in PR #43.

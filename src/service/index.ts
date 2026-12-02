@@ -12,4 +12,5 @@ export {
 export { startDeployedService, startOrRefuse, type DeployedServiceOptions } from './start.js';
 // The Ask Rock wire contract is PROPOSED (ADR 0016). Its routes are mounted only where sign-in exists.
 export * from './ask-rock/index.js';
+export { createUsageRoute, parseUsageViewers, type UsageRouteOptions } from './usage-route.js';
 export { createSessions, SESSION_COOKIE, type SessionOptions, type Sessions } from './session.js';
