@@ -2,7 +2,7 @@ import { generateKeyPair, SignJWT, type CryptoKey } from 'jose';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createAuth0SignInProvider, createAuth0StaffIdentityVerifier, ROCK_CLAIMS } from '../src/adapters/auth0/index.js';
 import type { SignInProvider, InternalRockAccess } from '../src/ports/sign-in.js';
-import { createService, createSessions, SESSION_COOKIE } from '../src/service/index.js';
+import { createService, createSessions, SESSION_COOKIE, SIGN_IN_COOKIE } from '../src/service/index.js';
 import { InMemoryStateStore } from '../src/testing/in-memory-state-store.js';
 
 // Invented tenant, client, origins, subject and Rock person. Keys are generated per run.
@@ -78,8 +78,13 @@ async function signInThrough(setupResult: ReturnType<typeof setup>, returnTo = `
   const login = await setupResult.handler(new Request(`${SERVICE}/v1/auth/login?returnTo=${encodeURIComponent(returnTo)}`));
   const authorize = new URL(login.headers.get('location') ?? '');
   const state = authorize.searchParams.get('state') ?? '';
-  const callback = await setupResult.handler(new Request(`${SERVICE}/v1/auth/callback?code=synthetic-code&state=${state}`));
-  return { login, authorize, callback, state };
+  // The browser carries the sign-in cookie back, as a real one would.
+  const signInCookie = login.headers.getSetCookie()[0]?.split(';')[0] ?? '';
+  const callback = await setupResult.handler(
+    new Request(`${SERVICE}/v1/auth/callback?code=synthetic-code&state=${state}`, { headers: { cookie: signInCookie } }),
+  );
+  const sessionCookie = callback.headers.getSetCookie().find((c) => c.startsWith(`${SESSION_COOKIE}=`)) ?? '';
+  return { login, authorize, callback, state, signInCookie, sessionCookie };
 }
 
 const withCookie = (cookieHeader: string | null) =>
@@ -100,7 +105,8 @@ describe('signing in on the service host', () => {
     const { callback } = await signInThrough(s);
     expect(callback.status).toBe(302);
     expect(callback.headers.get('location')).toBe(`${PAGE}/ask-rock`);
-    const cookie = callback.headers.get('set-cookie') ?? '';
+    const cookie = callback.headers.getSetCookie().find((c) => c.startsWith(`${SESSION_COOKIE}=`)) ?? '';
+    expect(callback.headers.getSetCookie()).toContain(`${SIGN_IN_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`);
     expect(cookie).toMatch(new RegExp(`^${SESSION_COOKIE}=[A-Za-z0-9_-]+; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=3600$`));
     const caller = await s.sessions.identify(withCookie(cookie.split(';')[0] ?? ''));
     expect(caller).toEqual({ kind: 'internal', viewer: { rockPersonId: '9001', displayName: 'Alex Synthetic' } });
@@ -112,10 +118,28 @@ describe('signing in on the service host', () => {
     expect(callback.headers.get('location')).toBe(`${PAGE}/`);
   });
 
+  it('refuses a callback finished in a browser that did not start the sign-in (login CSRF)', async () => {
+    const s = setup(provider(async () => ({ access_token: await accessToken() })));
+    const login = await s.handler(new Request(`${SERVICE}/v1/auth/login`));
+    const state = new URL(login.headers.get('location') ?? '').searchParams.get('state') ?? '';
+    // Someone else's browser opens the link: it has no sign-in cookie, or a different one.
+    for (const cookie of [null, `${SIGN_IN_COOKIE}=${'b'.repeat(43)}`]) {
+      const response = await s.handler(
+        new Request(`${SERVICE}/v1/auth/callback?code=synthetic-code&state=${state}`, {
+          headers: cookie === null ? {} : { cookie },
+        }),
+      );
+      expect(response.status).toBe(400);
+      expect(response.headers.getSetCookie().some((c) => c.startsWith(`${SESSION_COOKIE}=`))).toBe(false);
+    }
+  });
+
   it('accepts each sign-in state once', async () => {
     const s = setup(provider(async () => ({ access_token: await accessToken() })));
-    const { state } = await signInThrough(s);
-    const replay = await s.handler(new Request(`${SERVICE}/v1/auth/callback?code=synthetic-code&state=${state}`));
+    const { state, signInCookie } = await signInThrough(s);
+    const replay = await s.handler(
+      new Request(`${SERVICE}/v1/auth/callback?code=synthetic-code&state=${state}`, { headers: { cookie: signInCookie } }),
+    );
     expect(replay.status).toBe(400);
   });
 
@@ -128,7 +152,7 @@ describe('signing in on the service host', () => {
 
   it('ignores a display name from an ID token for someone else', async () => {
     const s = setup(provider(async () => ({ access_token: await accessToken(), id_token: await idToken('auth0|someone-else') })));
-    const cookie = (await signInThrough(s)).callback.headers.get('set-cookie')?.split(';')[0] ?? '';
+    const cookie = (await signInThrough(s)).sessionCookie.split(';')[0] ?? '';
     expect(await s.sessions.identify(withCookie(cookie))).toMatchObject({ viewer: { displayName: 'Signed in' } });
   });
 
@@ -148,7 +172,7 @@ describe('who a request is from', () => {
     const s = setup(provider(async () => ({ access_token: await accessToken() })));
     expect(await s.sessions.identify(withCookie(null))).toEqual({ kind: 'anonymous' });
     expect(await s.sessions.identify(withCookie(`${SESSION_COOKIE}=${'a'.repeat(43)}`))).toEqual({ kind: 'anonymous' });
-    const cookie = (await signInThrough(s)).callback.headers.get('set-cookie')?.split(';')[0] ?? '';
+    const cookie = (await signInThrough(s)).sessionCookie.split(';')[0] ?? '';
     const out = await s.handler(
       new Request(`${SERVICE}/v1/auth/logout`, { method: 'POST', headers: { cookie, origin: PAGE } }),
     );
@@ -159,7 +183,7 @@ describe('who a request is from', () => {
   it('loses access the moment Rock says they cannot see internal Rock, whatever the session holds', async () => {
     let allowed = true;
     const s = setup(provider(async () => ({ access_token: await accessToken() })), { canSeeInternalRock: () => Promise.resolve(allowed) });
-    const cookie = (await signInThrough(s)).callback.headers.get('set-cookie')?.split(';')[0] ?? '';
+    const cookie = (await signInThrough(s)).sessionCookie.split(';')[0] ?? '';
     expect((await s.sessions.identify(withCookie(cookie))).kind).toBe('internal');
     allowed = false;
     expect((await s.sessions.identify(withCookie(cookie))).kind).toBe('no_internal_access');

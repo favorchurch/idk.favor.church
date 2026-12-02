@@ -13,6 +13,13 @@ import { jsonResponse, type RouteDefinition } from './router.js';
  * the person is stays in the store.
  */
 export const SESSION_COOKIE = '__Host-ri_session';
+/**
+ * Binds a sign-in to the browser that started it. Without it, anyone could
+ * start a sign-in as themselves and send someone else the callback link,
+ * signing that person in as the sender (login CSRF). Holds only a hash of the
+ * state; lasts as long as the sign-in may take.
+ */
+export const SIGN_IN_COOKIE = '__Host-ri_signin';
 
 /** A session never outlives the sign-in proof, and never lasts longer than this. */
 const MAX_SESSION_SECONDS = 8 * 60 * 60;
@@ -52,8 +59,14 @@ function cookieValue(request: Request, name: string): string | null {
   return null;
 }
 
-const redirect = (location: string, headers: Record<string, string> = {}) =>
-  new Response(null, { status: 302, headers: { location, 'cache-control': 'no-store', ...headers } });
+function redirect(location: string, cookies: readonly string[] = []): Response {
+  const headers = new Headers({ location, 'cache-control': 'no-store' });
+  for (const cookie of cookies) headers.append('set-cookie', cookie);
+  return new Response(null, { status: 302, headers });
+}
+
+const stateHash = (state: string) => createHash('sha256').update(state).digest('base64url');
+const clearSignInCookie = `${SIGN_IN_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
 
 export function createSessions(options: SessionOptions): Sessions {
   const now = options.now ?? Date.now;
@@ -81,7 +94,9 @@ export function createSessions(options: SessionOptions): Sessions {
     const challenge = createHash('sha256').update(verifier).digest('base64url');
     const returnTo = safeReturn(new URL(request.url).searchParams.get('returnTo'));
     await options.store.set(pendingKey(state), JSON.stringify({ verifier, returnTo }), { ttlSeconds: SIGN_IN_SECONDS });
-    return redirect(options.signIn.authorizeUrl({ state, codeChallenge: challenge, redirectUri }));
+    return redirect(options.signIn.authorizeUrl({ state, codeChallenge: challenge, redirectUri }), [
+      `${SIGN_IN_COOKIE}=${stateHash(state)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${String(SIGN_IN_SECONDS)}`,
+    ]);
   }
 
   async function callback(request: Request): Promise<Response> {
@@ -90,6 +105,10 @@ export function createSessions(options: SessionOptions): Sessions {
     const code = params.get('code');
     if (state === null || code === null || state.length > 200 || code.length > 2000) {
       return jsonResponse(400, { error: 'sign_in_failed' });
+    }
+    // Only the browser that started this sign-in may finish it.
+    if (cookieValue(request, SIGN_IN_COOKIE) !== stateHash(state)) {
+      return jsonResponse(400, { error: 'sign_in_failed' }, { 'set-cookie': clearSignInCookie });
     }
     const raw = await options.store.get(pendingKey(state));
     // One use only: a replayed callback finds nothing.
@@ -113,9 +132,10 @@ export function createSessions(options: SessionOptions): Sessions {
       JSON.stringify({ rockPersonId: result.identity.rockPersonId, displayName: result.displayName.slice(0, 120), expiresAt }),
       { ttlSeconds: seconds },
     );
-    return redirect(pending.data.returnTo, {
-      'set-cookie': `${SESSION_COOKIE}=${id}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${String(seconds)}`,
-    });
+    return redirect(pending.data.returnTo, [
+      `${SESSION_COOKIE}=${id}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${String(seconds)}`,
+      clearSignInCookie,
+    ]);
   }
 
   async function logout(request: Request): Promise<Response> {

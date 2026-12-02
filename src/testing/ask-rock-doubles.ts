@@ -50,6 +50,8 @@ export class InMemoryAskRockFiler implements AskRockFiler {
   readonly filed = new Map<string, { title: string; viewer: AskRockViewer; receipt: AskRockFilingReceipt }>();
   calls = 0;
   failNext: 'after-filing' | 'before-filing' | null = null;
+  /** When set, the next filing waits for this before it files, like a slow request system. */
+  holdNext: Promise<void> | null = null;
 
   constructor(private readonly now: () => number = Date.now) {}
 
@@ -57,8 +59,11 @@ export class InMemoryAskRockFiler implements AskRockFiler {
     return Promise.resolve({ status: 'connected', account: 'Synthetic Basecamp' });
   }
 
-  file(input: Parameters<AskRockFiler['file']>[0]): Promise<AskRockFilingReceipt> {
+  async file(input: Parameters<AskRockFiler['file']>[0]): Promise<AskRockFilingReceipt> {
     this.calls += 1;
+    const hold = this.holdNext;
+    this.holdNext = null;
+    if (hold !== null) await hold;
     const failure = this.failNext;
     this.failNext = null;
     if (failure === 'before-filing') {

@@ -13,6 +13,8 @@ export class FakeRedisServer {
   readonly auths: string[][] = [];
   /** Make the next connection fail mid-command, to test reconnecting. */
   failNextConnection = false;
+  /** Make the next connection swallow everything and never answer, to test timeouts. */
+  hangNextConnection = false;
 
   constructor(
     private readonly engine: FakeUpstashTransport,
@@ -24,11 +26,23 @@ export class FakeRedisServer {
     this.connections += 1;
     const fail = this.failNextConnection;
     this.failNextConnection = false;
+    const hang = this.hangNextConnection;
+    this.hangNextConnection = false;
     let authed = false;
     let pending = Buffer.alloc(0);
     const socket: Duplex = new Duplex({
       read() {},
+      // Like a network socket, a destroyed connection reports "close" a little later.
+      destroy(error, callback) {
+        setTimeout(() => {
+          callback(error);
+        }, 5);
+      },
       write: (chunk: Buffer, _encoding, callback) => {
+        if (hang) {
+          callback();
+          return;
+        }
         pending = Buffer.concat([pending, chunk]);
         const { commands, used } = readCommands(pending);
         pending = pending.subarray(used);
