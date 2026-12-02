@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createModelGateway, ModelProviderError, ModelSpendLimitError, type ModelGateway } from '../src/model-gateway/gateway.js';
+import { createModelGateway, ModelAccessError, ModelProviderError, ModelSpendLimitError, type ModelGateway } from '../src/model-gateway/gateway.js';
 import { MockModelProvider } from '../src/model-gateway/mock-provider.js';
 import {
   AskRockDraftResponseSchema,
@@ -17,6 +17,7 @@ import {
 import { createService } from '../src/service/router.js';
 import { InMemoryAskRockFiler, StaticTemplateCatalog, syntheticIssueTemplate } from '../src/testing/ask-rock-doubles.js';
 import { InMemoryStateStore } from '../src/testing/in-memory-state-store.js';
+import type { StateStore } from '../src/ports/state-store.js';
 
 const ORIGIN = 'https://rock-page.example.test';
 const HOST = 'https://ask.example.test';
@@ -44,6 +45,7 @@ function harness(
     gateway?: ModelGateway | null;
     filer?: boolean;
     verified?: boolean;
+    store?: StateStore;
   } = {},
 ): Harness {
   let caller: AskRockCaller = ALEX;
@@ -64,7 +66,7 @@ function harness(
   const deps: AskRockDependencies = {
     environment: 'test',
     allowedOrigin: ORIGIN,
-    store: new InMemoryStateStore(),
+    store: options.store ?? new InMemoryStateStore(),
     identify: () => Promise.resolve(caller),
     templates: catalog,
     gateway,
@@ -254,6 +256,44 @@ describe('a turn', () => {
     expect(list.at(-1)).toMatchObject({ event: 'turn.failed', data: { code: 'busy', retryable: true } });
   });
 
+  it('says plainly when the gateway refuses (for example an unarmed ledger), and does not invite retries', async () => {
+    const gateway: ModelGateway = {
+      access: { mode: 'mock', environment: 'test' } as ModelGateway['access'],
+      complete: () => Promise.reject(new ModelAccessError('The usage ledger is not armed.')),
+    };
+    const list = await events(await turn(harness({ gateway }), 'The team page shows last week'));
+    expect(list.at(-1)).toMatchObject({ event: 'turn.failed', data: { code: 'model_unavailable', retryable: false } });
+  });
+
+  it('frees a turn whose store failed mid-way, so the same turn can be retried', async () => {
+    const inner = new InMemoryStateStore();
+    let failConversationReads = true;
+    const store: StateStore = {
+      get: (key) =>
+        failConversationReads && key.startsWith('ask-rock:conversation:')
+          ? Promise.reject(new Error('store timed out'))
+          : inner.get(key),
+      set: (key, value, options) => inner.set(key, value, options),
+      setIfAbsent: (key, value, options) => inner.setIfAbsent(key, value, options),
+      delete: (key) => inner.delete(key),
+    };
+    const h = harness({ store });
+    const list = await events(await turn(h, 'The team page shows last week'));
+    const conversationId = list[0]?.event === 'turn.started' ? list[0].data.conversationId : '';
+    await expect(turn(h, 'More detail', 'turn-2', conversationId)).rejects.toThrow(/store timed out/);
+    failConversationReads = false;
+    const retried = await events(await turn(h, 'More detail', 'turn-2', conversationId));
+    expect(retried.at(-1)?.event).toBe('turn.completed');
+  });
+
+  it('answers 422, not a crash, for a draft whose template has been retired', async () => {
+    const h = harness();
+    const artifact = await startDraft(h);
+    h.catalog.templates = [];
+    const response = await h.call(`/drafts/${artifact.draftId}`);
+    expect(response.status).toBe(422);
+  });
+
   it('does not continue someone else’s conversation', async () => {
     const h = harness();
     const list = await events(await turn(h, 'The team page shows last week'));
@@ -368,6 +408,41 @@ describe('submitting', () => {
     expect(h.filer.calls).toBe(1);
     const read = AskRockDraftResponseSchema.parse(await (await h.call(`/drafts/${ready.draftId}`)).json()).artifact;
     expect(read.state).toBe('submitted');
+  });
+
+  it('never reworks a draft whose filing outcome is unknown, so it cannot be filed twice', async () => {
+    const h = harness();
+    const first = await events(await turn(h, 'The team page shows last week'));
+    const started = first[0];
+    const conversationId = started?.event === 'turn.started' ? started.data.conversationId : '';
+    const artifact = first.find((e) => e.event === 'artifact.updated');
+    if (artifact?.event !== 'artifact.updated') throw new Error('no artifact');
+    const ready = AskRockDraftResponseSchema.parse(
+      await (await edit(h, artifact.data.artifact, 'link', 'https://site.example.test/team')).json(),
+    ).artifact;
+    h.filer.failNext = 'after-filing';
+    await submit(h, ready);
+    const next = await events(await turn(h, 'Also the date is wrong', 'turn-2', conversationId));
+    expect(next.some((e) => e.event === 'artifact.updated')).toBe(false);
+    await submit(h, ready);
+    expect(h.filer.calls).toBe(1);
+  });
+
+  it('never reopens a draft while its filing call is still running', async () => {
+    const h = harness();
+    const ready = await readyDraft(h);
+    let release: () => void = () => undefined;
+    h.filer.holdNext = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const inFlight = submit(h, ready);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const during = AskRockDraftResponseSchema.parse(await (await h.call(`/drafts/${ready.draftId}`)).json()).artifact;
+    expect(during.state).not.toBe('ready_for_review');
+    await submit(h, ready);
+    release();
+    await inFlight;
+    expect(h.filer.calls).toBe(1);
   });
 
   it('lets the person try again when a read shows the dropped filing never arrived', async () => {

@@ -107,8 +107,11 @@ function instance(server: FakeRedisServer, environment: 'deployed-preview' | 'te
     async signInNow(): Promise<string> {
       const login = await call('/v1/auth/login?returnTo=' + encodeURIComponent(`${PAGE}/ask-rock`));
       const state = new URL(login.headers.get('location') ?? '').searchParams.get('state') ?? '';
+      const previous = cookie;
+      cookie = login.headers.getSetCookie()[0]?.split(';')[0] ?? '';
       const back = await call(`/v1/auth/callback?code=synthetic&state=${state}`);
-      return (back.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+      cookie = previous;
+      return (back.headers.getSetCookie().find((c) => c.startsWith(`${SESSION_COOKIE}=`)) ?? '').split(';')[0] ?? '';
     },
   };
 }

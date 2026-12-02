@@ -151,14 +151,16 @@ export class RedisProtocolClient implements RedisCommandClient {
       const socket = this.connector({ host: this.target.host, port: this.target.port });
       this.socket = socket;
       this.buffer = Buffer.alloc(0);
+      // Each handler acts only while its socket is the current one: a late
+      // event from a connection already replaced must not drop the new one.
       socket.on('data', (chunk: Buffer) => {
-        this.receive(chunk);
+        if (this.socket === socket) this.receive(chunk);
       });
       socket.on('error', () => {
-        this.drop(new RedisError('The Redis connection failed.'));
+        if (this.socket === socket) this.drop(new RedisError('The Redis connection failed.'));
       });
       socket.on('close', () => {
-        this.drop(new RedisError('The Redis connection closed.'));
+        if (this.socket === socket) this.drop(new RedisError('The Redis connection closed.'));
       });
       const auth = this.target.username === null
         ? ['AUTH', this.target.password]

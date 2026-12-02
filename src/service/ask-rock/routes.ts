@@ -6,7 +6,7 @@ import {
   type RequestDraft,
   type SubmissionBlocker,
 } from '../../domain/request-draft.js';
-import { ModelProviderError, ModelSpendLimitError } from '../../model-gateway/errors.js';
+import { ModelAccessError, ModelProviderError, ModelSpendLimitError } from '../../model-gateway/errors.js';
 import type { ModelInputPart } from '../../model-gateway/types.js';
 import { jsonResponse, type RouteDefinition } from '../router.js';
 import {
@@ -167,17 +167,27 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
     const caller = await deps.identify(request);
     if (caller.kind === 'anonymous') return jsonResponse(401, { error: 'not_signed_in' });
     if (caller.kind === 'no_internal_access') return jsonResponse(403, { error: 'no_internal_access' });
-    return then(caller.viewer);
+    try {
+      return await then(caller.viewer);
+    } catch (error) {
+      if (error instanceof TemplateGone) {
+        return jsonResponse(422, { error: 'refused', message: BLOCKER_MESSAGES['template-source-changed'] });
+      }
+      throw error;
+    }
   }
 
   async function templateById(id: string): Promise<AskRockTemplate | null> {
     return (await deps.templates.list()).find((template) => template.id === id) ?? null;
   }
 
+  /** Thrown when a stored draft names a template the catalog no longer has. Answered as 422, not 500. */
+  class TemplateGone extends Error {}
+
   async function artifactFor(stored: StoredDraft, viewer: AskRockViewer): Promise<AskRockArtifact> {
     const template = await templateById(stored.draft.template.id);
     if (template === null) {
-      throw new Error('A stored draft names a template the catalog no longer has.');
+      throw new TemplateGone();
     }
     const view = presentDraft(stored.draft, template, {
       actingRockPersonId: viewer.rockPersonId,
@@ -337,7 +347,9 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
         reply = answer.reply;
 
         const template = answer.templateId === null ? null : (templates.find((t) => t.id === answer.templateId) ?? null);
-        if (template !== null && existing?.filing.state !== 'submitted' && existing?.filing.state !== 'submitting') {
+        // A draft that was ever sent (submitting, submitted, or unknown) is never reworked: an unknown
+        // filing may exist in Basecamp, and reworking it would let it be filed again.
+        if (template !== null && (existing === null || existing.filing.state === 'none')) {
           const stored = mergeDraft(existing, template, answer, viewer, conversationId);
           await save(draftKey(stored.draft.draftId), stored);
           conversation.draftId = stored.draft.draftId;
@@ -355,6 +367,15 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
         return failed(
           'spend_limit',
           "Ask Rock has reached this month's limit. You can still file your request in Basecamp the usual way.",
+          false,
+        );
+      }
+      if (error instanceof ModelAccessError) {
+        // The gateway refused before calling (for example an unarmed or wiped usage ledger). Retrying
+        // cannot help until someone fixes it, so say so and point to the usual way.
+        return failed(
+          'model_unavailable',
+          'Ask Rock is switched off for now. You can still file your request in Basecamp the usual way.',
           false,
         );
       }
@@ -432,13 +453,20 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
         },
       ]);
     }
-    const events = await runTurn(viewer, parsed.data);
-    const last = events.at(-1);
-    if (last?.event === 'turn.failed' && last.data.retryable) {
-      // Nothing to replay: let the same clientTurnId try again.
-      await store.delete(key);
-    } else {
-      await save(key, { state: 'done', events }, TURN_SECONDS);
+    let events: AskRockTurnEvent[];
+    try {
+      events = await runTurn(viewer, parsed.data);
+      const last = events.at(-1);
+      if (last?.event === 'turn.failed' && last.data.retryable) {
+        // Nothing to replay: let the same clientTurnId try again.
+        await store.delete(key);
+      } else {
+        await save(key, { state: 'done', events }, TURN_SECONDS);
+      }
+    } catch (error) {
+      // Never leave the turn claimed as running: a retry would be refused for a day.
+      await store.delete(key).catch(() => undefined);
+      throw error;
     }
     return streamOf(events);
   }
@@ -448,8 +476,11 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
   async function readDraft(viewer: AskRockViewer, draftId: string): Promise<Response> {
     const stored = await ownedDraft(draftId, viewer);
     if (stored === null) return jsonResponse(404, { error: 'not_found' });
-    // An unclear filing is resolved only by asking the request system, never by guessing.
-    if ((stored.filing.state === 'unknown' || stored.filing.state === 'submitting') && deps.filer !== null) {
+    // An unclear filing is resolved only by asking the request system, never by guessing. Only
+    // `unknown`: a `submitting` draft may have a filing call still running in another request, and
+    // reopening it then would let a second submit file again. Refiling after `unknown` reuses the same
+    // idempotency key, which the filer turns into the same record.
+    if (stored.filing.state === 'unknown' && deps.filer !== null) {
       const idempotencyKey = stored.filing.idempotencyKey;
       try {
         const receipt = await deps.filer.find(idempotencyKey, viewer);

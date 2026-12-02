@@ -199,6 +199,26 @@ parties; neither clearly fits a church. Free: 500,000 commands a month,
 one database per account (already used by rock-mcp's database). Not needed
 while the self-hosted server is used. No account, card or plan was touched.
 
+## Code review (2026-12-02, `/code-review`, before readiness)
+
+Seven important findings, all fixed, each with a test that fails on the code
+before the fix:
+
+| Finding | Fix |
+|---|---|
+| A draft whose filing was `unknown` could be reworked by a later turn and filed again | A turn reworks a draft only if it was never sent |
+| A status check during a slow filing reopened the draft, letting a second submit file again | Only `unknown` is reconciled; an in-flight `submitting` is left alone |
+| Login CSRF: anyone's callback link could sign someone else in as the sender | `__Host-ri_signin` cookie holds a hash of the state; the callback must present it |
+| A turn whose store failed mid-way stayed "still answering" for a day | The turn claim is released on any exception |
+| A late `close` from a replaced Redis connection dropped the new one | Socket events act only for the current socket |
+| `REDIS_URL` was documented but the entry point never used it | `api/index.ts` chooses the backend, refusing both at once |
+| Rock rules naming one person were ignored | Matched through the person's aliases, read only when such a rule exists (none on rock-preview today) |
+
+Nits: a retired template now answers 422 instead of 500; an unarmed ledger
+answers `model_unavailable`, not retryable, pointing to Basecamp. **Not
+fixed:** two edits to one draft at the same instant can lose one of them (no
+duplicate filing results). It needs an atomic compare-and-set on Redis.
+
 ## Verified, read, not done
 
 - **Verified:** `pnpm run check` (459 tests after the internal-Rock check and rate-limit visibility), rock-pages package tests (55),

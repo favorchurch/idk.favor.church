@@ -16,8 +16,8 @@ const INACTIVE_GROUP = 503;
 const NOT_A_ROLE = 504;
 const KEY = 'synthetic-preview-only';
 
-const allow = (groupId: number): RockViewRule => ({ allow: true, specialRole: 0, groupId });
-const denyAll: RockViewRule = { allow: false, specialRole: 1, groupId: null };
+const allow = (groupId: number): RockViewRule => ({ allow: true, specialRole: 0, groupId, personAliasId: null });
+const denyAll: RockViewRule = { allow: false, specialRole: 1, groupId: null, personAliasId: null };
 
 describe('evaluating Rock View rules', () => {
   const chain = [[allow(HOMEPAGE_GROUP)], [allow(SITE_GROUP), denyAll]];
@@ -33,12 +33,19 @@ describe('evaluating Rock View rules', () => {
   });
 
   it('lets the first matching rule decide, even a deny ahead of an allow', () => {
-    const denyFirst = [[{ allow: false, specialRole: 0, groupId: HOMEPAGE_GROUP } as RockViewRule, allow(HOMEPAGE_GROUP)]];
+    const denyFirst: RockViewRule[][] = [[{ allow: false, specialRole: 0, groupId: HOMEPAGE_GROUP, personAliasId: null }, allow(HOMEPAGE_GROUP)]];
     expect(evaluateViewChain(denyFirst, new Set([HOMEPAGE_GROUP]))).toBe(false);
   });
 
   it('never lets an unauthenticated-only rule match a signed-in person', () => {
-    expect(evaluateViewChain([[{ allow: true, specialRole: 3, groupId: null }]], new Set())).toBe(false);
+    expect(evaluateViewChain([[{ allow: true, specialRole: 3, groupId: null, personAliasId: null }]], new Set())).toBe(false);
+  });
+
+  it('honours a rule naming one person, ahead of their group allow', () => {
+    const personalDeny: RockViewRule = { allow: false, specialRole: 0, groupId: null, personAliasId: 8801 };
+    const withDeny = [[personalDeny, allow(HOMEPAGE_GROUP)]];
+    expect(evaluateViewChain(withDeny, new Set([HOMEPAGE_GROUP]), new Set([8801]))).toBe(false);
+    expect(evaluateViewChain(withDeny, new Set([HOMEPAGE_GROUP]), new Set([8802]))).toBe(true);
   });
 
   it('denies when there are no rules at all', () => {
@@ -49,6 +56,9 @@ describe('evaluating Rock View rules', () => {
 interface Fixture {
   members: Record<string, { GroupId: number; GroupMemberStatus: number | string; IsArchived?: boolean }[]>;
   failOn?: string;
+  /** Adds a person-level Deny on the homepage for this alias, ahead of the group allows. */
+  denyAlias?: number;
+  aliases?: Record<string, number[]>;
 }
 
 function fakeRock(fixture: Fixture) {
@@ -69,7 +79,11 @@ function fakeRock(fixture: Fixture) {
       case 'Auths':
         return json(
           filter.includes('EntityTypeId eq 2')
-            ? [{ Order: 0, AllowOrDeny: 'A', SpecialRole: 0, GroupId: HOMEPAGE_GROUP }, { Order: 1, AllowOrDeny: 'A', SpecialRole: 0, GroupId: INACTIVE_GROUP }]
+            ? [
+                ...(fixture.denyAlias === undefined
+                  ? []
+                  : [{ Order: -1, AllowOrDeny: 'D', SpecialRole: 0, GroupId: null, PersonAliasId: fixture.denyAlias }]),
+                { Order: 0, AllowOrDeny: 'A', SpecialRole: 0, GroupId: HOMEPAGE_GROUP }, { Order: 1, AllowOrDeny: 'A', SpecialRole: 0, GroupId: INACTIVE_GROUP }, ]
             : [
                 { Order: 3, AllowOrDeny: 'D', SpecialRole: 1, GroupId: null },
                 { Order: 0, AllowOrDeny: 'A', SpecialRole: 0, GroupId: SITE_GROUP },
@@ -83,6 +97,10 @@ function fakeRock(fixture: Fixture) {
           { Id: INACTIVE_GROUP, IsActive: false, IsSecurityRole: true },
           { Id: NOT_A_ROLE, IsActive: true, IsSecurityRole: false },
         ]);
+      case 'PersonAlias': {
+        const person = /PersonId eq (\d+)/.exec(filter)?.[1] ?? '';
+        return json((fixture.aliases?.[person] ?? []).map((Id) => ({ Id })));
+      }
       case 'GroupMembers': {
         const person = /PersonId eq (\d+)/.exec(filter)?.[1] ?? '';
         return json(fixture.members[person] ?? []);
@@ -123,6 +141,15 @@ describe('asking Rock whether someone can see internal Rock', () => {
     for (const person of ['7003', '7004', '7005', '7006', '7999']) {
       expect(await a.canSeeInternalRock(person)).toBe(false);
     }
+  });
+
+  it('honours a Rock rule that denies one person, and reads aliases only when such a rule exists', async () => {
+    const withRule = access({ members, denyAlias: 8801, aliases: { '7001': [8801], '7002': [8802] } });
+    expect(await withRule.access.canSeeInternalRock('7001')).toBe(false);
+    expect(await withRule.access.canSeeInternalRock('7002')).toBe(true);
+    const without = access({ members });
+    await without.access.canSeeInternalRock('7001');
+    expect(without.calls.some((c) => c.path === 'PersonAlias')).toBe(false);
   });
 
   it('never sends a malformed person ID to Rock', async () => {

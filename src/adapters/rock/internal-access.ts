@@ -24,20 +24,28 @@ export interface RockViewRule {
   readonly allow: boolean;
   readonly specialRole: 0 | 1 | 2 | 3;
   readonly groupId: number | null;
+  /** A rule for one person, through one of their aliases. Rock allows this alongside group rules. */
+  readonly personAliasId: number | null;
 }
 
 /**
  * First matching rule wins, authority by authority. `memberOf` holds the
- * active security-role groups the person is an active member of. The person
- * is always authenticated here: they are signed in.
+ * active security-role groups the person is an active member of; `aliases`
+ * their person alias IDs. The person is always authenticated here: they are
+ * signed in.
  */
-export function evaluateViewChain(chain: readonly (readonly RockViewRule[])[], memberOf: ReadonlySet<number>): boolean {
+export function evaluateViewChain(
+  chain: readonly (readonly RockViewRule[])[],
+  memberOf: ReadonlySet<number>,
+  aliases: ReadonlySet<number> = new Set(),
+): boolean {
   for (const rules of chain) {
     for (const rule of rules) {
       const matches =
         rule.specialRole === 1 ||
         rule.specialRole === 2 ||
-        (rule.specialRole === 0 && rule.groupId !== null && memberOf.has(rule.groupId));
+        (rule.specialRole === 0 && rule.groupId !== null && memberOf.has(rule.groupId)) ||
+        (rule.specialRole === 0 && rule.personAliasId !== null && aliases.has(rule.personAliasId));
       if (matches) return rule.allow;
     }
   }
@@ -65,7 +73,9 @@ const AuthRow = z.object({
   AllowOrDeny: z.string(),
   SpecialRole: z.number().int().min(0).max(3),
   GroupId: z.number().int().nullable().optional(),
+  PersonAliasId: z.number().int().nullable().optional(),
 });
+const AliasRow = z.object({ Id: z.number().int() });
 const EntityTypeRow = z.object({ Id: z.number().int(), Name: z.string() });
 const GroupRow = z.object({ Id: z.number().int(), IsActive: z.boolean(), IsSecurityRole: z.boolean() });
 const MemberRow = z.object({
@@ -124,7 +134,7 @@ export function createRockInternalAccess(options: RockInternalAccessOptions): In
           'Auths',
           {
             $filter: `EntityTypeId eq ${String(entityTypeId)} and EntityId eq ${String(entityId)} and Action eq 'View'`,
-            $select: 'Order,AllowOrDeny,SpecialRole,GroupId',
+            $select: 'Order,AllowOrDeny,SpecialRole,GroupId,PersonAliasId',
             $orderby: 'Order',
           },
           AuthRow,
@@ -135,6 +145,7 @@ export function createRockInternalAccess(options: RockInternalAccessOptions): In
           allow: row.AllowOrDeny === 'A',
           specialRole: row.SpecialRole as RockViewRule['specialRole'],
           groupId: row.GroupId ?? null,
+          personAliasId: row.PersonAliasId ?? null,
         }));
     const chain = [await viewRules(pageType, homepageId), await viewRules(siteType, siteId)];
     const groupIds = [...new Set(chain.flat().flatMap((rule) => (rule.groupId === null ? [] : [rule.groupId])))];
@@ -171,7 +182,14 @@ export function createRockInternalAccess(options: RockInternalAccessOptions): In
           )
           .map((member) => member.GroupId),
       );
-      return evaluateViewChain(chain, memberOf);
+      // A rule naming one person is matched through that person's aliases. Read only when such a
+      // rule exists (none on rock-preview, 2026-12-02), so the usual check costs nothing extra.
+      const aliases = chain.flat().some((rule) => rule.personAliasId !== null)
+        ? new Set(
+            (await get('PersonAlias', { $filter: `PersonId eq ${rockPersonId}`, $select: 'Id' }, AliasRow)).map((row) => row.Id),
+          )
+        : new Set<number>();
+      return evaluateViewChain(chain, memberOf, aliases);
     },
   };
 }

@@ -73,6 +73,18 @@ describe('the native Redis client', () => {
     expect(server.connections).toBe(2);
   });
 
+  it('times out a silent connection, and the late close of that connection does not break the next one', async () => {
+    const engine = new FakeUpstashTransport({ token: 'unused', now: () => NOW });
+    const server = new FakeRedisServer(engine, PASSWORD);
+    const client = new RedisProtocolClient({ url: URL_, connector: server.connector, timeoutMs: 20 });
+    server.hangNextConnection = true;
+    await expect(client.command(['GET', 'a'])).rejects.toThrow(/timed out/);
+    expect(await client.command(['SET', 'a', '1'])).toBe('OK');
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(await client.command(['GET', 'a'])).toBe('1');
+    expect(server.connections).toBe(2);
+  });
+
   it('refuses a wrong password without quoting it', async () => {
     const engine = new FakeUpstashTransport({ token: 'unused' });
     const server = new FakeRedisServer(engine, 'the-real-one');
