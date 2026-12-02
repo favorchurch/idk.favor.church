@@ -1,4 +1,4 @@
-# ADR 0015: The Ask Rock page presents; one wire contract carries what the service decided
+# ADR 0016: The Ask Rock page presents; one wire contract carries what the service decided
 
 Status: Proposed
 
@@ -102,10 +102,23 @@ The contract itself: [Ask Rock wire contract](../architecture/ask-rock-wire-cont
   does. Rejected: a recorded confirmation with no submission is a state
   nobody needs, and one call cannot be half done.
 
+## Since proposed (2026-12-02)
+
+- **Sign-in (5A):** the service moves to a `favor.church` host with its own
+  Auth0 sign-in and a same-site cookie. Not built.
+- **A `scope` event** for a turn that is not a request to Tech, approved by
+  the founder with the scope guardrails.
+- **Structural drift only (D6):** `sourceFingerprint` is
+  `templateStructureFingerprint`, so a wording edit to a template does not stop
+  a draft; an overhaul does.
+- **Routes built** in `src/service/ask-rock/routes.ts`, with CORS for one
+  origin. A deployment mounts them only when it can identify the caller.
+- Renumbered from 0015 (H1), because the PIN decision record took 0015.
+
 ## Consequences
 
-- Nothing here can be reached. The schemas, the presenter and the prompt are
-  exported and tested; no route serves them and no model is involved.
+- The routes exist and are tested against synthetic templates and the mock
+  model. No deployment serves them until sign-in exists.
 - The page in rock-pages was built against this proposal and exercised only
   with synthetic fixtures of it. If the proposal changes, the page changes.
 - `deploy/rock/ask-rock-page/` describes a mount point loaded from this

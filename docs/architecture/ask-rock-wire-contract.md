@@ -1,9 +1,11 @@
 # Ask Rock wire contract
 
-*Proposed* in [ADR 0015](../adr/0015-ask-rock-wire-contract.md). **No route in
-this repository serves any of this yet.** The schemas are in
-`src/service/ask-rock/contract.ts`; the page that speaks it is in
-`favorchurch/rock-pages` at `pages/internal/requests/ask_rock/`.
+*Proposed* in [ADR 0016](../adr/0016-ask-rock-wire-contract.md). The schemas
+are in `src/service/ask-rock/contract.ts` and the routes in
+`src/service/ask-rock/routes.ts`. A deployment serves the routes only once it
+can say who is signed in; until then it answers `/health` and nothing else.
+The page that speaks it is in `favorchurch/rock-pages` at
+`pages/internal/requests/ask_rock/`.
 
 Everything is under `/v1/ask-rock`, JSON unless stated, sent with credentials
 from the Rock page's origin. `401` means not signed in, `403` means not staff.
@@ -37,6 +39,7 @@ Each event has a name and a JSON body (`AskRockTurnEventSchema`):
 | `activity` | `id`, `label`, `status` (`running`, `done`, `failed`), optional `detail` | Shows one expandable line of steps. A repeated `id` updates its step |
 | `message.delta` | `text` | Appends it to the reply |
 | `artifact.updated` | `artifact` | Replaces the request it shows, unless its `revision` is older |
+| `scope` | `kind`: `other_team` or `unrelated` | Shows a quiet notice under the reply, not an error. For `unrelated` it also points to "Use your own AI" and the Favor AI Guidelines. Nothing was drafted |
 | `turn.completed` | empty | Ends the turn |
 | `turn.failed` | `code`, `message`, `retryable` | Shows the message, with "Try again" when retryable |
 
@@ -91,12 +94,36 @@ The same confirmed content submitted twice creates one request.
 | An artifact in `submitting` that the page did not start | "Basecamp is still filing this", with "Check status" |
 | A field edit refused with `409` or `412` | "This request changed while you were editing", and it reads the draft again |
 
-## Needed from this service before the page can talk to it
+## What the service does
 
-- The routes above.
-- CORS for the Rock host with credentials allowed, and `OPTIONS` answered.
-- Filing keyed on the confirmed content, so a request sent twice files once.
-  A browser may resend a `POST` whose connection was reset.
-- Line endings in the stream may be `LF` or `CRLF`; the page reads both.
-- A session the browser will send from a Rock page to this origin. Open:
-  see ADR 0015, "What this does not decide".
+- **Every route identifies the caller first.** `401` when not signed in, `403`
+  when not staff. A draft or conversation belonging to someone else answers
+  `404`, as if it did not exist.
+- **One origin.** The Rock page's origin gets `OPTIONS` and CORS with
+  credentials. Any other origin, and any change sent with no origin, is
+  refused `403` before anyone is identified. That is the cross-site check: a
+  cookie for this host is also sent from other `favor.church` sites.
+- **Scope first.** Each turn's first model step classifies it (`in_scope`,
+  `adjacent`, `other_team`, `unrelated`). Only the first two reach the
+  drafting step. The other two get one fixed line and a `scope` event.
+- **A model only suggests.** What it writes into a field is
+  `model-suggested`. It never fills an attestation and never overwrites a
+  value the requester typed.
+- **A retried turn is answered once,** from what the first attempt said, with
+  no second model call. A turn that failed retryably can be tried again.
+- **Filing is keyed on the confirmed content,** so a request sent twice files
+  once. A filing whose answer was lost is `action_required` with
+  `check_status`; reading the draft asks the request system whether it
+  exists. Nothing is filed while the destination is unverified, or when the
+  deployment has no filer.
+- **Kept 30 days** from the last change: conversations and drafts. A turn's
+  outcome is kept a day, for retries.
+
+## Still needed before the page can talk to it
+
+- A session the browser will send from a Rock page to this origin. Decided
+  (5A): the service moves to a `favor.church` host with its own Auth0 sign-in
+  and a same-site cookie. Not built; see the handoff for the owner steps.
+- A template registry with verified destinations, and a filer with the
+  person's own Basecamp grant (7A). Until both exist the routes draft and
+  never file.
