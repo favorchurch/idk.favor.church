@@ -111,6 +111,20 @@ describe('the Ask Rock wire contract', () => {
     expect(AskRockArtifactSchema.safeParse(editableAttestation).success).toBe(false);
   });
 
+  it('offers a download of the request over https, and never while a filing outcome is unknown', () => {
+    const complete = { ...submitted(), state: 'ready_for_review' as const, receipt: null };
+    const downloadUrl = 'https://request-intelligence-preview.vercel.app/v1/ask-rock/drafts/d1/download';
+    expect(AskRockArtifactSchema.safeParse({ ...complete, downloadUrl }).success).toBe(true);
+    expect(AskRockArtifactSchema.safeParse({ ...complete, downloadUrl: downloadUrl.replace('https', 'http') }).success).toBe(false);
+    const unknown = {
+      ...pending(),
+      state: 'action_required' as const,
+      problem: { code: 'outcome-unknown', message: 'We could not tell whether it was filed.', action: 'check_status' as const },
+    };
+    expect(AskRockArtifactSchema.safeParse(unknown).success).toBe(true);
+    expect(AskRockArtifactSchema.safeParse({ ...unknown, downloadUrl }).success).toBe(false);
+  });
+
   it('takes a confirmation only as a content fingerprint, and nothing else in the body', () => {
     expect(AskRockSubmissionRequestSchema.safeParse({ confirmedContentFingerprint: 'a'.repeat(64) }).success).toBe(true);
     expect(AskRockSubmissionRequestSchema.safeParse({ confirmedContentFingerprint: 'yes' }).success).toBe(false);
@@ -208,11 +222,12 @@ describe('the own-agent prompt', () => {
     expect(OWN_AGENT_PROMPT).not.toMatch(/\[[A-Z ]+\]/);
   });
 
-  it('tells the agent to check first, to stop when something is missing, and never to file', () => {
+  it('tells the agent to check first, to stop when something is missing, and to file only what the person confirmed', () => {
     expect(OWN_AGENT_PROMPT).toMatch(/2\. Sign in when Rock MCP asks/);
     expect(OWN_AGENT_PROMPT).toMatch(/3\. Call rock_usage[^\n]*Basecamp connection are ready/);
     expect(OWN_AGENT_PROMPT).toMatch(/4\. If[^\n]*: stop\.[^\n]*Do not prepare, format, or file the request another way/);
-    expect(OWN_AGENT_PROMPT).toMatch(/6\. Do not file anything yourself[^\n]*confirm in Rock/);
+    expect(OWN_AGENT_PROMPT).toMatch(/6\. Do not file anything before I confirm[^\n]*confirm in Rock[^\n]*Once Rock shows it as confirmed/);
+    expect(OWN_AGENT_PROMPT).toMatch(/3\.[^\n]*Basecamp connector signed in as me/);
     expect(OWN_AGENT_PROMPT).toMatch(/Never ask me for a password, key, or token/);
   });
 
@@ -220,7 +235,7 @@ describe('the own-agent prompt', () => {
     // Recorded in an internal repository too (pages/internal/requests/ask_rock/tests/core_checks.js).
     // Change both copies and both fingerprints together.
     expect(createHash('sha256').update(OWN_AGENT_PROMPT, 'utf8').digest('hex')).toBe(
-      'fa22c2ed0f0712b9454ca7769689a89236cba71c252564c52971dd75b0c0e46a',
+      'a15171148a5859fdbc58a22a7272a8a51c07ae2f1f50ad8a8d0a5fbca6f2fc24',
     );
   });
 });

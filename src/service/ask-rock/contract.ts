@@ -130,6 +130,12 @@ export const AskRockArtifactSchema = z
     contentFingerprint,
     problem: AskRockProblemSchema.nullable(),
     receipt: AskRockReceiptSchema.nullable(),
+    /**
+     * Where the person can download their own request, rendered in its template, on this service's origin.
+     * Request content only (ADR 0014). Offered when the request is complete, and when filing failed with
+     * nothing filed; never while the outcome of a filing is unknown.
+     */
+    downloadUrl: z.url({ protocol: /^https$/ }).max(2000).optional(),
   })
   .strict()
   .superRefine((artifact, context) => {
@@ -143,6 +149,9 @@ export const AskRockArtifactSchema = z
     }
     if (artifact.state === 'action_required' && artifact.problem === null) {
       issue('A request that needs action says what and how');
+    }
+    if (artifact.downloadUrl !== undefined && artifact.problem?.action === 'check_status') {
+      issue('A request whose filing outcome is unknown offers no download');
     }
     if (artifact.state === 'ready_for_review' || artifact.state === 'submitting') {
       if (missing || artifact.unknowns.length > 0) {
