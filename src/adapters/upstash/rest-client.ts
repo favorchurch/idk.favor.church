@@ -16,6 +16,22 @@ export interface UpstashConnectionOptions {
   readonly timeoutMs?: number;
 }
 
+/**
+ * One Redis command in, its reply out. The Upstash REST client implements it,
+ * and so does the native-protocol client in `src/adapters/redis/`, so the
+ * state store and the usage ledger run unchanged on either.
+ */
+export interface RedisCommandClient {
+  command(args: readonly string[]): Promise<unknown>;
+}
+
+/** Either REST settings, or a client already built for another transport. */
+export type RedisConnection = UpstashConnectionOptions | { readonly client: RedisCommandClient };
+
+export function connect(options: RedisConnection): RedisCommandClient {
+  return 'client' in options ? options.client : new UpstashRestClient(options);
+}
+
 /** Carries what failed and never a credential. */
 export class UpstashError extends Error {
   override readonly name = 'UpstashError';
@@ -46,7 +62,7 @@ function parseRestUrl(raw: string): string {
  * POST body. Shared by the state store and the usage ledger so both handle the
  * token, timeouts and errors the same way.
  */
-export class UpstashRestClient {
+export class UpstashRestClient implements RedisCommandClient {
   private readonly url: string;
   private readonly token: string;
   private readonly transport: UpstashTransport;

@@ -16,4 +16,10 @@ export interface UsageLedger {
    * may be returned too; the caller filters again.
    */
   recordsBetween(from: Date, to: Date): Promise<readonly UsageRecord[]>;
+  /**
+   * The arming marker an operator set on this ledger, or `null`. It lives in
+   * the same store as the records and never expires, so a store that lost its
+   * data has lost the marker too. See `assertWithinSpendLimit`.
+   */
+  armedMarker?(): Promise<string | null>;
 }

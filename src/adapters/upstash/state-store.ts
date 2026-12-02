@@ -3,14 +3,14 @@ import {
   type StateStore,
   type StateStoreWriteOptions,
 } from '../../ports/state-store.js';
-import { UpstashError, UpstashRestClient, type UpstashConnectionOptions } from './rest-client.js';
+import { connect, UpstashError, type RedisCommandClient, type RedisConnection } from './rest-client.js';
 
 export { UpstashError, type UpstashTransport } from './rest-client.js';
 
-export interface UpstashStateStoreOptions extends UpstashConnectionOptions {
+export type UpstashStateStoreOptions = RedisConnection & {
   /** Prepended to every key, so environments that share a database cannot read each other's keys. */
   readonly keyPrefix?: string;
-}
+};
 
 /**
  * A `StateStore` over Upstash Redis's REST interface. Each operation is one
@@ -27,11 +27,11 @@ export interface UpstashStateStoreOptions extends UpstashConnectionOptions {
  * any number of concurrent callers, one gets `OK`.
  */
 export class UpstashStateStore implements StateStore {
-  private readonly client: UpstashRestClient;
+  private readonly client: RedisCommandClient;
   private readonly keyPrefix: string;
 
   constructor(options: UpstashStateStoreOptions) {
-    this.client = new UpstashRestClient(options);
+    this.client = connect(options);
     this.keyPrefix = options.keyPrefix ?? '';
   }
 

@@ -289,6 +289,18 @@ When the limit is reached the gateway throws `ModelSpendLimitError`, which
 carries the amount spent, the limit and the period, so the caller can tell
 the staff member they can file by hand.
 
+### When the ledger itself is lost
+
+An empty ledger reads as nothing spent. If the store restarts without its
+data, the guard would otherwise reopen the whole limit. So a live gateway also
+requires the ledger to be **armed**: `RI_USAGE_LEDGER_ARMED` must equal the
+marker stored beside the records (`<prefix>model-usage:armed`, no expiry),
+which an operator writes after checking the period's spend at the vendor.
+A wiped store has lost the marker too, and every live call is refused until
+someone checks and arms it again. A rollback to an older snapshot keeps the
+marker but loses later records, which only server-side persistence (AOF)
+prevents; the store's owner turns that on.
+
 ## Data retention at the vendor
 
 To be confirmed by the founder for Favor's account before any live call:

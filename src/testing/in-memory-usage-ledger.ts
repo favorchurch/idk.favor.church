@@ -7,11 +7,22 @@ import type { UsageLedger } from '../model-gateway/usage-ledger.js';
  * Not for a deployment: it forgets everything when the process ends, and
  * each instance of a deployed function would see only its own calls.
  */
+/** The marker tests arm their ledgers with, matching `RI_USAGE_LEDGER_ARMED` in their environments. */
+export const SYNTHETIC_ARMED_MARKER = 'synthetic-armed-2026-12';
+
 export class InMemoryUsageLedger implements UsageLedger {
   readonly records: UsageRecord[] = [];
 
-  constructor(initial: readonly UsageRecord[] = []) {
+  /** The arming marker, as an operator would set it. `null` is an unarmed or wiped ledger. */
+  marker: string | null;
+
+  constructor(initial: readonly UsageRecord[] = [], marker: string | null = SYNTHETIC_ARMED_MARKER) {
     this.records.push(...initial);
+    this.marker = marker;
+  }
+
+  armedMarker(): Promise<string | null> {
+    return Promise.resolve(this.marker);
   }
 
   readonly record = (record: UsageRecord): void => {

@@ -89,6 +89,7 @@ afterEach(() => {
 
 const spendEnv = {
   RI_MODEL_MONTHLY_LIMIT_USD: '120',
+  RI_USAGE_LEDGER_ARMED: 'synthetic-armed-2026-12',
   RI_MODEL_BILLING_RESET_DAY: '23',
 };
 

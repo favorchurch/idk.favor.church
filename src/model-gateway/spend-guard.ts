@@ -38,6 +38,7 @@ export const SPEND_ENV = {
   limitUsd: 'RI_MODEL_MONTHLY_LIMIT_USD',
   resetDay: 'RI_MODEL_BILLING_RESET_DAY',
   prices: 'RI_MODEL_PRICES',
+  armed: 'RI_USAGE_LEDGER_ARMED',
 } as const;
 
 /** US dollars per million tokens, plus the charge for a call of unknown usage. */
@@ -87,6 +88,14 @@ export interface SpendLimitConfig {
   /** Day of the month, 1 to 31, on which a period starts (UTC). */
   readonly resetDay: number;
   readonly prices: PriceTable;
+  /**
+   * The marker the ledger must hold before any live call. An empty ledger
+   * reads as "nothing spent", so a store that lost its data on a crash would
+   * otherwise reopen the whole monthly limit. The marker is lost with the
+   * data, so a wiped ledger refuses calls until an operator checks spend at
+   * the vendor and arms it again. Required whenever live calls are enabled.
+   */
+  readonly armedAs?: string;
 }
 
 const nonNegative = z.number().nonnegative();
@@ -140,9 +149,17 @@ export function parseSpendLimitConfig(env: EnvSource): SpendLimitConfig {
         'before live model calls are enabled.',
     );
   }
+  const armedAs = env[SPEND_ENV.armed]?.trim() ?? '';
+  if (!/^[A-Za-z0-9:._-]{8,80}$/.test(armedAs)) {
+    throw new ModelAccessError(
+      `${SPEND_ENV.armed} must be set, 8 to 80 letters, digits or ":._-", to the marker an operator ` +
+        'wrote to the usage ledger, before live model calls are enabled.',
+    );
+  }
   return {
     limitUsd: Number(rawLimit),
     resetDay,
+    armedAs,
     prices: { ...DEFAULT_MODEL_PRICES, ...parsePriceOverrides(env[SPEND_ENV.prices]) },
   };
 }
@@ -255,6 +272,21 @@ export async function assertWithinSpendLimit(
   now: Date,
 ): Promise<void> {
   const period = billingPeriodContaining(now, config.resetDay);
+  if (config.armedAs !== undefined) {
+    let marker: string | null;
+    try {
+      marker = ledger.armedMarker === undefined ? null : await ledger.armedMarker();
+    } catch {
+      throw new ModelAccessError('The usage ledger could not be read, so its arming is unknown. No model was called.');
+    }
+    if (marker !== config.armedAs) {
+      throw new ModelAccessError(
+        'The usage ledger is not armed, or was reset (for example by a store restart that lost its data), ' +
+          "so this period's spend cannot be trusted. Check spend at the vendor, then arm the ledger again. " +
+          'No model was called.',
+      );
+    }
+  }
   let records: readonly UsageRecord[];
   try {
     records = await ledger.recordsBetween(period.start, period.end);

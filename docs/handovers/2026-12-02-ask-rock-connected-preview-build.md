@@ -58,12 +58,11 @@ for either.
 Each names who acts and where. No secret should be pasted into chat; each is
 entered by its owner directly into the store named.
 
-1. **State store: deferred by the founder,** who asked for alternatives. The
-   Upstash marketplace offers no free plan to this team (every plan needs a
-   payment method; the cheapest is pay-as-you-go at US$0.20 per 100,000
-   commands). Not provisioned. The alternatives are in the session report and
-   PR #43; the current adapter is Redis-shaped, so a SQL store means a new
-   adapter behind the same `StateStore` port.
+1. **State store: Redis, on Favor's own server; code ready, owner steps
+   left.** See "Redis preflight" below. Owner (whoever runs
+   `redis.favor.church`): create a scoped ACL user, turn on persistence, arm
+   the ledger, and enter `REDIS_URL` in Vercel. Until then no live write to it
+   has been made from here.
 2. **Auth0 application (Rico).** Choose the tenant (above). Create a Regular
    Web Application there with callback
    `https://ask-preview.favor.church/v1/auth/callback`. Review and merge
@@ -103,6 +102,102 @@ entered by its owner directly into the store named.
 When 1 to 4 are done, the entrypoint can mount the routes and a connected
 preview can be checked signed in with the Vercel CLI and ego-browser. Until
 then the deployed service answers `/health` only, as `AGENTS.md` says.
+
+## Redis preflight (2026-12-02)
+
+The founder: Redis stays the state store, on infrastructure Favor already
+has. The credential supplied for local work (in the main checkout's ignored
+`.env.local`, names only: `REDIS_URL`, `REDIS_KEY_PREFIX`) is **not Upstash**.
+
+**What it is** (read-only probe; no key read, nothing written):
+
+| Check | Result |
+|---|---|
+| Provider, hosting | Self-hosted Redis 6.0.16, standalone, `redis.favor.church:6380`, a DigitalOcean droplet in Singapore, resolved directly (not proxied) |
+| Transport | TLS 1.3, Let's Encrypt certificate valid to 2027-01-15, verified by hostname |
+| Local connectivity | Yes. From this Mac: first command with TLS and AUTH 516 ms, then about 76 ms median |
+| Vercel connectivity | **Not verified.** It needs a deployment, which was not authorized. Port 6380 is open to the internet, so it should reach |
+| REST compatibility | None: no REST interface. Added a native client instead (below) |
+| Credential | Password only, so it signs in as `default`, the **only** user, with every command on every key |
+| Shared with | Other applications: 3,357 keys and 17 clients at the probe. Which ones was not looked into: that would mean reading their keys |
+| Eviction | `noeviction`, no memory cap: nothing is dropped to make room |
+| **Persistence** | **AOF off; no snapshot since the server started 10 days ago.** A crash or restart loses everything written since |
+| Cost | No per-command charge; the droplet's cost is not this project's to see |
+| `REDIS_KEY_PREFIX` | Set to `XXX`, which looks like a placeholder. Not used: the service keeps its fixed `ri:<environment>:` prefix, so one ACL pattern covers it |
+
+The rock-mcp Upstash database is the other Redis Favor has, and it is not
+suitable: Upstash's Free plan (one database per account, 500,000 commands a
+month), shared by rock-mcp, fluro-mcp, vote-favor-church and merch-v2 in
+production through one full-access token, with eviction on.
+
+**Isolation.** The `ri:<environment>:` prefix keeps keys apart, but it is
+not a security boundary: the supplied `default` credential could read, change
+or delete every other application's keys. Redis 6 can enforce a boundary with
+an ACL user. Owner step, on the server, not done from here:
+
+```
+ACL SETUSER ri-preview on >(a new password) ~ri:deployed-preview:* -@all +get +set +del +zadd +zrangebyscore +zremrangebyscore +ping +auth
+```
+
+Then `REDIS_URL=rediss://ri-preview:(password)@redis.favor.church:6380` goes
+into Vercel by its owner. The client signs in with a user name when the URL
+has one (tested). Make the ACL persistent on the server (`ACL SAVE` with an
+`aclfile`, or the config file), or a restart loses the user as well.
+
+**Durability, and the spend limit.** An empty ledger reads as "nothing spent",
+so losing the ledger in a restart would reopen the whole US$120. Two fixes:
+
+1. *Owner, on the server:* `appendonly yes` with `appendfsync everysec`
+   (at most about a second lost), or at least a snapshot schedule.
+2. *Built here:* live calls now need the ledger to be **armed**. An operator
+   writes `SET ri:deployed-preview:model-usage:armed (marker)` after checking
+   the period's spend at the vendor, and sets the same marker as
+   `RI_USAGE_LEDGER_ARMED`. The marker never expires and lives with the
+   records, so a wiped store loses it and every live call is refused until
+   someone checks spend and arms again. A restore to an older snapshot keeps
+   the marker but not later records; only persistence closes that, which is
+   why fix 1 is still needed.
+
+**Built and tested** (synthetic data, mock model, fake Redis in memory that
+speaks the real protocol; no test reaches a network):
+
+- `src/adapters/redis/resp-client.ts`: Redis's own protocol over verified
+  TLS, no new dependency, `rediss://` only, password never in an error,
+  reconnects after a dropped connection, answers concurrent callers in order.
+- The state store and the usage ledger take either client unchanged;
+  `chooseRedisBackend` refuses a deployment that sets both REST and
+  `REDIS_URL`.
+- Across two service instances on one Redis: sign-in on one, recognised on
+  the other; conversation and draft continued on the other; every state
+  write has an expiry; the same confirmed filing sent to both files once;
+  usage records written by one, read by the other; a session from one
+  environment is refused in another.
+- Live, read-only, with the new client against `redis.favor.church`: `PING`
+  and a `GET` of an absent `ri:` key. No write was made, because the only
+  credential is the server-wide `default` one.
+- `vercel.json` now pins functions to `sin1`, next to the Redis. A turn makes
+  about 9 to 13 Redis round trips; from the default `iad1` that is roughly
+  2 to 3 seconds of waiting.
+
+**Commands per step, measured:** sign-in 4, readiness 1, turn 9 (13 live:
+each of the turn's two model calls adds the spend read and the marker check),
+draft read 2, field edit 3, filing 5.
+
+**Cost projection.** On Favor's own server Redis costs nothing per command.
+For scale against the US$120 Claude budget: if a turn costs about US$0.02 in
+model spend (an assumption, not a measurement: two calls, a few thousand
+input tokens with the shared instructions cached, a few hundred output), the
+limit allows about 6,000 turns a month. That is about 6,000 × 13 + sign-ins
+and reads, under 120,000 commands a month: within Upstash's free 500,000, or
+about US$0.24 a month on its pay-as-you-go rate (US$0.20 per 100,000), if
+Upstash were ever used instead. Data: drafts and conversations expire within
+30 days; the ledger keeps 70 days, about 5 MB at that volume.
+
+**Upstash nonprofit pricing.** No nonprofit programme found. Upstash has an
+open-source credit programme and a startup programme listed by third
+parties; neither clearly fits a church. Free: 500,000 commands a month,
+one database per account (already used by rock-mcp's database). Not needed
+while the self-hosted server is used. No account, card or plan was touched.
 
 ## Verified, read, not done
 
