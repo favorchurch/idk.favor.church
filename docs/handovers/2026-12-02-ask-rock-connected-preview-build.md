@@ -123,7 +123,7 @@ has. The credential supplied for local work (in the main checkout's ignored
 | Eviction | `noeviction`, no memory cap: nothing is dropped to make room |
 | **Persistence** | **AOF off; no snapshot since the server started 10 days ago.** A crash or restart loses everything written since |
 | Cost | No per-command charge; the droplet's cost is not this project's to see |
-| `REDIS_KEY_PREFIX` | Set to `XXX`, which looks like a placeholder. Not used: the service keeps its fixed `ri:<environment>:` prefix, so one ACL pattern covers it |
+| `REDIS_KEY_PREFIX` | Set to a three-letter placeholder (`XXX`). It is Favor's namespace convention on this server (see "The key prefix" below); the service now honors it and refuses the placeholder |
 
 The rock-mcp Upstash database is the other Redis Favor has, and it is not
 suitable: Upstash's Free plan (one database per account, 500,000 commands a
@@ -136,7 +136,7 @@ or delete every other application's keys. Redis 6 can enforce a boundary with
 an ACL user. Owner step, on the server, not done from here:
 
 ```
-ACL SETUSER ri-preview on >(a new password) ~ri:deployed-preview:* -@all +get +set +del +zadd +zrangebyscore +zremrangebyscore +ping +auth
+ACL SETUSER ri-preview on >(a new password) ~<prefix>* -@all +get +set +del +zadd +zrangebyscore +zremrangebyscore +ping +auth
 ```
 
 Then `REDIS_URL=rediss://ri-preview:(password)@redis.favor.church:6380` goes
@@ -150,7 +150,7 @@ so losing the ledger in a restart would reopen the whole US$120. Two fixes:
 1. *Owner, on the server:* `appendonly yes` with `appendfsync everysec`
    (at most about a second lost), or at least a snapshot schedule.
 2. *Built here:* live calls now need the ledger to be **armed**. An operator
-   writes `SET ri:deployed-preview:model-usage:armed (marker)` after checking
+   writes `SET <prefix>model-usage:armed (marker)` after checking
    the period's spend at the vendor, and sets the same marker as
    `RI_USAGE_LEDGER_ARMED`. The marker never expires and lives with the
    records, so a wiped store loses it and every live call is refused until
@@ -198,6 +198,48 @@ open-source credit programme and a startup programme listed by third
 parties; neither clearly fits a church. Free: 500,000 commands a month,
 one database per account (already used by rock-mcp's database). Not needed
 while the self-hosted server is used. No account, card or plan was touched.
+
+### The key prefix (researched 2026-12-02, at Rico's request)
+
+`REDIS_KEY_PREFIX` is how every Favor app on `redis.favor.church` keeps to its own
+namespace. Verified by reading the code of `connect.favor.church`
+(`src/constants.server.ts`), `runsheet.favor.church` (`src/constants/server.ts`),
+`bible.favor.church` (`lib/cache/redis.ts`) and `connectsignups.favor.church`
+(`utils/rock/objectCache.ts`). `forms.favor.church` has it set in Vercel too. Each one uses
+`REDIS_KEY_PREFIX` when it is set, and otherwise `<app>:prod:`,
+`<app>:preview:<branch>:` or `<app>:local:`. `connect.favor.church` also writes
+into Connect Signups' `csn:` namespace on purpose, to invalidate its cache, so
+these names work like a registry other apps rely on.
+
+A read-only `SCAN` of the server (key names counted by first segment only; no key
+or value printed) found 3,375 keys:
+
+| Namespace | Keys |
+|---|---|
+| `connect:prod` | 3,100 |
+| `rsvp:prod` | 103 |
+| `readmybible:prod` | 69 |
+| `csn:prod` | 48 |
+| `rsvp:preview` | 40 |
+| `connect:preview` | 7 |
+| `rsvp:local` | 5 |
+| `staff:preview` | 2 |
+| `csn:preview` | 1 |
+
+So **this server holds production data** for Connect, RSVP, Read My Bible and
+Connect Signups. No key starts with the supplied value, and no key starts with `ri:`.
+
+What changed: `src/config/key-prefix.ts` resolves the prefix. If
+`REDIS_KEY_PREFIX` is set, the service uses it, but only when it has the shape
+`<app>:<environment>:` and one segment names the deployment's environment
+(`preview`, or `prod` or `production`). Otherwise the service refuses to start (503,
+logged without the password). That refuses the current placeholder, and it refuses a
+preview deployment given a production prefix. Unset, the prefix stays `ri:<environment>:`. The ACL
+user's key pattern must be the same prefix followed by `*`.
+
+**For Rico:** assign the value. The suggestion is `ri:preview:`, which follows the
+convention and is free on the server. Put it in Vercel as `REDIS_KEY_PREFIX`,
+next to the scoped `REDIS_URL`.
 
 ## Code review (2026-12-02, `/code-review`, before readiness)
 
