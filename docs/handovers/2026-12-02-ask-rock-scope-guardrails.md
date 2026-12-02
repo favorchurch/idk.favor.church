@@ -1,7 +1,7 @@
 # Ask Rock scope guardrails (proposal)
 
-Status: **Proposed**, waiting on the founder at Gate 2. Nothing here is built
-yet except layer 1.
+Status: **Decided** by the founder at Gate 2 on 2026-12-02, with the changes
+recorded below. Layer 1 is built; layers 2 to 4 and 6 are not built yet.
 
 ## Why
 
@@ -17,7 +17,7 @@ plainly and should not spend Favor's Claude credits on unrelated work.
 | A request to Tech | "The team schedule page shows last week" | Drafts the request as today |
 | Close to a request | "Is there already a form for camp sign-ups?" | Answers briefly, may point to what exists, offers to draft a request |
 | A request for someone other than Tech | "Can Finance reimburse me?" | Says Ask Rock only files Tech requests for now and where that kind of request goes, if known. No draft |
-| Unrelated | "Write my sermon intro", "What's the weather?" | Declines politely in one line, says other kinds of help are coming. No draft, no tool calls |
+| Unrelated | "Write my sermon intro", "What's the weather?" | Declines politely in one line, says other kinds of help are coming, and points to two places: using their own AI (the "Use your own AI" panel) and the Favor AI Guidelines page. No draft, no tool calls |
 
 The test is "could this become a Basecamp request to Tech?", not the topic of
 the words. A request to fix the page where sermon notes are posted is in scope, even though it mentions a sermon.
@@ -45,13 +45,13 @@ the words. A request to fix the page where sermon notes are posted is in scope, 
    notice under the reply ("Ask Rock only files requests to Tech for now.")
    rather than as an error. This changes the contract in ADR 0016 and needs the
    founder's yes.
-5. **Limits that bound the cost of misuse.**
+5. **Limits that bound the cost of misuse.** The founder deferred the three proposed limits below; see the decisions.
    - Each message is capped at 8,000 characters (exists today).
-   - Up to 40 turns in a conversation (proposed).
-   - Up to 60 turns per person per day (proposed).
+   - Up to 40 turns in a conversation (proposed, deferred).
+   - Up to 60 turns per person per day (proposed, deferred).
    - After 3 unrelated turns in a row, that conversation's composer closes with
      "This conversation has gone off track. Start a new request when you're
-     ready." (proposed).
+     ready." (proposed, deferred).
    - The US$120 monthly spend limit on the workspace stays the backstop (exists,
      set by the founder).
 6. **Counting without keeping content.** The service counts turns by scope
@@ -76,10 +76,17 @@ request.
   were never a request.
 - No penalty or report to anyone for unrelated use.
 
-## Decisions for the founder
+## Founder's decisions (2026-12-02, Gate 2)
 
-1. Approve the scope table, including that `adjacent` questions get a short
-   answer.
-2. Approve the `scope` event in the wire contract (layer 4).
-3. Approve or change the numbers: 40 turns per conversation, 60 per person per
-   day, 3 unrelated turns in a row.
+| Decision | Answer |
+|---|---|
+| Scope table | Approved with a change: the polite decline also points the person to using their own AI agent and to the Favor AI Guidelines page. The table above is updated. |
+| `scope` event in the wire contract | Approved. |
+| Limits (layer 5) | **Not now.** No turn limits per conversation or per day, and no closing a conversation after unrelated turns. The founder wants admin-side telemetry to see rate limiting and use, believes the Claude Console already gives it, and will revisit limits based on demand. The 8,000-character message cap and the US$120 monthly spend limit stay. |
+| Gate 2 UI | Approved. |
+
+On telemetry, what is known: every model call is already recorded by outcome
+(`UsageRecord`, no content), and a rate-limit failure is its own failure kind,
+so rate-limited turns can be counted from the service's records. Not verified:
+whether the Claude Console shows how often the workspace hit a rate limit, as
+opposed to usage and spend. Check that in the console before relying on it.
