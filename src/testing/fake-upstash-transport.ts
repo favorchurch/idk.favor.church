@@ -52,6 +52,15 @@ export class FakeUpstashTransport {
     return entry.value;
   }
 
+  /**
+   * Run one command directly, for the native-protocol fake. Counted in
+   * `requests` like a REST call, so command budgets read the same either way.
+   */
+  execute(command: string[]): string | number | null | string[] {
+    this.requests.push({ url: 'resp://fake', authorization: null, command });
+    return this.run(command);
+  }
+
   private run(command: string[]): string | number | null | string[] {
     const [name, key = '', value = '', ...flags] = command;
     switch (name) {

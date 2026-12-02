@@ -38,6 +38,7 @@ const fullyEnabled = {
   RI_MODEL_CALLS: 'enabled',
   RI_MODEL_ALLOWLIST: 'approved-model',
   RI_MODEL_MONTHLY_LIMIT_USD: '120',
+  RI_USAGE_LEDGER_ARMED: 'synthetic-armed-2026-12',
   RI_MODEL_BILLING_RESET_DAY: '23',
   RI_MODEL_PRICES: JSON.stringify({
     'approved-model': {

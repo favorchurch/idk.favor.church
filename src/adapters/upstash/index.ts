@@ -10,3 +10,4 @@ export {
   type UpstashStateStoreOptions,
   type UpstashTransport,
 } from './state-store.js';
+export { connect, type RedisCommandClient, type RedisConnection } from './rest-client.js';

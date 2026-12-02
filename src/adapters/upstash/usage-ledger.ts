@@ -2,9 +2,9 @@ import { z } from 'zod';
 import { RUNTIME_ENVIRONMENTS } from '../../config/environment.js';
 import { MODEL_PROVIDER_FAILURES, type UsageRecord } from '../../model-gateway/types.js';
 import type { UsageLedger } from '../../model-gateway/usage-ledger.js';
-import { UpstashError, UpstashRestClient, type UpstashConnectionOptions } from './rest-client.js';
+import { connect, UpstashError, type RedisCommandClient, type RedisConnection } from './rest-client.js';
 
-export interface UpstashUsageLedgerOptions extends UpstashConnectionOptions {
+export type UpstashUsageLedgerOptions = RedisConnection & {
   /** Prepended to the ledger's one key, as for the state store. */
   readonly keyPrefix?: string;
   /** Records older than this are trimmed on each write. Defaults to 70 days, longer than any billing period. */
@@ -12,7 +12,7 @@ export interface UpstashUsageLedgerOptions extends UpstashConnectionOptions {
   /** A fresh unique ID per record. Defaults to `crypto.randomUUID`. */
   readonly newId?: () => string;
   readonly now?: () => number;
-}
+};
 
 const LEDGER_KEY = 'model-usage';
 const DEFAULT_RETENTION_DAYS = 70;
@@ -58,15 +58,17 @@ const StoredRecordSchema = z
  * `recordsBetween` throw, which the spend guard turns into "no model call".
  */
 export class UpstashUsageLedger implements UsageLedger {
-  private readonly client: UpstashRestClient;
+  private readonly client: RedisCommandClient;
   private readonly key: string;
+  private readonly markerKey: string;
   private readonly retentionMs: number;
   private readonly newId: () => string;
   private readonly now: () => number;
 
   constructor(options: UpstashUsageLedgerOptions) {
-    this.client = new UpstashRestClient(options);
+    this.client = connect(options);
     this.key = `${options.keyPrefix ?? ''}${LEDGER_KEY}`;
+    this.markerKey = `${this.key}:armed`;
     const retentionDays = options.retentionDays ?? DEFAULT_RETENTION_DAYS;
     if (!Number.isSafeInteger(retentionDays) || retentionDays < 62) {
       throw new RangeError('retentionDays must be a whole number of at least 62, longer than any billing period.');
@@ -94,6 +96,23 @@ export class UpstashUsageLedger implements UsageLedger {
       // Deliberately ignored; see above.
     }
   };
+
+  /** `GET <key>:armed`. Written only by `arm`, never by the gateway, and never expires. */
+  async armedMarker(): Promise<string | null> {
+    const result = await this.client.command(['GET', this.markerKey]);
+    if (result !== null && typeof result !== 'string') {
+      throw new UpstashError('The usage ledger marker is not a string.');
+    }
+    return result;
+  }
+
+  /**
+   * An operator's step, after checking the period's spend at the vendor: mark
+   * this ledger as trusted. `SET <key>:armed <marker>`, no expiry.
+   */
+  async arm(marker: string): Promise<void> {
+    await this.client.command(['SET', this.markerKey, marker]);
+  }
 
   async recordsBetween(from: Date, to: Date): Promise<readonly UsageRecord[]> {
     const result = await this.client.command([
