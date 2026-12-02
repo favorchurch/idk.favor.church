@@ -105,15 +105,19 @@ export interface ModelGatewayOptions {
    */
   readonly liveProviderFactory?: LiveProviderFactory;
   readonly mockProvider?: ModelProvider;
-  /** Receives metadata only, for every attempt including failed ones. See `UsageRecord`. */
-  readonly recordUsage?: (record: UsageRecord) => void;
+  /**
+   * Receives metadata only, for every attempt including failed ones. See `UsageRecord`.
+   * A durable sink returns a promise, and the call is answered only after it settles,
+   * so a short-lived instance cannot be frozen before its record is written.
+   */
+  readonly recordUsage?: (record: UsageRecord) => void | Promise<void>;
   /**
    * Reads back what `recordUsage` wrote, for the monthly spend limit. Required
    * when the mode is live; ignored otherwise.
    */
   readonly usageLedger?: UsageLedger;
   /**
-   * Called if `recordUsage` itself throws. The model's answer is still returned:
+   * Called if `recordUsage` throws or rejects. The model's answer is still returned:
    * a failed bookkeeping write must not discard a paid result or cause a second call.
    */
   readonly onUsageRecordingError?: (error: unknown) => void;
@@ -193,9 +197,9 @@ export function createModelGateway(options: ModelGatewayOptions): ModelGateway {
         await assertWithinSpendLimit(liveGuard.ledger, liveGuard.spend, new Date(now()));
       }
       const startedAt = now();
-      const record = (outcome: RecordedOutcome): void => {
+      const record = async (outcome: RecordedOutcome): Promise<void> => {
         try {
-          options.recordUsage?.({
+          await options.recordUsage?.({
             purpose: request.purpose,
             model: request.model,
             environment: access.environment,
@@ -214,7 +218,7 @@ export function createModelGateway(options: ModelGatewayOptions): ModelGateway {
         result = await provider.complete(request);
       } catch (error) {
         // The vendor may have billed this attempt. Record that it happened, with usage unknown.
-        record({
+        await record({
           outcome: 'failed',
           inputTokens: null,
           outputTokens: null,
@@ -224,7 +228,7 @@ export function createModelGateway(options: ModelGatewayOptions): ModelGateway {
         });
         throw error;
       }
-      record({
+      await record({
         outcome: 'completed',
         inputTokens: result.usage.inputTokens,
         outputTokens: result.usage.outputTokens,
