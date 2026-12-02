@@ -6,6 +6,8 @@ describe('the Redis key prefix', () => {
     expect(resolveRedisKeyPrefix({ REDIS_KEY_PREFIX: 'ri:preview:' }, 'deployed-preview')).toBe('ri:preview:');
     expect(resolveRedisKeyPrefix({ REDIS_KEY_PREFIX: 'askrock:prod:' }, 'deployed-production')).toBe('askrock:prod:');
     expect(resolveRedisKeyPrefix({ REDIS_KEY_PREFIX: ' ri:preview:main: ' }, 'deployed-preview')).toBe('ri:preview:main:');
+    // The founder's choice, as typed: the trailing colon is added.
+    expect(resolveRedisKeyPrefix({ REDIS_KEY_PREFIX: 'ri:preview' }, 'deployed-preview')).toBe('ri:preview:');
   });
 
   it('keeps its own namespace per environment when none is assigned', () => {
@@ -14,7 +16,7 @@ describe('the Redis key prefix', () => {
   });
 
   it('refuses a placeholder or a value without the <app>:<environment>: shape', () => {
-    for (const value of ['XXX', 'ri', 'ri:', 'ri:preview', 'RI:PREVIEW:', 'ri preview:', ':preview:']) {
+    for (const value of ['XXX', 'ri', 'ri:', 'ri::', 'RI:PREVIEW:', 'ri preview:', ':preview:']) {
       expect(() => resolveRedisKeyPrefix({ REDIS_KEY_PREFIX: value }, 'deployed-preview')).toThrow(/REDIS_KEY_PREFIX/);
     }
   });
