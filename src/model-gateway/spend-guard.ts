@@ -48,8 +48,8 @@ export interface ModelPrice {
   /** Cache hits and refreshes. */
   readonly cacheReadPerMTok: number;
   /**
-   * Cache writes, at the 5-minute rate. The provider only ever asks for the
-   * default 5-minute cache, so the dearer 1-hour rate does not arise.
+   * Cache writes, at the 1-hour rate (2x base input). The provider only ever
+   * asks for the 1-hour cache, so the cheaper 5-minute rate does not arise.
    */
   readonly cacheWritePerMTok: number;
   /** Floor charge for a call whose usage is unknown. */
@@ -60,7 +60,7 @@ export type PriceTable = Readonly<Record<string, ModelPrice>>;
 
 /**
  * Default prices. Source: Anthropic's pricing page,
- * https://platform.claude.com/docs/en/about-claude/pricing, read 2026-12-01
+ * https://platform.claude.com/docs/en/about-claude/pricing, read 2026-12-01, cache-write rate re-read 2026-12-02
  * (first-party Claude API, global routing, standard speed, no batch discount).
  * Override per model with RI_MODEL_PRICES; check the page before relying on
  * these.
@@ -74,7 +74,7 @@ export const DEFAULT_MODEL_PRICES: PriceTable = {
     inputPerMTok: 2,
     outputPerMTok: 10,
     cacheReadPerMTok: 0.1,
-    cacheWritePerMTok: 2.5,
+    cacheWritePerMTok: 4,
     unknownCallUsd: 0.52,
   },
 };

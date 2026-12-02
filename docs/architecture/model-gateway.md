@@ -159,8 +159,11 @@ from the first authorized pilot.
 
 Prompt caching is used for the stable operator, template and guidance text,
 which is the bulk of each request and is identical across staff. The provider
-puts one cache breakpoint, with the default five-minute lifetime, on the last
-system block. Callers must keep `system` byte-identical across requests (no
+puts one cache breakpoint, with a one-hour lifetime (founder's decision,
+2026-12-02), on the last system block. A one-hour write costs 2x base input
+against 1.25x for five minutes, so it pays off after two reads instead of one;
+it keeps a staff member's conversation cheap when they step away and come back
+within the hour. Callers must keep `system` byte-identical across requests (no
 dates, names or IDs in it), or nothing is ever read back from the cache. The
 growing conversation is not cached yet; whether it should be is a question
 for the first measured pilot.
@@ -240,7 +243,7 @@ test in `tests/spend-guard.test.ts`.
   the same instant a month later. A reset day a month lacks (the 31st in
   April, the 29th to 31st in February) falls on that month's last day.
 - **Prices are a table per model:** uncached input, output, cache reads and
-  5-minute cache writes, in US dollars per million tokens. The default holds
+  1-hour cache writes, in US dollars per million tokens. The default holds
   `claude-sonnet-5-5`, from Anthropic's pricing page read on 2026-12-01.
   `RI_MODEL_PRICES` overrides or adds models. Every allowlisted model must
   have a price, or the gateway refuses to start.

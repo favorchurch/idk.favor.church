@@ -100,7 +100,7 @@ function renderPart(part: ModelInputPart, untrustedIndex: number): string {
  *   nothing else. Request input never goes there.
  * - The prompt-cache breakpoint is on the last system block, so the stable
  *   operator and template text is cached across staff and conversations. The
- *   default 5-minute cache is used. Callers keep `system` free of anything that
+ *   1-hour cache is used. Callers keep `system` free of anything that
  *   changes per request (times, IDs, names), or nothing is ever reused.
  * - Every input part becomes a delimited, escaped text block in one user turn.
  */
@@ -123,7 +123,7 @@ export function buildMessageParams(
   if (request.system.trim() !== '') {
     system.push({ type: 'text', text: request.system });
   }
-  system.push({ type: 'text', text: DELIMITED_DATA_RULES, cache_control: { type: 'ephemeral' } });
+  system.push({ type: 'text', text: DELIMITED_DATA_RULES, cache_control: { type: 'ephemeral', ttl: '1h' } });
 
   let untrustedIndex = 0;
   const content: Anthropic.TextBlockParam[] = request.input.map((part) => {
