@@ -243,6 +243,40 @@ no key on the server uses it. Still to do: put it in Vercel as `REDIS_KEY_PREFIX
 next to the scoped `REDIS_URL`, and give the scoped ACL user the key pattern
 `~ri:preview:*`.
 
+### Scoped user created and set in Vercel (2026-12-02, founder-authorized)
+
+- **Server ACL, before:** Redis 6.0.16, one user (`default`), no `aclfile`.
+- **Created:** `ri-preview` with
+  `ACL SETUSER ri-preview reset on #<sha256> ~ri:preview:* -@all +get +set +del +zadd +zrangebyscore +zremrangebyscore +ping`.
+  The password was generated locally and never printed. The server got only its
+  SHA-256, so the clear password never reached it or its logs.
+- **Verified as `ri-preview`, live:**
+  - Allowed: PING, the state store's set, get and set-if-absent, and the ledger's ZADD,
+    ZRANGEBYSCORE and ZREMRANGEBYSCORE, all under `ri:preview:acl-check:<random>:`
+    with a 60-second expiry, then deleted. Nothing was left behind.
+  - Refused with `NOPERM`: GET on `connect:prod:…` and `ri:deployed-preview:…`, SET
+    outside the namespace, KEYS, SCAN, CONFIG, ACL and EXPIRE.
+- **Vercel** (`request-intelligence-preview`, Production and Preview, the targets
+  of `RI_ENVIRONMENT`), entered through the signed-in dashboard by the founder's
+  instruction:
+  - `REDIS_URL`: sensitive (cannot be revealed), the scoped user's URL. It was
+    pasted from a private file that was deleted afterwards.
+  - `REDIS_KEY_PREFIX`: config, `ri:preview`.
+  - Checked through the API (names, types and targets only).
+- **Not done, still owner actions:**
+  - **Persisting the user.** With no `aclfile`, `ACL SAVE` cannot work, and a
+    server restart deletes `ri-preview`. Ask Rock then fails closed: its sign-in
+    to Redis is refused. Fix it with an `aclfile` (then `ACL SAVE`), or with
+    `CONFIG REWRITE`. The latter rewrites the shared server's `redis.conf`, so it is
+    the Redis owner's call.
+  - **AOF persistence.**
+  - **Arming the ledger.** Only needed before live model calls; `RI_MODEL_CALLS`
+    is `mock`.
+  - **A deployment.** The variables apply from the next deployment, and none was
+    started. Vercel reaching the Redis is still unverified.
+- **Rotating the password:** run `ACL SETUSER ri-preview resetpass #<new sha256>`
+  with the admin credential, then replace `REDIS_URL` in Vercel.
+
 ## Code review (2026-12-02, `/code-review`, before readiness)
 
 Seven important findings, all fixed, each with a test that fails on the code
