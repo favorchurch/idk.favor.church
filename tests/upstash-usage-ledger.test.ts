@@ -30,6 +30,7 @@ function liveCall(at: string, overrides: Partial<UsageRecord> = {}): UsageRecord
     environment: 'deployed-preview',
     providerKind: 'live',
     outcome: 'completed',
+    failure: null,
     inputTokens: 1_000,
     outputTokens: 500,
     cacheReadInputTokens: 0,
@@ -93,6 +94,7 @@ describe('the durable usage ledger', () => {
         'cacheReadInputTokens',
         'cacheWriteInputTokens',
         'environment',
+        'failure',
         'id',
         'inputTokens',
         'latencyMs',
@@ -123,6 +125,19 @@ describe('the durable usage ledger', () => {
     expect(
       () => new UpstashUsageLedger({ url: URL_, token: TOKEN, transport: fake.transport, retentionDays: 31 }),
     ).toThrow(RangeError);
+  });
+
+  it('reads a record written before failures were kept as having none', async () => {
+    const fake = new FakeUpstashTransport({ token: TOKEN });
+    const older: Record<string, unknown> = { id: 'old-1', ...liveCall('2026-12-02T01:00:00.000Z') };
+    delete older['failure'];
+    await fake.transport(URL_, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${TOKEN}` },
+      body: JSON.stringify(['ZADD', 'ri:deployed-preview:model-usage', String(Date.parse('2026-12-02T01:00:00Z')), JSON.stringify(older)]),
+    });
+    const [record] = await ledgerOver(fake).recordsBetween(new Date('2026-12-01T00:00:00Z'), new Date('2026-12-03T00:00:00Z'));
+    expect(record?.failure).toBeNull();
   });
 
   it('throws on a stored record it cannot read, and the spend guard then refuses the call', async () => {

@@ -48,18 +48,20 @@ export interface ModelResult {
  * trying again later could succeed; it is advice, and nothing retries on it
  * automatically above the provider.
  */
-export type ModelProviderFailure =
-  | 'authentication'
-  | 'permission'
-  | 'billing'
-  | 'invalid_request'
-  | 'rate_limited'
-  | 'overloaded'
-  | 'server'
-  | 'timeout'
-  | 'connection'
-  | 'unexpected_response'
-  | 'unknown';
+export const MODEL_PROVIDER_FAILURES = [
+  'authentication',
+  'permission',
+  'billing',
+  'invalid_request',
+  'rate_limited',
+  'overloaded',
+  'server',
+  'timeout',
+  'connection',
+  'unexpected_response',
+  'unknown',
+] as const;
+export type ModelProviderFailure = (typeof MODEL_PROVIDER_FAILURES)[number];
 
 /** The port every model backend implements. */
 export interface ModelProvider {
@@ -78,6 +80,11 @@ export interface UsageRecord {
   readonly providerKind: ModelProvider['kind'];
   /** `failed` means the provider threw. The attempt may still have been billed. */
   readonly outcome: 'completed' | 'failed';
+  /**
+   * Why a failed attempt failed, so rate-limit hits can be counted. Null when
+   * it completed. A failure that was not the provider's own is `unknown`.
+   */
+  readonly failure: ModelProviderFailure | null;
   /** Null when the call failed before usage was reported. Unknown is not zero. */
   readonly inputTokens: number | null;
   readonly outputTokens: number | null;

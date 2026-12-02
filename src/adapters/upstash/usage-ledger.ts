@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { RUNTIME_ENVIRONMENTS } from '../../config/environment.js';
-import type { UsageRecord } from '../../model-gateway/types.js';
+import { MODEL_PROVIDER_FAILURES, type UsageRecord } from '../../model-gateway/types.js';
 import type { UsageLedger } from '../../model-gateway/usage-ledger.js';
 import { UpstashError, UpstashRestClient, type UpstashConnectionOptions } from './rest-client.js';
 
@@ -29,6 +29,8 @@ const StoredRecordSchema = z
     environment: z.enum(RUNTIME_ENVIRONMENTS),
     providerKind: z.enum(['mock', 'live']),
     outcome: z.enum(['completed', 'failed']),
+    // Absent on records written before failures were kept.
+    failure: z.enum(MODEL_PROVIDER_FAILURES).nullable().default(null),
     inputTokens: nullableCount,
     outputTokens: nullableCount,
     cacheReadInputTokens: nullableCount,

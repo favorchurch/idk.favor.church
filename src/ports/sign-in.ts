@@ -24,10 +24,10 @@ export type SignInResult =
   | { readonly ok: false; readonly reason: Extract<StaffIdentityResult, { ok: false }>['refusal']['reason'] | 'exchange-failed' };
 
 /**
- * Whether a Rock person is staff for Ask Rock. Asked on every request, never
- * cached in the session, so removing someone takes effect at once. Which Rock
- * check defines staff is the deployment's to supply.
+ * Whether a Rock person may use Ask Rock: anyone who can see the internal
+ * version of Rock (the founder's rule, 2026-12-02). Asked on every request,
+ * never cached in the session, so a change in Rock takes effect at once.
  */
-export interface StaffDirectory {
-  isStaff(rockPersonId: string): Promise<boolean>;
+export interface InternalRockAccess {
+  canSeeInternalRock(rockPersonId: string): Promise<boolean>;
 }

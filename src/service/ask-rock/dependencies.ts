@@ -5,21 +5,21 @@ import type { StateStore } from '../../ports/state-store.js';
 import type { AskRockArtifact, AskRockReadiness } from './contract.js';
 import type { TemplateView } from './present-draft.js';
 
-/** The signed-in staff member, as the sign-in proved them. Never taken from a request body. */
+/** The signed-in person, as the sign-in proved them. Never taken from a request body. */
 export interface AskRockViewer {
   readonly rockPersonId: string;
   readonly displayName: string;
 }
 
 /**
- * Who is calling. `anonymous` answers 401 and `not_staff` answers 403; both
- * leave the page saying so and doing nothing else. Staff-ness is decided by
- * the deployment against Rock, not by the token alone.
+ * Who is calling. `anonymous` answers 401 and `no_internal_access` answers 403; both
+ * leave the page saying so and doing nothing else. Whether someone can see
+ * internal Rock is decided against Rock on every request, not by the token.
  */
 export type AskRockCaller =
   | { readonly kind: 'anonymous' }
-  | { readonly kind: 'not_staff' }
-  | { readonly kind: 'staff'; readonly viewer: AskRockViewer };
+  | { readonly kind: 'no_internal_access' }
+  | { readonly kind: 'internal'; readonly viewer: AskRockViewer };
 
 /** A template Ask Rock may draft from, with where it is filed once the registry has verified it. */
 export interface AskRockTemplate extends TemplateView {

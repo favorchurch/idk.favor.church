@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createModelGateway, ModelSpendLimitError, type ModelGateway } from '../src/model-gateway/gateway.js';
+import { createModelGateway, ModelProviderError, ModelSpendLimitError, type ModelGateway } from '../src/model-gateway/gateway.js';
 import { MockModelProvider } from '../src/model-gateway/mock-provider.js';
 import {
   AskRockDraftResponseSchema,
@@ -20,8 +20,8 @@ import { InMemoryStateStore } from '../src/testing/in-memory-state-store.js';
 
 const ORIGIN = 'https://rock-page.example.test';
 const HOST = 'https://ask.example.test';
-const ALEX: AskRockCaller = { kind: 'staff', viewer: { rockPersonId: '9001', displayName: 'Alex Synthetic' } };
-const SAM: AskRockCaller = { kind: 'staff', viewer: { rockPersonId: '9002', displayName: 'Sam Synthetic' } };
+const ALEX: AskRockCaller = { kind: 'internal', viewer: { rockPersonId: '9001', displayName: 'Alex Synthetic' } };
+const SAM: AskRockCaller = { kind: 'internal', viewer: { rockPersonId: '9002', displayName: 'Sam Synthetic' } };
 
 const DRAFT_ANSWER = JSON.stringify({
   reply: 'Thanks. Where does this happen?',
@@ -132,11 +132,11 @@ describe('who may call Ask Rock', () => {
     ['POST', '/drafts/id-1/submissions'],
   ];
 
-  it.each(paths)('answers 401 to %s %s when nobody is signed in, and 403 to someone who is not staff', async (method, path) => {
+  it.each(paths)('answers 401 to %s %s when nobody is signed in, and 403 to someone who cannot see internal Rock', async (method, path) => {
     const h = harness();
     h.setCaller({ kind: 'anonymous' });
     expect((await h.call(path, { method, body: {} })).status).toBe(401);
-    h.setCaller({ kind: 'not_staff' });
+    h.setCaller({ kind: 'no_internal_access' });
     expect((await h.call(path, { method, body: {} })).status).toBe(403);
   });
 
@@ -243,6 +243,15 @@ describe('a turn', () => {
     };
     const list = await events(await turn(harness({ gateway }), 'The team page shows last week'));
     expect(list.at(-1)).toMatchObject({ event: 'turn.failed', data: { code: 'spend_limit', retryable: false } });
+  });
+
+  it('tells the person Ask Rock is busy when the model is rate limited, and lets them retry', async () => {
+    const gateway: ModelGateway = {
+      access: { mode: 'mock', environment: 'test' } as ModelGateway['access'],
+      complete: () => Promise.reject(new ModelProviderError('rate_limited', true, 429)),
+    };
+    const list = await events(await turn(harness({ gateway }), 'The team page shows last week'));
+    expect(list.at(-1)).toMatchObject({ event: 'turn.failed', data: { code: 'busy', retryable: true } });
   });
 
   it('does not continue someone else’s conversation', async () => {

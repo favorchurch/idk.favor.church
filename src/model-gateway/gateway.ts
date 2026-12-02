@@ -1,5 +1,5 @@
 import { resolveEnvironment, type EnvSource, type RuntimeEnvironment } from '../config/environment.js';
-import { ModelAccessError } from './errors.js';
+import { ModelAccessError, ModelProviderError } from './errors.js';
 import { MockModelProvider } from './mock-provider.js';
 import { assertWithinSpendLimit, parseSpendLimitConfig, SPEND_ENV, type SpendLimitConfig } from './spend-guard.js';
 import type { ModelProvider, ModelRequest, ModelResult, UsageRecord } from './types.js';
@@ -158,7 +158,7 @@ function prepareLiveGuard(options: ModelGatewayOptions, access: LiveModelAccess)
 
 type RecordedOutcome = Pick<
   UsageRecord,
-  'outcome' | 'inputTokens' | 'outputTokens' | 'cacheReadInputTokens' | 'cacheWriteInputTokens' | 'stopReason'
+  'outcome' | 'failure' | 'inputTokens' | 'outputTokens' | 'cacheReadInputTokens' | 'cacheWriteInputTokens' | 'stopReason'
 >;
 
 /** The only way the rest of the codebase talks to a model. */
@@ -220,6 +220,7 @@ export function createModelGateway(options: ModelGatewayOptions): ModelGateway {
         // The vendor may have billed this attempt. Record that it happened, with usage unknown.
         await record({
           outcome: 'failed',
+          failure: error instanceof ModelProviderError ? error.failure : 'unknown',
           inputTokens: null,
           outputTokens: null,
           cacheReadInputTokens: null,
@@ -230,6 +231,7 @@ export function createModelGateway(options: ModelGatewayOptions): ModelGateway {
       }
       await record({
         outcome: 'completed',
+        failure: null,
         inputTokens: result.usage.inputTokens,
         outputTokens: result.usage.outputTokens,
         cacheReadInputTokens: result.usage.cacheReadInputTokens ?? 0,

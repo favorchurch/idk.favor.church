@@ -145,6 +145,7 @@ function usage(overrides: Partial<UsageRecord> = {}): UsageRecord {
     environment: 'deployed-preview',
     providerKind: 'live',
     outcome: 'completed',
+    failure: null,
     inputTokens: 1_000,
     outputTokens: 1_000,
     cacheReadInputTokens: 0,
