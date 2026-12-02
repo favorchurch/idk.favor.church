@@ -66,8 +66,11 @@ export type PriceTable = Readonly<Record<string, ModelPrice>>;
  * these.
  *
  * `unknownCallUsd` is not a vendor price. It is this repository's assumption
- * of an expensive call: 100,000 uncached input tokens and 32,000 output
- * tokens, which for claude-sonnet-5-5 is 0.20 + 0.32 = US$0.52.
+ * of an expensive call: 100,000 input tokens and 32,000 output tokens, with
+ * the input priced at the dearest way it can be billed. Since the provider asks
+ * for the one-hour cache, that is a one-hour cache write (US$4.00/MTok, above
+ * the US$2.00 uncached rate), so for claude-sonnet-5-5 it is
+ * 0.40 + 0.32 = US$0.72. Reassessed 2026-12-02 when the cache became one hour.
  */
 export const DEFAULT_MODEL_PRICES: PriceTable = {
   'claude-sonnet-5-5': {
@@ -75,7 +78,7 @@ export const DEFAULT_MODEL_PRICES: PriceTable = {
     outputPerMTok: 10,
     cacheReadPerMTok: 0.1,
     cacheWritePerMTok: 4,
-    unknownCallUsd: 0.52,
+    unknownCallUsd: 0.72,
   },
 };
 
