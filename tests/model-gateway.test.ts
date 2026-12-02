@@ -191,7 +191,9 @@ describe('usage records', () => {
     const gateway = createModelGateway({
       env: { RI_ENVIRONMENT: 'test' },
       mockProvider: new MockModelProvider({ 'compiler.clarify': 'Which date is the lunch?' }),
-      recordUsage: (record) => records.push(record),
+      recordUsage: (record) => {
+        records.push(record);
+      },
       now: () => {
         clock += 250;
         return clock;
@@ -245,7 +247,9 @@ describe('usage records when things go wrong', () => {
     const gateway = createModelGateway({
       env: { RI_ENVIRONMENT: 'test' },
       mockProvider: failing,
-      recordUsage: (record) => records.push(record),
+      recordUsage: (record) => {
+        records.push(record);
+      },
     });
 
     await expect(gateway.complete(request)).rejects.toThrow('upstream timed out');
@@ -273,6 +277,30 @@ describe('usage records when things go wrong', () => {
     });
 
     await expect(gateway.complete(request)).resolves.toMatchObject({ text: 'Which date is the lunch?' });
+    expect(sinkErrors).toHaveLength(1);
+  });
+
+  it('waits for a durable sink to store the record before answering, and survives it rejecting', async () => {
+    const order: string[] = [];
+    const sinkErrors: unknown[] = [];
+    const gateway = createModelGateway({
+      env: { RI_ENVIRONMENT: 'test' },
+      mockProvider: new MockModelProvider({ 'compiler.clarify': 'Which date is the lunch?' }),
+      recordUsage: async () => {
+        await Promise.resolve();
+        order.push('stored');
+      },
+    });
+    await gateway.complete(request).then(() => order.push('answered'));
+    expect(order).toEqual(['stored', 'answered']);
+
+    const rejecting = createModelGateway({
+      env: { RI_ENVIRONMENT: 'test' },
+      mockProvider: new MockModelProvider({ 'compiler.clarify': 'Which date is the lunch?' }),
+      recordUsage: () => Promise.reject(new Error('usage store unavailable')),
+      onUsageRecordingError: (error) => sinkErrors.push(error),
+    });
+    await expect(rejecting.complete(request)).resolves.toMatchObject({ text: 'Which date is the lunch?' });
     expect(sinkErrors).toHaveLength(1);
   });
 });

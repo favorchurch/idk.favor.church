@@ -262,8 +262,14 @@ test in `tests/spend-guard.test.ts`.
 - **It needs a ledger.** `ModelGatewayOptions.usageLedger` reads back the
   period's records. A live gateway refuses to start without one. The
   in-memory ledger is a test double: deployed functions run as many short-lived
-  instances, and each would see only its own calls. A durable ledger in the
-  application's store is required before the first live call.
+  instances, and each would see only its own calls. The durable one is
+  `UpstashUsageLedger` (`src/adapters/upstash/usage-ledger.ts`): one sorted set
+  per environment, scored by each call's start time, holding token counts and
+  outcome only, never prompt, reply or person. Each record carries a random ID
+  so identical calls are never merged. The same object is the gateway's
+  `recordUsage`, and the gateway answers only after the record is stored, so a
+  short-lived instance is not frozen before writing it. Records older than 70
+  days are trimmed.
 
 **The overshoot is bounded, not zero.** The check happens before a call and a
 call's cost is known only after it ends. Every call already in flight when the
