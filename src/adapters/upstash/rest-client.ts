@@ -58,6 +58,10 @@ function parseRestUrl(raw: string): string {
   if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && LOOPBACK_HOSTS.has(parsed.hostname))) {
     throw new UpstashError('The Upstash REST URL must use https, because the token travels with every request.');
   }
+  if (parsed.username !== '' || parsed.password !== '') {
+    // The token is the only credential, and it travels in a header; a URL carrying one could leak it.
+    throw new UpstashError('The Upstash REST URL must not carry a user name or password.');
+  }
   return parsed.toString();
 }
 

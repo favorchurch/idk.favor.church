@@ -51,7 +51,7 @@ then.
 ## 3. What changed in the code [V]
 
 Every point is covered by tests. `pnpm run check` passes: typecheck, lint,
-boundaries (70 files), 525 tests and the build. Gitleaks found nothing.
+boundaries (70 files), 531 tests and the build. Gitleaks found nothing.
 
 - **One atomic primitive.** `StateStore.applyIfUnchanged`: check that every
   expected key still holds exactly the value read (or is absent), then apply
@@ -216,8 +216,26 @@ work and raised five more important points and a nit. All are **fixed** in
 - `DEL` replies were not validated;
 - an injected client's error text could carry a credential.
 
-**Pass 6, on `c6e926c`,** checks those fixes. Its result is recorded in the
-pull request.
+**Pass 6, on `c6e926c`.** It confirmed the fencing is correct:
+
+- a stale run can neither commit nor settle a replacement run's claim;
+- every successful commit includes its replay record;
+- an unreleased claim lapses in 5 minutes;
+- a template switch checks the draft the model saw;
+- events come in the right order.
+
+It raised three important error-hygiene points in the adapters. All are
+**fixed**, with tests:
+
+- Only errors written by this repository's own clients keep their text.
+  Anything else, including its name, is withheld.
+- Redis error replies keep only Redis's error code.
+- A malformed `REDIS_URL` password, or a connector that throws, becomes a
+  sanitized `RedisError`.
+- An Upstash REST URL that carries a user name or password is refused.
+
+The error-hygiene fixes were not re-reviewed. They are narrow, and each has a
+test.
 
 ## 8. Gates that remain before filing or live calls
 

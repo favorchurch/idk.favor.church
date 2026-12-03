@@ -189,17 +189,24 @@ describe('createUpstashStateStoreFromEnv', () => {
 });
 
 describe('errors from a client the adapter did not write', () => {
-  it('keep only their name, since their message might quote a credential', async () => {
-    const store = new UpstashStateStore({
-      client: { command: () => Promise.reject(new TypeError(`socket failed for ${TOKEN}`)) },
-    });
+  it.each([
+    ['a plain error', new TypeError(`socket failed for ${TOKEN}`)],
+    ['a storage error it wrote itself', new StateStoreUnavailableError(`connection failed: ${TOKEN}`)],
+    ['an error whose name carries it', Object.assign(new Error('x'), { name: `Err ${TOKEN}` })],
+  ])('keep nothing of %s, since it might quote a credential', async (_name, thrown) => {
+    const store = new UpstashStateStore({ client: { command: () => Promise.reject(thrown) } });
     const error = await store.get('k').then(
       () => undefined,
       (caught: unknown) => caught,
     );
     expect(error).toBeInstanceOf(StateStoreUnavailableError);
-    expect(String((error as Error).message)).not.toContain(TOKEN);
-    expect(String((error as Error).message)).toContain('TypeError');
+    expect(JSON.stringify(error, Object.getOwnPropertyNames(error))).not.toContain(TOKEN);
+  });
+
+  it('refuses a REST URL that carries a user name or password', () => {
+    expect(
+      () => new UpstashStateStore({ url: `https://user:${TOKEN}@db.example.test`, token: TOKEN, transport: () => Promise.reject(new Error('unused')) }),
+    ).toThrow(/must not carry/);
   });
 
   it('refuses an unexpected reply to DEL', async () => {

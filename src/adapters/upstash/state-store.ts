@@ -6,6 +6,7 @@ import {
   type StateStore,
   type StateStoreWriteOptions,
 } from '../../ports/state-store.js';
+import { RedisError } from '../redis/resp-client.js';
 import { connect, UpstashError, type RedisCommandClient, type RedisConnection } from './rest-client.js';
 
 export { UpstashError, type UpstashTransport } from './rest-client.js';
@@ -96,14 +97,13 @@ export class UpstashStateStore implements StateStore {
     try {
       return await this.client.command(args);
     } catch (error) {
-      // Only this adapter's own errors, which never carry a credential, keep their message. Any other
-      // client's error might quote one, so only its name is kept.
+      // Only errors written by this repository's own clients, which never carry a credential or a
+      // server's own words, keep their message. Anything else might quote a credential, in its
+      // message or even its name, so nothing of it is kept.
       const reason =
-        error instanceof StateStoreUnavailableError
+        error instanceof UpstashError || error instanceof RedisError
           ? `${error.name}: ${error.message}`
-          : error instanceof Error
-            ? `${error.name} (message withheld)`
-            : 'unknown error';
+          : 'The client failed (details withheld).';
       throw new StateStoreUnavailableError(`The state store did not answer ${String(args[0])}. ${reason}`);
     }
   }

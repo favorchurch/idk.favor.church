@@ -39,6 +39,33 @@ describe('the RESP wire format', () => {
   });
 });
 
+describe('Redis errors never carry the server’s own words', () => {
+  it('keeps only the error code of an error reply', () => {
+    const [reply] = parseReplies(Buffer.from(`-WRONGPASS invalid password ${PASSWORD} for user\r\n`)).replies;
+    expect(reply).toBeInstanceOf(RedisError);
+    expect((reply as RedisError).message).toBe('Redis refused the command: WRONGPASS.');
+  });
+
+  it('refuses a URL whose password is not valid percent-encoding, as a RedisError', () => {
+    expect(() => new RedisProtocolClient({ url: 'rediss://:bad%ZZ@redis.example.test:6380' })).toThrow(RedisError);
+  });
+
+  it('turns a connector that throws into a RedisError without its message', async () => {
+    const client = new RedisProtocolClient({
+      url: URL_,
+      connector: () => {
+        throw new Error(`could not connect with ${PASSWORD}`);
+      },
+    });
+    const error = await client.command(['GET', 'k']).then(
+      () => undefined,
+      (caught: unknown) => caught,
+    );
+    expect(error).toBeInstanceOf(RedisError);
+    expect((error as Error).message).not.toContain(PASSWORD);
+  });
+});
+
 describe('the native Redis client', () => {
   it('signs in once with the password and reuses the connection', async () => {
     const { client, server } = setup();
