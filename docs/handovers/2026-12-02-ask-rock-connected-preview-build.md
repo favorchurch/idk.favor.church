@@ -116,7 +116,7 @@ has. The credential supplied for local work (in the main checkout's ignored
 | Provider, hosting | Self-hosted Redis 6.0.16, standalone, `redis.favor.church:6380`, a DigitalOcean droplet in Singapore, resolved directly (not proxied) |
 | Transport | TLS 1.3, Let's Encrypt certificate valid to 2027-01-15, verified by hostname |
 | Local connectivity | Yes. From this Mac: first command with TLS and AUTH 516 ms, then about 76 ms median |
-| Vercel connectivity | **Not verified.** A deployment with the Redis variables exists and serves (below, 2026-12-03), but no deployed route sends a Redis command, so reaching the server is still unproven |
+| Vercel connectivity | **Verified 2026-12-03.** A branch preview in `sin1` read a key as `ri-preview` over TLS (below) |
 | REST compatibility | None: no REST interface. Added a native client instead (below) |
 | Credential | Password only, so it signs in as `default`, the **only** user, with every command on every key |
 | Shared with | Other applications: 3,357 keys and 17 clients at the probe. Which ones was not looked into: that would mean reading their keys |
@@ -272,7 +272,6 @@ next to the scoped `REDIS_URL`, and give the scoped ACL user the key pattern
   - **AOF persistence.**
   - **Arming the ledger.** Only needed before live model calls; `RI_MODEL_CALLS`
     is `mock`.
-  - **Proving Vercel reaches the Redis.** See the next section.
 - **Rotating the password:** run `ACL SETUSER ri-preview resetpass #<new sha256>`
   with the admin credential, then replace `REDIS_URL` in Vercel.
 
@@ -288,14 +287,21 @@ sign-in), READY.
   accepted both and built the Redis store: a refused prefix or backend would have
   answered 503 and logged "Refusing to serve". Runtime logs for the deployment
   were empty.
-- **Not verified: Vercel reaching the Redis.** The deployed service mounts only
-  `/health` (`startDeployedService` passes the store to `createService` and no
-  route uses it), and the Redis client connects on its first command. So no
-  request to this deployment sends a command, and none can prove the network
-  path, TLS or the `ri-preview` sign-in from Vercel. Proving it needs a route
-  that issues one command, which is a behaviour change waiting on the founder:
-  either the first store-backed route (sign-in or readiness), or a temporary,
-  signed-in probe that runs `PING` and reports only ok or failed.
+- **Then verified: Vercel reaches the Redis.** With the founder's go, a
+  temporary route, `GET /v1/diagnostics/state-store`, read one key
+  (`ri:preview:diagnostics:reachability`, absent, nothing written) and answered
+  only ok or failed. It was mounted only where `VERCEL_ENV` is `preview`, behind
+  Vercel sign-in. Commit `59a5710` built `dpl_BGC93c5cM4mJd7ffmmS4tTrvRq11`
+  (`request-intelligence-preview-le2lr6rs8-favor-church.vercel.app`), which
+  answered `200 {"store":"ok"}` from `sin1` on 2026-12-03 12:24 UTC, with no
+  runtime logs. That proves the network path from Vercel, TLS, the `ri-preview`
+  sign-in and its key pattern together. The public address answered `404` for
+  the same path.
+- **The route is removed** in the next commit, a revert of `59a5710`, so the
+  pull request adds no diagnostics path and `AGENTS.md` stays true. Run the
+  check again after a Redis restart by reverting the revert on a branch.
+- **Still open:** persisting the `ri-preview` user and AOF (Redis owner), so a
+  restart does not undo this.
 
 ## Code review (2026-12-02, `/code-review`, before readiness)
 
