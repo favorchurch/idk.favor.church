@@ -294,6 +294,39 @@ describe('a turn', () => {
     expect(response.status).toBe(422);
   });
 
+  it('keeps a conversation on its new draft after the model switches template', async () => {
+    const answers = [
+      DRAFT_ANSWER,
+      JSON.stringify({ ...JSON.parse(DRAFT_ANSWER), templateId: 'synthetic-other' }),
+      JSON.stringify({ ...JSON.parse(DRAFT_ANSWER), templateId: 'synthetic-other', reply: 'Noted.' }),
+    ];
+    const base = createModelGateway({
+      env: { RI_ENVIRONMENT: 'test' },
+      mockProvider: new MockModelProvider({ [SCOPE_PURPOSE]: '{"kind":"in_scope"}', [DRAFT_PURPOSE]: DRAFT_ANSWER }),
+    });
+    const gateway: ModelGateway = {
+      ...base,
+      async complete(request) {
+        const result = await base.complete(request);
+        return request.purpose === DRAFT_PURPOSE ? { ...result, text: answers.shift() ?? DRAFT_ANSWER } : result;
+      },
+    };
+    const h = harness({ gateway });
+    h.catalog.templates = [...h.catalog.templates, syntheticIssueTemplate({ id: 'synthetic-other', label: 'Another kind' })];
+    const artifactOf = (list: AskRockTurnEvent[]) => {
+      const update = list.find((e) => e.event === 'artifact.updated');
+      if (update?.event !== 'artifact.updated') throw new Error('no artifact');
+      return update.data.artifact;
+    };
+    const first = await events(await turn(h, 'The team page shows last week'));
+    const started = first[0];
+    const conversationId = started?.event === 'turn.started' ? started.data.conversationId : '';
+    const switched = artifactOf(await events(await turn(h, 'Actually it is another kind', 'turn-2', conversationId)));
+    const followUp = artifactOf(await events(await turn(h, 'One more detail', 'turn-3', conversationId)));
+    expect(switched.draftId).not.toBe(artifactOf(first).draftId);
+    expect(followUp.draftId).toBe(switched.draftId);
+  });
+
   it('does not continue someone else’s conversation', async () => {
     const h = harness();
     const list = await events(await turn(h, 'The team page shows last week'));
@@ -450,6 +483,10 @@ describe('submitting', () => {
     // answer changes the content; saving it over the submitted draft would let it be filed again.
     let hold: Promise<void> | null = null;
     let release: () => void = () => undefined;
+    let entered: () => void = () => undefined;
+    const enteredModel = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
     const base = createModelGateway({
       env: { RI_ENVIRONMENT: 'test' },
       mockProvider: new MockModelProvider({ [SCOPE_PURPOSE]: '{"kind":"in_scope"}', [DRAFT_PURPOSE]: DRAFT_ANSWER }),
@@ -460,6 +497,7 @@ describe('submitting', () => {
       async complete(request) {
         const result = await base.complete(request);
         if (request.purpose !== DRAFT_PURPOSE || hold === null) return result;
+        entered();
         await hold;
         return { ...result, text: changed };
       },
@@ -478,7 +516,8 @@ describe('submitting', () => {
       release = resolve;
     });
     const answering = turn(h, 'Also the date is wrong', 'turn-2', conversationId);
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    // The turn has read the draft and is waiting on the model.
+    await enteredModel;
     await submit(h, ready);
     release();
     await events(await answering);
@@ -515,6 +554,40 @@ describe('submitting', () => {
     await submit(h, after);
     await submit(h, after);
     expect(h.filer.calls).toBe(1);
+  });
+
+  it('never lets a slow status check overwrite a draft that was settled, edited and filed meanwhile', async () => {
+    const h = harness();
+    const ready = await readyDraft(h);
+    h.filer.failNext = 'before-filing';
+    await submit(h, ready);
+    // Read B asks the request system and is slow to hear back.
+    const find = h.filer.find.bind(h.filer);
+    let releaseB: () => void = () => undefined;
+    const holdB = new Promise<void>((resolve) => {
+      releaseB = resolve;
+    });
+    let slowOnce = true;
+    h.filer.find = async (key: string) => {
+      if (slowOnce) {
+        slowOnce = false;
+        await holdB;
+      }
+      return find(key);
+    };
+    const readB = h.call(`/drafts/${ready.draftId}`);
+    // Read A settles the dropped filing; the person edits and files the new content.
+    const readA = AskRockDraftResponseSchema.parse(await (await h.call(`/drafts/${ready.draftId}`)).json()).artifact;
+    expect(readA.state).toBe('ready_for_review');
+    const edited = AskRockDraftResponseSchema.parse(await (await edit(h, readA, 'details', 'It lists the old roster.')).json()).artifact;
+    expect(AskRockDraftResponseSchema.parse(await (await submit(h, edited)).json()).artifact.state).toBe('submitted');
+    releaseB();
+    await readB;
+    const after = AskRockDraftResponseSchema.parse(await (await h.call(`/drafts/${ready.draftId}`)).json()).artifact;
+    expect(after.state).toBe('submitted');
+    await submit(h, ready);
+    await submit(h, after);
+    expect(h.filer.filed.size).toBe(1);
   });
 
   it('lets the person try again when a read shows the dropped filing never arrived', async () => {
