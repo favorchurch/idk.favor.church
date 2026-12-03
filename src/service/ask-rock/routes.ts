@@ -42,6 +42,9 @@ const TURN_SECONDS = 24 * 60 * 60;
  * writes the draft (no model or filing call), so it is held for milliseconds.
  */
 const DRAFT_LOCK_SECONDS = 30;
+
+/** A draft lock held past half its lease: the holder writes nothing and the request is refused as busy. */
+class DraftLockLapsed extends Error {}
 /** Earlier turns sent to the model, newest last. Older ones are dropped, never summarised. */
 const HISTORY_TURNS = 12;
 
@@ -168,17 +171,40 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
 
   /**
    * Run `change` holding the draft's lock, or report that another request holds it. Every writer of
-   * an existing draft (a turn, an edit, a submission) re-reads the draft inside the lock, so none can
-   * save a copy read before a submission and reopen a draft that was sent: that would let it be
-   * filed twice. The store has no compare-and-swap; `setIfAbsent` is the lock.
+   * an existing draft (a turn, an edit, a submission, a status check) re-reads the draft inside the
+   * lock, so none can save a copy read before a submission and reopen a draft that was sent: that
+   * would let it be filed twice.
+   *
+   * The store has no compare-and-swap, so this is a lease, not a fence. `change` calls `assertFresh`
+   * just before each write and gives up once half the lease has gone, and the lock is released only
+   * by the holder that took it. A holder stalled across its single write after that check could still
+   * write late: closing that needs a conditional write in the store (recorded as an open decision,
+   * and required before filing is switched on).
    */
-  async function withDraftLock<T>(draftId: string, change: () => Promise<T>): Promise<{ held: true; value: T } | { held: false }> {
+  async function withDraftLock<T>(
+    draftId: string,
+    change: (assertFresh: () => void) => Promise<T>,
+  ): Promise<{ held: true; value: T } | { held: false }> {
     const key = draftLockKey(draftId);
-    if (!(await store.setIfAbsent(key, 'held', { ttlSeconds: DRAFT_LOCK_SECONDS }))) return { held: false };
+    const token = crypto.randomUUID();
+    if (!(await store.setIfAbsent(key, token, { ttlSeconds: DRAFT_LOCK_SECONDS }))) return { held: false };
+    const acquiredAt = Date.now();
+    const assertFresh = () => {
+      if (Date.now() - acquiredAt > (DRAFT_LOCK_SECONDS * 1000) / 2) throw new DraftLockLapsed();
+    };
     try {
-      return { held: true, value: await change() };
+      return { held: true, value: await change(assertFresh) };
+    } catch (error) {
+      if (error instanceof DraftLockLapsed) return { held: false };
+      throw error;
     } finally {
-      await store.delete(key);
+      // Release only our own lock, and never let a failed release undo the change it guarded:
+      // an unreleased lock simply expires.
+      try {
+        if ((await store.get(key)) === token) await store.delete(key);
+      } catch {
+        // Expires on its own.
+      }
     }
   }
 
@@ -380,10 +406,11 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
           // The draft was read before the model call. Re-read it under the lock: if it was submitted
           // meanwhile it is left alone, and an edit made meanwhile is kept, because the answer is
           // merged into the latest copy.
-          const merged = await withDraftLock(existing.draft.draftId, async () => {
+          const merged = await withDraftLock(existing.draft.draftId, async (assertFresh) => {
             const latest = await ownedDraft(existing.draft.draftId, viewer);
             if (latest === null || latest.filing.state !== 'none') return null;
             const stored = mergeDraft(latest, template, answer, viewer, conversationId);
+            assertFresh();
             await save(draftKey(stored.draft.draftId), stored);
             return stored;
           });
@@ -391,6 +418,8 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
             return failed('draft_busy', 'Your request was being changed at the same moment. Send your message again.', true);
           }
           if (merged.value !== null) {
+            // A template switch starts a new draft, and the conversation follows it.
+            conversation.draftId = merged.value.draft.draftId;
             events.push({ event: 'artifact.updated', data: { artifact: await artifactFor(merged.value, viewer) } });
           }
         }
@@ -513,7 +542,7 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
   // Drafts -------------------------------------------------------------------
 
   async function readDraft(viewer: AskRockViewer, draftId: string): Promise<Response> {
-    const stored = await ownedDraft(draftId, viewer);
+    let stored = await ownedDraft(draftId, viewer);
     if (stored === null) return jsonResponse(404, { error: 'not_found' });
     // An unclear filing is resolved only by asking the request system, never by guessing. Only
     // `unknown`: a `submitting` draft may have a filing call still running in another request, and
@@ -523,9 +552,21 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
       const idempotencyKey = stored.filing.idempotencyKey;
       try {
         const receipt = await deps.filer.find(idempotencyKey, viewer);
-        stored.filing = receipt === null ? { state: 'none' } : { state: 'submitted', idempotencyKey, receipt };
-        await save(draftKey(draftId), stored);
-        if (receipt === null) await store.delete(filingKey(idempotencyKey));
+        const settled = await withDraftLock(draftId, async (assertFresh) => {
+          const latest = await ownedDraft(draftId, viewer);
+          // Settle only the unclear filing this read asked about. If another read settled it and the
+          // draft was edited or submitted since, this answer is stale and changes nothing.
+          if (latest === null || latest.filing.state !== 'unknown' || latest.filing.idempotencyKey !== idempotencyKey) {
+            return latest;
+          }
+          const next: StoredDraft =
+            receipt === null ? { ...latest, filing: { state: 'none' } } : { ...latest, filing: { state: 'submitted', idempotencyKey, receipt } };
+          assertFresh();
+          await save(draftKey(draftId), next);
+          if (receipt === null) await store.delete(filingKey(idempotencyKey));
+          return next;
+        });
+        if (settled.held && settled.value !== null) stored = settled.value;
       } catch {
         // Still unknown. The page keeps offering "Check status".
       }
@@ -536,7 +577,7 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
   async function editField(request: Request, viewer: AskRockViewer, draftId: string, key: string): Promise<Response> {
     const parsed = AskRockFieldEditSchema.safeParse(await readJson(request));
     if (!parsed.success) return jsonResponse(400, { error: 'invalid_request', message: 'That edit could not be read.' });
-    const edited = await withDraftLock(draftId, () => applyEdit(viewer, draftId, key, parsed.data));
+    const edited = await withDraftLock(draftId, (assertFresh) => applyEdit(viewer, draftId, key, parsed.data, assertFresh));
     if (!edited.held) {
       return jsonResponse(409, { error: 'conflict', message: 'This request was being changed at the same moment. Try again.' });
     }
@@ -548,6 +589,7 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
     draftId: string,
     key: string,
     edit: { value: string; baseRevision: number },
+    assertFresh: () => void,
   ): Promise<Response> {
     const stored = await ownedDraft(draftId, viewer);
     if (stored === null) return jsonResponse(404, { error: 'not_found' });
@@ -577,6 +619,7 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
         confirmation: null,
       },
     };
+    assertFresh();
     await save(draftKey(draftId), next);
     return jsonResponse(200, { artifact: await artifactFor(next, viewer) });
   }
@@ -584,7 +627,9 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
   async function submit(request: Request, viewer: AskRockViewer, draftId: string): Promise<Response> {
     const parsed = AskRockSubmissionRequestSchema.safeParse(await readJson(request));
     if (!parsed.success) return jsonResponse(400, { error: 'invalid_request', message: 'That confirmation could not be read.' });
-    const claimed = await withDraftLock(draftId, () => claimFiling(viewer, draftId, parsed.data.confirmedContentFingerprint));
+    const claimed = await withDraftLock(draftId, (assertFresh) =>
+      claimFiling(viewer, draftId, parsed.data.confirmedContentFingerprint, assertFresh),
+    );
     if (!claimed.held) {
       return jsonResponse(409, { error: 'refused', message: 'This request was being changed at the same moment. Look at it again, then send it.' });
     }
@@ -609,6 +654,7 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
     viewer: AskRockViewer,
     draftId: string,
     confirmedContentFingerprint: string,
+    assertFresh: () => void,
   ): Promise<
     | { kind: 'answer'; response: Response }
     | {
@@ -660,12 +706,14 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
     }
 
     const { idempotencyKey } = decision;
+    assertFresh();
     const won = await store.setIfAbsent(filingKey(idempotencyKey), 'submitting', { ttlSeconds: RETENTION_SECONDS });
     if (!won) {
       const latest = (await ownedDraft(draftId, viewer)) ?? stored;
       return answer(jsonResponse(200, { artifact: await artifactFor(latest, viewer) }));
     }
     const submitting: StoredDraft = { ...stored, draft: confirmed, filing: { state: 'submitting', idempotencyKey } };
+    assertFresh();
     await save(draftKey(draftId), submitting);
     const title = confirmed.fields.find((field) => field.key === template.titleFieldKey)?.value ?? template.label;
     return { kind: 'file', filer: deps.filer, submitting, confirmed, idempotencyKey, title };
