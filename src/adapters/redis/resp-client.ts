@@ -56,7 +56,9 @@ function parseOne(buffer: Buffer, offset: number): { reply: Reply; next: number 
     case '+':
       return { reply: line, next };
     case '-':
-      return { reply: new RedisError(`Redis refused the command: ${line.slice(0, 200)}`), next };
+      // Only Redis's error code (NOPERM, WRONGPASS, OOM...): the rest is the server's own words,
+      // which a server or a proxy could fill with anything, a credential included.
+      return { reply: new RedisError(`Redis refused the command: ${/^[A-Z]{2,20}\b/.exec(line)?.[0] ?? 'error'}.`), next };
     case ':':
       return { reply: Number(line), next };
     case '$': {
@@ -102,9 +104,15 @@ function parseRedisUrl(raw: string): { host: string; port: number; username: str
     throw new RedisError('REDIS_URL is not a valid URL.');
   }
   if (url.protocol !== 'rediss:') throw new RedisError('REDIS_URL must use rediss://, because the password travels on it.');
-  const password = decodeURIComponent(url.password);
+  let password: string;
+  let username: string | null;
+  try {
+    password = decodeURIComponent(url.password);
+    username = url.username === '' ? null : decodeURIComponent(url.username);
+  } catch {
+    throw new RedisError('REDIS_URL has a user name or password that is not valid percent-encoding.');
+  }
   if (password === '') throw new RedisError('REDIS_URL has no password.');
-  const username = url.username === '' ? null : decodeURIComponent(url.username);
   return { host: url.hostname, port: url.port === '' ? 6379 : Number(url.port), username, password };
 }
 
@@ -149,7 +157,13 @@ export class RedisProtocolClient implements RedisCommandClient {
   private open(): Promise<void> {
     if (this.ready !== null) return this.ready;
     this.ready = (async () => {
-      const socket = this.connector({ host: this.target.host, port: this.target.port });
+      let socket: Duplex;
+      try {
+        socket = this.connector({ host: this.target.host, port: this.target.port });
+      } catch {
+        // The connector's own error is dropped on purpose: it may quote the address or more.
+        throw new RedisError('Redis could not open a connection.');
+      }
       this.socket = socket;
       this.buffer = Buffer.alloc(0);
       // Each handler acts only while its socket is the current one: a late
