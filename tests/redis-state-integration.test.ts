@@ -127,7 +127,15 @@ function setup() {
   const engine = new FakeUpstashTransport({ token: 'unused', now: () => NOW });
   const server = new FakeRedisServer(engine, PASSWORD);
   const count = () => engine.requests.length;
-  return { engine, server, count };
+  // Upstash bills a script as one command plus one for every redis.call it runs. The
+  // conditional write runs one GET per expectation and, when it applies, one SET or DEL per
+  // write: counted here at its most, as if every script applied.
+  const billed = () =>
+    engine.requests.reduce((total, { command }) => {
+      if (command[0] !== 'EVAL') return total + 1;
+      return total + 1 + Number(command[3 + Number(command[2])]) + Number(command[4 + Number(command[2])]);
+    }, 0);
+  return { engine, server, count, billed };
 }
 
 describe('Ask Rock state on Redis, across two instances', () => {
@@ -216,13 +224,17 @@ describe('Ask Rock state on Redis, across two instances', () => {
 
 describe('Redis commands per step (the cost projection’s inputs)', () => {
   it('stays within a fixed budget for sign-in, a turn, a read, an edit and a filing', async () => {
-    const { server, count } = setup();
+    const { server, count, billed } = setup();
     const a = instance(server, 'deployed-preview', 'a');
     const steps: Record<string, number> = {};
+    const billedSteps: Record<string, number> = {};
     let before = count();
+    let billedBefore = billed();
     const mark = (name: string) => {
       steps[name] = count() - before;
+      billedSteps[name] = billed() - billedBefore;
       before = count();
+      billedBefore = billed();
     };
     const cookie = await a.signInNow();
     a.useCookie(cookie);
@@ -254,13 +266,19 @@ describe('Redis commands per step (the cost projection’s inputs)', () => {
     mark('submit');
     // Printed for the handoff; the assertions below are the budget.
     console.info('redis-commands-per-step', JSON.stringify(steps));
+    console.info('upstash-billed-commands-per-step', JSON.stringify(billedSteps));
     expect(steps['signIn']).toBeLessThanOrEqual(4);
     expect(steps['readiness']).toBeLessThanOrEqual(2);
     // Mock mode: no spend check. Live adds one ZRANGEBYSCORE and one GET (the arming marker) per model call.
-    expect(steps['turn']).toBeLessThanOrEqual(14);
-    expect(steps['draftRead']).toBeLessThanOrEqual(3);
-    // An edit and a submission each take and release the draft's lock: one SET NX and one DEL.
-    expect(steps['edit']).toBeLessThanOrEqual(6);
-    expect(steps['submit']).toBeLessThanOrEqual(8);
+    expect(steps['turn']).toBeLessThanOrEqual(9);
+    expect(steps['draftRead']).toBeLessThanOrEqual(2);
+    // No lock: an edit is a read and one conditional write; a submission claims and records the
+    // filing with two conditional writes.
+    expect(steps['edit']).toBeLessThanOrEqual(3);
+    expect(steps['submit']).toBeLessThanOrEqual(4);
+    // What the free plan's 500,000 commands a month are spent on, scripts counted as Upstash bills them.
+    expect(billedSteps['turn']).toBeLessThanOrEqual(13);
+    expect(billedSteps['edit']).toBeLessThanOrEqual(5);
+    expect(billedSteps['submit']).toBeLessThanOrEqual(10);
   });
 });

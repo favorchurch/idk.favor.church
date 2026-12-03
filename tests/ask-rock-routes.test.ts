@@ -606,6 +606,96 @@ describe('submitting', () => {
 });
 
 describe('fencing and recovery', () => {
+  /** A gateway whose next draft answer waits until released, and whose answers can switch template. */
+  function gatedGateway(answerText: () => string) {
+    const gate: { hold: Promise<void> | null; entered: () => void } = { hold: null, entered: () => undefined };
+    const base = createModelGateway({
+      env: { RI_ENVIRONMENT: 'test' },
+      mockProvider: new MockModelProvider({ [SCOPE_PURPOSE]: '{"kind":"in_scope"}', [DRAFT_PURPOSE]: DRAFT_ANSWER }),
+    });
+    const gateway: ModelGateway = {
+      ...base,
+      async complete(request) {
+        const result = await base.complete(request);
+        if (request.purpose !== DRAFT_PURPOSE) return result;
+        // The answer is fixed when the call starts, as a real model's would be.
+        const text = answerText();
+        const waitFor = gate.hold;
+        gate.hold = null;
+        if (waitFor !== null) {
+          gate.entered();
+          await waitFor;
+        }
+        return { ...result, text };
+      },
+    };
+    const arm = () => {
+      let release: () => void = () => undefined;
+      const entered = new Promise<void>((resolve) => {
+        gate.entered = resolve;
+      });
+      gate.hold = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return { entered, release: () => release() };
+    };
+    return { gateway, arm };
+  }
+
+  it('never starts a new draft on a template switch over a draft that was sent meanwhile', async () => {
+    let text = DRAFT_ANSWER;
+    const { gateway, arm } = gatedGateway(() => text);
+    const h = harness({ gateway });
+    h.catalog.templates = [...h.catalog.templates, syntheticIssueTemplate({ id: 'synthetic-other', label: 'Another kind' })];
+    const first = await events(await turn(h, 'The team page shows last week'));
+    const conversationId = first[0]?.event === 'turn.started' ? first[0].data.conversationId : '';
+    const created = first.find((e) => e.event === 'artifact.updated');
+    if (created?.event !== 'artifact.updated') throw new Error('no artifact');
+    const ready = AskRockDraftResponseSchema.parse(
+      await (await edit(h, created.data.artifact, 'link', 'https://site.example.test/team')).json(),
+    ).artifact;
+
+    // The turn reads the draft, then the model switches template while the person submits.
+    text = JSON.stringify({ ...JSON.parse(DRAFT_ANSWER), templateId: 'synthetic-other' });
+    const gate = arm();
+    const answering = turn(h, 'Actually it is another kind', 'turn-2', conversationId);
+    await gate.entered;
+    expect((await submit(h, ready)).status).toBe(200);
+    gate.release();
+    const list = await events(await answering);
+
+    // No second draft exists to be sent as another request.
+    expect(list.some((e) => e.event === 'artifact.updated')).toBe(false);
+    expect(h.filer.calls).toBe(1);
+  });
+
+  it('leaves no draft change behind from a turn that lost to another turn in the same conversation', async () => {
+    let text = DRAFT_ANSWER;
+    const { gateway, arm } = gatedGateway(() => text);
+    const h = harness({ gateway });
+    const first = await events(await turn(h, 'The team page shows last week'));
+    const conversationId = first[0]?.event === 'turn.started' ? first[0].data.conversationId : '';
+    const created = first.find((e) => e.event === 'artifact.updated');
+    if (created?.event !== 'artifact.updated') throw new Error('no artifact');
+
+    text = JSON.stringify({ ...JSON.parse(DRAFT_ANSWER), fields: { summary: 'From the slow turn' } });
+    const gate = arm();
+    const slow = turn(h, 'Slow message', 'turn-slow', conversationId);
+    await gate.entered;
+    text = JSON.stringify({ ...JSON.parse(DRAFT_ANSWER), fields: { summary: 'From the fast turn' } });
+    const fast = await events(await turn(h, 'Fast message', 'turn-fast', conversationId));
+    expect(fast.at(-1)?.event).toBe('turn.completed');
+    gate.release();
+    const slowEvents = await events(await slow);
+    expect(slowEvents.at(-1)).toMatchObject({ event: 'turn.failed', data: { code: 'conversation_busy' } });
+    // The losing turn said nothing about a draft, and wrote nothing to it.
+    expect(slowEvents.some((e) => e.event === 'artifact.updated')).toBe(false);
+    const after = AskRockDraftResponseSchema.parse(
+      await (await h.call(`/drafts/${created.data.artifact.draftId}`)).json(),
+    ).artifact;
+    expect(after.fields.find((f) => f.key === 'summary')?.value).toBe('From the fast turn');
+  });
+
   it('reopens a submission abandoned mid-filing only after it is stale, and only when nothing arrived', async () => {
     let t = Date.parse('2026-12-02T08:00:00Z');
     const h = harness({ now: () => t });

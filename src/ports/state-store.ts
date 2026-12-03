@@ -53,7 +53,7 @@ export interface ConditionalChange {
  * never treat it as "absent".
  */
 export class StateStoreUnavailableError extends Error {
-  override readonly name = 'StateStoreUnavailableError';
+  override readonly name: string = 'StateStoreUnavailableError';
 }
 
 /** Checked by every implementation, so a test double cannot accept what the real store refuses. */
