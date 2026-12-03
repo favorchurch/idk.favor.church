@@ -92,7 +92,8 @@ const StoredDraftSchema = z
 type StoredDraft = z.infer<typeof StoredDraftSchema>;
 
 const TurnRecordSchema = z.union([
-  z.object({ state: z.literal('running') }).strict(),
+  // `token` names the run holding the claim; only that run may complete or release it.
+  z.object({ state: z.literal('running'), token: z.string().optional() }).strict(),
   z.object({ state: z.literal('done'), events: z.array(AskRockTurnEventSchema) }).strict(),
 ]);
 
@@ -173,8 +174,6 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
     const parsed = schema.safeParse(JSON.parse(raw));
     return parsed.success ? parsed.data : null;
   }
-  const save = (key: string, value: unknown, ttlSeconds = RETENTION_SECONDS) =>
-    store.set(key, JSON.stringify(value), { ttlSeconds });
 
   /**
    * The fence: write `next` only if the key still holds exactly `raw`, the value this request read
@@ -290,9 +289,14 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
 
   // Turns --------------------------------------------------------------------
 
+  /**
+   * `claim` is this run's hold on the client turn id, exactly as written. The turn's outcome is
+   * committed only while the claim is still this run's, together with the record a retry replays.
+   */
   async function runTurn(
     viewer: AskRockViewer,
     turn: z.infer<typeof AskRockTurnRequestSchema>,
+    claim: { key: string; raw: string },
   ): Promise<AskRockTurnEvent[]> {
     const gateway = deps.gateway;
     const events: AskRockTurnEvent[] = [];
@@ -345,23 +349,25 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
       events.push({ event: 'activity', data: { id: 'scope', label: 'Checked this is a request to Tech', status: 'done' } });
 
       let reply: string;
-      let declined = false;
+      let declined: Extract<AskRockTurnEvent, { event: 'scope' }> | null = null;
       let draftUpdate: {
         template: AskRockTemplate;
         answer: z.infer<typeof DraftAnswerSchema>;
         existingId: string | null;
+        existingRaw: string | null;
       } | null = null;
       if (scope.kind === 'other_team' || scope.kind === 'unrelated') {
-        declined = true;
+        declined = { event: 'scope', data: { kind: scope.kind } };
         reply = DECLINE_TEXT[scope.kind];
-        events.push({ event: 'message.delta', data: { text: reply } });
-        events.push({ event: 'scope', data: { kind: scope.kind } });
       } else {
         events.push({ event: 'activity', data: { id: 'templates', label: 'Read the request templates', status: 'running' } });
         const templates = await deps.templates.list();
         events.push({ event: 'activity', data: { id: 'templates', label: 'Read the request templates', status: 'done' } });
 
-        const existing = conversation.draftId === null ? null : await ownedDraft(conversation.draftId, viewer);
+        // Read with its exact value: a template switch later requires the draft unchanged since this
+        // read, the one the model saw.
+        const existingRead = conversation.draftId === null ? null : await ownedDraftRaw(conversation.draftId, viewer);
+        const existing = existingRead?.stored ?? null;
         const draftContext: ModelInputPart[] =
           existing === null
             ? []
@@ -390,18 +396,23 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
         reply = answer.reply;
 
         const template = answer.templateId === null ? null : (templates.find((t) => t.id === answer.templateId) ?? null);
-        if (template !== null) draftUpdate = { template, answer, existingId: existing?.draft.draftId ?? null };
+        if (template !== null) {
+          draftUpdate = { template, answer, existingId: existing?.draft.draftId ?? null, existingRaw: existingRead?.raw ?? null };
+        }
       }
 
       conversation.messages.push({ role: 'staff', text: turn.message }, { role: 'ask-rock', text: reply });
 
-      // The turn's whole outcome, the draft and the conversation, is written in one conditional
-      // change at the end: only if the conversation is still exactly as this turn read it, and the
-      // draft as it was just read. A turn that loses leaves nothing of itself behind.
-      let committed: StoredDraft | null = null;
+      // The turn's whole outcome is written in one conditional change at the end: the draft, the
+      // conversation, and the record a retry of this turn replays. Only if this run still holds the
+      // turn's claim, the conversation is exactly as this turn read it, and the draft as just read.
+      // A turn that loses leaves nothing of itself behind.
       for (let attempt = 0; attempt < 2; attempt += 1) {
         const change: { expect: ConditionalChange['expect'][number][]; write: ConditionalChange['write'][number][] } = {
-          expect: [{ key: conversationKey(conversationId), value: conversationRaw }],
+          expect: [
+            { key: claim.key, value: claim.raw },
+            { key: conversationKey(conversationId), value: conversationRaw },
+          ],
           write: [],
         };
         let next: StoredDraft | null = null;
@@ -415,26 +426,40 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
           // unknown filing may exist in Basecamp, and reworking it would let it be filed again.
           if (latest !== null && latest.stored.filing.state === 'none') {
             next = mergeDraft(latest.stored, draftUpdate.template, draftUpdate.answer, viewer, conversationId);
-            // The draft as just read must still be there, even on a template switch: a draft
-            // submitted meanwhile must not be replaced by a new one that could be sent again.
-            change.expect.push({ key: draftKey(latest.stored.draft.draftId), value: latest.raw });
-            if (next.draft.draftId !== latest.stored.draft.draftId) {
-              change.expect.push({ key: draftKey(next.draft.draftId), value: null });
+            if (next.draft.draftId === latest.stored.draft.draftId) {
+              // The same draft: merged into the latest copy, so an edit made meanwhile is kept.
+              change.expect.push({ key: draftKey(latest.stored.draft.draftId), value: latest.raw });
+            } else {
+              // A template switch: the old draft must be exactly what the model saw. One changed
+              // meanwhile (edited, or submitted) is never replaced by a new draft.
+              change.expect.push(
+                { key: draftKey(latest.stored.draft.draftId), value: draftUpdate.existingRaw },
+                { key: draftKey(next.draft.draftId), value: null },
+              );
             }
           }
         }
         // A template switch starts a new draft, and the conversation follows it.
         const saved: Conversation = next === null ? conversation : { ...conversation, draftId: next.draft.draftId };
+        // Everything the page is told is prepared before the commit, so nothing can fail after it.
+        const outcome: AskRockTurnEvent[] = [...events];
+        if (next !== null) outcome.push({ event: 'artifact.updated', data: { artifact: await artifactFor(next, viewer) } });
+        outcome.push({ event: 'message.delta', data: { text: reply } });
+        if (declined !== null) outcome.push(declined);
+        outcome.push({ event: 'turn.completed', data: {} });
         if (next !== null) {
           change.write.push({ key: draftKey(next.draft.draftId), value: JSON.stringify(next), ttlSeconds: RETENTION_SECONDS });
         }
-        change.write.push({ key: conversationKey(conversationId), value: JSON.stringify(saved), ttlSeconds: RETENTION_SECONDS });
-        if (await store.applyIfUnchanged(change)) {
-          committed = next;
-          break;
+        change.write.push(
+          { key: conversationKey(conversationId), value: JSON.stringify(saved), ttlSeconds: RETENTION_SECONDS },
+          { key: claim.key, value: JSON.stringify({ state: 'done', events: outcome }), ttlSeconds: TURN_SECONDS },
+        );
+        if (await store.applyIfUnchanged(change)) return outcome;
+        // Lost. Another run of this same turn took over its claim; or another turn answered in this
+        // conversation; or only the draft changed (an edit, a submission), and the merge is retried.
+        if ((await store.get(claim.key)) !== claim.raw) {
+          return failed('turn_in_progress', 'Ask Rock is still answering that. Try again in a moment.', true);
         }
-        // Lost. If another turn answered in this conversation, this one is refused; if only the
-        // draft changed (an edit, a submission), merge into the latest copy once more.
         if ((await store.get(conversationKey(conversationId))) !== conversationRaw) {
           return failed(
             'conversation_busy',
@@ -442,18 +467,8 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
             true,
           );
         }
-        if (attempt === 1) {
-          return failed('draft_busy', 'Your request was being changed at the same moment. Send your message again.', true);
-        }
       }
-
-      if (committed !== null) {
-        events.push({ event: 'artifact.updated', data: { artifact: await artifactFor(committed, viewer) } });
-      }
-      // A decline already said its fixed reply; every other answer is said once its outcome is saved.
-      if (!declined) events.push({ event: 'message.delta', data: { text: reply } });
-      events.push({ event: 'turn.completed', data: {} });
-      return events;
+      return failed('draft_busy', 'Your request was being changed at the same moment. Send your message again.', true);
     } catch (error) {
       if (error instanceof StateStoreUnavailableError) {
         return failed('storage_unavailable', STORAGE_UNAVAILABLE, true);
@@ -536,7 +551,8 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
       return jsonResponse(400, { error: 'invalid_request', message: 'That message could not be read.' });
     }
     const key = turnKey(viewer.rockPersonId, parsed.data.clientTurnId);
-    const claimed = await store.setIfAbsent(key, JSON.stringify({ state: 'running' }), { ttlSeconds: RUNNING_TURN_SECONDS });
+    const claimRaw = JSON.stringify({ state: 'running', token: newId() });
+    const claimed = await store.setIfAbsent(key, claimRaw, { ttlSeconds: RUNNING_TURN_SECONDS });
     if (!claimed) {
       // A retry of a turn the service already received is answered once: with what that turn said.
       const previous = await load(key, TurnRecordSchema);
@@ -548,21 +564,28 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
         },
       ]);
     }
+    // Only while the claim is still this run's: a run that outlived its claim never touches the
+    // claim of the run that took over. If the store is down this fails too, and the claim lapses.
+    const settle = (value: string | null) =>
+      store
+        .applyIfUnchanged({
+          expect: [{ key, value: claimRaw }],
+          write: [value === null ? { key, value: null } : { key, value, ttlSeconds: TURN_SECONDS }],
+        })
+        .catch(() => false);
     let events: AskRockTurnEvent[];
     try {
-      events = await runTurn(viewer, parsed.data);
-      const last = events.at(-1);
-      if (last?.event === 'turn.failed' && last.data.retryable) {
-        // Nothing to replay: let the same clientTurnId try again. If the store is down this fails
-        // too, and the claim lapses with its TTL.
-        await store.delete(key).catch(() => undefined);
-      } else {
-        await save(key, { state: 'done', events }, TURN_SECONDS);
-      }
+      events = await runTurn(viewer, parsed.data, { key, raw: claimRaw });
     } catch (error) {
-      // Never leave the turn claimed as running: a retry would be refused for a day.
-      await store.delete(key).catch(() => undefined);
+      // Never leave the turn claimed as running: a retry would be refused until the claim lapses.
+      await settle(null);
       throw error;
+    }
+    const last = events.at(-1);
+    if (last?.event === 'turn.failed') {
+      // A retryable failure has nothing to replay: the same clientTurnId may try again. A final one is
+      // answered the same way to every retry. A completed turn recorded itself with its outcome.
+      await settle(last.data.retryable ? null : JSON.stringify({ state: 'done', events }));
     }
     return streamOf(events);
   }

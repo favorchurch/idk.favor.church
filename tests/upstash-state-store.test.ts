@@ -187,3 +187,23 @@ describe('createUpstashStateStoreFromEnv', () => {
     );
   });
 });
+
+describe('errors from a client the adapter did not write', () => {
+  it('keep only their name, since their message might quote a credential', async () => {
+    const store = new UpstashStateStore({
+      client: { command: () => Promise.reject(new TypeError(`socket failed for ${TOKEN}`)) },
+    });
+    const error = await store.get('k').then(
+      () => undefined,
+      (caught: unknown) => caught,
+    );
+    expect(error).toBeInstanceOf(StateStoreUnavailableError);
+    expect(String((error as Error).message)).not.toContain(TOKEN);
+    expect(String((error as Error).message)).toContain('TypeError');
+  });
+
+  it('refuses an unexpected reply to DEL', async () => {
+    const store = new UpstashStateStore({ client: { command: () => Promise.resolve('not deleted') } });
+    await expect(store.delete('k')).rejects.toBeInstanceOf(StateStoreUnavailableError);
+  });
+});
