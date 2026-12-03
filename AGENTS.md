@@ -22,6 +22,16 @@ Canonical guidance for any agent or person working in this repository.
   `REDIS_KEY_PREFIX` (`ri:preview`) and `REDIS_URL` (sensitive: the scoped
   `ri-preview` user on the shared Favor Redis). No other secret is set. Local
   work, tests and CI need none of the secrets.
+- **State store (decided 2026-12-03, ADR 0017):** one Upstash Redis database,
+  `request-intelligence-preview`, free plan, no payment method, AWS
+  `ap-southeast-1`, under a Favor organizational account. **Preview and
+  production share it**, separated only by key prefix (`ri:preview:`,
+  `ri:prod:`). Never add a payment method, never run a command not scoped to a
+  prefix (no `FLUSHDB`, no unscoped `SCAN`/`DEL`), and remember both
+  environments spend one 500,000-command monthly quota. Not created yet; when
+  its `UPSTASH_KV_REST_API_*` names reach the Preview target, `REDIS_URL` must
+  leave it (both set is refused). `redis.favor.church` is no longer Ask Rock's
+  store.
 - **Rock hosts and keys:** production `rock.favor.church`, preview
   `rock-preview.favor.church`. Credentials for a maintainer live outside this
   repository, managed by the `rock-favor` skill. Default to preview and say

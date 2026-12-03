@@ -98,3 +98,10 @@ What follows from it, and how far each point is verified:
 
 Still open: creating the project, its domain and its environments, which is
 [Task: provision the deployed preview environment and its secret store](https://github.com/favorchurch/request-intelligence/issues/8).
+
+## Amendment (2026-12-03)
+
+The state store is one dedicated Upstash Redis database on the free plan,
+shared by preview and production and separated by key prefix, by the
+founder's decision. Favor's shared Redis is no longer Ask Rock's store. See
+[ADR 0017](0017-one-upstash-database-and-conditional-writes.md).

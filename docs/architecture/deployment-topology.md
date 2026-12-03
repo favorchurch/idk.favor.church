@@ -115,8 +115,10 @@ Rules:
 - A preview deployment never points at production Rock, production Basecamp
   content or real staff recipients.
 - Each environment has its own Basecamp integration registration, its own Chat
-  app configuration and its own model credential. Nothing is shared between
-  preview and production.
+  app configuration and its own model credential. The one exception is the
+  state store: preview and production share one Upstash database, kept apart
+  by key prefix (`ri:preview:`, `ri:prod:`), by the founder's decision of
+  2026-12-03 ([ADR 0017](../adr/0017-one-upstash-database-and-conditional-writes.md)).
 - Rock Preview mirrors production data. Reads there touch real records; treat
   them accordingly.
 
@@ -165,7 +167,7 @@ Created on the founder's go-ahead. Nothing here is production.
 | Vercel project `request-intelligence-preview` | Created | In Favor's team, connected to this repository. Created through the founder's connector, which is signed in as the Tech lead's Vercel account, so Vercel records him as its creator |
 | Runtime gate | Set | `RI_ENVIRONMENT=deployed-preview` and `RI_MODEL_CALLS=mock`, on both of Vercel's targets |
 | First deployment | Verified | From the service shell's branch. Health answers; no repository file is served |
-| State store | Chosen, not connected | Favor's self-hosted Redis (`redis.favor.church`, Redis 6, TLS) through the native client, or Upstash over REST; never both. Waiting on a scoped ACL user, server persistence and `REDIS_URL` in Vercel. See the 2026-12-02 connected-preview handoff |
+| State store | **Decided 2026-12-03, waiting on the founder's account** | One Upstash Redis database, `request-intelligence-preview`, free plan with no payment method, AWS `ap-southeast-1`, shared by preview and production by key prefix ([ADR 0017](../adr/0017-one-upstash-database-and-conditional-writes.md)). Favor's shared Redis (`redis.favor.church`) is no longer Ask Rock's store; a scoped `ri-preview` user and `REDIS_URL` were set up there on 2026-12-02 and are to be removed from the Preview target when the Upstash variables arrive. See the [Upstash preview handoff](../handovers/2026-12-03-ask-rock-upstash-preview.md) |
 | Sign-in protection on deployments | **On, with one gap** | Vercel Authentication, standard protection. Checked after `main` was deployed: each deployment's own address and the team's project address redirect to sign-in. The short address `request-intelligence-preview.vercel.app` does **not**: Vercel treats it as a production domain, which standard protection leaves open. It serves only the health path today. Whether to keep it as the public address for inbound callbacks or to remove it is the founder's decision |
 | Deployment when `main` changes | **By hand** | A deploy hook called by a GitHub webhook was tried on the founder's choice and does not work: Vercel blocks hook deployments for the same reason as pushes. Both the webhook and the hook were removed. `main` at `3b0bcb5` was deployed by hand and verified |
 | Vercel's own deploy-on-push | Blocked by Vercel | The commit author `marco-favor` is not on the Vercel team; a seat costs US$20 a month. Feature branches are deployed by hand |
@@ -180,7 +182,8 @@ Proposed by this record, for the founder and the Tech lead to confirm: each
 Request Intelligence environment is its own Vercel project. This project is
 the preview and both of Vercel's targets in it, "production" and "preview",
 run as `deployed-preview`. A real production release gets a separate project,
-with its own variables, its own state store and its own identity for keyless
-credentials. That keeps the rule that nothing is shared between preview and
-production true by construction, and it means a federation rule written for
-this project can never be satisfied by a production deployment.
+with its own variables and its own identity for keyless credentials, so a
+federation rule written for this project can never be satisfied by a
+production deployment. Its state store is the same Upstash database under
+`ri:prod:`: the founder decided on 2026-12-03 that the two share one database
+([ADR 0017](../adr/0017-one-upstash-database-and-conditional-writes.md)).
