@@ -7,9 +7,10 @@ Previous handoff:
 [2026-12-03-ask-rock-infrastructure-assessment.md](2026-12-03-ask-rock-infrastructure-assessment.md).
 Decision record: [ADR 0017](../adr/0017-one-upstash-database-and-conditional-writes.md).
 
-**Status: CODE READY. WAITING ON THE FOUNDER'S UPSTASH ACCOUNT.** It is not yet
-"UPSTASH PREVIEW READY": no database exists and nothing has been verified
-against Upstash. Section 4 lists what happens once the founder says "done".
+**Status: DATABASE CREATED AND VERIFIED; WAITING ON THE TOKEN IN VERCEL.**
+The free database exists and its conditional writes were verified live
+(section 4). The deployed preview cannot use it until its REST token is in
+Vercel, which only the founder enters (section 2).
 
 Markers: **[V]** verified in this session, with how; **[R]** read in vendor
 documentation, not checked live; **[?]** unresolved.
@@ -28,25 +29,39 @@ designed. It was then dropped when the founder chose a shared database, because
 it would refuse exactly that. The prefix rule was tightened instead
 (section 3).
 
-## 2. What the founder does (no card at any step)
+## 2. The database, and what the founder still does
 
-1. Create the Upstash account with the Favor organizational identity. Do not
-   add a payment method: per Upstash, adding the first payment method "moves
-   every free resource on the account to its paid plan" [R].
-2. Create a Redis database:
-   - name `request-intelligence-preview`;
-   - AWS `ap-southeast-1` (Singapore), next to the Vercel functions in `sin1`;
-   - free plan;
-   - eviction **off**.
-3. In Vercel, project `request-intelligence-preview`, add
-   `UPSTASH_KV_REST_API_URL` and `UPSTASH_KV_REST_API_TOKEN` from the
-   database's REST section. Target: **Preview only**. Mark both Sensitive.
-   Paste them straight into Vercel; never into chat.
-4. Check that Billing in Upstash shows the free plan and no payment method.
-   Then say "done".
+**Created 2026-12-03 [V]**, through the Upstash plugin the founder enabled,
+after the founder said: "We are using free until its been deployed
+internally."
 
-Nothing else waits on the founder for this. The work below continues until
-then.
+| | |
+|---|---|
+| Name | `request-intelligence-preview` |
+| Database ID | `2722bf1e-0665-4201-8969-6fa9219055b7` |
+| Endpoint | `comic-lamprey-214557.upstash.io` (TLS) |
+| Region | AWS `ap-southeast-1` (Singapore), next to Vercel `sin1` |
+| Plan | `free`, created with the plan set explicitly. Reserved price 0, auto-upgrade **off**, eviction **off** |
+| Limits reported | 10,000 commands a second, 10 GB bandwidth a month, 250 MB disk, 64 MB memory threshold, 10 MB per request |
+| Billing | `total_monthly_billing: 0` |
+
+The plugin's account held no database before this one. These things could not
+be read through the plugin, so the founder should confirm them in the Upstash
+console:
+
+- the account's owner (it should be the Favor organizational identity);
+- that the account has no payment method.
+
+**The founder still does, in Vercel** (project `request-intelligence-preview`,
+target **Preview only**, both marked Sensitive):
+
+- `UPSTASH_KV_REST_API_URL` = `https://comic-lamprey-214557.upstash.io` (not
+  a secret);
+- `UPSTASH_KV_REST_API_TOKEN`, from the database's REST section in the Upstash
+  console. Paste it straight into Vercel, never into chat.
+
+The token was never requested through the plugin, so it has not passed through
+this session. Then say "done".
 
 ## 3. What changed in the code [V]
 
@@ -105,24 +120,36 @@ boundaries (70 files), 531 tests and the build. Gitleaks found nothing.
   own environment and now must not name the other one. `ri:preview:prod:` is
   refused in both. The defaults `ri:preview:` and `ri:prod:` do not nest.
 
-## 4. After the founder says "done" (not yet done)
+## 4. Verified on the real database [V]
+
+On 2026-12-03, through the plugin's server-side command runner, so no token
+was handled. This was the exact `CONDITIONAL_WRITE_SCRIPT` from the source,
+compared byte for byte, on synthetic keys under `ri:preview:diag:`:
+
+| Check | Result |
+|---|---|
+| Claim: expect the draft `v1` and the claim absent; write both | `1`; draft `v2`, claim `held`, TTL 600; the draft has no TTL (`-1`) |
+| The same claim again | `0`; nothing changed |
+| One failed expectation among two | `0`; draft unchanged, the other write absent |
+| Delete inside a change | `1`; the key is gone |
+| TTL expiry | a 3-second key read back `null` afterwards |
+| Persistence across requests | a key written in one request read back in a later one |
+| Eight conditional writers sent as parallel calls, each expecting `start` | exactly one `1` (`w1`), seven `0`; the value is `w1` |
+
+The eight calls were sent in parallel. That they overlapped at the server is
+not proven, but Redis runs each script atomically either way. Every
+diagnostic key was deleted afterwards; `DBSIZE` was 0. Billed commands from
+this check show in the console a few minutes later; they had not been counted
+at the time of writing.
+
+**Still to do once the token is in Vercel:**
 
 1. Remove `REDIS_URL` from the **Preview** target. The service refuses to
    start with both stores set. Its `REDIS_KEY_PREFIX=ri:preview` stays.
-2. Deploy a branch preview, which is sign-in protected. This is a preview
-   deployment, not production.
-3. Verify against the real database with a temporary diagnostics route that
-   exists only for this check and is reverted right after (as on 2026-12-02).
-   It uses synthetic keys under `ri:preview:diag:`. It checks:
-   - persistence across requests;
-   - TTL expiry;
-   - `EVAL` conditional writes;
-   - eight concurrent conditional writers with exactly one winner;
-   - the outage mapping;
-   - the commands actually billed, read from the Upstash console before and
-     after.
-4. Delete the synthetic keys, revert the route, and record the evidence here
-   and in `docs/preflight/evidence-matrix.md`.
+2. Deploy a branch preview, behind sign-in, and confirm `/health` answers. That
+   shows the service accepted the variables and built the store.
+3. Confirm the deployed service reaches the database with a temporary
+   read-only check on the preview, reverted afterwards (as on 2026-12-02).
 
 **The production target is not touched.** It still holds `REDIS_URL` and
 `REDIS_KEY_PREFIX` for the droplet from 2026-12-02 and serves the public
@@ -254,7 +281,9 @@ test.
 
 ## 9. Waiting on the founder
 
-1. The Upstash account and database, then "done" (section 2).
+1. The token in Vercel, then "done" (section 2). Confirm in the Upstash
+   console that the account is the Favor organizational one and has no
+   payment method.
 2. Whether and when the production target moves off the droplet to Upstash
    under `ri:prod:`. This is a production change.
 3. The three gates in section 8, when filing, live calls or real data come

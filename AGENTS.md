@@ -28,10 +28,12 @@ Canonical guidance for any agent or person working in this repository.
   production share it**, separated only by key prefix (`ri:preview:`,
   `ri:prod:`). Never add a payment method, never run a command not scoped to a
   prefix (no `FLUSHDB`, no unscoped `SCAN`/`DEL`), and remember both
-  environments spend one 500,000-command monthly quota. Not created yet; when
-  its `UPSTASH_KV_REST_API_*` names reach the Preview target, `REDIS_URL` must
-  leave it (both set is refused). `redis.favor.church` is no longer Ask Rock's
-  store.
+  environments spend one 500,000-command monthly quota. Free until Ask Rock is
+  deployed internally (founder). Created 2026-12-03 (ID
+  `2722bf1e-0665-4201-8969-6fa9219055b7`, eviction and auto-upgrade off) and
+  verified live; not yet wired to Vercel. When its `UPSTASH_KV_REST_API_*`
+  names reach the Preview target, `REDIS_URL` must leave it (both set is
+  refused). `redis.favor.church` is no longer Ask Rock's store.
 - **Rock hosts and keys:** production `rock.favor.church`, preview
   `rock-preview.favor.church`. Credentials for a maintainer live outside this
   repository, managed by the `rock-favor` skill. Default to preview and say

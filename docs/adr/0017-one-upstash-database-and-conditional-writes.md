@@ -24,8 +24,11 @@ reads.
 
 1. **Store.** One Upstash Redis database, `request-intelligence-preview`, on the
    **free plan with no payment method**, in AWS `ap-southeast-1` (Singapore),
-   next to the Vercel functions in `sin1`. Created by the founder under a
-   Favor organizational identity. No second account, no paid plan.
+   next to the Vercel functions in `sin1`, in an Upstash account under a
+   Favor organizational identity. No second account, no paid plan. The founder:
+   "We are using free until its been deployed internally." Moving to a paid plan
+   is a decision for that point. Created 2026-12-03 through the Upstash plugin,
+   with the plan set explicitly to `free`.
 2. **One database for both environments.** The founder decided on 2026-12-03:
    "lets have preview and prod share the database. No separate database."
    This replaces the earlier rule in `deployment-topology.md` that a
@@ -113,4 +116,7 @@ reads.
   (`tests/ask-rock-routes.test.ts`). The spend-guard tests cover the ledger
   binding (`tests/spend-guard.test.ts`).
 - The Lua script was run under LuaJIT against a Redis stub on 2026-12-03.
-  Every case matched. Against a real Upstash database: see the handoff.
+  Every case matched. Against the real database on 2026-12-03, through
+  Upstash's server-side command runner, every case matched as well: eight
+  parallel conditional writers, exactly one winner. Details are in the
+  handoff.
