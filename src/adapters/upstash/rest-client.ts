@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { StateStoreUnavailableError } from '../../ports/state-store.js';
 
 /**
  * How requests leave this adapter. The global `fetch` fits. Tests pass a fake,
@@ -32,8 +33,11 @@ export function connect(options: RedisConnection): RedisCommandClient {
   return 'client' in options ? options.client : new UpstashRestClient(options);
 }
 
-/** Carries what failed and never a credential. */
-export class UpstashError extends Error {
+/**
+ * Carries what failed and never a credential. Also a `StateStoreUnavailableError`, so an
+ * unexpected reply is answered as storage being down, never as a crash.
+ */
+export class UpstashError extends StateStoreUnavailableError {
   override readonly name = 'UpstashError';
 }
 

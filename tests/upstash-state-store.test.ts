@@ -137,6 +137,8 @@ describe('the Upstash adapter on odd answers', () => {
     await expect(wrongType(42).get('k')).rejects.toThrow(UpstashError);
     await expect(wrongType('not OK').set('k', 'v')).rejects.toThrow(UpstashError);
     await expect(wrongType(1).setIfAbsent('k', 'v')).rejects.toThrow(UpstashError);
+    // An unexpected reply is storage being unavailable to the routes, answered 503 rather than a crash.
+    await expect(wrongType(42).get('k')).rejects.toBeInstanceOf(StateStoreUnavailableError);
   });
 
   it('gives each request a timeout', async () => {

@@ -8,7 +8,7 @@ import {
 } from '../../domain/request-draft.js';
 import { ModelAccessError, ModelProviderError, ModelSpendLimitError } from '../../model-gateway/errors.js';
 import type { ModelInputPart } from '../../model-gateway/types.js';
-import { StateStoreUnavailableError } from '../../ports/state-store.js';
+import { StateStoreUnavailableError, type ConditionalChange } from '../../ports/state-store.js';
 import { jsonResponse, type RouteDefinition } from '../router.js';
 import {
   ASK_ROCK_CONTRACT_VERSION,
@@ -44,6 +44,13 @@ const TURN_SECONDS = 24 * 60 * 60;
  * key, whether it arrived (ADR 0001: Basecamp is the record).
  */
 const STUCK_SUBMITTING_MS = 15 * 60 * 1000;
+/**
+ * How long a running turn holds its client turn id. Short, so a claim a crashed or cut-off
+ * request could not release (a storage outage, a killed instance) lapses within minutes. If a
+ * retry ever overlaps a turn still running, the conversation's conditional write lets only one
+ * of them land.
+ */
+const RUNNING_TURN_SECONDS = 5 * 60;
 const STORAGE_UNAVAILABLE =
   "Ask Rock can't reach its storage right now. Try again in a minute. You can still file your request in Basecamp the usual way.";
 /** Earlier turns sent to the model, newest last. Older ones are dropped, never summarised. */
@@ -338,7 +345,14 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
       events.push({ event: 'activity', data: { id: 'scope', label: 'Checked this is a request to Tech', status: 'done' } });
 
       let reply: string;
+      let declined = false;
+      let draftUpdate: {
+        template: AskRockTemplate;
+        answer: z.infer<typeof DraftAnswerSchema>;
+        existingId: string | null;
+      } | null = null;
       if (scope.kind === 'other_team' || scope.kind === 'unrelated') {
+        declined = true;
         reply = DECLINE_TEXT[scope.kind];
         events.push({ event: 'message.delta', data: { text: reply } });
         events.push({ event: 'scope', data: { kind: scope.kind } });
@@ -376,53 +390,68 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
         reply = answer.reply;
 
         const template = answer.templateId === null ? null : (templates.find((t) => t.id === answer.templateId) ?? null);
-        // A draft that was ever sent (submitting, submitted, or unknown) is never reworked: an unknown
-        // filing may exist in Basecamp, and reworking it would let it be filed again.
-        if (template !== null && existing === null) {
-          // A new draft under a fresh id: written only if that id is still free.
-          const stored = mergeDraft(null, template, answer, viewer, conversationId);
-          if (!(await saveIfUnchanged(draftKey(stored.draft.draftId), null, stored))) {
-            return failed('draft_busy', 'Your request was being changed at the same moment. Send your message again.', true);
-          }
-          conversation.draftId = stored.draft.draftId;
-          events.push({ event: 'artifact.updated', data: { artifact: await artifactFor(stored, viewer) } });
-        } else if (template !== null && existing !== null && existing.filing.state === 'none') {
-          // The draft was read before the model call. Merge into the latest copy and write it only if
-          // nobody changed it since that read; one retry, then ask the person to send again. A draft
-          // submitted meanwhile is left alone, and an edit made meanwhile is kept.
-          let merged: StoredDraft | null = null;
-          let leftAlone = false;
-          for (let attempt = 0; attempt < 2 && merged === null && !leftAlone; attempt += 1) {
-            const latest = await ownedDraftRaw(existing.draft.draftId, viewer);
-            if (latest === null || latest.stored.filing.state !== 'none') {
-              leftAlone = true;
-              break;
-            }
-            const next = mergeDraft(latest.stored, template, answer, viewer, conversationId);
-            // A template switch starts a new draft under a new id; the old one is left as it was.
-            const expected = next.draft.draftId === latest.stored.draft.draftId ? latest.raw : null;
-            if (await saveIfUnchanged(draftKey(next.draft.draftId), expected, next)) merged = next;
-          }
-          if (merged === null && !leftAlone) {
-            return failed('draft_busy', 'Your request was being changed at the same moment. Send your message again.', true);
-          }
-          if (merged !== null) {
-            // A template switch starts a new draft, and the conversation follows it.
-            conversation.draftId = merged.draft.draftId;
-            events.push({ event: 'artifact.updated', data: { artifact: await artifactFor(merged, viewer) } });
-          }
-        }
-        events.push({ event: 'message.delta', data: { text: reply } });
+        if (template !== null) draftUpdate = { template, answer, existingId: existing?.draft.draftId ?? null };
       }
 
       conversation.messages.push({ role: 'staff', text: turn.message }, { role: 'ask-rock', text: reply });
-      if (!(await saveIfUnchanged(conversationKey(conversationId), conversationRaw, conversation))) {
-        return failed(
-          'conversation_busy',
-          'Another message in this conversation was answered at the same moment. Send yours again.',
-          true,
-        );
+
+      // The turn's whole outcome, the draft and the conversation, is written in one conditional
+      // change at the end: only if the conversation is still exactly as this turn read it, and the
+      // draft as it was just read. A turn that loses leaves nothing of itself behind.
+      let committed: StoredDraft | null = null;
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const change: { expect: ConditionalChange['expect'][number][]; write: ConditionalChange['write'][number][] } = {
+          expect: [{ key: conversationKey(conversationId), value: conversationRaw }],
+          write: [],
+        };
+        let next: StoredDraft | null = null;
+        if (draftUpdate !== null && draftUpdate.existingId === null) {
+          // A new draft under a fresh id: written only if that id is still free.
+          next = mergeDraft(null, draftUpdate.template, draftUpdate.answer, viewer, conversationId);
+          change.expect.push({ key: draftKey(next.draft.draftId), value: null });
+        } else if (draftUpdate !== null && draftUpdate.existingId !== null) {
+          const latest = await ownedDraftRaw(draftUpdate.existingId, viewer);
+          // A draft that was ever sent (submitting, submitted, or unknown) is never reworked: an
+          // unknown filing may exist in Basecamp, and reworking it would let it be filed again.
+          if (latest !== null && latest.stored.filing.state === 'none') {
+            next = mergeDraft(latest.stored, draftUpdate.template, draftUpdate.answer, viewer, conversationId);
+            // The draft as just read must still be there, even on a template switch: a draft
+            // submitted meanwhile must not be replaced by a new one that could be sent again.
+            change.expect.push({ key: draftKey(latest.stored.draft.draftId), value: latest.raw });
+            if (next.draft.draftId !== latest.stored.draft.draftId) {
+              change.expect.push({ key: draftKey(next.draft.draftId), value: null });
+            }
+          }
+        }
+        // A template switch starts a new draft, and the conversation follows it.
+        const saved: Conversation = next === null ? conversation : { ...conversation, draftId: next.draft.draftId };
+        if (next !== null) {
+          change.write.push({ key: draftKey(next.draft.draftId), value: JSON.stringify(next), ttlSeconds: RETENTION_SECONDS });
+        }
+        change.write.push({ key: conversationKey(conversationId), value: JSON.stringify(saved), ttlSeconds: RETENTION_SECONDS });
+        if (await store.applyIfUnchanged(change)) {
+          committed = next;
+          break;
+        }
+        // Lost. If another turn answered in this conversation, this one is refused; if only the
+        // draft changed (an edit, a submission), merge into the latest copy once more.
+        if ((await store.get(conversationKey(conversationId))) !== conversationRaw) {
+          return failed(
+            'conversation_busy',
+            'Another message in this conversation was answered at the same moment. Send yours again.',
+            true,
+          );
+        }
+        if (attempt === 1) {
+          return failed('draft_busy', 'Your request was being changed at the same moment. Send your message again.', true);
+        }
       }
+
+      if (committed !== null) {
+        events.push({ event: 'artifact.updated', data: { artifact: await artifactFor(committed, viewer) } });
+      }
+      // A decline already said its fixed reply; every other answer is said once its outcome is saved.
+      if (!declined) events.push({ event: 'message.delta', data: { text: reply } });
       events.push({ event: 'turn.completed', data: {} });
       return events;
     } catch (error) {
@@ -507,7 +536,7 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
       return jsonResponse(400, { error: 'invalid_request', message: 'That message could not be read.' });
     }
     const key = turnKey(viewer.rockPersonId, parsed.data.clientTurnId);
-    const claimed = await store.setIfAbsent(key, JSON.stringify({ state: 'running' }), { ttlSeconds: TURN_SECONDS });
+    const claimed = await store.setIfAbsent(key, JSON.stringify({ state: 'running' }), { ttlSeconds: RUNNING_TURN_SECONDS });
     if (!claimed) {
       // A retry of a turn the service already received is answered once: with what that turn said.
       const previous = await load(key, TurnRecordSchema);
