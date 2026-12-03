@@ -669,6 +669,48 @@ describe('fencing and recovery', () => {
     expect(h.filer.calls).toBe(1);
   });
 
+  it('lets a run that outlived its claim land nothing once a retry of the same turn took over', async () => {
+    let t = Date.parse('2026-12-02T08:00:00Z');
+    const store = new InMemoryStateStore(() => t);
+    const { gateway, arm } = gatedGateway(() => DRAFT_ANSWER);
+    const h = harness({ gateway, store, now: () => t });
+    const gate = arm();
+    const stale = turn(h, 'The team page shows last week', 'turn-1');
+    await gate.entered;
+    // The first run is still waiting on the model when its claim lapses; a retry takes over and finishes.
+    t += 5 * 60 * 1000;
+    const retry = await events(await turn(h, 'The team page shows last week', 'turn-1'));
+    expect(retry.at(-1)?.event).toBe('turn.completed');
+    gate.release();
+    const late = await events(await stale);
+    expect(late.at(-1)).toMatchObject({ event: 'turn.failed', data: { code: 'turn_in_progress' } });
+    expect(late.some((e) => e.event === 'artifact.updated')).toBe(false);
+    // The turn is answered once: every later retry replays the run that landed.
+    const replay = await events(await turn(h, 'The team page shows last week', 'turn-1'));
+    expect(replay).toEqual(retry);
+  });
+
+  it('never switches template over a draft edited while the model was answering', async () => {
+    let text = DRAFT_ANSWER;
+    const { gateway, arm } = gatedGateway(() => text);
+    const h = harness({ gateway });
+    h.catalog.templates = [...h.catalog.templates, syntheticIssueTemplate({ id: 'synthetic-other', label: 'Another kind' })];
+    const first = await events(await turn(h, 'The team page shows last week'));
+    const conversationId = first[0]?.event === 'turn.started' ? first[0].data.conversationId : '';
+    const created = first.find((e) => e.event === 'artifact.updated');
+    if (created?.event !== 'artifact.updated') throw new Error('no artifact');
+    text = JSON.stringify({ ...JSON.parse(DRAFT_ANSWER), templateId: 'synthetic-other' });
+    const gate = arm();
+    const answering = turn(h, 'Actually it is another kind', 'turn-2', conversationId);
+    await gate.entered;
+    expect((await edit(h, created.data.artifact, 'link', 'https://site.example.test/team')).status).toBe(200);
+    gate.release();
+    const list = await events(await answering);
+    // The model decided on the draft as it was before the edit, so its switch is not applied.
+    expect(list.at(-1)).toMatchObject({ event: 'turn.failed', data: { code: 'draft_busy', retryable: true } });
+    expect(list.some((e) => e.event === 'artifact.updated')).toBe(false);
+  });
+
   it('leaves no draft change behind from a turn that lost to another turn in the same conversation', async () => {
     let text = DRAFT_ANSWER;
     const { gateway, arm } = gatedGateway(() => text);
@@ -785,7 +827,8 @@ describe('fencing and recovery', () => {
   });
 
   it('answers a storage outage with a retryable failure the page can show, not a crash', async () => {
-    const inner = new InMemoryStateStore();
+    let t = Date.parse('2026-12-02T08:00:00Z');
+    const inner = new InMemoryStateStore(() => t);
     let down = false;
     const fail = () => Promise.reject(new StateStoreUnavailableError('synthetic outage'));
     const store: StateStore = {
@@ -806,6 +849,10 @@ describe('fencing and recovery', () => {
     const conversation = await events(await turn(h, 'Another request', 'turn-down'));
     expect(conversation.at(-1)).toMatchObject({ event: 'turn.failed', data: { code: 'storage_unavailable', retryable: true } });
     down = false;
+    // The outage also kept the turn's claim from being released, so it lapses on its own, in minutes.
+    const early = await events(await turn(h, 'Another request', 'turn-down'));
+    expect(early.at(-1)).toMatchObject({ event: 'turn.failed', data: { code: 'turn_in_progress', retryable: true } });
+    t += 5 * 60 * 1000;
     const retried = await events(await turn(h, 'Another request', 'turn-down'));
     expect(retried.at(-1)?.event).toBe('turn.completed');
   });

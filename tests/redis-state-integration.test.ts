@@ -270,7 +270,7 @@ describe('Redis commands per step (the cost projection’s inputs)', () => {
     expect(steps['signIn']).toBeLessThanOrEqual(4);
     expect(steps['readiness']).toBeLessThanOrEqual(2);
     // Mock mode: no spend check. Live adds one ZRANGEBYSCORE and one GET (the arming marker) per model call.
-    expect(steps['turn']).toBeLessThanOrEqual(9);
+    expect(steps['turn']).toBeLessThanOrEqual(7);
     expect(steps['draftRead']).toBeLessThanOrEqual(2);
     // No lock: an edit is a read and one conditional write; a submission claims and records the
     // filing with two conditional writes.

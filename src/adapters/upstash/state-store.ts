@@ -67,7 +67,10 @@ export class UpstashStateStore implements StateStore {
   }
 
   async delete(key: string): Promise<void> {
-    await this.command(['DEL', this.key(key)]);
+    const removed = await this.command(['DEL', this.key(key)]);
+    if (removed !== 0 && removed !== 1) {
+      throw new UpstashError('Upstash answered DEL with something other than 0 or 1.');
+    }
   }
 
   async applyIfUnchanged(change: ConditionalChange): Promise<boolean> {
@@ -93,8 +96,14 @@ export class UpstashStateStore implements StateStore {
     try {
       return await this.client.command(args);
     } catch (error) {
-      // Both clients keep credentials out of their messages; the name and message are enough to act on.
-      const reason = error instanceof Error ? `${error.name}: ${error.message}` : 'unknown error';
+      // Only this adapter's own errors, which never carry a credential, keep their message. Any other
+      // client's error might quote one, so only its name is kept.
+      const reason =
+        error instanceof StateStoreUnavailableError
+          ? `${error.name}: ${error.message}`
+          : error instanceof Error
+            ? `${error.name} (message withheld)`
+            : 'unknown error';
       throw new StateStoreUnavailableError(`The state store did not answer ${String(args[0])}. ${reason}`);
     }
   }

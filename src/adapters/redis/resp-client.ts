@@ -1,6 +1,7 @@
 import type { Duplex } from 'node:stream';
 import { connect as tlsConnect } from 'node:tls';
 import type { RedisCommandClient } from '../upstash/rest-client.js';
+import { StateStoreUnavailableError } from '../../ports/state-store.js';
 
 /**
  * Redis's own protocol (RESP2) over TLS, for a Redis that is not Upstash and
@@ -15,7 +16,7 @@ import type { RedisCommandClient } from '../upstash/rest-client.js';
  */
 
 /** Carries what failed, never the password or the URL. */
-export class RedisError extends Error {
+export class RedisError extends StateStoreUnavailableError {
   override readonly name = 'RedisError';
 }
 
