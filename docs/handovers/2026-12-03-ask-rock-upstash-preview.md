@@ -7,10 +7,10 @@ Previous handoff:
 [2026-12-03-ask-rock-infrastructure-assessment.md](2026-12-03-ask-rock-infrastructure-assessment.md).
 Decision record: [ADR 0017](../adr/0017-one-upstash-database-and-conditional-writes.md).
 
-**Status: DATABASE CREATED AND VERIFIED; WAITING ON THE TOKEN IN VERCEL.**
-The free database exists and its conditional writes were verified live
-(section 4). The deployed preview cannot use it until its REST token is in
-Vercel, which only the founder enters (section 2).
+**Status: UPSTASH PREVIEW READY (2026-12-04).** The free database exists, its
+conditional writes were verified live, and the deployed branch preview reaches
+it (section 4). Ask Rock's routes are still not mounted in any deployment until
+sign-in exists; the preview answers `/health` and 404s everything else.
 
 Markers: **[V]** verified in this session, with how; **[R]** read in vendor
 documentation, not checked live; **[?]** unresolved.
@@ -52,16 +52,18 @@ console:
 - the account's owner (it should be the Favor organizational identity);
 - that the account has no payment method.
 
-**The founder still does, in Vercel** (project `request-intelligence-preview`,
-target **Preview only**, both marked Sensitive):
+**Done in Vercel on 2026-12-04** (project `request-intelligence-preview`,
+target **Preview only**, all preview branches, both Sensitive):
 
 - `UPSTASH_KV_REST_API_URL` = `https://comic-lamprey-214557.upstash.io` (not
   a secret);
 - `UPSTASH_KV_REST_API_TOKEN`, from the database's REST section in the Upstash
   console. Paste it straight into Vercel, never into chat.
 
-The token was never requested through the plugin, so it has not passed through
-this session. Then say "done".
+The founder entered the token with `vercel env add ... --sensitive` in their
+own terminal, copied from the Upstash console; it never passed through the
+agent session. The agent added the URL with the Vercel CLI. The founder has not
+yet confirmed the account owner or the absence of a payment method (section 9).
 
 ## 3. What changed in the code [V]
 
@@ -142,14 +144,29 @@ diagnostic key was deleted afterwards; `DBSIZE` was 0. Billed commands from
 this check show in the console a few minutes later; they had not been counted
 at the time of writing.
 
-**Still to do once the token is in Vercel:**
+**Wired to the deployed preview on 2026-12-04 [V]:**
 
-1. Remove `REDIS_URL` from the **Preview** target. The service refuses to
-   start with both stores set. Its `REDIS_KEY_PREFIX=ri:preview` stays.
-2. Deploy a branch preview, behind sign-in, and confirm `/health` answers. That
-   shows the service accepted the variables and built the store.
-3. Confirm the deployed service reaches the database with a temporary
-   read-only check on the preview, reverted afterwards (as on 2026-12-02).
+1. `REDIS_URL` was removed from the **Preview** target only, by deleting its
+   Preview record (`PT3gboLaD4p4hT1Y`) through the Vercel API. Its Production
+   record (`yILkPkq2U8UpXjjX`) is untouched. Preview now holds
+   `UPSTASH_KV_REST_API_URL`, `UPSTASH_KV_REST_API_TOKEN` (both Sensitive),
+   `REDIS_KEY_PREFIX=ri:preview`, `RI_ENVIRONMENT` and `RI_MODEL_CALLS=mock`.
+   Checked by listing the project's variables, names and targets only.
+2. Branch preview `dpl_HBVWdSqRePwAPv3WNFe9JuoCUBA5`
+   (`request-intelligence-preview-a7ftplik1-favor-church.vercel.app`, commit
+   `1bf0778`, redeployed with the CLI) is READY behind Vercel sign-in.
+   `GET /health` answered `200 {"status":"ok","environment":"deployed-preview","modelMode":"mock"}`
+   from `sin1`, so the service accepted the Upstash variables and built the
+   store (a bad value answers 503).
+3. Reachability: the temporary read-only route from `59a5710`
+   (`GET /v1/diagnostics/state-store`, one `GET` of
+   `ri:preview:diagnostics:reachability`, branch previews only) was applied to
+   a clean `git archive` of `1bf0778` in `/tmp` and deployed from there with
+   the CLI, so no temporary code was committed or pushed. Its deployment
+   `dpl_3HrvJyTcbXGyMF7mPHDys6rm58an` answered `200 {"store":"ok"}` from
+   `sin1`, proving the network path, TLS and the token. The deployment was then
+   removed and the local copy deleted. `DBSIZE` afterwards: 0, so nothing was
+   written.
 
 **The production target is not touched.** It still holds `REDIS_URL` and
 `REDIS_KEY_PREFIX` for the droplet from 2026-12-02 and serves the public
@@ -281,9 +298,9 @@ test.
 
 ## 9. Waiting on the founder
 
-1. The token in Vercel, then "done" (section 2). Confirm in the Upstash
-   console that the account is the Favor organizational one and has no
-   payment method.
+1. Confirm in the Upstash console that the account is the Favor
+   organizational one and has no payment method. The plugin cannot show
+   either.
 2. Whether and when the production target moves off the droplet to Upstash
    under `ri:prod:`. This is a production change.
 3. The three gates in section 8, when filing, live calls or real data come

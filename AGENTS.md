@@ -18,10 +18,12 @@ Canonical guidance for any agent or person working in this repository.
   `main` updates `request-intelligence-preview.vercel.app`; confirm with the
   founder before relying on it either way (ADR 0011).
 - **Required env vars (names only):** see `.env.example`. Set on the Vercel
-  project today: `RI_ENVIRONMENT`, `RI_MODEL_CALLS` (`mock`),
-  `REDIS_KEY_PREFIX` (`ri:preview`) and `REDIS_URL` (sensitive: the scoped
-  `ri-preview` user on the shared Favor Redis). No other secret is set. Local
-  work, tests and CI need none of the secrets.
+  project today: `RI_ENVIRONMENT`, `RI_MODEL_CALLS` (`mock`) and
+  `REDIS_KEY_PREFIX` (`ri:preview`) on both targets; on **Preview** only,
+  `UPSTASH_KV_REST_API_URL` and `UPSTASH_KV_REST_API_TOKEN` (sensitive); on
+  **Production** only, `REDIS_URL` (sensitive: the scoped `ri-preview` user on
+  the shared Favor Redis, left until the founder moves production). No other
+  secret is set. Local work, tests and CI need none of the secrets.
 - **State store (decided 2026-12-03, ADR 0017):** one Upstash Redis database,
   `request-intelligence-preview`, free plan, no payment method, AWS
   `ap-southeast-1`, under a Favor organizational account. **Preview and
@@ -31,9 +33,10 @@ Canonical guidance for any agent or person working in this repository.
   environments spend one 500,000-command monthly quota. Free until Ask Rock is
   deployed internally (founder). Created 2026-12-03 (ID
   `2722bf1e-0665-4201-8969-6fa9219055b7`, eviction and auto-upgrade off) and
-  verified live; not yet wired to Vercel. When its `UPSTASH_KV_REST_API_*`
-  names reach the Preview target, `REDIS_URL` must leave it (both set is
-  refused). `redis.favor.church` is no longer Ask Rock's store.
+  verified live. Wired to the Preview target on 2026-12-04; a branch preview
+  reached it (`{"store":"ok"}` from `sin1`). Never set `REDIS_URL` and
+  `UPSTASH_KV_REST_API_*` on the same target (refused at start).
+  `redis.favor.church` is no longer Ask Rock's store for Preview.
 - **Rock hosts and keys:** production `rock.favor.church`, preview
   `rock-preview.favor.church`. Credentials for a maintainer live outside this
   repository, managed by the `rock-favor` skill. Default to preview and say
