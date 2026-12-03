@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { UpstashStateStore } from '../src/adapters/upstash/index.js';
+import { CONDITIONAL_WRITE_SCRIPT } from '../src/adapters/upstash/state-store.js';
 import type { StateStore } from '../src/ports/state-store.js';
 import { FakeUpstashTransport } from '../src/testing/fake-upstash-transport.js';
 import { InMemoryStateStore } from '../src/testing/in-memory-state-store.js';
@@ -100,6 +101,84 @@ function behavesAsAStateStore(name: string, build: (clock: Clock) => StateStore)
       await expect(store.setIfAbsent('k', 'v', { ttlSeconds })).rejects.toThrow(RangeError);
       await expect(store.get('k')).resolves.toBeNull();
     });
+
+    it('applies a conditional change only when every key still holds what was expected', async () => {
+      const store = build(new Clock());
+      await store.set('draft', 'v1');
+      const change = {
+        expect: [
+          { key: 'draft', value: 'v1' },
+          { key: 'claim', value: null },
+        ],
+        write: [
+          { key: 'draft', value: 'v2' },
+          { key: 'claim', value: 'held', ttlSeconds: 60 },
+        ],
+      };
+      await expect(store.applyIfUnchanged(change)).resolves.toBe(true);
+      await expect(store.get('draft')).resolves.toBe('v2');
+      await expect(store.get('claim')).resolves.toBe('held');
+      // The same change again: the draft is no longer v1 and the claim is no longer absent.
+      await expect(store.applyIfUnchanged(change)).resolves.toBe(false);
+      await expect(store.get('draft')).resolves.toBe('v2');
+    });
+
+    it('writes nothing at all when any one expectation fails', async () => {
+      const store = build(new Clock());
+      await store.set('draft', 'v1');
+      await store.set('claim', 'someone else');
+      const applied = await store.applyIfUnchanged({
+        expect: [
+          { key: 'draft', value: 'v1' },
+          { key: 'claim', value: null },
+        ],
+        write: [
+          { key: 'draft', value: 'v2' },
+          { key: 'other', value: 'x' },
+        ],
+      });
+      expect(applied).toBe(false);
+      await expect(store.get('draft')).resolves.toBe('v1');
+      await expect(store.get('other')).resolves.toBeNull();
+    });
+
+    it('gives exactly one of many concurrent conditional writers the win', async () => {
+      const store = build(new Clock());
+      await store.set('draft', 'v1');
+      const results = await Promise.all(
+        Array.from({ length: 8 }, (_, n) =>
+          store.applyIfUnchanged({ expect: [{ key: 'draft', value: 'v1' }], write: [{ key: 'draft', value: `w${String(n)}` }] }),
+        ),
+      );
+      expect(results.filter(Boolean)).toHaveLength(1);
+    });
+
+    it('deletes, expires and treats an expired key as absent in a conditional change', async () => {
+      const clock = new Clock();
+      const store = build(clock);
+      await store.set('claim', 'held', { ttlSeconds: 5 });
+      await store.set('draft', 'v1');
+      const freeClaim = { expect: [{ key: 'claim', value: null }], write: [{ key: 'claim', value: 'mine', ttlSeconds: 5 }] };
+      await expect(store.applyIfUnchanged(freeClaim)).resolves.toBe(false);
+      clock.advanceSeconds(5);
+      await expect(store.applyIfUnchanged(freeClaim)).resolves.toBe(true);
+      await expect(
+        store.applyIfUnchanged({ expect: [{ key: 'draft', value: 'v1' }], write: [{ key: 'claim', value: null }] }),
+      ).resolves.toBe(true);
+      await expect(store.get('claim')).resolves.toBeNull();
+      await store.applyIfUnchanged({ expect: [], write: [{ key: 'short', value: 'v', ttlSeconds: 2 }] });
+      clock.advanceSeconds(2);
+      await expect(store.get('short')).resolves.toBeNull();
+    });
+
+    it('refuses a conditional change that writes nothing or carries a bad ttl', async () => {
+      const store = build(new Clock());
+      await expect(store.applyIfUnchanged({ expect: [], write: [] })).rejects.toThrow(RangeError);
+      await expect(
+        store.applyIfUnchanged({ expect: [], write: [{ key: 'k', value: 'v', ttlSeconds: 0 }] }),
+      ).rejects.toThrow(RangeError);
+      await expect(store.get('k')).resolves.toBeNull();
+    });
   });
 }
 
@@ -128,5 +207,28 @@ describe('InMemoryStateStore', () => {
     await store.set('b', '2');
     clock.advanceSeconds(1);
     expect(store.size).toBe(1);
+  });
+});
+
+describe('the conditional-write script and the fake that stands in for it', () => {
+  it('sends the script the fake emulates, with the argument layout it reads', async () => {
+    const sent: string[][] = [];
+    const fake = new FakeUpstashTransport({ token: 'synthetic-token', now: () => 0 });
+    const store = new UpstashStateStore({
+      url: 'https://synthetic-db.example.test',
+      token: 'synthetic-token',
+      transport: (url, init) => {
+        sent.push(JSON.parse(String(init.body)) as string[]);
+        return fake.transport(url, init);
+      },
+    });
+    await store.applyIfUnchanged({
+      expect: [{ key: 'a', value: null }],
+      write: [
+        { key: 'a', value: 'x', ttlSeconds: 9 },
+        { key: 'b', value: null },
+      ],
+    });
+    expect(sent[0]).toEqual(['EVAL', CONDITIONAL_WRITE_SCRIPT, '3', 'a', 'a', 'b', '1', '2', '0', '', 'S', 'x', '9', 'D', '', '0']);
   });
 });

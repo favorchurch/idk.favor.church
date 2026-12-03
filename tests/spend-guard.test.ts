@@ -305,6 +305,7 @@ describe('the gateway refuses before calling once the period\'s limit is reached
     const broken: UsageLedger = {
       recordsBetween: () => Promise.reject(new Error('store unavailable')),
       armedMarker: () => Promise.resolve(SYNTHETIC_ARMED_MARKER),
+      record: () => undefined,
     };
     const provider = countingProvider();
     const gateway = createModelGateway({
@@ -404,5 +405,59 @@ describe('the default estimate for a call whose usage is unknown', () => {
       const floor = (100_000 * dearestInput + 32_000 * price.outputPerMTok) / 1_000_000;
       expect(price.unknownCallUsd, model).toBeGreaterThanOrEqual(floor - 1e-9);
     }
+  });
+});
+
+describe('a live gateway counts exactly what its ledger holds', () => {
+  it('writes every attempt to the ledger the limit reads, with or without another observer', async () => {
+    const ledger = new InMemoryUsageLedger();
+    const observed: UsageRecord[] = [];
+    const gateway = createModelGateway({
+      env: liveEnv,
+      liveProviderFactory: () => countingProvider(),
+      usageLedger: ledger,
+      recordUsage: (record) => {
+        observed.push(record);
+      },
+      now: () => NOW,
+    });
+    await gateway.complete(request);
+    expect(ledger.records).toHaveLength(1);
+    expect(observed).toHaveLength(1);
+  });
+
+  it('writes once when the observer is the ledger’s own writer', async () => {
+    const ledger = new InMemoryUsageLedger();
+    const gateway = createModelGateway({
+      env: liveEnv,
+      liveProviderFactory: () => countingProvider(),
+      usageLedger: ledger,
+      recordUsage: ledger.record,
+      now: () => NOW,
+    });
+    await gateway.complete(request);
+    expect(ledger.records).toHaveLength(1);
+  });
+
+  it('returns a paid answer whose usage could not be stored, then makes no further live calls', async () => {
+    const inner = new InMemoryUsageLedger();
+    const errors: unknown[] = [];
+    const flaky: UsageLedger = {
+      recordsBetween: (from, to) => inner.recordsBetween(from, to),
+      armedMarker: () => inner.armedMarker(),
+      record: () => Promise.reject(new Error('synthetic store outage')),
+    };
+    const provider = countingProvider();
+    const gateway = createModelGateway({
+      env: liveEnv,
+      liveProviderFactory: () => provider,
+      usageLedger: flaky,
+      onUsageRecordingError: (error) => errors.push(error),
+      now: () => NOW,
+    });
+    await expect(gateway.complete(request)).resolves.toBeDefined();
+    expect(errors).toHaveLength(1);
+    await expect(gateway.complete(request)).rejects.toThrow(/could not be written to the ledger/);
+    expect(provider.calls).toBe(1);
   });
 });

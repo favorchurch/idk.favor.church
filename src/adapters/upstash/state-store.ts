@@ -1,5 +1,8 @@
 import {
+  assertValidChange,
   assertValidTtlSeconds,
+  StateStoreUnavailableError,
+  type ConditionalChange,
   type StateStore,
   type StateStoreWriteOptions,
 } from '../../ports/state-store.js';
@@ -22,9 +25,11 @@ export type UpstashStateStoreOptions = RedisConnection & {
  * | `set`                 | `SET key value [EX seconds]`                |
  * | `setIfAbsent`         | `SET key value NX [EX seconds]`             |
  * | `delete`              | `DEL key`                                   |
+ * | `applyIfUnchanged`    | `EVAL` of `CONDITIONAL_WRITE_SCRIPT`        |
  *
- * `setIfAbsent` is a single `SET ... NX`, so it is atomic on the server: of
- * any number of concurrent callers, one gets `OK`.
+ * `setIfAbsent` is a single `SET ... NX`, and `applyIfUnchanged` a single Lua
+ * script, so both are atomic on the server. Any failure to reach the store, or
+ * a refusal from it (quota, permissions), becomes `StateStoreUnavailableError`.
  */
 export class UpstashStateStore implements StateStore {
   private readonly client: RedisCommandClient;
@@ -65,15 +70,71 @@ export class UpstashStateStore implements StateStore {
     await this.command(['DEL', this.key(key)]);
   }
 
+  async applyIfUnchanged(change: ConditionalChange): Promise<boolean> {
+    assertValidChange(change);
+    const keys = [...change.expect.map((e) => this.key(e.key)), ...change.write.map((w) => this.key(w.key))];
+    const args = [String(change.expect.length), String(change.write.length)];
+    for (const expected of change.expect) args.push(expected.value === null ? '0' : '1', expected.value ?? '');
+    for (const write of change.write) {
+      args.push(write.value === null ? 'D' : 'S', write.value ?? '', String(write.ttlSeconds ?? 0));
+    }
+    const result = await this.command(['EVAL', CONDITIONAL_WRITE_SCRIPT, String(keys.length), ...keys, ...args]);
+    if (result === 1 || result === '1') return true;
+    if (result === 0 || result === '0') return false;
+    throw new StateStoreUnavailableError('The store answered a conditional write with something other than 1 or 0.');
+  }
+
   private key(key: string): string {
     return `${this.keyPrefix}${key}`;
   }
 
 
-  private command(args: readonly string[]): Promise<unknown> {
-    return this.client.command(args);
+  private async command(args: readonly string[]): Promise<unknown> {
+    try {
+      return await this.client.command(args);
+    } catch (error) {
+      // Both clients keep credentials out of their messages; the name and message are enough to act on.
+      const reason = error instanceof Error ? `${error.name}: ${error.message}` : 'unknown error';
+      throw new StateStoreUnavailableError(`The state store did not answer ${String(args[0])}. ${reason}`);
+    }
   }
 }
+
+/**
+ * Check every expectation, then apply every write, atomically (Redis runs a
+ * script without interleaving other commands). KEYS: the expected keys, then
+ * the written keys. ARGV: the two counts; per expectation a flag ('0' absent,
+ * '1' equal) and a value; per write an op ('S' set, 'D' delete), a value and a
+ * TTL in seconds ('0' for none). Returns 1 when it wrote, 0 when it did not.
+ * Only GET, SET and DEL run inside, on the keys passed in KEYS.
+ */
+export const CONDITIONAL_WRITE_SCRIPT = `local ne = tonumber(ARGV[1])
+local nw = tonumber(ARGV[2])
+local i = 3
+for k = 1, ne do
+  local current = redis.call('GET', KEYS[k])
+  if ARGV[i] == '0' then
+    if current then return 0 end
+  elseif current ~= ARGV[i + 1] then
+    return 0
+  end
+  i = i + 2
+end
+for k = 1, nw do
+  local key = KEYS[ne + k]
+  if ARGV[i] == 'D' then
+    redis.call('DEL', key)
+  else
+    local ttl = tonumber(ARGV[i + 2])
+    if ttl > 0 then
+      redis.call('SET', key, ARGV[i + 1], 'EX', ttl)
+    else
+      redis.call('SET', key, ARGV[i + 1])
+    end
+  end
+  i = i + 3
+end
+return 1`;
 
 function expiry(options: StateStoreWriteOptions | undefined): string[] {
   const ttlSeconds = options?.ttlSeconds;

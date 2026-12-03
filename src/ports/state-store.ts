@@ -27,6 +27,39 @@ export interface StateStore {
   setIfAbsent(key: string, value: string, options?: StateStoreWriteOptions): Promise<boolean>;
   /** Remove a key. Removing an absent key is not an error. */
   delete(key: string): Promise<void>;
+  /**
+   * The fence. Check every `expect`, and only if all still hold apply every
+   * `write`, as one atomic step on the server: no other writer can act between
+   * the check and the writes. Resolves `true` when it wrote, `false` when an
+   * expectation failed (nothing was written). An expected value of `null` means
+   * "absent or expired"; a written value of `null` deletes the key.
+   *
+   * Every writer of a record that others may change at the same moment (a draft,
+   * a conversation, a filing claim) reads it, decides, then writes through this
+   * with the exact value it read. A writer working from a stale copy loses
+   * instead of overwriting.
+   */
+  applyIfUnchanged(change: ConditionalChange): Promise<boolean>;
+}
+
+export interface ConditionalChange {
+  readonly expect: readonly { readonly key: string; readonly value: string | null }[];
+  readonly write: readonly { readonly key: string; readonly value: string | null; readonly ttlSeconds?: number }[];
+}
+
+/**
+ * The store could not be reached or refused the request (network, timeout,
+ * quota, permissions). Callers answer "try again" instead of crashing, and
+ * never treat it as "absent".
+ */
+export class StateStoreUnavailableError extends Error {
+  override readonly name = 'StateStoreUnavailableError';
+}
+
+/** Checked by every implementation, so a test double cannot accept what the real store refuses. */
+export function assertValidChange(change: ConditionalChange): void {
+  if (change.write.length === 0) throw new RangeError('A conditional change must write something.');
+  for (const write of change.write) assertValidTtlSeconds(write.ttlSeconds);
 }
 
 /**

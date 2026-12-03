@@ -5,6 +5,7 @@ import {
   UpstashStateStore,
   type UpstashTransport,
 } from '../src/adapters/upstash/index.js';
+import { StateStoreUnavailableError } from '../src/ports/state-store.js';
 import { FakeUpstashTransport } from '../src/testing/fake-upstash-transport.js';
 
 const TOKEN = 'synthetic-token-9f3a1c';
@@ -88,13 +89,15 @@ describe('the Upstash adapter never leaks its token', () => {
       () => store.set('k', 'v'),
       () => store.setIfAbsent('k', 'v'),
       () => store.delete('k'),
+      () => store.applyIfUnchanged({ expect: [{ key: 'k', value: null }], write: [{ key: 'k', value: 'v' }] }),
     ]) {
       const error = await call().then(
         () => undefined,
         (caught: unknown) => caught,
       );
-      expect(error).toBeInstanceOf(UpstashError);
-      const thrown = error as UpstashError;
+      // Every failure reaches the service as "storage unavailable", never as a raw transport error.
+      expect(error).toBeInstanceOf(StateStoreUnavailableError);
+      const thrown = error as StateStoreUnavailableError;
       expect(thrown.message).not.toContain(TOKEN);
       expect(thrown.stack ?? '').not.toContain(TOKEN);
       expect(thrown.cause).toBeUndefined();

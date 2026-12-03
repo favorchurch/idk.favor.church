@@ -22,4 +22,10 @@ export interface UsageLedger {
    * data has lost the marker too. See `assertWithinSpendLimit`.
    */
   armedMarker?(): Promise<string | null>;
+  /**
+   * Store one record where `recordsBetween` will read it. A live gateway writes
+   * every attempt here and nowhere else counts toward the limit, so the writer
+   * and the reader cannot drift apart. Resolves once stored; rejects if not.
+   */
+  record?(record: UsageRecord): void | Promise<void>;
 }

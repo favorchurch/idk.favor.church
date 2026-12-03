@@ -15,6 +15,10 @@ import { EnvironmentError, type DeployedEnvironment, type EnvSource } from './en
  *   preview deployment given a production prefix, refuses to start rather
  *   than write into the wrong namespace.
  * - Unset: `ri:preview:` or `ri:prod:`, Favor's convention and the namespace the preview ACL user allows.
+ *
+ * Preview and production share one Upstash database by the founder's decision
+ * (2026-12-03, ADR 0002 amendment), so the prefix is their only separation: a
+ * prefix naming the other environment, or both, refuses to start.
  */
 const SHAPE = /^[a-z0-9][a-z0-9-]*(?::[a-z0-9-]+)+:$/;
 
@@ -39,6 +43,16 @@ export function resolveRedisKeyPrefix(env: EnvSource, environment: DeployedEnvir
   if (!segments.some((segment) => expected.includes(segment))) {
     throw new EnvironmentError(
       `REDIS_KEY_PREFIX does not name this deployment's environment (${expected.join(' or ')}), so it could share keys with another environment.`,
+    );
+  }
+  // Preview and production share one database (founder, 2026-12-03), so the prefix is the only
+  // thing keeping them apart. A prefix naming both environments would be accepted by both.
+  const others = Object.entries(ENVIRONMENT_SEGMENTS)
+    .filter(([name]) => name !== environment)
+    .flatMap(([, names]) => names);
+  if (segments.some((segment) => others.includes(segment))) {
+    throw new EnvironmentError(
+      'REDIS_KEY_PREFIX names another environment too, so preview and production could write the same keys.',
     );
   }
   return given;
