@@ -6,6 +6,7 @@ import {
 import { decideModelAccess } from '../model-gateway/gateway.js';
 import type { StateStore } from '../ports/state-store.js';
 import { createService, jsonResponse, type ServiceHandler } from './router.js';
+import { createStoreCheckRoute } from './store-check-route.js';
 
 export interface DeployedServiceOptions {
   /**
@@ -14,6 +15,8 @@ export interface DeployedServiceOptions {
    * Returns `undefined` when the deployment has no database.
    */
   readonly createStore?: (environment: DeployedEnvironment) => StateStore | undefined;
+  /** Where the temporary state-store check writes why it failed. */
+  readonly log?: (message: string) => void;
 }
 
 /**
@@ -31,10 +34,14 @@ export function startDeployedService(env: EnvSource, options: DeployedServiceOpt
   const environment = requireDeployedEnvironment(env);
   const modelAccess = decideModelAccess(env);
   const store = options.createStore?.(environment);
+  // TEMPORARY (founder, 2026-12-03): the state-store check, on Vercel branch
+  // previews only. Those sit behind Vercel sign-in; the public address does not.
+  const checkStore = store !== undefined && environment === 'deployed-preview' && env['VERCEL_ENV'] === 'preview';
   return createService({
     environment,
     modelMode: modelAccess.mode,
     ...(store === undefined ? {} : { store }),
+    ...(checkStore ? { routes: [createStoreCheckRoute(store, options.log ?? (() => undefined))] } : {}),
   });
 }
 
@@ -49,7 +56,7 @@ export function startOrRefuse(
   log: (message: string) => void,
 ): ServiceHandler {
   try {
-    return startDeployedService(env, options);
+    return startDeployedService(env, { log, ...options });
   } catch (error) {
     const reason = error instanceof Error ? `${error.name}: ${error.message}` : 'unknown error';
     log(`Refusing to serve. ${reason}`);
