@@ -14,7 +14,7 @@ import { EnvironmentError, type DeployedEnvironment, type EnvSource } from './en
  *   in preview; `prod` or `production` in production). A placeholder, or a
  *   preview deployment given a production prefix, refuses to start rather
  *   than write into the wrong namespace.
- * - Unset: `ri:<environment>:`, as before.
+ * - Unset: `ri:preview:` or `ri:prod:`, Favor's convention and the namespace the preview ACL user allows.
  */
 const SHAPE = /^[a-z0-9][a-z0-9-]*(?::[a-z0-9-]+)+:$/;
 
@@ -25,7 +25,8 @@ const ENVIRONMENT_SEGMENTS: Record<DeployedEnvironment, readonly string[]> = {
 
 export function resolveRedisKeyPrefix(env: EnvSource, environment: DeployedEnvironment): string {
   const raw = env['REDIS_KEY_PREFIX']?.trim() ?? '';
-  if (raw === '') return `ri:${environment}:`;
+  // Favor's convention, and the namespace the preview's Redis ACL user is limited to (`~ri:preview:*`).
+  if (raw === '') return environment === 'deployed-preview' ? 'ri:preview:' : 'ri:prod:';
   // `ri:preview` and `ri:preview:` mean the same namespace; keys always follow a colon.
   const given = raw.endsWith(':') ? raw : `${raw}:`;
   if (given.length > 80 || !SHAPE.test(given)) {

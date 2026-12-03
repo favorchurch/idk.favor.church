@@ -13,7 +13,7 @@ const handler = startOrRefuse(
   process.env,
   {
     createStore: (environment) => {
-      // REDIS_KEY_PREFIX, Favor's namespace on the shared Redis, or `ri:<environment>:`.
+      // REDIS_KEY_PREFIX, Favor's namespace on the shared Redis, or `ri:preview:` / `ri:prod:`.
       // Either way preview and production never share a key.
       const keyPrefix = resolveRedisKeyPrefix(process.env, environment);
       // Upstash over REST, or a Redis over its own protocol; setting both is refused.

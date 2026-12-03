@@ -153,6 +153,12 @@ function prepareLiveGuard(options: ModelGatewayOptions, access: LiveModelAccess)
       'Live model calls are enabled but no usage ledger is configured, so the monthly spend limit cannot be enforced.',
     );
   }
+  if (options.recordUsage === undefined) {
+    // Without it, calls would succeed without adding their spend to the ledger, and the limit would never be reached.
+    throw new ModelAccessError(
+      'Live model calls are enabled but nothing records their usage, so the monthly spend limit cannot be enforced.',
+    );
+  }
   return { ledger: options.usageLedger, spend };
 }
 

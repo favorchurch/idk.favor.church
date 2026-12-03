@@ -445,6 +445,78 @@ describe('submitting', () => {
     expect(h.filer.calls).toBe(1);
   });
 
+  it('never lets a turn that was answering during a submission reopen the draft, so it cannot be filed twice', async () => {
+    // A turn reads the draft, waits on the model, and meanwhile the person submits. The turn's
+    // answer changes the content; saving it over the submitted draft would let it be filed again.
+    let hold: Promise<void> | null = null;
+    let release: () => void = () => undefined;
+    const base = createModelGateway({
+      env: { RI_ENVIRONMENT: 'test' },
+      mockProvider: new MockModelProvider({ [SCOPE_PURPOSE]: '{"kind":"in_scope"}', [DRAFT_PURPOSE]: DRAFT_ANSWER }),
+    });
+    const changed = JSON.stringify({ ...JSON.parse(DRAFT_ANSWER), fields: { summary: 'A different summary' } });
+    const gateway: ModelGateway = {
+      ...base,
+      async complete(request) {
+        const result = await base.complete(request);
+        if (request.purpose !== DRAFT_PURPOSE || hold === null) return result;
+        await hold;
+        return { ...result, text: changed };
+      },
+    };
+    const h = harness({ gateway });
+    const first = await events(await turn(h, 'The team page shows last week'));
+    const started = first[0];
+    const conversationId = started?.event === 'turn.started' ? started.data.conversationId : '';
+    const artifact = first.find((e) => e.event === 'artifact.updated');
+    if (artifact?.event !== 'artifact.updated') throw new Error('no artifact');
+    const ready = AskRockDraftResponseSchema.parse(
+      await (await edit(h, artifact.data.artifact, 'link', 'https://site.example.test/team')).json(),
+    ).artifact;
+
+    hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const answering = turn(h, 'Also the date is wrong', 'turn-2', conversationId);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await submit(h, ready);
+    release();
+    await events(await answering);
+
+    const after = AskRockDraftResponseSchema.parse(await (await h.call(`/drafts/${ready.draftId}`)).json()).artifact;
+    expect(after.state).toBe('submitted');
+    await submit(h, after);
+    expect(h.filer.calls).toBe(1);
+  });
+
+  it('refuses a submission that lands between an edit reading the draft and saving it, and files nothing', async () => {
+    const store = new InMemoryStateStore();
+    const h = harness({ store });
+    const ready = await readyDraft(h);
+    // Without the draft lock, this submission would file, and the edit would then save its stale
+    // copy over the sent draft and reopen it.
+    const originalGet = store.get.bind(store);
+    let fired = false;
+    const seen: { during: Response | null } = { during: null };
+    store.get = async (key: string) => {
+      const value = await originalGet(key);
+      if (!fired && key === `ask-rock:draft:${ready.draftId}`) {
+        fired = true;
+        seen.during = await submit(h, ready);
+      }
+      return value;
+    };
+    const edited = await edit(h, ready, 'details', 'Changed after the read');
+    store.get = originalGet;
+    expect(seen.during?.status).toBe(409);
+    expect(h.filer.calls).toBe(0);
+    expect(edited.status).toBe(200);
+    const after = AskRockDraftResponseSchema.parse(await edited.json()).artifact;
+    await submit(h, after);
+    await submit(h, after);
+    expect(h.filer.calls).toBe(1);
+  });
+
   it('lets the person try again when a read shows the dropped filing never arrived', async () => {
     const h = harness();
     const ready = await readyDraft(h);

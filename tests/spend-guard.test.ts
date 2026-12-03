@@ -310,6 +310,7 @@ describe('the gateway refuses before calling once the period\'s limit is reached
     const gateway = createModelGateway({
       env: liveEnv,
       liveProviderFactory: () => provider,
+      recordUsage: () => undefined,
       usageLedger: broken,
       now: () => NOW,
     });
@@ -323,6 +324,7 @@ describe('the gateway refuses before calling once the period\'s limit is reached
       const gateway = createModelGateway({
         env: liveEnv,
         liveProviderFactory: () => provider,
+        recordUsage: () => undefined,
         usageLedger: new InMemoryUsageLedger([], marker),
         now: () => NOW,
       });

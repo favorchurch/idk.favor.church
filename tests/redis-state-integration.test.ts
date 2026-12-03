@@ -259,7 +259,8 @@ describe('Redis commands per step (the cost projection’s inputs)', () => {
     // Mock mode: no spend check. Live adds one ZRANGEBYSCORE and one GET (the arming marker) per model call.
     expect(steps['turn']).toBeLessThanOrEqual(14);
     expect(steps['draftRead']).toBeLessThanOrEqual(3);
-    expect(steps['edit']).toBeLessThanOrEqual(4);
-    expect(steps['submit']).toBeLessThanOrEqual(6);
+    // An edit and a submission each take and release the draft's lock: one SET NX and one DEL.
+    expect(steps['edit']).toBeLessThanOrEqual(6);
+    expect(steps['submit']).toBeLessThanOrEqual(8);
   });
 });
