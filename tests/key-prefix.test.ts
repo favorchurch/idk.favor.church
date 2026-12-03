@@ -11,8 +11,8 @@ describe('the Redis key prefix', () => {
   });
 
   it('keeps its own namespace per environment when none is assigned', () => {
-    expect(resolveRedisKeyPrefix({}, 'deployed-preview')).toBe('ri:deployed-preview:');
-    expect(resolveRedisKeyPrefix({ REDIS_KEY_PREFIX: '' }, 'deployed-production')).toBe('ri:deployed-production:');
+    expect(resolveRedisKeyPrefix({}, 'deployed-preview')).toBe('ri:preview:');
+    expect(resolveRedisKeyPrefix({ REDIS_KEY_PREFIX: '' }, 'deployed-production')).toBe('ri:prod:');
   });
 
   it('refuses a placeholder or a value without the <app>:<environment>: shape', () => {

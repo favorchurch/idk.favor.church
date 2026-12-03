@@ -140,6 +140,7 @@ describe('a live gateway in a deployed preview', () => {
     const gateway = createModelGateway({
       env,
       liveProviderFactory: () => live,
+      recordUsage: () => undefined,
       usageLedger: new InMemoryUsageLedger(),
     });
 
@@ -153,6 +154,7 @@ describe('a live gateway in a deployed preview', () => {
     const gateway = createModelGateway({
       env,
       liveProviderFactory: () => live,
+      recordUsage: () => undefined,
       usageLedger: new InMemoryUsageLedger(),
     });
 
@@ -167,9 +169,18 @@ describe('a live gateway in a deployed preview', () => {
       createModelGateway({
         env,
         liveProviderFactory: () => new MockModelProvider(),
-        usageLedger: new InMemoryUsageLedger(),
+        recordUsage: () => undefined,
+      usageLedger: new InMemoryUsageLedger(),
       }),
     ).toThrow(/not live/);
+  });
+
+  it('refuses to start live when nothing records usage, so the spend limit could never be reached', () => {
+    const live = fakeLiveProvider();
+    expect(() =>
+      createModelGateway({ env, liveProviderFactory: () => live, usageLedger: new InMemoryUsageLedger() }),
+    ).toThrow(/nothing records their usage/);
+    expect(live.calls).toBe(0);
   });
 
   it('hands the factory the frozen live decision it made', () => {
@@ -177,6 +188,7 @@ describe('a live gateway in a deployed preview', () => {
     const gateway = createModelGateway({
       env,
       liveProviderFactory: factory,
+      recordUsage: () => undefined,
       usageLedger: new InMemoryUsageLedger(),
     });
 

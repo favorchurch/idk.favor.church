@@ -234,7 +234,7 @@ What changed: `src/config/key-prefix.ts` resolves the prefix. If
 `<app>:<environment>:` and one segment names the deployment's environment
 (`preview`, or `prod` or `production`). Otherwise the service refuses to start (503,
 logged without the password). That refuses the current placeholder, and it refuses a
-preview deployment given a production prefix. Unset, the prefix stays `ri:<environment>:`. The ACL
+preview deployment given a production prefix. Unset, the prefix is `ri:preview:` or `ri:prod:` (changed 2026-12-03 after independent review, so an unset value matches the ACL). The ACL
 user's key pattern must be the same prefix followed by `*`.
 
 **Decided (founder, 2026-12-02): `ri:preview`.** The service reads it as
