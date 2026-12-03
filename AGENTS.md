@@ -7,8 +7,8 @@ Canonical guidance for any agent or person working in this repository.
 
 - **Deploy target and branch:** the Vercel project `request-intelligence-preview`
   in Favor's team, connected to this repository. It is the **preview**
-  environment only. There is no production project, no custom domain and no
-  Rock page. `main` is the default branch and the only one pull requests
+  environment only. There is no production project and no custom domain. The
+  Ask Rock page exists on Rock Preview only (Page 1200), not connected. `main` is the default branch and the only one pull requests
   target.
 - **Merge to main auto-deploys prod:** no. There is no production, and the
   founder's rule is that Vercel deploys only when someone says so. What was
@@ -18,8 +18,10 @@ Canonical guidance for any agent or person working in this repository.
   `main` updates `request-intelligence-preview.vercel.app`; confirm with the
   founder before relying on it either way (ADR 0011).
 - **Required env vars (names only):** see `.env.example`. Set on the Vercel
-  project today: `RI_ENVIRONMENT` and `RI_MODEL_CALLS` (`mock`). No secret is
-  set anywhere. Local work, tests and CI need none of the secrets.
+  project today: `RI_ENVIRONMENT`, `RI_MODEL_CALLS` (`mock`),
+  `REDIS_KEY_PREFIX` (`ri:preview`) and `REDIS_URL` (sensitive: the scoped
+  `ri-preview` user on the shared Favor Redis). No other secret is set. Local
+  work, tests and CI need none of the secrets.
 - **Rock hosts and keys:** production `rock.favor.church`, preview
   `rock-preview.favor.church`. Credentials for a maintainer live outside this
   repository, managed by the `rock-favor` skill. Default to preview and say
@@ -30,7 +32,7 @@ Canonical guidance for any agent or person working in this repository.
   `main` ruleset requires a pull request, allows squash only, and has no
   bypass.
 - **Rollback:** redeploy the previous deployment from the Vercel project. The
-  preview holds no state yet.
+  preview holds no Ask Rock state yet (`ri:preview:` was empty on 2026-12-03).
 - **Verify live:** `GET /health` returns `status`, `environment` and `modelMode`
   and nothing else; any other path, including any file in this repository,
   returns a 404 in JSON. Deployment URLs and the team's project address are
