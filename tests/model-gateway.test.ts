@@ -175,11 +175,18 @@ describe('a live gateway in a deployed preview', () => {
     ).toThrow(/not live/);
   });
 
-  it('refuses to start live when nothing records usage, so the spend limit could never be reached', () => {
+  it('refuses to start live when the ledger cannot be written, so the spend limit could never be reached', () => {
     const live = fakeLiveProvider();
+    const readOnly = new InMemoryUsageLedger();
+    // A separate sink does not count: only what lands in the ledger is read back by the limit.
     expect(() =>
-      createModelGateway({ env, liveProviderFactory: () => live, usageLedger: new InMemoryUsageLedger() }),
-    ).toThrow(/nothing records their usage/);
+      createModelGateway({
+        env,
+        liveProviderFactory: () => live,
+        recordUsage: () => undefined,
+        usageLedger: { recordsBetween: (from, to) => readOnly.recordsBetween(from, to), armedMarker: () => readOnly.armedMarker() },
+      }),
+    ).toThrow(/nothing records their usage in the ledger/);
     expect(live.calls).toBe(0);
   });
 

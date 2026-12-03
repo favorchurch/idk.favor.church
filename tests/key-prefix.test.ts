@@ -26,4 +26,16 @@ describe('the Redis key prefix', () => {
     expect(() => resolveRedisKeyPrefix({ REDIS_KEY_PREFIX: 'ri:preview:' }, 'deployed-production')).toThrow(/environment/);
     expect(() => resolveRedisKeyPrefix({ REDIS_KEY_PREFIX: 'ri:local:' }, 'deployed-preview')).toThrow(/environment/);
   });
+
+  it('refuses a prefix naming both environments, since preview and production share one database', () => {
+    expect(() => resolveRedisKeyPrefix({ REDIS_KEY_PREFIX: 'ri:preview:prod:' }, 'deployed-preview')).toThrow(/another environment/);
+    expect(() => resolveRedisKeyPrefix({ REDIS_KEY_PREFIX: 'ri:preview:prod:' }, 'deployed-production')).toThrow(/another environment/);
+    expect(() => resolveRedisKeyPrefix({ REDIS_KEY_PREFIX: 'ri:production:preview:' }, 'deployed-production')).toThrow(/another environment/);
+  });
+
+  it('gives the two environments namespaces where neither is inside the other', () => {
+    const preview = resolveRedisKeyPrefix({}, 'deployed-preview');
+    const production = resolveRedisKeyPrefix({}, 'deployed-production');
+    expect(preview.startsWith(production) || production.startsWith(preview)).toBe(false);
+  });
 });

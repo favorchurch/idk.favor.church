@@ -17,7 +17,7 @@ import {
 import { createService } from '../src/service/router.js';
 import { InMemoryAskRockFiler, StaticTemplateCatalog, syntheticIssueTemplate } from '../src/testing/ask-rock-doubles.js';
 import { InMemoryStateStore } from '../src/testing/in-memory-state-store.js';
-import type { StateStore } from '../src/ports/state-store.js';
+import { StateStoreUnavailableError, type StateStore } from '../src/ports/state-store.js';
 
 const ORIGIN = 'https://rock-page.example.test';
 const HOST = 'https://ask.example.test';
@@ -46,6 +46,7 @@ function harness(
     filer?: boolean;
     verified?: boolean;
     store?: StateStore;
+    now?: () => number;
   } = {},
 ): Harness {
   let caller: AskRockCaller = ALEX;
@@ -72,7 +73,7 @@ function harness(
     gateway,
     model: 'synthetic-model',
     filer: options.filer === false ? null : filer,
-    now: () => Date.parse('2026-12-02T08:00:00Z'),
+    now: options.now ?? (() => Date.parse('2026-12-02T08:00:00Z')),
     newId: () => `id-${String((id += 1))}`,
   };
   const handler = createService({ environment: 'test', modelMode: 'mock', routes: createAskRockRoutes(deps) });
@@ -276,6 +277,7 @@ describe('a turn', () => {
       set: (key, value, options) => inner.set(key, value, options),
       setIfAbsent: (key, value, options) => inner.setIfAbsent(key, value, options),
       delete: (key) => inner.delete(key),
+      applyIfUnchanged: (change) => inner.applyIfUnchanged(change),
     };
     const h = harness({ store });
     const list = await events(await turn(h, 'The team page shows last week'));
@@ -528,12 +530,12 @@ describe('submitting', () => {
     expect(h.filer.calls).toBe(1);
   });
 
-  it('refuses a submission that lands between an edit reading the draft and saving it, and files nothing', async () => {
+  it('keeps a submission that lands between an edit reading the draft and saving it, and refuses the stale edit', async () => {
     const store = new InMemoryStateStore();
     const h = harness({ store });
     const ready = await readyDraft(h);
-    // Without the draft lock, this submission would file, and the edit would then save its stale
-    // copy over the sent draft and reopen it.
+    // The edit reads the draft, then a submission files it before the edit saves. The edit's
+    // copy is stale: saving it would reopen a sent draft. It must lose, and nothing files twice.
     const originalGet = store.get.bind(store);
     let fired = false;
     const seen: { during: Response | null } = { during: null };
@@ -547,11 +549,11 @@ describe('submitting', () => {
     };
     const edited = await edit(h, ready, 'details', 'Changed after the read');
     store.get = originalGet;
-    expect(seen.during?.status).toBe(409);
-    expect(h.filer.calls).toBe(0);
-    expect(edited.status).toBe(200);
-    const after = AskRockDraftResponseSchema.parse(await edited.json()).artifact;
-    await submit(h, after);
+    expect(seen.during?.status).toBe(200);
+    expect(h.filer.calls).toBe(1);
+    expect(edited.status).toBe(412);
+    const after = AskRockDraftResponseSchema.parse(await (await h.call(`/drafts/${ready.draftId}`)).json()).artifact;
+    expect(after.state).toBe('submitted');
     await submit(h, after);
     expect(h.filer.calls).toBe(1);
   });
@@ -600,5 +602,121 @@ describe('submitting', () => {
     const retried = AskRockDraftResponseSchema.parse(await (await submit(h, read)).json()).artifact;
     expect(retried.state).toBe('submitted');
     expect(h.filer.filed.size).toBe(1);
+  });
+});
+
+describe('fencing and recovery', () => {
+  it('reopens a submission abandoned mid-filing only after it is stale, and only when nothing arrived', async () => {
+    let t = Date.parse('2026-12-02T08:00:00Z');
+    const h = harness({ now: () => t });
+    const ready = await readyDraft(h);
+    // The filing call never returns, as when the function running it was killed.
+    h.filer.holdNext = new Promise<void>(() => undefined);
+    void submit(h, ready);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(h.filer.calls).toBe(1);
+
+    t += 14 * 60 * 1000;
+    const young = AskRockDraftResponseSchema.parse(await (await h.call(`/drafts/${ready.draftId}`)).json()).artifact;
+    expect(young.state).not.toBe('ready_for_review');
+    await submit(h, ready);
+    expect(h.filer.calls).toBe(1);
+
+    t += 2 * 60 * 1000;
+    const reopened = AskRockDraftResponseSchema.parse(await (await h.call(`/drafts/${ready.draftId}`)).json()).artifact;
+    expect(reopened.state).toBe('ready_for_review');
+    const sent = AskRockDraftResponseSchema.parse(await (await submit(h, reopened)).json()).artifact;
+    expect(sent.state).toBe('submitted');
+    expect(h.filer.calls).toBe(2);
+    expect(h.filer.filed.size).toBe(1);
+  });
+
+  it('records a stale submission as sent when the request system has it, and never files it again', async () => {
+    let t = Date.parse('2026-12-02T08:00:00Z');
+    const h = harness({ now: () => t });
+    const ready = await readyDraft(h);
+    let release: () => void = () => undefined;
+    h.filer.holdNext = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const inFlight = submit(h, ready);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // The filing lands in the request system, but its answer never reaches the draft in time.
+    release();
+    t += 16 * 60 * 1000;
+    const read = AskRockDraftResponseSchema.parse(await (await h.call(`/drafts/${ready.draftId}`)).json()).artifact;
+    await inFlight;
+    const after = AskRockDraftResponseSchema.parse(await (await h.call(`/drafts/${ready.draftId}`)).json()).artifact;
+    expect([read.state, after.state]).toContain('submitted');
+    expect(after.state).toBe('submitted');
+    await submit(h, after);
+    expect(h.filer.filed.size).toBe(1);
+  });
+
+  it('refuses the slower of two turns answering in the same conversation, so neither message is lost silently', async () => {
+    let hold: Promise<void> | null = null;
+    let release: () => void = () => undefined;
+    let entered: () => void = () => undefined;
+    const enteredModel = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const base = createModelGateway({
+      env: { RI_ENVIRONMENT: 'test' },
+      mockProvider: new MockModelProvider({ [SCOPE_PURPOSE]: '{"kind":"in_scope"}', [DRAFT_PURPOSE]: DRAFT_ANSWER }),
+    });
+    const gateway: ModelGateway = {
+      ...base,
+      async complete(request) {
+        const result = await base.complete(request);
+        if (request.purpose !== DRAFT_PURPOSE || hold === null) return result;
+        const waitFor = hold;
+        hold = null;
+        entered();
+        await waitFor;
+        return result;
+      },
+    };
+    const h = harness({ gateway });
+    const first = await events(await turn(h, 'The team page shows last week'));
+    const conversationId = first[0]?.event === 'turn.started' ? first[0].data.conversationId : '';
+    hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const slow = turn(h, 'Slow message', 'turn-slow', conversationId);
+    await enteredModel;
+    const fast = await events(await turn(h, 'Fast message', 'turn-fast', conversationId));
+    expect(fast.at(-1)?.event).toBe('turn.completed');
+    release();
+    const slowEvents = await events(await slow);
+    expect(slowEvents.at(-1)).toMatchObject({ event: 'turn.failed', data: { code: 'conversation_busy', retryable: true } });
+    // Refused as retryable, so the same turn can be sent again and now lands after the fast one.
+    const retried = await events(await turn(h, 'Slow message', 'turn-slow', conversationId));
+    expect(retried.at(-1)?.event).toBe('turn.completed');
+  });
+
+  it('answers a storage outage with a retryable failure the page can show, not a crash', async () => {
+    const inner = new InMemoryStateStore();
+    let down = false;
+    const fail = () => Promise.reject(new StateStoreUnavailableError('synthetic outage'));
+    const store: StateStore = {
+      get: (key) => (down && !key.startsWith('ask-rock:turn:') ? fail() : inner.get(key)),
+      set: (key, value, options) => (down ? fail() : inner.set(key, value, options)),
+      setIfAbsent: (key, value, options) => inner.setIfAbsent(key, value, options),
+      delete: (key) => inner.delete(key),
+      applyIfUnchanged: (change) => (down ? fail() : inner.applyIfUnchanged(change)),
+    };
+    const h = harness({ store });
+    const ready = await readyDraft(h);
+    down = true;
+    const read = await h.call(`/drafts/${ready.draftId}`);
+    expect(read.status).toBe(503);
+    expect(await read.json()).toMatchObject({ error: 'storage_unavailable' });
+    expect((await submit(h, ready)).status).toBe(503);
+    expect(h.filer.calls).toBe(0);
+    const conversation = await events(await turn(h, 'Another request', 'turn-down'));
+    expect(conversation.at(-1)).toMatchObject({ event: 'turn.failed', data: { code: 'storage_unavailable', retryable: true } });
+    down = false;
+    const retried = await events(await turn(h, 'Another request', 'turn-down'));
+    expect(retried.at(-1)?.event).toBe('turn.completed');
   });
 });

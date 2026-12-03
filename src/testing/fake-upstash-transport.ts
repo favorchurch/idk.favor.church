@@ -61,6 +61,36 @@ export class FakeUpstashTransport {
     return this.run(command);
   }
 
+  /**
+   * The state store's only script, `CONDITIONAL_WRITE_SCRIPT` in the Upstash
+   * adapter, emulated by its argument layout (a test keeps the two in step).
+   * Real Redis runs the Lua; this runs the same rules in one synchronous step,
+   * which is as atomic as a script is on the server.
+   */
+  private conditionalWrite(rest: string[]): number {
+    const [numKeys = '0', ...tail] = rest;
+    const keys = tail.slice(0, Number(numKeys));
+    const argv = tail.slice(Number(numKeys));
+    const ne = Number(argv[0]);
+    const nw = Number(argv[1]);
+    let i = 2;
+    for (let k = 0; k < ne; k += 1) {
+      const current = this.live(keys[k] ?? '');
+      if (argv[i] === '0' ? current !== null : current !== argv[i + 1]) return 0;
+      i += 2;
+    }
+    for (let k = 0; k < nw; k += 1) {
+      const key = keys[ne + k] ?? '';
+      if (argv[i] === 'D') this.data.delete(key);
+      else {
+        const ttl = Number(argv[i + 2]);
+        this.data.set(key, { value: argv[i + 1] ?? '', expiresAt: ttl > 0 ? this.now() + ttl * 1000 : null });
+      }
+      i += 3;
+    }
+    return 1;
+  }
+
   private run(command: string[]): string | number | null | string[] {
     const [name, key = '', value = '', ...flags] = command;
     switch (name) {
@@ -111,6 +141,8 @@ export class FakeUpstashTransport {
         this.data.set(key, { value, expiresAt: seconds === null ? null : this.now() + seconds * 1000 });
         return 'OK';
       }
+      case 'EVAL':
+        return this.conditionalWrite(command.slice(2));
       default:
         throw new Error(`The fake does not implement ${String(name)}.`);
     }

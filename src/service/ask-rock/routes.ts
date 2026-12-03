@@ -8,6 +8,7 @@ import {
 } from '../../domain/request-draft.js';
 import { ModelAccessError, ModelProviderError, ModelSpendLimitError } from '../../model-gateway/errors.js';
 import type { ModelInputPart } from '../../model-gateway/types.js';
+import { StateStoreUnavailableError } from '../../ports/state-store.js';
 import { jsonResponse, type RouteDefinition } from '../router.js';
 import {
   ASK_ROCK_CONTRACT_VERSION,
@@ -38,13 +39,13 @@ const RETENTION_SECONDS = 30 * 24 * 60 * 60;
 /** A turn's outcome is kept for a day, long enough for any retry of it. */
 const TURN_SECONDS = 24 * 60 * 60;
 /**
- * How long a draft's lock can outlive a request that died holding it. Each holder only reads and
- * writes the draft (no model or filing call), so it is held for milliseconds.
+ * A filing still `submitting` after this long was abandoned by a request that died: no function
+ * runs this long. Reading the draft then asks the request system, by the filing's idempotency
+ * key, whether it arrived (ADR 0001: Basecamp is the record).
  */
-const DRAFT_LOCK_SECONDS = 30;
-
-/** A draft lock held past half its lease: the holder writes nothing and the request is refused as busy. */
-class DraftLockLapsed extends Error {}
+const STUCK_SUBMITTING_MS = 15 * 60 * 1000;
+const STORAGE_UNAVAILABLE =
+  "Ask Rock can't reach its storage right now. Try again in a minute. You can still file your request in Basecamp the usual way.";
 /** Earlier turns sent to the model, newest last. Older ones are dropped, never summarised. */
 const HISTORY_TURNS = 12;
 
@@ -61,7 +62,7 @@ type Conversation = z.infer<typeof ConversationSchema>;
 
 const FilingSchema = z.discriminatedUnion('state', [
   z.object({ state: z.literal('none') }).strict(),
-  z.object({ state: z.literal('submitting'), idempotencyKey: z.string() }).strict(),
+  z.object({ state: z.literal('submitting'), idempotencyKey: z.string(), since: z.string().optional() }).strict(),
   z.object({ state: z.literal('unknown'), idempotencyKey: z.string() }).strict(),
   z
     .object({
@@ -158,7 +159,6 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
   const draftKey = (id: string) => `ask-rock:draft:${id}`;
   const turnKey = (person: string, clientTurnId: string) => `ask-rock:turn:${person}:${clientTurnId}`;
   const filingKey = (idempotencyKey: string) => `ask-rock:filing:${idempotencyKey}`;
-  const draftLockKey = (id: string) => `ask-rock:draft-lock:${id}`;
 
   async function load<T>(key: string, schema: z.ZodType<T>): Promise<T | null> {
     const raw = await store.get(key);
@@ -170,43 +170,11 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
     store.set(key, JSON.stringify(value), { ttlSeconds });
 
   /**
-   * Run `change` holding the draft's lock, or report that another request holds it. Every writer of
-   * an existing draft (a turn, an edit, a submission, a status check) re-reads the draft inside the
-   * lock, so none can save a copy read before a submission and reopen a draft that was sent: that
-   * would let it be filed twice.
-   *
-   * The store has no compare-and-swap, so this is a lease, not a fence. `change` calls `assertFresh`
-   * just before each write and gives up once half the lease has gone, and the lock is released only
-   * by the holder that took it. A holder stalled across its single write after that check could still
-   * write late: closing that needs a conditional write in the store (recorded as an open decision,
-   * and required before filing is switched on).
+   * The fence: write `next` only if the key still holds exactly `raw`, the value this request read
+   * (`null`: still absent). A writer working from a stale copy loses instead of overwriting.
    */
-  async function withDraftLock<T>(
-    draftId: string,
-    change: (assertFresh: () => void) => Promise<T>,
-  ): Promise<{ held: true; value: T } | { held: false }> {
-    const key = draftLockKey(draftId);
-    const token = crypto.randomUUID();
-    if (!(await store.setIfAbsent(key, token, { ttlSeconds: DRAFT_LOCK_SECONDS }))) return { held: false };
-    const acquiredAt = Date.now();
-    const assertFresh = () => {
-      if (Date.now() - acquiredAt > (DRAFT_LOCK_SECONDS * 1000) / 2) throw new DraftLockLapsed();
-    };
-    try {
-      return { held: true, value: await change(assertFresh) };
-    } catch (error) {
-      if (error instanceof DraftLockLapsed) return { held: false };
-      throw error;
-    } finally {
-      // Release only our own lock, and never let a failed release undo the change it guarded:
-      // an unreleased lock simply expires.
-      try {
-        if ((await store.get(key)) === token) await store.delete(key);
-      } catch {
-        // Expires on its own.
-      }
-    }
-  }
+  const saveIfUnchanged = (key: string, raw: string | null, next: unknown, ttlSeconds = RETENTION_SECONDS) =>
+    store.applyIfUnchanged({ expect: [{ key, value: raw }], write: [{ key, value: JSON.stringify(next), ttlSeconds }] });
 
   async function staffOnly(
     request: Request,
@@ -218,6 +186,9 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
     try {
       return await then(caller.viewer);
     } catch (error) {
+      if (error instanceof StateStoreUnavailableError) {
+        return jsonResponse(503, { error: 'storage_unavailable', message: STORAGE_UNAVAILABLE });
+      }
       if (error instanceof TemplateGone) {
         return jsonResponse(422, { error: 'refused', message: BLOCKER_MESSAGES['template-source-changed'] });
       }
@@ -274,8 +245,15 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
 
   /** Read a draft the viewer owns, or answer 404. */
   async function ownedDraft(draftId: string, viewer: AskRockViewer): Promise<StoredDraft | null> {
-    const stored = await load(draftKey(draftId), StoredDraftSchema);
-    return stored !== null && stored.owner === viewer.rockPersonId ? stored : null;
+    return (await ownedDraftRaw(draftId, viewer))?.stored ?? null;
+  }
+
+  /** The same, with the exact stored value, which a later conditional write expects to find unchanged. */
+  async function ownedDraftRaw(draftId: string, viewer: AskRockViewer): Promise<{ stored: StoredDraft; raw: string } | null> {
+    const raw = await store.get(draftKey(draftId));
+    if (raw === null) return null;
+    const parsed = StoredDraftSchema.safeParse(JSON.parse(raw));
+    return parsed.success && parsed.data.owner === viewer.rockPersonId ? { stored: parsed.data, raw } : null;
   }
 
   // Readiness ----------------------------------------------------------------
@@ -321,13 +299,16 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
 
     let conversationId: string;
     let conversation: Conversation;
+    // The conversation exactly as read: it is saved at the end only if no other turn changed it meanwhile.
+    let conversationRaw: string | null = null;
     if (turn.conversationId !== null) {
       conversationId = turn.conversationId;
-      const loaded = await load(conversationKey(conversationId), ConversationSchema);
-      if (loaded === null || loaded.owner !== viewer.rockPersonId) {
+      conversationRaw = await store.get(conversationKey(conversationId));
+      const parsed = conversationRaw === null ? null : ConversationSchema.safeParse(JSON.parse(conversationRaw));
+      if (parsed === null || !parsed.success || parsed.data.owner !== viewer.rockPersonId) {
         return failed('conversation_not_found', 'That conversation has ended. Start a new request.', false);
       }
-      conversation = loaded;
+      conversation = parsed.data;
     } else {
       conversationId = newId();
       conversation = { owner: viewer.rockPersonId, messages: [], draftId: null };
@@ -398,39 +379,56 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
         // A draft that was ever sent (submitting, submitted, or unknown) is never reworked: an unknown
         // filing may exist in Basecamp, and reworking it would let it be filed again.
         if (template !== null && existing === null) {
+          // A new draft under a fresh id: written only if that id is still free.
           const stored = mergeDraft(null, template, answer, viewer, conversationId);
-          await save(draftKey(stored.draft.draftId), stored);
+          if (!(await saveIfUnchanged(draftKey(stored.draft.draftId), null, stored))) {
+            return failed('draft_busy', 'Your request was being changed at the same moment. Send your message again.', true);
+          }
           conversation.draftId = stored.draft.draftId;
           events.push({ event: 'artifact.updated', data: { artifact: await artifactFor(stored, viewer) } });
         } else if (template !== null && existing !== null && existing.filing.state === 'none') {
-          // The draft was read before the model call. Re-read it under the lock: if it was submitted
-          // meanwhile it is left alone, and an edit made meanwhile is kept, because the answer is
-          // merged into the latest copy.
-          const merged = await withDraftLock(existing.draft.draftId, async (assertFresh) => {
-            const latest = await ownedDraft(existing.draft.draftId, viewer);
-            if (latest === null || latest.filing.state !== 'none') return null;
-            const stored = mergeDraft(latest, template, answer, viewer, conversationId);
-            assertFresh();
-            await save(draftKey(stored.draft.draftId), stored);
-            return stored;
-          });
-          if (!merged.held) {
+          // The draft was read before the model call. Merge into the latest copy and write it only if
+          // nobody changed it since that read; one retry, then ask the person to send again. A draft
+          // submitted meanwhile is left alone, and an edit made meanwhile is kept.
+          let merged: StoredDraft | null = null;
+          let leftAlone = false;
+          for (let attempt = 0; attempt < 2 && merged === null && !leftAlone; attempt += 1) {
+            const latest = await ownedDraftRaw(existing.draft.draftId, viewer);
+            if (latest === null || latest.stored.filing.state !== 'none') {
+              leftAlone = true;
+              break;
+            }
+            const next = mergeDraft(latest.stored, template, answer, viewer, conversationId);
+            // A template switch starts a new draft under a new id; the old one is left as it was.
+            const expected = next.draft.draftId === latest.stored.draft.draftId ? latest.raw : null;
+            if (await saveIfUnchanged(draftKey(next.draft.draftId), expected, next)) merged = next;
+          }
+          if (merged === null && !leftAlone) {
             return failed('draft_busy', 'Your request was being changed at the same moment. Send your message again.', true);
           }
-          if (merged.value !== null) {
+          if (merged !== null) {
             // A template switch starts a new draft, and the conversation follows it.
-            conversation.draftId = merged.value.draft.draftId;
-            events.push({ event: 'artifact.updated', data: { artifact: await artifactFor(merged.value, viewer) } });
+            conversation.draftId = merged.draft.draftId;
+            events.push({ event: 'artifact.updated', data: { artifact: await artifactFor(merged, viewer) } });
           }
         }
         events.push({ event: 'message.delta', data: { text: reply } });
       }
 
       conversation.messages.push({ role: 'staff', text: turn.message }, { role: 'ask-rock', text: reply });
-      await save(conversationKey(conversationId), conversation);
+      if (!(await saveIfUnchanged(conversationKey(conversationId), conversationRaw, conversation))) {
+        return failed(
+          'conversation_busy',
+          'Another message in this conversation was answered at the same moment. Send yours again.',
+          true,
+        );
+      }
       events.push({ event: 'turn.completed', data: {} });
       return events;
     } catch (error) {
+      if (error instanceof StateStoreUnavailableError) {
+        return failed('storage_unavailable', STORAGE_UNAVAILABLE, true);
+      }
       if (error instanceof ModelSpendLimitError) {
         return failed(
           'spend_limit',
@@ -526,8 +524,9 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
       events = await runTurn(viewer, parsed.data);
       const last = events.at(-1);
       if (last?.event === 'turn.failed' && last.data.retryable) {
-        // Nothing to replay: let the same clientTurnId try again.
-        await store.delete(key);
+        // Nothing to replay: let the same clientTurnId try again. If the store is down this fails
+        // too, and the claim lapses with its TTL.
+        await store.delete(key).catch(() => undefined);
       } else {
         await save(key, { state: 'done', events }, TURN_SECONDS);
       }
@@ -542,34 +541,36 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
   // Drafts -------------------------------------------------------------------
 
   async function readDraft(viewer: AskRockViewer, draftId: string): Promise<Response> {
-    let stored = await ownedDraft(draftId, viewer);
-    if (stored === null) return jsonResponse(404, { error: 'not_found' });
-    // An unclear filing is resolved only by asking the request system, never by guessing. Only
-    // `unknown`: a `submitting` draft may have a filing call still running in another request, and
-    // reopening it then would let a second submit file again. Refiling after `unknown` reuses the same
-    // idempotency key, which the filer turns into the same record.
-    if (stored.filing.state === 'unknown' && deps.filer !== null) {
-      const idempotencyKey = stored.filing.idempotencyKey;
+    const found = await ownedDraftRaw(draftId, viewer);
+    if (found === null) return jsonResponse(404, { error: 'not_found' });
+    let stored = found.stored;
+    // An unclear filing is resolved only by asking the request system, never by guessing: an
+    // `unknown` one, or a `submitting` one abandoned longer than any request can run. A
+    // `submitting` draft younger than that may have a filing call still running, and reopening it
+    // then would let a second submit file again. Refiling after this reuses the same idempotency
+    // key, which the filer turns into the same record.
+    const filing = stored.filing;
+    const abandoned =
+      filing.state === 'submitting' && filing.since !== undefined && now() - Date.parse(filing.since) > STUCK_SUBMITTING_MS;
+    if ((filing.state === 'unknown' || abandoned) && deps.filer !== null) {
+      const idempotencyKey = filing.idempotencyKey;
+      let receipt: Awaited<ReturnType<NonNullable<AskRockDependencies['filer']>['find']>>;
       try {
-        const receipt = await deps.filer.find(idempotencyKey, viewer);
-        const settled = await withDraftLock(draftId, async (assertFresh) => {
-          const latest = await ownedDraft(draftId, viewer);
-          // Settle only the unclear filing this read asked about. If another read settled it and the
-          // draft was edited or submitted since, this answer is stale and changes nothing.
-          if (latest === null || latest.filing.state !== 'unknown' || latest.filing.idempotencyKey !== idempotencyKey) {
-            return latest;
-          }
-          const next: StoredDraft =
-            receipt === null ? { ...latest, filing: { state: 'none' } } : { ...latest, filing: { state: 'submitted', idempotencyKey, receipt } };
-          assertFresh();
-          await save(draftKey(draftId), next);
-          if (receipt === null) await store.delete(filingKey(idempotencyKey));
-          return next;
-        });
-        if (settled.held && settled.value !== null) stored = settled.value;
+        receipt = await deps.filer.find(idempotencyKey, viewer);
       } catch {
-        // Still unknown. The page keeps offering "Check status".
+        // Still unclear. The page keeps offering "Check status".
+        return jsonResponse(200, { artifact: await artifactFor(stored, viewer) });
       }
+      const next: StoredDraft =
+        receipt === null ? { ...stored, filing: { state: 'none' } } : { ...stored, filing: { state: 'submitted', idempotencyKey, receipt } };
+      const write: { key: string; value: string | null; ttlSeconds?: number }[] = [
+        { key: draftKey(draftId), value: JSON.stringify(next), ttlSeconds: RETENTION_SECONDS },
+      ];
+      // Nothing arrived: free the claim with the draft, in the same step, so the person can send again.
+      if (receipt === null) write.push({ key: filingKey(idempotencyKey), value: null });
+      // Only if the draft is still exactly what this read saw: a slower check never overwrites a newer outcome.
+      const settled = await store.applyIfUnchanged({ expect: [{ key: draftKey(draftId), value: found.raw }], write });
+      stored = settled ? next : ((await ownedDraft(draftId, viewer)) ?? stored);
     }
     return jsonResponse(200, { artifact: await artifactFor(stored, viewer) });
   }
@@ -577,26 +578,13 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
   async function editField(request: Request, viewer: AskRockViewer, draftId: string, key: string): Promise<Response> {
     const parsed = AskRockFieldEditSchema.safeParse(await readJson(request));
     if (!parsed.success) return jsonResponse(400, { error: 'invalid_request', message: 'That edit could not be read.' });
-    const edited = await withDraftLock(draftId, (assertFresh) => applyEdit(viewer, draftId, key, parsed.data, assertFresh));
-    if (!edited.held) {
-      return jsonResponse(409, { error: 'conflict', message: 'This request was being changed at the same moment. Try again.' });
-    }
-    return edited.value;
-  }
-
-  async function applyEdit(
-    viewer: AskRockViewer,
-    draftId: string,
-    key: string,
-    edit: { value: string; baseRevision: number },
-    assertFresh: () => void,
-  ): Promise<Response> {
-    const stored = await ownedDraft(draftId, viewer);
-    if (stored === null) return jsonResponse(404, { error: 'not_found' });
+    const found = await ownedDraftRaw(draftId, viewer);
+    if (found === null) return jsonResponse(404, { error: 'not_found' });
+    const stored = found.stored;
     if (stored.filing.state !== 'none') {
       return jsonResponse(409, { error: 'conflict', message: 'This request has already been sent to Basecamp.' });
     }
-    if (edit.baseRevision !== stored.revision) {
+    if (parsed.data.baseRevision !== stored.revision) {
       return jsonResponse(412, { error: 'stale', message: 'This request changed while you were editing.' });
     }
     const template = await templateById(stored.draft.template.id);
@@ -604,7 +592,7 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
     if (field === undefined || field.kind === 'attestation') {
       return jsonResponse(422, { error: 'not_editable', message: 'That part of the request cannot be edited here.' });
     }
-    const value = edit.value.trim();
+    const value = parsed.data.value.trim();
     const others = stored.draft.fields.filter((candidate) => candidate.key !== key);
     const order = template?.fields.map((candidate) => candidate.key) ?? [];
     const fields = value === '' ? others : [...others, { key, value, provenance: 'requester-stated' as const }];
@@ -619,22 +607,19 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
         confirmation: null,
       },
     };
-    assertFresh();
-    await save(draftKey(draftId), next);
+    // Anything that changed the draft since it was read (a turn, a submission, another edit) wins.
+    if (!(await saveIfUnchanged(draftKey(draftId), found.raw, next))) {
+      return jsonResponse(412, { error: 'stale', message: 'This request changed while you were editing.' });
+    }
     return jsonResponse(200, { artifact: await artifactFor(next, viewer) });
   }
 
   async function submit(request: Request, viewer: AskRockViewer, draftId: string): Promise<Response> {
     const parsed = AskRockSubmissionRequestSchema.safeParse(await readJson(request));
     if (!parsed.success) return jsonResponse(400, { error: 'invalid_request', message: 'That confirmation could not be read.' });
-    const claimed = await withDraftLock(draftId, (assertFresh) =>
-      claimFiling(viewer, draftId, parsed.data.confirmedContentFingerprint, assertFresh),
-    );
-    if (!claimed.held) {
-      return jsonResponse(409, { error: 'refused', message: 'This request was being changed at the same moment. Look at it again, then send it.' });
-    }
-    if (claimed.value.kind === 'answer') return claimed.value.response;
-    const { filer, submitting, confirmed, idempotencyKey, title } = claimed.value;
+    const claim = await claimFiling(viewer, draftId, parsed.data.confirmedContentFingerprint);
+    if (claim.kind === 'answer') return claim.response;
+    const { filer, submitting, submittingRaw, confirmed, idempotencyKey, title } = claim;
     let next: StoredDraft;
     try {
       const receipt = await filer.file({ idempotencyKey, draft: confirmed, title, viewer });
@@ -642,33 +627,41 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
     } catch {
       next = { ...submitting, filing: { state: 'unknown', idempotencyKey } };
     }
-    await save(draftKey(draftId), next);
+    // Recorded only over the `submitting` draft this request wrote. If a status check settled an
+    // abandoned filing meanwhile, its answer stands and is shown.
+    if (!(await saveIfUnchanged(draftKey(draftId), submittingRaw, next))) {
+      const latest = (await ownedDraft(draftId, viewer)) ?? next;
+      return jsonResponse(200, { artifact: await artifactFor(latest, viewer) });
+    }
     return jsonResponse(200, { artifact: await artifactFor(next, viewer) });
   }
 
   /**
-   * Under the draft's lock: check the confirmation, claim the filing and mark the draft `submitting`.
-   * The filing call itself runs after the lock is released; nothing reopens a `submitting` draft.
+   * Check the confirmation, then claim the filing and mark the draft `submitting` in one atomic
+   * step: the claim and the draft change together or not at all, and only over the exact draft
+   * the person confirmed. The filing call runs afterwards; nothing reopens a `submitting` draft
+   * until it has been abandoned longer than any request can run.
    */
   async function claimFiling(
     viewer: AskRockViewer,
     draftId: string,
     confirmedContentFingerprint: string,
-    assertFresh: () => void,
   ): Promise<
     | { kind: 'answer'; response: Response }
     | {
         kind: 'file';
         filer: NonNullable<AskRockDependencies['filer']>;
         submitting: StoredDraft;
+        submittingRaw: string;
         confirmed: RequestDraft;
         idempotencyKey: string;
         title: string;
       }
   > {
     const answer = (response: Response) => ({ kind: 'answer' as const, response });
-    const stored = await ownedDraft(draftId, viewer);
-    if (stored === null) return answer(jsonResponse(404, { error: 'not_found' }));
+    const found = await ownedDraftRaw(draftId, viewer);
+    if (found === null) return answer(jsonResponse(404, { error: 'not_found' }));
+    const stored = found.stored;
     if (stored.filing.state === 'submitted' || stored.filing.state === 'submitting' || stored.filing.state === 'unknown') {
       // Already sent once: answer with where it stands, and never file again.
       return answer(jsonResponse(200, { artifact: await artifactFor(stored, viewer) }));
@@ -706,17 +699,31 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
     }
 
     const { idempotencyKey } = decision;
-    assertFresh();
-    const won = await store.setIfAbsent(filingKey(idempotencyKey), 'submitting', { ttlSeconds: RETENTION_SECONDS });
-    if (!won) {
+    const submitting: StoredDraft = {
+      ...stored,
+      draft: confirmed,
+      filing: { state: 'submitting', idempotencyKey, since: new Date(now()).toISOString() },
+    };
+    const submittingRaw = JSON.stringify(submitting);
+    const claimed = await store.applyIfUnchanged({
+      expect: [
+        { key: draftKey(draftId), value: found.raw },
+        { key: filingKey(idempotencyKey), value: null },
+      ],
+      write: [
+        { key: draftKey(draftId), value: submittingRaw, ttlSeconds: RETENTION_SECONDS },
+        { key: filingKey(idempotencyKey), value: 'submitting', ttlSeconds: RETENTION_SECONDS },
+      ],
+    });
+    if (!claimed) {
       const latest = (await ownedDraft(draftId, viewer)) ?? stored;
-      return answer(jsonResponse(200, { artifact: await artifactFor(latest, viewer) }));
+      if (latest.filing.state !== 'none') return answer(jsonResponse(200, { artifact: await artifactFor(latest, viewer) }));
+      return answer(
+        jsonResponse(409, { error: 'refused', message: 'This request was being changed at the same moment. Look at it again, then send it.' }),
+      );
     }
-    const submitting: StoredDraft = { ...stored, draft: confirmed, filing: { state: 'submitting', idempotencyKey } };
-    assertFresh();
-    await save(draftKey(draftId), submitting);
     const title = confirmed.fields.find((field) => field.key === template.titleFieldKey)?.value ?? template.label;
-    return { kind: 'file', filer: deps.filer, submitting, confirmed, idempotencyKey, title };
+    return { kind: 'file', filer: deps.filer, submitting, submittingRaw, confirmed, idempotencyKey, title };
   }
 
   return [

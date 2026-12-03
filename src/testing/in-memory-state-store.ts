@@ -1,4 +1,10 @@
-import { assertValidTtlSeconds, type StateStore, type StateStoreWriteOptions } from '../ports/state-store.js';
+import {
+  assertValidChange,
+  assertValidTtlSeconds,
+  type ConditionalChange,
+  type StateStore,
+  type StateStoreWriteOptions,
+} from '../ports/state-store.js';
 
 interface Entry {
   readonly value: string;
@@ -44,6 +50,19 @@ export class InMemoryStateStore implements StateStore {
 
   async delete(key: string): Promise<void> {
     this.entries.delete(key);
+  }
+
+  // Runs without an await between the checks and the writes, so it is atomic, as the Lua script is on Redis.
+  async applyIfUnchanged(change: ConditionalChange): Promise<boolean> {
+    assertValidChange(change);
+    for (const expected of change.expect) {
+      if ((this.live(expected.key)?.value ?? null) !== expected.value) return false;
+    }
+    for (const write of change.write) {
+      if (write.value === null) this.entries.delete(write.key);
+      else this.entries.set(write.key, this.entry(write.value, write.ttlSeconds === undefined ? undefined : { ttlSeconds: write.ttlSeconds }));
+    }
+    return true;
   }
 
   private entry(value: string, options: StateStoreWriteOptions | undefined): Entry {
