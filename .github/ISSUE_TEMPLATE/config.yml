@@ -4,8 +4,8 @@ contact_links:
     url: https://app.basecamp.com/5049369/projects/47278003
     about: Need a form, an email, a fix or an app? File it in ROCK REQUEST PIPELINE. This repository tracks engineering work on Request Intelligence only.
   - name: Architecture and boundaries
-    url: https://github.com/favorchurch/request-intelligence/blob/main/ARCHITECTURE.md
+    url: https://github.com/favorchurch/idk.favor.church/blob/main/ARCHITECTURE.md
     about: Read what this system owns, and what Basecamp, Google Chat, Rock and GitHub keep owning.
   - name: Founder intent
-    url: https://github.com/favorchurch/request-intelligence/blob/main/docs/context/founder-intent.md
+    url: https://github.com/favorchurch/idk.favor.church/blob/main/docs/context/founder-intent.md
     about: The governing product intent. It wins over any architectural suggestion.

@@ -5,11 +5,11 @@
 > **Status: initial design approved by the founder on 2026-12-09. The gold stamp has not been
 > issued.** Marco's words: "approved initial design, merge allowed, gold stamp not issued. file
 > follow-ups for motion and pruning." The follow-ups are
-> [motion review](https://github.com/favorchurch/request-intelligence/issues/47) and
-> [pruning](https://github.com/favorchurch/request-intelligence/issues/48).
+> [motion review](https://github.com/favorchurch/idk.favor.church/issues/47) and
+> [pruning](https://github.com/favorchurch/idk.favor.church/issues/48).
 >
 > Written on 2026-12-09 for the idk.favor.church design mission from
-> [planning issue 44](https://github.com/favorchurch/request-intelligence/issues/44),
+> [planning issue 44](https://github.com/favorchurch/idk.favor.church/issues/44),
 > [docs/context/founder-intent.md](docs/context/founder-intent.md) and the founder's answers in that
 > session. Founder intent still governs. The approval covers the design direction. The lines below
 > marked proposed or undecided are still proposed or undecided.
@@ -135,7 +135,7 @@ Words to keep: **request**, **requester**, **template**, **draft**, **confirmati
 - The Ask Rock page and its 52 captured states: `favorchurch/rock-pages`
   `pages/internal/requests/ask_rock/` on `feat/ask-rock-page`.
 - The service contract the page speaks: `docs/architecture/ask-rock-wire-contract.md` on
-  [PR #43](https://github.com/favorchurch/request-intelligence/pull/43).
+  [PR #43](https://github.com/favorchurch/idk.favor.church/pull/43).
 - Favor's tokens, fonts and motifs: `favorchurch/rock-dashboards` `design/`.
 - **Absent, and not to be invented:** real knowledge articles, usage data, interviews, any real
   Bananabot activity. Every article, person and event in the prototype is synthetic and labelled so.

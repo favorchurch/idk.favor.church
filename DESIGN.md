@@ -200,8 +200,8 @@ components:
 
 > **Status: initial design approved by the founder on 2026-12-09. The gold stamp has not been
 > issued.** Two follow-ups are open and may change what is written here:
-> [motion review](https://github.com/favorchurch/request-intelligence/issues/47) and
-> [pruning](https://github.com/favorchurch/request-intelligence/issues/48). This file records what
+> [motion review](https://github.com/favorchurch/idk.favor.church/issues/47) and
+> [pruning](https://github.com/favorchurch/idk.favor.church/issues/48). This file records what
 > the prototype in `prototype/` ships as of 2026-12-09.
 > The values come from `prototype/src/styles/tokens.css`, `base.css` and `app.css`. The design stage
 > page (`stage.css`) and the prototype controls are not part of the product and are not recorded as

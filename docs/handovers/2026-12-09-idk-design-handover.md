@@ -5,8 +5,13 @@ From Fable, the design session, to Marco for approval and then to Opus for engin
 **Marco approved the initial design on 2026-12-09 and allowed the merge. The gold stamp was not
 issued.** His words: "approved initial design, merge allowed, gold stamp not issued. file follow-ups
 for motion and pruning." Two follow-ups are open:
-[motion review](https://github.com/favorchurch/request-intelligence/issues/47) and
-[pruning](https://github.com/favorchurch/request-intelligence/issues/48).
+[motion review](https://github.com/favorchurch/idk.favor.church/issues/47) and
+[pruning](https://github.com/favorchurch/idk.favor.church/issues/48).
+
+**Later the same day Marco renamed this repository to `favorchurch/idk.favor.church`.** What was
+checked and changed after the rename is in section 10 of
+[the migration readiness assessment](../planning/idk-migration-readiness.md). Where this handover
+says the rename is waiting on Marco, it was written before that.
 
 The approval covers the design direction. It does not decide the items in section 2, which are still
 proposals, or the items in section 6. No functional engineering has started. Marco provides the
@@ -215,7 +220,7 @@ descriptions and documents.
 8. **A dark theme** for Rock's dark mode.
 9. **Host names**: `idk.favor.church` and `idk-preview.favor.church` are recommended.
 10. **Motion has not been independently reviewed.** Deferred by Marco; tracked as
-    [Task: independent motion review of the idk design](https://github.com/favorchurch/request-intelligence/issues/47).
+    [Task: independent motion review of the idk design](https://github.com/favorchurch/idk.favor.church/issues/47).
 11. **Bananabot.** Not touched. The design only names the account where an account is the honest
     answer.
 
