@@ -200,7 +200,9 @@ descriptions and documents.
 7. **Signed out: sign-in page or 404.** The design says sign-in page.
 8. **A dark theme** for Rock's dark mode.
 9. **Host names**: `idk.favor.church` and `idk-preview.favor.church` are recommended.
-10. **Bananabot.** Not touched. The design only names the account where an account is the honest
+10. **Motion has not been independently reviewed.** Deferred by Marco; tracked as
+    [Task: independent motion review of the idk design](https://github.com/favorchurch/request-intelligence/issues/47).
+11. **Bananabot.** Not touched. The design only names the account where an account is the honest
     answer.
 
 ## 7. Two mistakes made while deploying the preview, and what was done
