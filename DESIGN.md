@@ -1,6 +1,6 @@
 ---
 name: idk.favor.church
-description: Design proposal, awaiting the founder's approval. Favor's 2026 campaign print put to work as a tool for asking, reading and filing.
+description: Initial design, approved by the founder on 2026-12-09; gold stamp not issued. Favor's 2026 campaign print put to work as a tool for asking, reading and filing.
 colors:
   paper: "#fef1e8"
   surface: "#ffffff"
@@ -198,8 +198,11 @@ components:
 
 # Design System: idk.favor.church
 
-> **Status: design proposal, awaiting the founder's approval.** This file records what the prototype
-> in `prototype/` ships as of 2026-12-09. Nothing here is decided until Marco approves the design.
+> **Status: initial design approved by the founder on 2026-12-09. The gold stamp has not been
+> issued.** Two follow-ups are open and may change what is written here:
+> [motion review](https://github.com/favorchurch/request-intelligence/issues/47) and
+> [pruning](https://github.com/favorchurch/request-intelligence/issues/48). This file records what
+> the prototype in `prototype/` ships as of 2026-12-09.
 > The values come from `prototype/src/styles/tokens.css`, `base.css` and `app.css`. The design stage
 > page (`stage.css`) and the prototype controls are not part of the product and are not recorded as
 > system.

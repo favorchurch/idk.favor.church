@@ -1,7 +1,7 @@
 # Critique and refinement results
 
-Status: record of the design review on 2026-12-09. The design itself is still a proposal awaiting
-Marco's approval.
+Status: record of the design review on 2026-12-09. Marco approved the initial design the same day
+and did not issue the gold stamp. Motion review and pruning are open follow-ups.
 
 ## How it was reviewed
 
@@ -79,6 +79,20 @@ design's own rule. B3 now idles there, and is unsure only when a search finds no
 The reviewer's final word was **ship**: "All eight material fixes and the one regression are
 resolved in the captures." In its own words, that "covers those scored fixes, not the whole
 surface".
+
+## Favor Review, the repository's code review
+
+Separate from the design review. Favor Review (Terra) read the pull request and asked for changes
+with five warnings, all in the prototype's mock logic. Marco's instruction was to use judgement, as
+that reviewer is meticulous. All five were judged worth doing and were fixed in one pass:
+
+| Finding | Fix |
+|---|---|
+| After a correction was published, B3 kept giving the article's old answer while citing the new review | B3's answer and the search words are now taken from the published text |
+| An edit made in the request panel while B3 was working could be overwritten when the turn finished | The turn's result is applied to the draft as it is now, and only to fields still empty |
+| A reload during a simulated submission left the request stuck on "submitting" | On reload it returns to "ready for review", to be confirmed again |
+| Any reply to B3's questions filled in the same sample facts, even when the person typed something else | Sample facts apply only to the sample answer. To anything else B3 says it is a scripted demo and will not guess |
+| Stateful behaviour had no tests | 17 tests in `prototype/tests/`, covering visibility, search, publishing, drafts and conversation ownership |
 
 ## What the review did not judge
 

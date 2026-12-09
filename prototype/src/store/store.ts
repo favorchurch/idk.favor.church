@@ -35,13 +35,41 @@ function seed(): State {
   };
 }
 
+/**
+ * What a saved conversation looks like after a reload. A turn in progress is over, and a
+ * submission that was in flight goes back to "ready for review": its timer is gone, nothing was
+ * filed, and the requester has to confirm again.
+ */
+export function restore(conversations: Conversation[]): Conversation[] {
+  return conversations
+    .filter((c) => c.owner)
+    .map((c) => ({
+      ...c,
+      busy: false,
+      artifact:
+        c.artifact?.state === 'submitting' ? { ...c.artifact, state: 'ready_for_review' as const } : c.artifact,
+    }));
+}
+
+/**
+ * The short answer B3 gives from an article, taken from what was published: the first paragraph
+ * that states a fact in bold, else the first paragraph, else the summary. A corrected article can
+ * never keep answering with its old text.
+ */
+export function answerFrom(summary: string, blocks: Block[]): string {
+  const paragraphs = blocks.filter((b) => b.t === 'p').map((b) => b.text);
+  const pick = paragraphs.find((t) => t.includes('**')) ?? paragraphs[0] ?? summary;
+  return pick.replace(/\*\*/g, '');
+}
+
+const wordsOf = (text: string) => [...new Set(text.toLowerCase().split(/\W+/).filter((w) => w.length > 2))];
+
 function load(): State {
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const saved = JSON.parse(raw) as State;
-      // A reload never resumes a half-finished turn.
-      saved.conversations = saved.conversations.filter((c) => c.owner).map((c) => ({ ...c, busy: false }));
+      saved.conversations = restore(saved.conversations);
       return { ...seed(), ...saved };
     }
   } catch {
@@ -78,7 +106,7 @@ export function useStore<T>(select: (s: State) => T): T {
 
 /** `?as=` pins a viewer for one window, so the stage can show several at once. */
 function pinnedViewer(): string | null {
-  return new URLSearchParams(location.search).get('as');
+  return typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('as');
 }
 
 export function viewerOf(s: State): Person {
@@ -166,13 +194,16 @@ export const actions = {
           draftedBy: change.by,
           related: ['basecamp-101'],
           quickLinks: [],
-          keywords: change.title.split(/\W+/).filter((w) => w.length > 2),
-          answer: change.summary,
+          keywords: [],
+          answer: '',
           history: [{ at: change.at, by: change.by, action: 'drafted' as const, note: change.note }],
         }),
         title: change.title,
         summary: change.summary,
         blocks: change.blocks,
+        // What B3 says, and what search matches, follow the published text.
+        answer: answerFrom(change.summary, change.blocks),
+        keywords: [...new Set([...(previous?.keywords ?? []), ...wordsOf(`${change.title} ${change.summary}`)])],
         sources: change.sources.map((src) => ({ ...src, checked: today() })),
         reviewedBy: reviewer,
         reviewedAt: today(),

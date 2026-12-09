@@ -11,12 +11,13 @@ import { actions, getState, uid } from '../store/store';
 import { publish, stop } from './activity';
 
 // `?slow=1` stretches the scripted delays so the working state can be studied.
-const PACE = new URLSearchParams(location.search).has('slow') ? 8 : 1;
+const PACE = typeof location !== 'undefined' && new URLSearchParams(location.search).has('slow') ? 8 : 1;
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms * PACE));
 const CONTEXT = 'ask';
 
 export const DEMO_ISSUE =
   "The team schedule page still shows last week's services for our volunteers. It should show this Sunday.";
+export const DEMO_FORM_REPLY = 'Volunteers, and it needs to be live by Friday, Dec 18.';
 export const DEMO_ISSUE_REPLY =
   "One of our team leaders spotted it on Nov 29. It's rock.example.test/team-schedule/42. We can read out the roster by hand for now.";
 
@@ -26,6 +27,8 @@ interface Template {
   fields: ArtifactField[];
   /** What the scripted second turn fills in. Attestations are never in here. */
   completion: Record<string, string>;
+  /** The one reply these facts belong to. Any other reply fills nothing. */
+  sample: string;
   ask: string;
   done: string;
 }
@@ -69,6 +72,7 @@ function templates(viewer: Person, text: string): Record<'issue' | 'form', Templ
         severity: 'S2: a workaround is available',
         workarounds: 'Reading the roster out by hand',
       },
+      sample: DEMO_ISSUE_REPLY,
       ask: "That sounds like something live that isn't working right, so I'm setting this up as a **General issue request**.\n\nI've filled in what you told me. Three things are still needed:\n\n1. Who first noticed it, and when?\n2. What's the address of the page?\n3. Is this stopping weekly operations, or is there a workaround for now?",
       done: "That's everything the template needs. I marked it **S2** because you have a workaround. Change that if weekly operations are affected.\n\nHave a look at the request. When it reads right, submit it to Basecamp.",
     },
@@ -86,6 +90,7 @@ function templates(viewer: Person, text: string): Record<'issue' | 'form', Templ
         }),
       ],
       completion: { audience: 'Volunteers', needed_by: 'Friday, Dec 18' },
+      sample: DEMO_FORM_REPLY,
       ask: "Got it. That's a **Form request**.\n\nTwo things I still need:\n\n1. Who fills it in: staff, volunteers, or the public?\n2. When does it have to be live?",
       done: "Nearly there. One question is left, and it's one only you can answer: has your department head QA'd the content? Pick an answer in the request, then it's ready to submit.",
     },
@@ -97,6 +102,16 @@ function settle(artifact: Artifact): Artifact {
   const open = artifact.fields.some((f) => f.required && !f.value.trim());
   const state = open ? 'needs_information' : 'ready_for_review';
   return { ...artifact, state, revision: artifact.revision + 1, title: artifact.fields[0]?.value || artifact.title };
+}
+
+/** Fills only fields that are still empty. Whatever the requester typed stays. */
+export function complete(artifact: Artifact, facts: Record<string, string>): Artifact {
+  return settle({
+    ...artifact,
+    fields: artifact.fields.map((f) =>
+      !f.value && facts[f.key] ? { ...f, value: facts[f.key]!, provenance: 'model-suggested' as const } : f,
+    ),
+  });
 }
 
 function draft(template: Template, viewer: Person): Artifact {
@@ -153,7 +168,8 @@ export function shorten(text: string, max: number): string {
   return `${clean.slice(0, max).replace(/\s+\S*$/, '')}…`;
 }
 
-const viewerId = () => new URLSearchParams(location.search).get('as') ?? getState().viewerId;
+const viewerId = () =>
+  (typeof location !== 'undefined' ? new URLSearchParams(location.search).get('as') : null) ?? getState().viewerId;
 
 export function startConversation(text: string): string {
   const id = uid('c');
@@ -193,16 +209,19 @@ export async function runTurn(id: string, text: string) {
       await step(id, 'Reading your answer', 'reading', 700);
       await step(id, 'Checking the draft against the template', 'verifying', 900);
       const template = Object.values(templates(viewer, text)).find((t) => t.id === artifact.template.id)!;
-      const filled = settle({
-        ...artifact,
-        fields: artifact.fields.map((f) =>
-          !f.value && template.completion[f.key]
-            ? { ...f, value: template.completion[f.key]!, provenance: 'model-suggested' as const }
-            : f,
-        ),
-      });
-      patch(id, (c) => ({ ...c, artifact: filled }));
-      await say(id, template.done);
+      if (text.trim() === template.sample) {
+        // Applied to the draft as it is now, not as it was when the turn began, and only to
+        // fields still empty: an edit made in the panel while B3 was working is never overwritten.
+        patch(id, (c) => ({ ...c, artifact: c.artifact ? complete(c.artifact, template.completion) : c.artifact }));
+        await say(id, template.done);
+      } else {
+        // A scripted demo cannot read a free answer, and B3 never states a fact you did not give.
+        await say(
+          id,
+          "This is a scripted demo, so I can't read a free answer, and I won't guess. Use the sample answer, or fill the missing details in the request yourself.",
+          { suggestedReply: template.sample },
+        );
+      }
     } else if (artifact) {
       await step(id, 'Looking at the request', 'reading', 600);
       await say(id, 'The request is on the right. Edit any field there, and submit it when it reads right.');
@@ -249,7 +268,7 @@ export async function runTurn(id: string, text: string) {
       await step(id, `Reading the ${template.label} template`, 'reading', 900);
       await step(id, 'Filling in what you told me', 'drafting', 900);
       patch(id, (c) => ({ ...c, artifact: draft(template, viewer) }));
-      await say(id, template.ask, { suggestedReply: template.id === 'general-issue' ? DEMO_ISSUE_REPLY : 'Volunteers, and it needs to be live by Friday, Dec 18.' });
+      await say(id, template.ask, { suggestedReply: template.sample });
     }
   } catch {
     lastB3(id, (m) => ({ ...m, text: 'The reply stopped before it finished.', failed: true, streaming: false }));

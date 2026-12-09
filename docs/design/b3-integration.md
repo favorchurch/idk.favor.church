@@ -1,7 +1,10 @@
 # B3: integration and motion specification
 
-Status: **design proposal**, 2026-12-09, awaiting Marco's approval. It describes what the prototype
-in `prototype/` does today and what the real application should do. Where the two differ, it says so.
+Status: **initial design approved by the founder on 2026-12-09; gold stamp not issued.** The motion
+in section 8 has not been independently reviewed
+([issue 47](https://github.com/favorchurch/request-intelligence/issues/47)), and section 10 is still
+open. It describes what the prototype in `prototype/` does today and what the real application
+should do. Where the two differ, it says so.
 
 B3 is Astra's character. This document never changes it. Read Astra's guide first: `README.md` in the
 `b3-pet` repository at commit `ad0b298a412a330d52017b94daf1cdc049b00c07`.

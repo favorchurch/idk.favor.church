@@ -91,8 +91,8 @@ not branding, and issue 44 says the same: no storage keys renamed and no secrets
    "hidden".
 4. **Decide the host names** (section 5), so the rename and the sign-in work do not each pick one.
 5. **Approve the product boundary.** Founder intent, `CONTEXT.md` and the architecture documents
-   still describe Request Intelligence only. The design in this pull request proposes the umbrella;
-   the documents should not change until it is approved.
+   still describe Request Intelligence only. The initial design is approved, which is not the same
+   as approving new wording for founder intent. That wording still needs Marco.
 
 ## 5. Decisions the rename forces
 
@@ -146,7 +146,8 @@ issues.
 
 ## 7. Suggested order
 
-1. Marco approves the design direction, or sends it back.
+1. Marco approves the design direction. Done for the initial design on 2026-12-09; the gold stamp
+   is not issued.
 2. Merge or close PR 43's open documents, so the rename does not fight it.
 3. Rename the repository. One click, by an owner.
 4. Same day: update `package.json`, `.github/`, `AGENTS.md`, the issue map and the decision-record

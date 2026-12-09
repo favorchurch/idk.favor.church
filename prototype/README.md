@@ -1,13 +1,13 @@
 # idk.favor.church: design prototype
 
-The interactive design for idk.favor.church, built for Marco's approval before any functional
-engineering. **Everything in it is mock.** It calls no service, no model, no Basecamp and no Rock.
+The interactive design for idk.favor.church. Marco approved it as the initial design on 2026-12-09;
+the gold stamp is not issued. **Everything in it is mock.** It calls no service, no model, no Basecamp and no Rock.
 
 ```sh
 cd prototype
 pnpm install --ignore-workspace
 pnpm run dev        # http://localhost:5183
-pnpm run build      # typecheck, then build to dist/
+pnpm run check      # typecheck, tests, then build to dist/
 ```
 
 ## Where to look
@@ -37,6 +37,10 @@ state can be studied, `?bare=1` hides the prototype controls.
 | Layouts, states, copy, motion | B3's replies (scripted in `src/services/askService.ts`) |
 | The visibility rule's shape (`src/store/access.ts`) | Filing to Basecamp and publishing |
 | | B3's activity (`src/services/activity.ts`) |
+
+`tests/` pins the rules that matter: who can see which articles, that nothing restricted is listed
+or found, that a correction changes what B3 answers, that a draft edit is never overwritten, and that
+a conversation belongs to its owner.
 
 State lives in the browser's local storage under `idk-prototype-v1`, so a flag, a correction or a
 publication survives a reload. "Reset sample data" clears it.

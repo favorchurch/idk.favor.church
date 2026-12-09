@@ -2,8 +2,15 @@
 
 From Fable, the design session, to Marco for approval and then to Opus for engineering.
 
-**Nothing here is approved yet.** This is a design proposal with a working prototype. No functional
-engineering has started and none should until Marco approves the design.
+**Marco approved the initial design on 2026-12-09 and allowed the merge. The gold stamp was not
+issued.** His words: "approved initial design, merge allowed, gold stamp not issued. file follow-ups
+for motion and pruning." Two follow-ups are open:
+[motion review](https://github.com/favorchurch/request-intelligence/issues/47) and
+[pruning](https://github.com/favorchurch/request-intelligence/issues/48).
+
+The approval covers the design direction. It does not decide the items in section 2, which are still
+proposals, or the items in section 6. No functional engineering has started. Marco provides the
+engineering roster separately.
 
 ## Where everything is
 
@@ -31,7 +38,7 @@ engineering has started and none should until Marco approves the design.
 - A new, sign-in-protected Vercel preview is wanted for the prototype.
 - Visual world: **Favor print, at work**, chosen from four.
 
-## 1. Design decisions made (pending approval)
+## 1. Design decisions made (approved as the initial design)
 
 **The world.** Favor's 2026 campaign print, used as a tool: paper ground, ink type and rules, white
 work surfaces, lowercase Favorvetica titles ending in a period, lists and ruled tables instead of
@@ -148,8 +155,13 @@ the design relies on it are marked with comments in the pages.
   properties) is a prototype's stack. Marco asked for something less static than HTML files; he did
   not choose a production framework.
 - `prototype/` has its own `package.json` and lockfile and is excluded from the root ESLint run and
-  from the service's Vercel deployment. The root `pnpm run check` does not cover it; `pnpm run build`
-  inside it does.
+  from the service's Vercel deployment. The root `pnpm run check` does not cover it; `pnpm run check`
+  inside it does (typecheck, 17 tests, build).
+- `prototype/tests/` states the no-leak and honesty rules as tests: who can see which articles,
+  that a restricted article answers like a missing one, that search never returns what the viewer
+  may not read, that a published correction changes what B3 answers, that a draft edit made while
+  B3 is working is kept, and that a conversation belongs to its owner. They run against the mock,
+  and are meant to be carried to the real service.
 - Fonts are Favor's own, copied from `favorchurch/rock-dashboards`. They are served as OTF. Convert
   to WOFF2 before production.
 - There is no dark theme. Rock has one. See the open decisions.
@@ -164,7 +176,7 @@ the design relies on it are marked with comments in the pages.
   `prototype/public/b3/pet.js` is byte-identical to it (`cmp`).
 - Impeccable 4.13.2 matches upstream's tag file for file (`diff -r`, no differences).
 - `pnpm run check` at the repository root: 363 tests pass, boundaries pass, build passes.
-- The prototype typechecks and builds.
+- The prototype typechecks, passes its 17 tests, and builds.
 - In a browser: the ask landing, a full request from first message to simulated receipt, the
   confirmation stepping back, B3's poses following a turn, simulated activity on an article with its
   caption, the knowledge index, search with no result, an article, the review screens, sign-in, not
@@ -190,7 +202,8 @@ descriptions and documents.
 
 ## 6. Blockers and decisions waiting on Marco
 
-1. **Approve the design, or send it back.** Engineering waits on this.
+1. **The gold stamp.** The initial design is approved. The gold stamp is not issued, and the motion
+   review and pruning follow-ups are open.
 2. **The repository rename.** Ready, with a list. See the migration document.
 3. **`favorchurch/b3-pet`.** Done: created private and pushed at `ad0b298` on Marco's instruction.
    It has no ruleset, code owners or README beyond Astra's; those are a follow-up.

@@ -2,11 +2,17 @@
 
 <!-- impeccable:product-schema 1 -->
 
-> **Status: design proposal, not yet approved.** Written on 2026-12-09 for the idk.favor.church design
-> mission from [planning issue 44](https://github.com/favorchurch/request-intelligence/issues/44),
+> **Status: initial design approved by the founder on 2026-12-09. The gold stamp has not been
+> issued.** Marco's words: "approved initial design, merge allowed, gold stamp not issued. file
+> follow-ups for motion and pruning." The follow-ups are
+> [motion review](https://github.com/favorchurch/request-intelligence/issues/47) and
+> [pruning](https://github.com/favorchurch/request-intelligence/issues/48).
+>
+> Written on 2026-12-09 for the idk.favor.church design mission from
+> [planning issue 44](https://github.com/favorchurch/request-intelligence/issues/44),
 > [docs/context/founder-intent.md](docs/context/founder-intent.md) and the founder's answers in that
-> session. Founder intent still governs. Where a line here is the founder's decision it says so;
-> everything else is a proposal until Marco approves the design.
+> session. Founder intent still governs. The approval covers the design direction. The lines below
+> marked proposed or undecided are still proposed or undecided.
 
 ## Platform
 
@@ -109,12 +115,14 @@ Words to keep: **request**, **requester**, **template**, **draft**, **confirmati
 
 ## Brand Commitments
 
+- The visual world is "Favor print, at work", approved as the initial design on 2026-12-09 and
+  recorded in [DESIGN.md](DESIGN.md).
 - Unmistakably Favor: the Favor Church 2026 system (paper `#FEF1E8`, ink `#121411`, orange
   `#F45500`, blue `#007FAE`, yellow `#FFB42A`; Favorvetica and Favor Sans), from
   `favorchurch/rock-dashboards` `design/`.
 - Yellow and blue were the founder's exploratory colours. Astra's B3 palette (outline `#3C4133`,
   peel `#FFE674`, cheek `#F2A179`, pajama mint `#A4D9BA`) is the second reference. The final
-  direction is the designer's to propose and Marco's to approve.
+  direction was the designer's to propose and Marco's to approve.
 - B3 is Astra's character at commit `ad0b298`. It is used as it is: silhouette, palette and its
   twelve behaviours. It is never redrawn.
 - Not another corporate AI dashboard. Playful and warm, and still fit for daily church operations.
