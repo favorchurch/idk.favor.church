@@ -6,7 +6,7 @@ The limits are **accepted** (founder instruction): no production release, no
 production data mutation and no actual mass email is authorized. The mechanism
 is **proposed** and nothing is built on it.
 
-Ratified by: [Research: acting in Rock as the staff member, and a least-privilege service key](https://github.com/favorchurch/request-intelligence/issues/4)
+Ratified by: [Research: acting in Rock as the staff member, and a least-privilege service key](https://github.com/favorchurch/idk.favor.church/issues/4)
 
 ## Context
 
