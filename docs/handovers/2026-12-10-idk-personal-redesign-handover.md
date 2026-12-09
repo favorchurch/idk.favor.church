@@ -167,8 +167,11 @@ Each is written up where it belongs. None is decided.
 - Motion: Impeccable's motion reviewer, from recorded motion at 1440, 1000 and 390 px and embedded,
   with reduced motion on and off. It ended in **ship**: its ten fixes and two later defects are all
   resolved. This closes issue 47. It covers what was captured, not every motion in the product.
-- Code: Favor Review, requested on the pull request with `/review`. Its published review is on the
-  pull request, which is the record; this file was written before it ran.
+- Code: **Favor Review has not run.** `/review` was posted twice on pull request 50 and was not
+  acknowledged. The same happened on pull request 49. The service has not answered in this
+  repository since it was renamed, so it is probably still enabled under the old name; that is a
+  guess, and only the owner can check. It was escalated on `favorchurch/rock-steward` issue 321.
+  Nothing was substituted for it. Post `/review` again on the current head once the service answers.
 
 Both records, with every finding and what was done: [critique.md](../design/critique.md).
 
@@ -191,6 +194,8 @@ Both records, with every finding and what was done: [critique.md](../design/crit
 Only what changes product authority, privacy, security or an irreversible commitment. Routine
 design decisions were made and are recorded in the pruning document.
 
+0. **Favor Review for this repository.** It needs re-enabling on the service before pull request
+   50 can have its mandatory review. See section 4.
 1. **The gold stamp** on this pass.
 2. **Bananabot's real authority.** This design shows it publishing on its own. Nothing was granted.
    The rules in [stewardship.md](../design/stewardship.md) need his agreement in principle before
