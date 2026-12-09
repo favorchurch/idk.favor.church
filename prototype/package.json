@@ -1,0 +1,27 @@
+{
+  "name": "idk-prototype",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Design prototype for idk.favor.church. Mock data only; calls no service.",
+  "license": "UNLICENSED",
+  "type": "module",
+  "engines": { "node": ">=22.12" },
+  "packageManager": "pnpm@11.21.0",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^6.0.3",
+    "vite": "^8.4.2"
+  }
+}

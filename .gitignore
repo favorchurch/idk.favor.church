@@ -44,3 +44,10 @@ captures/
 
 # graft's local graph cache is regenerable and not committed (run `graft build`).
 /graft/
+
+# Impeccable's working material: decision rounds, review captures, seeds. The
+# surface brief and the design sidecar are kept.
+.impeccable/mocks/
+.impeccable/review/
+.impeccable/questions/
+.impeccable/build/

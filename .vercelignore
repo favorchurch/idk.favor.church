@@ -13,3 +13,6 @@
 /*.md
 /.env.example
 /.gitleaks.toml
+# The design prototype deploys as its own Vercel project, never with the service.
+/prototype
+/.impeccable

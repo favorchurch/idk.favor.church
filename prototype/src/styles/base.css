@@ -1,0 +1,561 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 100%;
+  line-height: 1.5;
+  -webkit-text-size-adjust: 100%;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  scrollbar-color: var(--ink-2) transparent;
+  scrollbar-width: thin;
+  accent-color: var(--ink);
+  caret-color: var(--ink);
+  scroll-padding-top: calc(var(--bar-h) + var(--s5));
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+}
+
+::selection {
+  background: var(--yellow);
+  color: var(--ink);
+}
+
+h1,
+h2,
+h3,
+p,
+ul,
+ol,
+dl,
+dd,
+figure {
+  margin: 0;
+  padding: 0;
+}
+
+ul,
+ol {
+  list-style: none;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+}
+
+button {
+  cursor: pointer;
+  background: none;
+  border: 0;
+  padding: 0;
+}
+
+a {
+  color: var(--blue-text);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.18em;
+  transition: color var(--fast) var(--ease), text-decoration-color var(--fast) var(--ease);
+}
+a:hover {
+  color: var(--ink);
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+strong {
+  font-weight: 700;
+}
+
+small {
+  font-size: 0.8125rem;
+}
+
+code {
+  font-family: var(--mono);
+  font-size: 0.9em;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  padding: 0 4px;
+}
+
+time,
+.row__meta,
+.sources__date,
+td {
+  font-variant-numeric: tabular-nums;
+}
+
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.icon {
+  flex: none;
+}
+
+.wrap {
+  width: 100%;
+  max-width: 1248px;
+  margin-inline: auto;
+  padding-inline: clamp(20px, 4vw, 48px);
+}
+
+/* Titles: Favorvetica Bold, lowercase, ending in a period. */
+.title,
+.hero {
+  font-family: var(--display);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 0.96;
+  text-wrap: balance;
+}
+.hero {
+  font-size: clamp(3.25rem, 7.4vw, 6rem);
+  letter-spacing: -0.035em;
+  line-height: 0.92;
+}
+.title--xl {
+  font-size: clamp(3rem, 6.4vw, 5.5rem);
+  line-height: 0.92;
+}
+.title--l {
+  font-size: clamp(2.5rem, 4.8vw, 4rem);
+}
+.title--m {
+  font-size: clamp(1.875rem, 3vw, 2.5rem);
+}
+.title--s {
+  font-size: 1.5rem;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+}
+
+.label {
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--ink-2);
+  margin: 0 0 var(--s2);
+}
+
+.lede,
+.dek {
+  font-family: var(--read);
+  font-size: 1.25rem;
+  line-height: 1.45;
+  color: var(--ink-2);
+  max-width: 62ch;
+  text-wrap: pretty;
+}
+
+.quiet {
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+}
+
+/* Buttons: lowercase pills. Ink is the everyday button. Orange is only for the
+   action that commits: filing a request, publishing an article. */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s2);
+  min-height: 44px;
+  padding: 0 20px;
+  border: 2px solid var(--ink);
+  border-radius: var(--pill);
+  font-weight: 700;
+  font-size: 0.9375rem;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease), border-color var(--fast) var(--ease);
+}
+.btn--ink {
+  background: var(--ink);
+  color: var(--paper);
+}
+.btn--ink:hover {
+  background: var(--ink-hover);
+  border-color: var(--ink-hover);
+  color: var(--paper);
+}
+.btn--go {
+  background: var(--orange);
+  color: var(--ink);
+}
+.btn--go:hover {
+  background: var(--orange-deep);
+  color: var(--ink);
+}
+.btn--line {
+  background: transparent;
+  color: var(--ink);
+}
+.btn--line:hover {
+  background: var(--ink);
+  color: var(--paper);
+}
+.btn--ghost {
+  border-color: transparent;
+  color: var(--ink);
+  padding-inline: 12px;
+}
+.btn--ghost:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.btn--s {
+  min-height: 36px;
+  padding: 0 14px;
+  font-size: 0.875rem;
+}
+.btn--l {
+  min-height: 52px;
+  padding: 0 28px;
+  font-size: 1.0625rem;
+}
+.btn:disabled,
+.btn[aria-disabled='true'] {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.iconbtn {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--pill);
+  color: var(--ink-2);
+  transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease);
+}
+.iconbtn:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.chip {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1.5px solid var(--ink);
+  border-radius: var(--pill);
+  font-size: 0.9375rem;
+  font-weight: 700;
+  transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease);
+}
+.chip:hover {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+/* Small labels on data. */
+.tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: var(--surface);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.tag--warn {
+  background: var(--warn-bg);
+  border-color: transparent;
+  color: var(--warn-text);
+}
+
+/* Status: a white pill, an ink outline, a word, and a dot whose colour repeats the word.
+   No tinted grounds, so a status never reads as B3's mint. */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 10px;
+  border: 1.5px solid var(--ink);
+  border-radius: var(--pill);
+  background: var(--surface);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.pill::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ink-2);
+}
+.pill[data-tone='good']::before {
+  background: var(--positive);
+}
+.pill[data-tone='warn']::before {
+  background: var(--warning);
+}
+.pill[data-tone='bad']::before {
+  background: var(--bad);
+}
+
+/* The label on anything simulated. Dashed so it never reads as product. */
+.sim {
+  display: inline-block;
+  padding: 0 6px;
+  border: 1px dashed var(--ink-2);
+  border-radius: 4px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+/* On a colour band the label is ink, so it keeps its contrast. */
+.band .sim {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+.sim--block {
+  display: block;
+  width: fit-content;
+  padding: 4px 8px;
+  white-space: normal;
+}
+
+/* The pajama stripe. Still: B3 made this. Moving: B3 is working right now. */
+.b3tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 1px 8px 1px 4px;
+  border-radius: 4px;
+  background: var(--mint-soft);
+  outline: 1.5px solid transparent;
+  outline-offset: -1.5px;
+  color: var(--ink);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 1.5;
+  vertical-align: baseline;
+  white-space: nowrap;
+}
+.b3tag__swatch {
+  width: 18px;
+  height: 12px;
+  border-radius: 2px;
+  background: repeating-linear-gradient(90deg, var(--jade) 0 3px, var(--mint) 3px 6px);
+}
+.b3tag[data-live] {
+  outline-color: var(--jade-deep);
+}
+.b3tag[data-live] .b3tag__swatch {
+  animation: stripe 0.5s steps(6) infinite;
+}
+@keyframes stripe {
+  to {
+    background-position-x: 6px;
+  }
+}
+
+.byline {
+  font-weight: 700;
+}
+
+/* The ink seal: a person reviewed this. */
+.seal {
+  flex: none;
+  color: var(--ink);
+  rotate: -8deg;
+}
+.seal[data-stamped] {
+  animation: stamp var(--mid) var(--ease) both;
+}
+@keyframes stamp {
+  from {
+    opacity: 0;
+    scale: 1.4;
+    rotate: -16deg;
+  }
+}
+
+/* A new page's title settles into register, like a print lining up. */
+.view .hero,
+.view .title--xl,
+.view .title--l,
+.register {
+  --reg-a: var(--yellow);
+  --reg-b: var(--blue);
+  animation: register 300ms steps(3, end) both;
+}
+@keyframes register {
+  from {
+    text-shadow: 6px 4px 0 var(--reg-a), -5px -3px 0 var(--reg-b);
+  }
+  to {
+    text-shadow: 0 0 0 transparent, 0 0 0 transparent;
+  }
+}
+
+/* B3 renders only at whole multiples of its 96 x 94 pixel grid. */
+.b3 {
+  display: block;
+  width: 96px;
+  flex: none;
+}
+.b3--x2 {
+  width: 192px;
+}
+.b3--x3 {
+  width: 288px;
+}
+
+/* Forms */
+.form,
+.decide,
+.feedback__form {
+  display: grid;
+  gap: var(--s2);
+}
+.form label,
+.decide label,
+.feedback__form label {
+  font-weight: 700;
+  margin-top: var(--s4);
+}
+.form input,
+.form textarea,
+.decide input:not([type='checkbox']),
+.feedback__form textarea,
+.field__edit input,
+.field__edit textarea,
+.field__edit select {
+  width: 100%;
+  padding: 10px 12px;
+  border: 2px solid var(--ink);
+  border-radius: var(--r-m);
+  background: var(--surface);
+}
+.form textarea,
+.feedback__form textarea,
+.field__edit textarea {
+  resize: vertical;
+  line-height: 1.5;
+}
+.mono {
+  font-family: var(--mono);
+  font-size: 0.9375rem;
+}
+.help {
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+}
+.check {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+.check input {
+  width: 20px;
+  height: 20px;
+}
+
+.acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s3);
+  margin-top: var(--s4);
+}
+
+.callout {
+  display: flex;
+  gap: var(--s3);
+  align-items: flex-start;
+  padding: var(--s3) var(--s4);
+  border: 1.5px solid var(--ink);
+  border-radius: var(--r-m);
+  background: var(--surface);
+  max-width: 72ch;
+}
+.callout .icon {
+  margin-top: 2px;
+}
+.callout--warn {
+  background: var(--warn-bg);
+  border-color: var(--warning);
+}
+
+.empty {
+  color: var(--ink-2);
+  padding: var(--s4) 0;
+  border-top: 2px solid var(--ink);
+}
+
+.tablewrap {
+  overflow-x: auto;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+th,
+td {
+  padding: 10px 16px 10px 0;
+  border-bottom: 1px solid var(--rule);
+  vertical-align: top;
+}
+thead th {
+  border-bottom: 2px solid var(--ink);
+  font-size: 0.875rem;
+  color: var(--ink-2);
+}
+tbody th {
+  font-weight: 700;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+  .view .hero,
+  .view .title--xl,
+  .view .title--l,
+  .register,
+  .seal[data-stamped] {
+    animation: none;
+  }
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 180ms;
+  animation-timing-function: var(--ease);
+}
