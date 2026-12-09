@@ -47,7 +47,7 @@ interface Props {
 }
 
 const DOZE_AFTER = 120_000;
-let greeted = false;
+let greeted = typeof location !== 'undefined' && new URLSearchParams(location.search).has('settled');
 
 export function B3({ scale = 1, context, company = false, pose }: Props) {
   const ref = useRef<PetElement>(null);

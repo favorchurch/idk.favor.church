@@ -322,10 +322,14 @@ export function ConversationPage({ id }: { id: string }) {
   // Someone else's conversation answers like one that does not exist.
   const conv = useStore((s) => s.conversations.find((c) => c.id === id && c.owner === viewer.id));
   const [text, setText] = useState('');
-  const [confirming, setConfirming] = useState(false);
-  const [beside, setBeside] = useState(() => matchMedia(BESIDE).matches);
+  // `?panel=open` and `?confirm=1` open a conversation with its request showing, or with the
+  // final question already asked, so those states can be previewed and captured at any width.
+  // Neither files anything: the yes is still a person's to press.
+  const query = useRoute().query;
   const hasArtifact = Boolean(conv?.artifact);
-  const [panel, setPanel] = useState(() => hasArtifact && matchMedia(BESIDE).matches);
+  const [confirming, setConfirming] = useState(() => query.has('confirm') && conv?.artifact?.state === 'ready_for_review');
+  const [beside, setBeside] = useState(() => matchMedia(BESIDE).matches);
+  const [panel, setPanel] = useState(() => hasArtifact && (matchMedia(BESIDE).matches || query.has('panel') || query.has('confirm')));
   const dock = useRef<HTMLDivElement>(null);
   const logEnd = useRef<HTMLDivElement>(null);
   const count = conv?.messages.length ?? 0;
@@ -358,8 +362,9 @@ export function ConversationPage({ id }: { id: string }) {
     if (!el) return;
     const report = () => setCorner({ context: contextOf(id), pose: null, lift: el.offsetHeight, inset: open && beside ? 440 : 0 });
     report();
+    // Border box: the strip kept for B3's tab is padding, and it has to count.
     const ro = new ResizeObserver(report);
-    ro.observe(el);
+    ro.observe(el, { box: 'border-box' });
     return () => ro.disconnect();
   }, [id, open, beside, Boolean(conv)]);
 
@@ -435,6 +440,7 @@ export function ConversationPage({ id }: { id: string }) {
           />
         </div>
       </section>
+      {open && !beside && <button className="scrim scrim--req" aria-label="Close the request" onClick={() => setPanel(false)} />}
       {conv.artifact && (
         <RequestPanel conv={conv} confirming={confirming} setConfirming={setConfirming} open={open} onClose={() => setPanel(false)} />
       )}

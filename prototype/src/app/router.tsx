@@ -28,7 +28,7 @@ export interface Route {
 export const RESERVED = ['ask', 'knowledge', 'you', 'design', 'sign-in', 'api', 'b3', 'fonts', 'assets', 'embed'];
 
 /** Parameters that follow the viewer from page to page: the window's own saved state and the Rock embed. */
-const STICKY = ['as', 'frame', 'embed', 'bare', 'slow'];
+const STICKY = ['as', 'frame', 'embed', 'bare', 'slow', 'settled'];
 
 export function parse(url: string): Route {
   const u = new URL(url, location.origin);

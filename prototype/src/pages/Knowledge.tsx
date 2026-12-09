@@ -8,7 +8,7 @@ import { SIGNAL_KIND } from '../data/people';
 import type { Article } from '../data/types';
 import { ArticleBody, anchor } from '../components/ArticleBody';
 import { checkWords, Provenance } from '../components/Provenance';
-import { ago, Byline, fmtDate, Icon, Seal, Stripe, Title } from '../components/ui';
+import { ago, Byline, fmtDate, Icon, Seal, Title } from '../components/ui';
 import {
   availableQuickLinks,
   canStamp,
@@ -561,15 +561,6 @@ export function ArticlePage({ slug }: { slug: string }) {
 
         <Provenance article={article} />
 
-        {article.watch?.state === 'checking' && (
-          <p className="callout callout--b3" role="status">
-            <Stripe live>B3 is checking this</Stripe>
-            <span>
-              {flags.length > 0 ? 'A reader said this may be out of date. ' : ''}B3 is comparing this article with its sources
-              now. You are reading the published version.
-            </span>
-          </p>
-        )}
         {article.watch?.state === 'escalated' && (
           <p className="callout callout--warn" role="note">
             <Icon name="hand" size={18} />
