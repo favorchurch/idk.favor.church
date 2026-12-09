@@ -25,7 +25,7 @@ export function YouPage() {
   const kinds = [...new Set(signals.map((s) => s.kind))] as Signal['kind'][];
   const tiers = (['signed-in', 'leaders', 'staff'] as const).filter((v) => canSee(viewer, v));
 
-  useEffect(() => setCorner({ context: 'you', lift: 0, inset: 0, pose: null }), []);
+  useEffect(() => setCorner({ context: 'you', slot: null, inset: 0, pose: null }), []);
   useEffect(() => {
     if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
   }, []);

@@ -32,7 +32,7 @@ export function YoursPage() {
   const viewer = useViewer();
   const state = useStore((s) => s);
   const [deleting, setDeleting] = useState<Contribution | null>(null);
-  useEffect(() => setCorner({ context: 'library', lift: 0, inset: 0, pose: null }), []);
+  useEffect(() => setCorner({ context: 'library', slot: null, inset: 0, pose: null }), []);
 
   if (!viewer.canWrite) return <NotFound />;
   const all = contributionsOf(state, viewer);
@@ -146,7 +146,7 @@ export function EditorPage({ slug }: { slug?: string }) {
   const [topic, setTopic] = useState<string>(from?.topic ?? TOPICS[0]);
   const [visibility, setVisibility] = useState<Visibility>(from?.visibility ?? 'staff');
   const [sending, setSending] = useState(false);
-  useEffect(() => setCorner({ context: slug ? `article:${slug}` : 'library', lift: 0, inset: 0, pose: null }), [slug]);
+  useEffect(() => setCorner({ context: slug ? `article:${slug}` : 'library', slot: null, inset: 0, pose: null }), [slug]);
 
   if (slug && !article && !draft) return <NotFound />;
   if (!viewer.canWrite) {
@@ -303,7 +303,7 @@ const REASON: Record<EscalationReason, string> = {
 export function EscalationsPage() {
   const viewer = useViewer();
   const state = useStore((s) => s);
-  useEffect(() => setCorner({ context: 'library', lift: 0, inset: 0, pose: null }), []);
+  useEffect(() => setCorner({ context: 'library', slot: null, inset: 0, pose: null }), []);
   // Someone who owns no section gets the same page as an address that does not exist.
   if (!viewer.owns.length) return <NotFound />;
   const open = escalationsFor(state, viewer);
@@ -378,7 +378,7 @@ export function EscalationPage({ id }: { id: string }) {
   const [note, setNote] = useState('');
   const [stamp, setStamp] = useState(false);
   const [checked, setChecked] = useState(false);
-  useEffect(() => setCorner({ context: 'library', lift: 0, inset: 0, pose: null }), []);
+  useEffect(() => setCorner({ context: 'library', slot: null, inset: 0, pose: null }), []);
 
   if (!e) return <NotFound />;
   const article = state.articles[e.slug];

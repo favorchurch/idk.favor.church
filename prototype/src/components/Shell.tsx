@@ -378,11 +378,12 @@ export function Shell({ children }: { children: ReactNode }) {
 
   const toggle = () => (overlay ? setDrawer(!drawer) : actions.setSidebar(!pinned));
 
-  // B3 stands in the corner when there is a clear gutter for it. Otherwise it is a tab: above the
-  // composer in a conversation, on a shelf of its own everywhere else. It never sits on content.
+  // B3 stands in the corner when there is a clear gutter for it, and minimized it is a tab in that
+  // same gutter, so the page does not move either way. Where there is no gutter it is a tab in a
+  // strip above the composer, or on a shelf of its own. It never sits on content.
   const minimized = useStore((s) => s.b3.minimized);
   const roomy = width - corner.inset >= ROOMY;
-  const b3 = roomy && !minimized ? 'full' : corner.lift > 0 ? 'tab' : 'shelf';
+  const b3 = roomy ? (minimized ? 'mini' : 'full') : corner.slot ? 'tab' : 'shelf';
 
   return (
     <div

@@ -61,27 +61,29 @@ function SuggestionRow({ s }: { s: Suggestion }) {
         </span>
         <Meta a={s.article} />
       </Link>
-      <details className="why">
-        <summary>
-          <Icon name="info" size={15} />
-          Because {s.signal.label.charAt(0).toLowerCase() + s.signal.label.slice(1)}
-        </summary>
-        <div className="why__body">
-          <p>
-            idk knows this from <strong>{s.signal.source.charAt(0).toLowerCase() + s.signal.source.slice(1)}</strong>. It
-            is about you only. Nobody else sees what idk suggests to you. <span className="sim">synthetic signal</span>
-          </p>
-          <div className="why__acts">
-            <button className="btn btn--line btn--s" onClick={() => actions.dismissSuggestion(viewer.id, s.article.slug)}>
-              not useful
-            </button>
-            <button className="btn btn--line btn--s" onClick={() => actions.setSignalKind(viewer.id, s.signal.kind, false)}>
-              stop using {kind.name.charAt(0).toLowerCase() + kind.name.slice(1)}
-            </button>
-            <Link to="/you#suggestions">all your settings</Link>
+      <div className="sugg__foot">
+        <details className="why">
+          <summary>
+            <Icon name="chev" size={14} />
+            Because {s.signal.label.charAt(0).toLowerCase() + s.signal.label.slice(1)}
+          </summary>
+          <div className="why__body">
+            <p>
+              idk knows this from <strong>{s.signal.source.charAt(0).toLowerCase() + s.signal.source.slice(1)}</strong>.
+              It is about you only. Nobody else sees what idk suggests to you. <span className="sim">synthetic signal</span>
+            </p>
+            <div className="why__acts">
+              <button className="btn btn--line btn--s" onClick={() => actions.setSignalKind(viewer.id, s.signal.kind, false)}>
+                stop using {kind.name.charAt(0).toLowerCase() + kind.name.slice(1)}
+              </button>
+              <Link to="/you#suggestions">all your settings</Link>
+            </div>
           </div>
-        </div>
-      </details>
+        </details>
+        <button className="textbtn" onClick={() => actions.dismissSuggestion(viewer.id, s.article.slug)}>
+          not useful
+        </button>
+      </div>
     </li>
   );
 }
@@ -157,7 +159,7 @@ export function LibraryPage() {
   const mine = personalOf(state, viewer.id);
   const all = visibleArticles(state, viewer);
 
-  useEffect(() => setCorner({ context: 'library', lift: 0, inset: 0, pose: null }), []);
+  useEffect(() => setCorner({ context: 'library', slot: null, inset: 0, pose: null }), []);
 
   // Everything personal is read through `readable`, so an article that stopped being yours to
   // read drops out of your stars, bookmarks and history without a trace.
@@ -228,9 +230,14 @@ export function LibraryPage() {
 
           {suggestions.length > 0 && (
             <section aria-labelledby="sugg">
-              <Title as="h2" className="title--m" id="sugg">
-                suggested for you
-              </Title>
+              <div className="sect__head">
+                <Title as="h2" className="title--m" id="sugg">
+                  suggested for you
+                </Title>
+                <Link to="/you#suggestions" className="textbtn">
+                  what idk uses, and how to stop it
+                </Link>
+              </div>
               <ul className="rows">
                 {suggestions.map((s) => (
                   <SuggestionRow key={s.article.slug} s={s} />
@@ -479,7 +486,20 @@ const ACTION_WORDS: Record<string, string> = {
 export function ArticlePage({ slug }: { slug: string }) {
   const viewer = useViewer();
   const state = useStore((s) => s);
-  const article = readable(state, viewer, slug);
+  const live = readable(state, viewer, slug);
+  // The version this reader opened. If B3 publishes a newer one while they are reading, the page
+  // does not change under them: the ledger says a new version is out, and they choose when to see it.
+  const held = useRef<{ slug: string; article: Article } | null>(null);
+  const [, redraw] = useState(0);
+  const newer = Boolean(live && held.current?.slug === slug && live.version > held.current.article.version);
+  if (live && !newer) held.current = { slug, article: live };
+  const article = newer ? held.current!.article : live;
+  const shownVersion = useRef(0);
+  shownVersion.current = article?.version ?? 0;
+  const showNewer = () => {
+    if (live) held.current = { slug, article: live };
+    redraw((n) => n + 1);
+  };
   const mine = personalOf(state, viewer.id);
   const body = useRef<HTMLDivElement>(null);
   // Where the reader was when they opened the page, before this visit is recorded.
@@ -488,7 +508,7 @@ export function ArticlePage({ slug }: { slug: string }) {
   const [here, setHere] = useState<string | null>(null);
   const exists = Boolean(article);
 
-  useEffect(() => setCorner({ context: `article:${slug}`, lift: 0, inset: 0, pose: null }), [slug]);
+  useEffect(() => setCorner({ context: `article:${slug}`, slot: null, inset: 0, pose: null }), [slug]);
 
   // Reading progress is the reader's own record. It is kept only while they have history on.
   useEffect(() => {
@@ -503,7 +523,7 @@ export function ArticlePage({ slug }: { slug: string }) {
       );
       const section = passed.at(-1)?.dataset.section ?? null;
       setHere(section);
-      actions.recordReading(viewer.id, slug, progress, section);
+      actions.recordReading(viewer.id, slug, progress, section, shownVersion.current);
     };
     const scrolled = () => {
       clearTimeout(timer);
@@ -559,7 +579,7 @@ export function ArticlePage({ slug }: { slug: string }) {
           )}
         </div>
 
-        <Provenance article={article} />
+        <Provenance article={article} newer={newer && live ? { version: live.version, show: showNewer } : undefined} />
 
         {article.watch?.state === 'escalated' && (
           <p className="callout callout--warn" role="note">

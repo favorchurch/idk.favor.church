@@ -11,7 +11,7 @@ import { actions } from '../store/store';
  */
 export function SignIn() {
   const [choosing, setChoosing] = useState(false);
-  useEffect(() => setCorner({ context: 'signin', lift: 0, inset: 0, pose: 'hello' }), []);
+  useEffect(() => setCorner({ context: 'signin', slot: null, inset: 0, pose: 'hello' }), []);
   return (
     <section className="signin">
       <div className="signin__in">
@@ -50,7 +50,7 @@ export function SignIn() {
  * a conversation or a decision exists.
  */
 export function NotFound() {
-  useEffect(() => setCorner({ context: 'lost', lift: 0, inset: 0, pose: 'confused' }), []);
+  useEffect(() => setCorner({ context: 'lost', slot: null, inset: 0, pose: 'confused' }), []);
   return (
     <div className="page__in idk">
       <Title className="title--xl">idk that page</Title>
@@ -69,7 +69,7 @@ export function NotFound() {
 
 /** Seeing an article and changing it are separate permissions. */
 export function NotAllowed({ what, back }: { what: string; back: string }) {
-  useEffect(() => setCorner({ context: 'lost', lift: 0, inset: 0, pose: 'think' }), []);
+  useEffect(() => setCorner({ context: 'lost', slot: null, inset: 0, pose: 'think' }), []);
   return (
     <div className="page__in idk">
       <Title className="title--l">not yours to change</Title>

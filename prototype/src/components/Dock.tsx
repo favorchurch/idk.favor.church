@@ -1,7 +1,8 @@
 // B3's one place: the lower-right corner, on every page. It stands there at 96 x 94 when the
 // corner is free, and folds into a small tab when a composer, a request or a narrow screen needs
 // the space. Pause and minimize are always in keyboard reach.
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { createPortal } from 'react-dom';
 import { useCorner } from '../store/layout';
 import { actions, useStore } from '../store/store';
 import { activityCaption, B3, useActivity } from './B3';
@@ -10,7 +11,7 @@ import { Icon, Stripe } from './ui';
 /** The width the page needs before B3 can stand beside its content instead of on it. */
 export const ROOMY = 1040;
 
-export function Dock({ mode, roomy }: { mode: 'full' | 'tab' | 'shelf'; roomy: boolean }) {
+export function Dock({ mode, roomy }: { mode: 'full' | 'mini' | 'tab' | 'shelf'; roomy: boolean }) {
   const corner = useCorner();
   const paused = useStore((s) => s.b3.paused);
   const kind = useActivity(corner.context);
@@ -23,7 +24,20 @@ export function Dock({ mode, roomy }: { mode: 'full' | 'tab' | 'shelf'; roomy: b
 
   useEffect(() => setPeek(false), [corner.context, roomy]);
 
-  const style = { '--lift': `${corner.lift}px`, '--inset': `${corner.inset}px` } as CSSProperties;
+  // Minimizing B3 unmounts the button that did it. Focus follows to what replaced it, so a person
+  // on a keyboard is never dropped at the top of the page.
+  const moved = useRef(false);
+  useEffect(() => {
+    if (!moved.current) return;
+    moved.current = false;
+    document.querySelector<HTMLElement>(mode === 'full' ? '.dock [data-minimize]' : '.dock .dock__tab')?.focus();
+  }, [mode]);
+  const minimize = (minimized: boolean) => {
+    moved.current = true;
+    actions.setB3({ minimized });
+  };
+
+  const style = { '--inset': `${corner.inset}px` } as CSSProperties;
   const controls = (
     <div className="dock__controls">
       <button
@@ -37,7 +51,8 @@ export function Dock({ mode, roomy }: { mode: 'full' | 'tab' | 'shelf'; roomy: b
       </button>
       <button
         className="iconbtn"
-        onClick={() => (roomy ? actions.setB3({ minimized: true }) : setPeek(false))}
+        data-minimize
+        onClick={() => (roomy ? minimize(true) : setPeek(false))}
         title="Minimize B3"
       >
         <Icon name="down" size={16} />
@@ -65,8 +80,15 @@ export function Dock({ mode, roomy }: { mode: 'full' | 'tab' | 'shelf'; roomy: b
     );
   }
 
-  return (
-    <aside className="dock" data-mode="tab" data-shelf={phone || undefined} style={style} aria-label="B3, the knowledge steward">
+  const tab = (
+    <aside
+      className="dock"
+      data-mode="tab"
+      data-shelf={phone || undefined}
+      data-inflow={(mode === 'tab' && Boolean(corner.slot)) || undefined}
+      style={style}
+      aria-label="B3, the knowledge steward"
+    >
       <p className={phone ? 'dock__shelfcap' : 'sr'} role="status">
         {phone && caption ? (
           <>
@@ -86,11 +108,13 @@ export function Dock({ mode, roomy }: { mode: 'full' | 'tab' | 'shelf'; roomy: b
       <button
         className="dock__tab"
         aria-expanded={roomy ? undefined : peek}
-        onClick={() => (roomy ? actions.setB3({ minimized: false }) : setPeek(!peek))}
+        onClick={() => (roomy ? minimize(false) : setPeek(!peek))}
       >
         <Stripe live={Boolean(kind) && !paused}>B3</Stripe>
         <span className="sr">{peek ? 'Hide B3' : 'Show B3'}</span>
       </button>
     </aside>
   );
+  // In a conversation the tab lives in a strip of the composer's own dock.
+  return mode === 'tab' && corner.slot ? createPortal(tab, corner.slot) : tab;
 }

@@ -653,6 +653,10 @@ dialog[open]::backdrop {
   text-decoration: none;
   transition: background-color var(--fast) var(--ease);
 }
+/* Where the sidebar is pinned open, your unfiled request is already its first line. */
+.app[data-side='open']:not([data-overlay]) .pickup {
+  display: none;
+}
 .pickup:hover {
   background: var(--surface);
   color: var(--ink);
@@ -685,8 +689,10 @@ dialog[open]::backdrop {
   border: 2px solid var(--ink);
   border-radius: var(--r-l);
 }
+/* The composer's own focus is ink: a second rule around it. Blue is kept for knowledge and for
+   the ring on buttons and links. */
 .composer:focus-within {
-  outline: 3px solid var(--focus);
+  outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
 .composer textarea {
@@ -698,8 +704,13 @@ dialog[open]::backdrop {
   outline: none;
   resize: none;
   background: none;
-  font-size: 1.125rem;
+  /* What you type is already what you said: the same face and size as your message once sent. */
+  font-family: var(--read);
+  font-size: 1.0625rem;
   line-height: 1.5;
+}
+.composer textarea::placeholder {
+  font-family: var(--sans);
 }
 .talk__dock .composer textarea {
   min-height: 30px;
@@ -744,8 +755,14 @@ dialog[open]::backdrop {
 .send:active {
   scale: 0.94;
 }
+/* With nothing to send it is an ink ring. With something, it fills: the period lands. */
 .send[aria-disabled='true'] {
-  background: color-mix(in srgb, var(--ink) 30%, var(--surface));
+  border: 2px solid var(--ink);
+  background: transparent;
+  color: var(--ink);
+}
+.send[aria-disabled='true']:hover {
+  background: var(--hover);
 }
 
 .atts {
@@ -870,9 +887,15 @@ dialog[open]::backdrop {
   transition: opacity var(--mid) var(--ease), filter var(--mid) var(--ease);
 }
 .work[data-confirming] .talk,
-.app:has(.work[data-confirming]) :is(.side, .dock, .topbar) {
+.app:has(.work[data-confirming]) :is(.side, .dock),
+.app:has(.work[data-confirming]) .topbar > * {
   opacity: 0.32;
   filter: saturate(0.5);
+}
+/* The slim bar and the conversation's own header step back by their contents. Their ground stays
+   opaque, so nothing scrolled beneath them shows through. */
+.topbar > * {
+  transition: opacity var(--mid) var(--ease), filter var(--mid) var(--ease);
 }
 .talk__head {
   position: sticky;
@@ -895,8 +918,7 @@ dialog[open]::backdrop {
   font-size: 1rem;
   font-weight: 700;
 }
-.log,
-.talk__dock {
+.log {
   width: 100%;
   max-width: calc(var(--col) + 2 * var(--gutter));
   margin-inline: auto;
@@ -909,15 +931,42 @@ dialog[open]::backdrop {
   gap: var(--s5);
   padding-block: var(--s6) var(--s8);
 }
-.log-end {
-  scroll-margin-bottom: 200px;
-}
+/* The composer's dock: full width, with a rule along its top edge, so the thread ends at a line
+   you can see. Its content keeps the conversation's column. */
 .talk__dock {
   position: sticky;
   bottom: 0;
-  padding-top: var(--s2);
-  padding-bottom: var(--s4);
+  padding: var(--s3) max(var(--gutter), calc((100% - var(--col)) / 2)) var(--s4);
+  border-top: 1px solid var(--rule);
   background: var(--paper);
+}
+/* A strip of the dock for B3's tab, when B3 cannot stand in the corner. */
+.talk__slot {
+  position: relative;
+  display: none;
+  justify-content: flex-end;
+  margin-top: calc(var(--s1) * -1);
+  padding-bottom: var(--s2);
+}
+.app[data-b3='tab'] .talk__slot {
+  display: flex;
+}
+.dock[data-inflow] {
+  position: relative;
+  right: auto;
+  bottom: auto;
+  z-index: 1;
+  pointer-events: auto;
+}
+.dock[data-inflow] .dock__peek {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+}
+/* The tab steps back with the conversation it sits in, once, not twice. */
+.work[data-confirming] .talk .dock {
+  opacity: 1;
+  filter: none;
 }
 
 .msg--you {
@@ -1328,15 +1377,6 @@ dialog[open]::backdrop {
 .dock > * {
   pointer-events: auto;
 }
-/* In a conversation the tab sits in a strip the composer's dock keeps for it, so a reply never
-   runs under it. */
-.dock[data-mode='tab'] {
-  right: calc(max(12px, env(safe-area-inset-right)) + var(--inset, 0px));
-  bottom: calc(var(--lift, 0px) - 40px);
-}
-.app[data-b3='tab'] .talk__dock {
-  padding-top: 46px;
-}
 .dock__caption {
   display: grid;
   justify-items: end;
@@ -1353,8 +1393,10 @@ dialog[open]::backdrop {
   flex: none;
   margin-top: 3px;
 }
-/* A page leaves B3 a gutter of its own when B3 is standing, so it never stands on content. */
-.app[data-b3='full'] .page__in {
+/* A page leaves B3 a gutter of its own wherever there is room for one, so B3 never stands on
+   content, and minimizing it moves nothing. */
+.app[data-b3='full'] .page__in,
+.app[data-b3='mini'] .page__in {
   padding-right: calc(clamp(16px, 4vw, 48px) + 116px);
 }
 .dock__caption .b3tag,
@@ -1585,11 +1627,23 @@ a.row:hover strong {
   padding-bottom: var(--s2);
 }
 .why {
-  padding-bottom: var(--s3);
   font-size: 0.9375rem;
+}
+.sugg__foot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--s4);
+  padding-bottom: var(--s3);
 }
 .why summary {
   color: var(--ink-2);
+}
+.why summary .icon {
+  transition: rotate var(--fast) var(--ease);
+}
+.why[open] summary .icon {
+  rotate: 90deg;
 }
 .why summary:hover,
 .why[open] summary {
@@ -1803,11 +1857,10 @@ a.row:hover strong {
   align-items: center;
 }
 .ledger__row[data-stamp] dd {
-  display: flex;
-  flex-wrap: wrap;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--s2) var(--s4);
-  min-height: 44px;
+  min-height: 52px;
 }
 .seal[data-hollow] {
   color: var(--ink-2);
@@ -2030,11 +2083,17 @@ a.row:hover strong {
 .page > section > .title {
   margin-bottom: var(--s3);
 }
-.page--narrow {
+/* A task page keeps the same left edge as the list it came from. Its content is narrower, not
+   re-centred. */
+.page--narrow > * {
   max-width: 860px;
 }
 .page .callout {
   max-width: none;
+}
+/* On a task page the facts about you are as wide as the settings under them. */
+.page--narrow .ledger {
+  max-width: 860px;
 }
 .form__pair {
   display: grid;
@@ -2458,7 +2517,27 @@ a.row:hover strong {
   background: var(--yellow);
 }
 
+@media (max-width: 440px) {
+  /* A full-width panel has no edge to draw. */
+  .req {
+    border-left: 0;
+  }
+}
+
 @media (max-width: 640px) {
+  /* The stamp's action goes under its sentence. */
+  .ledger__row[data-stamp] dd {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+  }
+  /* A heading's link drops to a line of its own when the two no longer fit on one. */
+  .sect__head {
+    flex-wrap: wrap;
+  }
+  .sect__head > a,
+  .sect__head > button {
+    white-space: nowrap;
+  }
   .mockline__long {
     display: none;
   }
@@ -2477,7 +2556,7 @@ a.row:hover strong {
   }
   .home {
     place-items: start center;
-    padding-top: var(--s7);
+    padding-block: var(--s6) var(--s5);
   }
   .home__hi {
     font-size: 2.75rem;

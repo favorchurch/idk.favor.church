@@ -31,7 +31,7 @@ export function HomePage() {
   const about = readable(state, viewer, useRoute().query.get('about') ?? '');
   const [text, setText] = useState(about ? `About “${about.title}”: ` : '');
 
-  useEffect(() => setCorner({ context: 'home', lift: 0, inset: 0, pose: null }), []);
+  useEffect(() => setCorner({ context: 'home', slot: null, inset: 0, pose: null }), []);
 
   // The one request of yours that is not filed yet, if there is one. Finishing it comes first.
   const waiting = conversationsOf(state, viewer).find(
@@ -330,8 +330,6 @@ export function ConversationPage({ id }: { id: string }) {
   const [confirming, setConfirming] = useState(() => query.has('confirm') && conv?.artifact?.state === 'ready_for_review');
   const [beside, setBeside] = useState(() => matchMedia(BESIDE).matches);
   const [panel, setPanel] = useState(() => hasArtifact && (matchMedia(BESIDE).matches || query.has('panel') || query.has('confirm')));
-  const dock = useRef<HTMLDivElement>(null);
-  const logEnd = useRef<HTMLDivElement>(null);
   const count = conv?.messages.length ?? 0;
   const tail = conv?.messages.at(-1)?.text.length ?? 0;
   const steps = conv?.messages.at(-1)?.steps?.length ?? 0;
@@ -343,9 +341,27 @@ export function ConversationPage({ id }: { id: string }) {
     return () => mq.removeEventListener('change', on);
   }, []);
 
+  // A conversation opens at its latest message, and follows a reply as it arrives unless the
+  // reader has scrolled up to read something earlier.
+  const following = useRef(true);
   useEffect(() => {
-    logEnd.current?.scrollIntoView({ block: 'end' });
-  }, [count, tail, steps]);
+    const scrolled = () => {
+      following.current = innerHeight + scrollY >= document.documentElement.scrollHeight - 160;
+    };
+    window.addEventListener('scroll', scrolled, { passive: true });
+    return () => window.removeEventListener('scroll', scrolled);
+  }, []);
+  useLayoutEffect(() => {
+    const toEnd = () => window.scrollTo(0, document.documentElement.scrollHeight);
+    following.current = true;
+    toEnd();
+    const frame = requestAnimationFrame(toEnd);
+    void document.fonts?.ready.then(() => following.current && toEnd());
+    return () => cancelAnimationFrame(frame);
+  }, [id]);
+  useLayoutEffect(() => {
+    if (following.current) window.scrollTo(0, document.documentElement.scrollHeight);
+  }, [count, tail, steps, hasArtifact]);
 
   // A request arriving for the first time opens beside the conversation.
   const had = useRef(hasArtifact);
@@ -356,17 +372,13 @@ export function ConversationPage({ id }: { id: string }) {
 
   const open = hasArtifact && panel;
 
-  // Tell the shell what the corner looks like, so B3 never sits on the composer or the request.
+  // Tell the shell what this page needs of the corner: which stream B3 listens to, how much of
+  // the right edge the request takes, and the strip where B3's tab goes when it cannot stand.
+  const slot = useRef<HTMLDivElement>(null);
+  const exists = Boolean(conv);
   useLayoutEffect(() => {
-    const el = dock.current;
-    if (!el) return;
-    const report = () => setCorner({ context: contextOf(id), pose: null, lift: el.offsetHeight, inset: open && beside ? 440 : 0 });
-    report();
-    // Border box: the strip kept for B3's tab is padding, and it has to count.
-    const ro = new ResizeObserver(report);
-    ro.observe(el, { box: 'border-box' });
-    return () => ro.disconnect();
-  }, [id, open, beside, Boolean(conv)]);
+    if (exists) setCorner({ context: contextOf(id), pose: null, slot: slot.current, inset: open && beside ? 440 : 0 });
+  }, [id, open, beside, exists]);
 
   if (!conv) return <NotFound />;
 
@@ -419,8 +431,8 @@ export function ConversationPage({ id }: { id: string }) {
             ),
           )}
         </ol>
-        <div ref={logEnd} className="log-end" />
-        <div className="talk__dock" ref={dock}>
+        <div className="talk__dock">
+          <div className="talk__slot" ref={slot} />
           <Composer
             value={text}
             onChange={setText}

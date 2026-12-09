@@ -8,7 +8,7 @@ choose leaves the browser.
 cd prototype
 pnpm install --ignore-workspace
 pnpm run dev        # http://localhost:5183
-pnpm run check      # typecheck, 54 tests, then build to dist/
+pnpm run check      # typecheck, 55 tests, then build to dist/
 ```
 
 ## Where to look

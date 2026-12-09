@@ -3,8 +3,8 @@
 import { useSyncExternalStore } from 'react';
 
 export interface Corner {
-  /** Pixels the corner is lifted by, when a composer owns the bottom edge. */
-  lift: number;
+  /** A place in the page's own flow for B3's tab, when a composer owns the bottom edge. */
+  slot: HTMLElement | null;
   /** Pixels taken at the right by an open request panel. */
   inset: number;
   /** A pose a state page asks B3 to hold: unsure on "not found", for example. Never a work pose. */
@@ -13,13 +13,13 @@ export interface Corner {
   context: string;
 }
 
-const START: Corner = { lift: 0, inset: 0, pose: null, context: 'home' };
+const START: Corner = { slot: null, inset: 0, pose: null, context: 'home' };
 let corner = START;
 const listeners = new Set<() => void>();
 
 export function setCorner(patch: Partial<Corner>) {
   const next = { ...corner, ...patch };
-  if (next.lift === corner.lift && next.inset === corner.inset && next.pose === corner.pose && next.context === corner.context) return;
+  if (next.slot === corner.slot && next.inset === corner.inset && next.pose === corner.pose && next.context === corner.context) return;
   corner = next;
   listeners.forEach((l) => l());
 }
