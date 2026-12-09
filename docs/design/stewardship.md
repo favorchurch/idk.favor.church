@@ -45,6 +45,14 @@ Proposed lifecycle. Each step is Bananabot's, with no person in the path unless 
 | Correct | A reader says it looks wrong. Bananabot checks the sources | "A reader said this may be out of date." Then either an update, or an unchanged article with a fresh check |
 | Retire | A source is gone. The article is marked, then archived | Not designed in this pass |
 
+**An update never moves the page under someone reading it.** If a new version is published while a
+person has the article open, the page keeps the version they opened. The Checked row says "B3
+published version n just now" with "show the new version" beside it, and B3's caption in the corner
+says an update was published. The new text appears when they ask for it, or the next time they open
+the article. Their reading history records the version that was on the page. Opus: this needs the
+article response to carry its version, and the page to hear that a newer one exists without
+reloading.
+
 A writer's correction joins at **Validate**. The writer confirms sending it, knowing that a pass
 means it is published without anyone else reading it first. It is recorded as written by the writer
 and published by B3.

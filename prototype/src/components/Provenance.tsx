@@ -13,8 +13,12 @@ import { actions, useViewer } from '../store/store';
 import { activityCaption, useActivity } from './B3';
 import { ago, Byline, Confirm, fmtDate, Seal, Stripe } from './ui';
 
-export function checkWords(a: Pick<Article, 'check' | 'sources'>): string {
+export function checkWords(a: Pick<Article, 'check' | 'sources' | 'updatedAt' | 'version'>): string {
   const n = a.sources.length;
+  // Right after B3 rewrote it, "still" would be wrong: it matches because it was just changed.
+  if (a.check.result === 'match' && a.version > 1 && a.check.at === a.updatedAt) {
+    return n === 1 ? 'it matches its source' : n === 2 ? 'it matches both sources' : `it matches all ${n} sources`;
+  }
   if (a.check.result === 'match') {
     return n === 1 ? 'its source still matches' : n === 2 ? 'both sources still match' : `all ${n} sources still match`;
   }
@@ -22,12 +26,15 @@ export function checkWords(a: Pick<Article, 'check' | 'sources'>): string {
   return 'a source could not be reached';
 }
 
-export function Provenance({ article }: { article: Article }) {
+type Newer = { version: number; show: () => void };
+
+export function Provenance({ article, newer }: { article: Article; newer?: Newer }) {
   const viewer = useViewer();
   const stamp = stampState(article);
   const [asking, setAsking] = useState<'stamp' | 'withdraw' | null>(null);
   const [landed, setLanded] = useState(false);
-  const may = canStamp(viewer, article);
+  // A stamp goes on the newest version. While an older one is on the page, there is nothing to stamp.
+  const may = canStamp(viewer, article) && !newer;
   const n = article.sources.length;
   const writer = person(article.writtenBy);
   const publisher = person(article.publishedBy);
@@ -56,13 +63,18 @@ export function Provenance({ article }: { article: Article }) {
       <div className="ledger__row">
         <dt>Checked</dt>
         <dd role="status">
-          {checking ? (
-            <>
-              <span>
-                <Stripe live>{doing || 'B3 is checking this article'}</Stripe> <span className="sim">simulated</span>
-              </span>
-              <span className="ledger__sub">You are reading the published version.</span>
-            </>
+          {newer ? (
+            <span>
+              <Stripe>B3</Stripe> published version {newer.version} just now.{' '}
+              <button className="textbtn" onClick={newer.show}>
+                show the new version
+              </button>
+            </span>
+          ) : checking ? (
+            <span>
+              <Stripe live>{doing || 'B3 is checking this article'}</Stripe> <span className="sim">simulated</span>{' '}
+              You are reading the published version.
+            </span>
           ) : (
             <span>
               <Stripe>B3</Stripe> checked it automatically <span className="nb">{ago(article.check.at)}:</span>{' '}

@@ -284,9 +284,8 @@ two pajama greens.
   that may be published. Its label is ink.
 - **Commit Orange, pressed** (`orange-deep`): the hover ground of that button.
 - **Pajama Mint** (`mint`) and **Jade** (`jade`): B3. Together they make the pajama stripe.
-- **Mint Ground** (`mint-soft`): the ground of a B3 tag, and of the callout that says B3 is checking
-  an article now.
-- **Jade Outline** (`jade-deep`): the outline on a B3 tag and callout while B3 is working.
+- **Mint Ground** (`mint-soft`): the ground of a B3 tag.
+- **Jade Outline** (`jade-deep`): the outline on a B3 tag while B3 is working.
 
 ### Neutral
 - **Paper** (`paper`): the ground of the sidebar and of every page after you have asked.
@@ -300,8 +299,9 @@ two pajama greens.
 - **Rule** (`rule`): the 1px line between rows.
 - **Hover Tint** (`color-mix(in srgb, ink 6%, transparent)`): the hover ground of sidebar items,
   icon buttons and menu items.
-- **Focus** (`focus`): the focus ring. On the blue header and in the prototype controls it is paper
-  or yellow.
+- **Focus** (`focus`): the focus ring on buttons, links and inputs. On the blue header and in the
+  prototype controls it is paper or yellow. The composer is the one exception: its focus is a second
+  2px ink rule, so blue never becomes the loudest edge on the yellow field.
 - **Positive**, **Warning**, **Bad**: the dot in a status pill. Warning is also the border of a
   warning callout. Bad is the border and text of an attachment that failed, and of "Delete" in a menu.
 - **Warning Ground** (`warn-bg`), **Bad Ground** (`bad-bg`): a warning callout, a "Needed" tag, a
@@ -385,12 +385,14 @@ pixels scale by.
   ledger sits under the title, 760px at most.
 
 Responsive behaviour, as built:
-- **1100px and below:** the request becomes a sheet over the conversation. The article and the
-  library collapse to one column.
+- **1100px and below:** the request is a panel from the right, over the conversation behind a
+  scrim: 440px wide, or the whole screen on a phone. The article and the library collapse to one
+  column.
 - **900px and below, and whenever idk is embedded in Rock:** the sidebar is a drawer that starts
   shut. A 52px bar keeps the way back, the wordmark, search and new conversation.
-- **720px and below:** B3's tab gets a shelf along the bottom edge so it never covers a line of
-  text. In a conversation the tab sits just above the composer instead.
+- **Wherever B3 cannot stand** (under 1040px of main area): B3 is a tab. It has a 46px shelf along
+  the bottom edge, or in a conversation a strip of the composer's own dock. It never sits on a line
+  of text. Where there is room, pages keep a gutter for B3, standing or minimized.
 - **640px and below:** type steps down once. Rows, ledger rows and request fields stack.
 
 **The Lists Not Cards Rule.** Repeated content is a ruled list or a table: a 2px ink rule on top and
@@ -459,10 +461,13 @@ Lowercase pills with a 2px ink border, bold at 0.9375rem.
 - **Account:** an initial in an ink ring, the name and role, and a menu above it.
 
 ### Composer
-White, 2px ink border, 18px corners. The text is 1.125rem. Under it: a 40px outlined plus button
-(add files, add photos, start from a request template), a hint in muted ink, and the send button, a
-44px ink circle: the period at the end of your sentence. While idk is replying the send button
-becomes stop. Attachments sit above the text as chips. A file held over the page turns the composer
+White, 2px ink border, 18px corners. What you type is set in the reading font at 1.0625rem, the
+same as your message once sent; the placeholder stays in Favor Sans. Focus is a second 2px ink
+rule, 2px away. Under the text: a 40px outlined plus button (add files, add photos, start from a
+request template), a hint in muted ink, and the send button, a 44px circle. With nothing to send it
+is an ink ring; with something, it fills with ink: the period at the end of your sentence. While
+idk is replying the send button becomes stop. In a conversation the composer sits in a dock with a
+1px rule along its top edge, and the conversation opens at its latest message. Attachments sit above the text as chips. A file held over the page turns the composer
 into a dashed highlighter drop area that says "drop to attach".
 
 ### Attachment
@@ -539,7 +544,14 @@ when the corner is needed. See [docs/design/b3-integration.md](docs/design/b3-in
 
 ### Authored motion
 - **The request arrives:** the panel's column opens from 0 to 440px over 240ms and the conversation
-  makes room. Below 1100px the request rises as a sheet over 220ms.
+  makes room. Below 1100px the request slides in from the right over 240ms, opaque from its first
+  frame.
+- **The second yes:** "yes, submit to Basecamp" appears where "submit to Basecamp" was, so it is not
+  armed for 700ms and focus lands on "keep editing". A double click can never be the second yes.
+- **Nothing moves under a reader:** the ledger's rows keep their height when a seal lands and while
+  B3 checks. If B3 publishes a new version while you are reading, the page keeps the version you
+  opened; the Checked row says a new one is out, and it appears when you ask for it. Minimizing B3
+  moves nothing either: its gutter stays.
 - **Wash:** a newly filled request field holds `yellow-soft` and fades over 1.5s.
 - **Step back** and **stamp:** as described above.
 - **Overlays:** search, dialogs and B3's peek rise 8px over 200ms. The drawer slides in over 220ms.

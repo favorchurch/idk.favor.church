@@ -20,7 +20,7 @@ cost more than it gives.
 | 4 | "Fresh from B3" in two places | **Cut**, both | Communal publication activity. What is kept is personal: "Updated since you read it" on your own articles |
 | 5 | Quick links in three places | **Kept, in one place** | Your library's aside, chosen from your role and editable by you. Gone from the landing and from articles |
 | 6 | The per-article history page | **Kept, folded into the article** | Autonomous publishing makes version history matter more. It is a disclosure at the foot of the article, not a page |
-| 7 | "Pick up where you left off" on the ask landing | **Kept, as one line** | Only for a request of yours that is not filed yet. Your sidebar is the rest of it |
+| 7 | "Pick up where you left off" on the ask landing | **Kept, as one line, only where the sidebar is a drawer** | For a request of yours that is not filed yet, on a phone or inside Rock. With the sidebar pinned, that request is already its first line, so the card would be a second call to the same thing |
 | 8 | Two searches | **Merged into one** | One search, opened from the sidebar, the library or the keyboard, over your conversations and the knowledge base |
 | 9 | The title settling into register | **Cut** | The one decorative motion. A tool people open many times a day should not perform on arrival |
 | 10 | Pause B3 in two places | **Kept**, beside B3 and in your settings | Astra asks for it within reach of B3. Settings is where a person looks later. The account menu keeps a shortcut |

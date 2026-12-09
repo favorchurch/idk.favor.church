@@ -46,11 +46,15 @@ FIRST VIEWPORT: Left, a 288px paper sidebar behind a 2px ink rule: `idk.` wordma
 account at the foot. Right, the main area is one yellow field: `what do you need, sam?` in
 Favorvetica at about 64px, centred above a white ink-bordered composer 720px wide with attach at
 its left and the round ink send button at its right. Under it, request starters as chips and
-questions as a quieter row. B3 stands at 96px in the lower-right corner.
+questions as a quieter row. B3 stands at 96px in the lower-right corner. Where the sidebar is a
+drawer (a phone, or inside Rock), one line under the starters picks up a request of yours that is
+not filed yet; with the sidebar pinned, that request is already its first line.
 
 FORM: the familiar assistant workspace; seed: none (pinned). "Redesign the Ask experience around
 the familiar interaction patterns of Claude." "A familiar conversation sidebar." "B3 should occupy
-the lower-right corner." "Knowledge: a personal library."
+the lower-right corner." "Knowledge: a personal library." The visual world is pinned too: "Preserve the
+strongest elements of the approved visual identity while substantially reconsidering the
+experience."
 
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
 

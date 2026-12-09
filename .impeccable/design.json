@@ -417,7 +417,7 @@
       {
         "name": "mid",
         "value": "240ms",
-        "purpose": "The request arriving beside the conversation or from the right, the step back, and the stamp."
+        "purpose": "The request arriving beside the conversation, or sliding in from the right below 1101px, the step back, and the stamp."
       },
       {
         "name": "overlay",
@@ -448,6 +448,11 @@
         "name": "wash",
         "value": "1.5s cubic-bezier(0.2, 0.7, 0.2, 1)",
         "purpose": "A newly filled request field holds the highlighter and fades. Kept under reduced motion."
+      },
+      {
+        "name": "arm",
+        "value": "700ms",
+        "purpose": "The second yes is not armed for this long after it appears, because it appears where the first button was."
       }
     ],
     "breakpoints": [
@@ -526,9 +531,9 @@
       "name": "Composer",
       "kind": "input",
       "refersTo": "composer",
-      "description": "One place to say what you need, with files beside the words. No modes.",
-      "html": "<div class=\"ds-composer\"><textarea class=\"ds-composer-text\" rows=\"2\" placeholder=\"Ask B3 anything about how Favor works\"></textarea><div class=\"ds-composer-foot\"><span class=\"ds-composer-hint\">Nothing is filed until you confirm it.</span><button class=\"ds-send\" aria-label=\"Send\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 19V5M6 11l6-6 6 6\"/></svg></button></div></div>",
-      "css": ".ds-composer { max-width: 680px; background: var(--surface, #ffffff); border: 2px solid var(--ink, #121411); border-radius: 18px; padding: 16px 16px 12px 24px; font-family: var(--sans, 'Favor Sans', 'Helvetica Neue', Arial, sans-serif); } .ds-composer:focus-within { outline: 2px solid var(--focus, #005eb8); outline-offset: 2px; } .ds-composer-text { display: block; width: 100%; min-height: 56px; border: 0; outline: none; resize: none; background: none; color: var(--ink, #121411); font: inherit; font-size: 1.125rem; line-height: 1.5; } .ds-composer-text::placeholder { color: var(--ink-2, #625f59); opacity: 1; } .ds-composer-foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 8px; } .ds-composer-hint { color: var(--ink-2, #625f59); font-size: 0.9375rem; } .ds-send { display: grid; place-items: center; flex: none; width: 48px; height: 48px; border: 0; border-radius: 50%; background: var(--ink, #121411); color: var(--paper, #fef1e8); cursor: pointer; transition: background-color 160ms cubic-bezier(0.2, 0.7, 0.2, 1), scale 160ms cubic-bezier(0.2, 0.7, 0.2, 1); } .ds-send:hover { background: var(--ink-hover, #2e302b); } .ds-send:active { scale: 0.94; } .ds-send:focus-visible { outline: 3px solid var(--focus, #005eb8); outline-offset: 2px; }"
+      "description": "One place to say what you need, with files beside the words. No modes. Its focus is a second ink rule, and the send button is an ink ring until there is something to send.",
+      "html": "<div class=\"ds-composer\"><textarea class=\"ds-composer-text\" rows=\"2\" placeholder=\"Say what you need, or ask a question\"></textarea><div class=\"ds-composer-foot\"><button class=\"ds-composer-add\" aria-label=\"Add files or start from a template\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" aria-hidden=\"true\"><path d=\"M12 5v14M5 12h14\"/></svg></button><span class=\"ds-composer-hint\">Nothing is filed until you confirm it.</span><button class=\"ds-send\" aria-label=\"Send\" aria-disabled=\"true\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 19V5M6 11l6-6 6 6\"/></svg></button></div></div>",
+      "css": ".ds-composer { max-width: 720px; background: var(--surface, #ffffff); border: 2px solid var(--ink, #121411); border-radius: 18px; padding: 16px 12px 10px 22px; font-family: var(--sans, 'Favor Sans', 'Helvetica Neue', Arial, sans-serif); } .ds-composer:focus-within { outline: 2px solid var(--ink, #121411); outline-offset: 2px; } .ds-composer-text { display: block; width: 100%; min-height: 56px; border: 0; outline: none; resize: none; background: none; color: var(--ink, #121411); font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 1.0625rem; line-height: 1.5; } .ds-composer-text::placeholder { color: var(--ink-2, #625f59); opacity: 1; font-family: var(--sans, 'Favor Sans', 'Helvetica Neue', Arial, sans-serif); } .ds-composer-foot { display: flex; align-items: center; gap: 12px; margin-top: 8px; } .ds-composer-add { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border: 1.5px solid var(--ink, #121411); border-radius: 50%; background: none; color: var(--ink, #121411); cursor: pointer; } .ds-composer-hint { flex: 1; color: var(--ink-2, #625f59); font-size: 0.9375rem; } .ds-send { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border: 2px solid var(--ink, #121411); border-radius: 50%; background: var(--ink, #121411); color: var(--paper, #fef1e8); cursor: pointer; transition: background-color 160ms cubic-bezier(0.2, 0.7, 0.2, 1), color 160ms cubic-bezier(0.2, 0.7, 0.2, 1); } .ds-send[aria-disabled='true'] { background: transparent; color: var(--ink, #121411); } .ds-send:focus-visible, .ds-composer-add:focus-visible { outline: 3px solid var(--focus, #005eb8); outline-offset: 2px; }"
     },
     {
       "name": "Text Field",

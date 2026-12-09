@@ -273,7 +273,7 @@ export const actions = {
     );
   },
   /** Where the reader is. Not recorded at all while they have history paused. */
-  recordReading(who: string, slug: string, progress: number, section: string | null) {
+  recordReading(who: string, slug: string, progress: number, section: string | null, shown?: number) {
     update((s) => {
       const article = s.articles[slug];
       if (!article || personalOf(s, who).historyPaused) return s;
@@ -284,9 +284,10 @@ export const actions = {
           [slug]: {
             at: today(),
             // Finishing an article is remembered. Scrolling back up does not un-finish it.
-            progress: Math.max(progress, p.reading[slug]?.version === article.version ? (p.reading[slug]?.progress ?? 0) : 0),
+            progress: Math.max(progress, p.reading[slug]?.version === (shown ?? article.version) ? (p.reading[slug]?.progress ?? 0) : 0),
             section,
-            version: article.version,
+            // The version that was on the page, which is not always the newest one.
+            version: shown ?? article.version,
           },
         },
       }));

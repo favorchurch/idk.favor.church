@@ -57,7 +57,7 @@ One mark means "B3's knowledge work": a jade and mint stripe, taken from the spr
 | Stripe | Means | Used on |
 |---|---|---|
 | Still | B3 wrote, checked or keeps this | An article's Written and Checked rows, history rows, the "checked" tag on a source line in a conversation |
-| Moving, with an outline | B3 is working right now | The corner caption, the callout on an article being checked, a correction being checked, the minimized tab |
+| Moving, with an outline | B3 is working right now | The corner caption, the Checked row of an article being checked, a correction being checked, the minimized tab |
 
 The stripe drifts one period every half second in six steps, which is B3's own 12 frames a second.
 A moving stripe always has words beside it and an outline around it, so the state never depends on
@@ -124,8 +124,9 @@ delivered on that person's own session and never fanned out.
 
 ### Bananabot's stewardship
 
-When Bananabot works on an article the reader has open, B3 shows it, with a caption beside it and a
-callout on the article:
+When Bananabot works on an article the reader has open, B3 shows it, with a caption beside it. The
+article's own "Checked" row says the same words, from the same event, so the two can never
+disagree, and nothing is inserted above the text being read:
 
 | Bananabot is | Kind | Caption |
 |---|---|---|
@@ -144,8 +145,9 @@ callout on the article:
 - **Pause** and **minimize** sit beside B3 and appear on hover, on keyboard focus, and always on
   touch screens. Both are real buttons with names. Both are also in "what idk knows about you", and
   pause is in the account menu.
-- The page tells the corner what it needs (`store/layout.ts`): which stream to listen to, how far
-  the composer lifts the corner, and how much of the right edge a request panel takes.
+- The page tells the corner what it needs (`store/layout.ts`): which stream to listen to, how much
+  of the right edge a request panel takes, and, in a conversation, the strip of the composer's dock
+  where B3's tab goes.
 
 **B3 stands when the corner is free, and folds into a tab when it is not.**
 
@@ -153,9 +155,10 @@ callout on the article:
 |---|---|
 | The main area is at least 1040 px wide, clear of any request panel | Standing, at 96 px |
 | Narrower than that, or a request panel leaves less than 1040 px | A tab: the stripe and "B3" |
-| A conversation, as a tab | The tab sits just above the composer, never on it |
-| A phone, outside a conversation | The tab has a 46 px shelf along the bottom edge, with the caption at its left. Text ends at the shelf |
-| Minimized by the person | The tab, wherever it fits. The choice is remembered |
+| A conversation, as a tab | The tab is in a strip of the composer's own dock, in the page's flow, so it cannot drift onto a reply or the composer |
+| Anywhere else, as a tab | The tab has a 46 px shelf along the bottom edge, with the caption at its left. Text ends at the shelf |
+| Standing | Pages keep a 116 px gutter at the right for it, so it never stands on content |
+| Minimized by the person, where there is room to stand | The tab, in the same gutter B3 stood in, so the page does not move. The choice is remembered |
 | A request is being confirmed | Stepped back with everything else |
 
 Tapping the tab opens B3 in a small white panel above it, with the same two controls. The tab's
@@ -199,7 +202,7 @@ The interface moves like print. B3 is where the life is.
 | Motion | What it explains | Timing |
 |---|---|---|
 | Colour and state changes | Hover, press, selection | 160 ms, `cubic-bezier(0.2, 0.7, 0.2, 1)` (Favor's curve) |
-| The request arrives | A request now exists beside this conversation | 240 ms; a 220 ms sheet below 1100 px |
+| The request arrives | A request now exists beside this conversation | 240 ms; below 1100 px it slides in from the right, opaque, over 240 ms |
 | Highlighter wash | This field is new or just changed | 1.5 s, fading from yellow |
 | Stepping back | A request is being confirmed or filed | 240 ms, to 32% opacity |
 | The stamp | A person stamped this version | 240 ms, lands rotated 8 degrees |
@@ -218,7 +221,8 @@ With `prefers-reduced-motion: reduce`:
 
 - B3 shows Astra's representative still frame for each state, so the state is still visible.
 - The stripe stops drifting and the working periods stand still. Their words remain.
-- The request panel, the sheet, overlays, the stamp and the page change do not travel.
+- The request panel, overlays, the stamp and the page change do not travel.
+- A newly filled request field still holds its highlighter wash and lets it go. The wash is colour, not travel.
 - Stepping back still happens. It is a state, not a flourish.
 
 The independent motion review of this pass, and what it found, is in
