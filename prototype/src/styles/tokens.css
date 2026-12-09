@@ -51,6 +51,8 @@
   --bad: #a3271f;
   --bad-bg: #fbe5e2;
   --hover: color-mix(in srgb, var(--ink) 6%, transparent);
+  --yellow-deep: #f2a417; /* hover ground of the new-conversation button; ink on it is 9.4:1 */
+  --on-yellow-2: color-mix(in srgb, var(--ink) 78%, var(--yellow)); /* secondary text on yellow, tinted from the ground */
 
   /* Type */
   --display: 'Favorvetica', 'Helvetica Neue', Arial, sans-serif;
@@ -81,6 +83,12 @@
   --fast: 160ms;
   --mid: 240ms;
 
-  --bar-h: 64px;
+  /* The shell */
+  --side-w: 288px;
+  --panel-w: 440px;
+  --col: 760px;
+  --mock-h: 28px;
+  --top-h: 0px;
+  --gutter: clamp(16px, 3vw, 32px);
   --shadow: 0 2px 4px rgb(18 20 17 / 0.08), 0 14px 32px -12px rgb(18 20 17 / 0.28);
 }

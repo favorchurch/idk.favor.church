@@ -1,12 +1,15 @@
-// The one visibility rule in the prototype. Every list, search, answer and
-// related link goes through it, so nothing the viewer may not see is rendered,
-// counted or hinted at.
+// The prototype's access rules. Every list, search, answer, suggestion and related link goes
+// through here, so nothing the viewer may not see is rendered, counted or hinted at.
 //
-// PROPOSED: three tiers. The real mapping from Rock groups to tiers belongs to
-// Rock Security, and the real check runs on the server for every route, index,
-// search, quick link, preview and retrieval call. Unknown means no.
-import type { Article, Change, Person, Tier, Visibility } from '../data/types';
-import type { State } from './store';
+// Two different boundaries live in this file, and the real application keeps them apart:
+//   SHARED KNOWLEDGE is visible by tier. PROPOSED: three tiers. The real mapping from Rock groups
+//   to tiers belongs to Rock Security.
+//   PERSONAL RECORDS (conversations, stars, bookmarks, reading history, suggestions) belong to
+//   one person. There is no tier that opens somebody else's.
+// Both checks run on the server in the real application. Unknown means no.
+import { QUICK_LINKS, defaultQuickLinks, SIGNALS } from '../data/people';
+import type { Article, Contribution, Conversation, Escalation, Person, QuickLink, Signal, Tier, Visibility } from '../data/types';
+import { personalOf, type State } from './store';
 
 const RANK: Record<Tier, number> = { anonymous: 0, member: 1, leader: 2, staff: 3 };
 const NEEDS: Record<Visibility, number> = { 'signed-in': 1, leaders: 2, staff: 3 };
@@ -29,25 +32,23 @@ export function readable(s: State, p: Person, slug: string): Article | null {
   return article && canSee(p, article.visibility) ? article : null;
 }
 
-export function waitingChange(s: State, slug: string): Change | undefined {
-  return s.changes.find((c) => c.slug === slug && c.status === 'waiting');
-}
-
-export const openFlags = (s: State, slug: string) => s.flags.filter((f) => f.slug === slug && f.status === 'open');
-
 export const VISIBILITY_LABEL: Record<Visibility, string> = {
   'signed-in': 'Everyone signed in',
   leaders: 'Leaders and staff',
   staff: 'Staff only',
 };
 
+function words(query: string) {
+  return query.toLowerCase().split(/\W+/).filter((w) => w.length > 1);
+}
+
 export function search(s: State, p: Person, query: string): Article[] {
-  const words = query.toLowerCase().split(/\W+/).filter((w) => w.length > 1);
-  if (!words.length) return [];
+  const terms = words(query);
+  if (!terms.length) return [];
   return visibleArticles(s, p)
     .map((a) => {
       const hay = `${a.title} ${a.summary} ${a.keywords.join(' ')} ${a.topic}`.toLowerCase();
-      const score = words.reduce((n, w) => n + (hay.includes(w) ? (a.title.toLowerCase().includes(w) ? 3 : 1) : 0), 0);
+      const score = terms.reduce((n, w) => n + (hay.includes(w) ? (a.title.toLowerCase().includes(w) ? 3 : 1) : 0), 0);
       return { a, score };
     })
     .filter((r) => r.score > 0)
@@ -55,15 +56,114 @@ export function search(s: State, p: Person, query: string): Article[] {
     .map((r) => r.a);
 }
 
+/** A person's own conversations, newest first. There is no way to ask for anyone else's. */
+export function conversationsOf(s: State, p: Person): Conversation[] {
+  return s.conversations.filter((c) => c.owner === p.id).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+/** Search over the asker's own conversations only: titles and what was said. */
+export function searchConversations(s: State, p: Person, query: string): { conv: Conversation; snippet: string }[] {
+  const terms = words(query);
+  if (!terms.length) return [];
+  return conversationsOf(s, p)
+    .map((conv) => {
+      const title = conv.title.toLowerCase();
+      const hit = conv.messages.find((m) => terms.some((w) => m.text.toLowerCase().includes(w)));
+      const score = terms.reduce((n, w) => n + (title.includes(w) ? 3 : 0), 0) + (hit ? 1 : 0);
+      return { conv, snippet: hit?.text.replace(/\*\*/g, '').replace(/\s+/g, ' ').slice(0, 110) ?? '', score };
+    })
+    .filter((r) => r.score > 0)
+    .sort((x, y) => y.score - x.score);
+}
+
+// ----- Provenance: three different things, never merged -----
+
+/** Whether a person's stamp is on the version in front of the reader, on an earlier one, or absent. */
+export function stampState(a: Article): 'current' | 'earlier' | 'none' {
+  if (!a.stamp) return 'none';
+  return a.stamp.version === a.version ? 'current' : 'earlier';
+}
+
+/** Stamping and deciding belong to whoever owns the article's section. Reading it comes first. */
+export function canStamp(p: Person, a: Pick<Article, 'topic' | 'visibility'>): boolean {
+  return canSee(p, a.visibility) && p.owns.includes(a.topic);
+}
+
+/** What B3 has sent to this person to decide. Only owners of the section, and only if they may read it. */
+export function escalationsFor(s: State, p: Person): Escalation[] {
+  return s.escalations.filter((e) => e.status === 'open' && canStamp(p, e));
+}
+
+export function escalationFor(s: State, p: Person, id: string): Escalation | null {
+  const e = s.escalations.find((x) => x.id === id);
+  return e && canStamp(p, e) ? e : null;
+}
+
+/** A writer's own work. Nobody else's is listed, whatever their role. */
+export function contributionsOf(s: State, p: Person): Contribution[] {
+  return p.canWrite ? s.contributions.filter((c) => c.by === p.id) : [];
+}
+
+export const openFlags = (s: State, slug: string) => s.flags.filter((f) => f.slug === slug && f.status === 'open');
+
 /**
  * An article's history, newest first, as this viewer may see it. What a reader wrote when
- * flagging an article, and who they are, was sent to the editors and stays with them: everyone
- * else sees only that it was flagged.
+ * flagging an article, and who they are, goes to B3 and to the section's owner. Everyone else
+ * sees only that it was flagged. The reader who wrote it sees their own note.
  */
-export function historyFor(article: Article, isEditor: boolean) {
+export function historyFor(article: Article, viewer: Person) {
+  const owner = canStamp(viewer, article);
   return [...article.history].reverse().map((h) =>
-    h.action === 'flagged' && !isEditor
-      ? { at: h.at, by: null, action: h.action, note: 'Sent to the editors.' }
+    h.action === 'flagged' && !owner && h.by !== viewer.id
+      ? { ...h, by: null as string | null, note: 'A reader said this may be out of date.' }
       : { ...h, by: h.by as string | null },
   );
+}
+
+// ----- Suggestions: from the person's own signals, and only ever articles they may read -----
+
+export interface Suggestion {
+  article: Article;
+  signal: Signal;
+}
+
+export function signalsFor(s: State, p: Person): Signal[] {
+  const mine = personalOf(s, p.id);
+  if (!mine.suggestions) return [];
+  return (SIGNALS[p.id] ?? []).filter((sig) => !mine.signalsOff.includes(sig.kind));
+}
+
+/**
+ * What idk suggests to this person. The visibility check runs first, so an article the person
+ * may not read is never suggested, counted or explained. Finished and dismissed articles drop out.
+ */
+export function suggestionsFor(s: State, p: Person): Suggestion[] {
+  const mine = personalOf(s, p.id);
+  const seen = new Set<string>();
+  const out: Suggestion[] = [];
+  for (const signal of signalsFor(s, p)) {
+    for (const slug of signal.suggests) {
+      const article = readable(s, p, slug);
+      if (!article || seen.has(slug) || mine.dismissed.includes(slug)) continue;
+      const read = mine.reading[slug];
+      if (read && read.progress >= 0.95 && read.version === article.version) continue;
+      seen.add(slug);
+      out.push({ article, signal });
+    }
+  }
+  return out.slice(0, 4);
+}
+
+/** The person's quick links, minus any whose article they may not read. */
+export function quickLinksFor(s: State, p: Person): QuickLink[] {
+  const ids = personalOf(s, p.id).quickLinks ?? defaultQuickLinks(p);
+  return ids
+    .map((id) => QUICK_LINKS.find((l) => l.id === id))
+    .filter((l): l is QuickLink => Boolean(l))
+    .filter((l) => l.external || readable(s, p, l.href.slice(1)) !== null);
+}
+
+/** Every quick link this person could add. */
+export function availableQuickLinks(s: State, p: Person): QuickLink[] {
+  return QUICK_LINKS.filter((l) => l.external || readable(s, p, l.href.slice(1)) !== null);
 }

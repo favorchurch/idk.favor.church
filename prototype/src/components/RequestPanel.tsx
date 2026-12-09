@@ -1,33 +1,38 @@
-// The Basecamp request: what the existing Ask Rock page calls the artifact.
-// It keeps every guarantee that page holds (an internal Rock repository #1233):
-//   - "Submit to Basecamp" only asks; filing takes a second, explicit yes that
-//     names where it goes and as whom.
+// The Basecamp request: what the existing Ask Rock page calls the artifact. It opens beside the
+// conversation when idk recognises a request, and keeps every guarantee that page holds
+// (an internal Rock repository #1233):
+//   - "Submit to Basecamp" only asks; filing takes a second, explicit yes that names where it
+//     goes, as whom, and with which files.
 //   - Any edit voids the confirmation; an open edit disables it.
 //   - "Submitted" appears only with a receipt.
+// The request is filed under the person's own Basecamp connection. B3 and Bananabot have no part
+// in it: their knowledge work never files anything for anyone.
 import { useEffect, useRef, useState } from 'react';
 import { Link } from '../app/router';
-import type { ArtifactField, Conversation } from '../data/types';
-import { editField, recover, submit } from '../services/askService';
-import { actions, useStore } from '../store/store';
-import { BasecampMark, Icon, Stripe } from './ui';
+import type { ArtifactField, ArtifactState, Conversation } from '../data/types';
+import { detach, editField, recover, submit } from '../services/askService';
+import { fmtSize } from '../services/attachments';
+import { readable } from '../store/access';
+import { actions, getState, useStore, useViewer } from '../store/store';
+import { BasecampMark, Dots, Icon } from './ui';
 
-const STATE_LABEL = {
+export const STATE_LABEL: Record<ArtifactState, string> = {
   drafting: 'Drafting',
   needs_information: 'Needs information',
   ready_for_review: 'Ready for review',
   submitting: 'Submitting',
   submitted: 'Submitted',
   action_required: 'Action required',
-} as const;
+};
 
-const STATE_TONE = {
+export const STATE_TONE: Record<ArtifactState, 'plain' | 'warn' | 'good' | 'bad'> = {
   drafting: 'plain',
   needs_information: 'warn',
   ready_for_review: 'good',
   submitting: 'plain',
   submitted: 'good',
   action_required: 'bad',
-} as const;
+};
 
 function Field({
   f,
@@ -42,9 +47,12 @@ function Field({
   onEditing: (open: boolean) => void;
   convId: string;
 }) {
+  const viewer = useViewer();
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(f.value);
   const needed = f.required && !f.value;
+  // A help link is offered only when the requester may read the article it points to.
+  const help = f.help ? readable(getState(), viewer, f.help) : null;
 
   function open() {
     setValue(f.value);
@@ -61,7 +69,7 @@ function Field({
     <div className="field" data-fresh={fresh || undefined} data-needed={needed || undefined}>
       <dt>
         {f.label}
-        {f.provenance === 'model-suggested' && <Stripe>B3 suggested</Stripe>}
+        {f.provenance === 'model-suggested' && <span className="tag tag--idk">idk suggested</span>}
         {f.provenance === 'derived-by-rule' && <span className="tag">From Rock</span>}
         {needed && <span className="tag tag--warn">Needed</span>}
         {!f.required && !f.value && <span className="tag">Optional</span>}
@@ -93,6 +101,11 @@ function Field({
         ) : (
           <span className="field__hint">{f.hint ?? 'Not filled in'}</span>
         )}
+        {help && !editing && !locked && (needed || f.provenance === 'model-suggested') && (
+          <Link className="field__help" to={`/${help.slug}`}>
+            <Icon name="book" size={14} /> {help.title}
+          </Link>
+        )}
       </dd>
       {!editing && f.editable && !locked && (
         <button className="iconbtn field__pencil" onClick={open} aria-label={`Edit ${f.label}`}>
@@ -115,13 +128,16 @@ export function RequestPanel({ conv, confirming, setConfirming, open, onClose }:
   const a = conv.artifact!;
   const connected = useStore((s) => s.basecampConnected);
   const [editingCount, setEditingCount] = useState(0);
-  const previous = useRef<Record<string, string>>({});
+  const previous = useRef<Record<string, string> | null>(null);
   const [fresh, setFresh] = useState<string[]>([]);
 
-  // Newly arrived facts get a highlighter wash, so the eye finds what changed.
+  // Newly arrived facts get a highlighter wash, so the eye finds what changed. Not on first sight:
+  // opening an old request should not light every field.
   useEffect(() => {
-    const changed = a.fields.filter((f) => f.value && previous.current[f.key] !== f.value).map((f) => f.key);
+    const before = previous.current;
     previous.current = Object.fromEntries(a.fields.map((f) => [f.key, f.value]));
+    if (!before) return;
+    const changed = a.fields.filter((f) => f.value && before[f.key] !== f.value).map((f) => f.key);
     if (!changed.length) return;
     setFresh(changed);
     const t = setTimeout(() => setFresh([]), 1600);
@@ -137,6 +153,8 @@ export function RequestPanel({ conv, confirming, setConfirming, open, onClose }:
   const filled = required.filter((f) => f.value).length;
   const locked = a.state === 'submitting' || a.state === 'submitted';
   const where = `${a.destination.project} › ${a.destination.list}`;
+  const files = a.attachments.length;
+  const withFiles = files ? `, with ${files} ${files === 1 ? 'file' : 'files'}` : '';
 
   return (
     <aside className="req" aria-label="Basecamp request" data-open={open || undefined}>
@@ -148,7 +166,7 @@ export function RequestPanel({ conv, confirming, setConfirming, open, onClose }:
         <span className="pill" data-tone={STATE_TONE[a.state]}>
           {STATE_LABEL[a.state]}
         </span>
-        <button className="iconbtn req__close" onClick={onClose} aria-label="Close the request">
+        <button className="iconbtn" onClick={onClose} aria-label="Close the request">
           <Icon name="x" size={18} />
         </button>
       </header>
@@ -183,6 +201,27 @@ export function RequestPanel({ conv, confirming, setConfirming, open, onClose }:
               }}
             />
           ))}
+          {files > 0 && (
+            <div className="field field--files">
+              <dt>Files that go with it</dt>
+              <dd>
+                <ul className="req__files">
+                  {a.attachments.map((file) => (
+                    <li key={file.id}>
+                      <Icon name={file.kind === 'image' ? 'image' : 'doc'} size={16} />
+                      <span>{file.name}</span>
+                      <small>{fmtSize(file.size)}</small>
+                      {!locked && (
+                        <button className="iconbtn" onClick={() => detach(conv.id, file.id)} aria-label={`Take ${file.name} off the request`}>
+                          <Icon name="x" size={14} />
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </dd>
+            </div>
+          )}
         </dl>
       </div>
 
@@ -190,7 +229,7 @@ export function RequestPanel({ conv, confirming, setConfirming, open, onClose }:
         {a.state === 'needs_information' && (
           <p>
             {required.length - filled} needed {required.length - filled === 1 ? 'detail is' : 'details are'} still
-            missing. Answer in the chat or fill {required.length - filled === 1 ? 'it' : 'them'} in here.
+            missing. Answer in the conversation or fill {required.length - filled === 1 ? 'it' : 'them'} in here.
           </p>
         )}
 
@@ -207,16 +246,11 @@ export function RequestPanel({ conv, confirming, setConfirming, open, onClose }:
         {a.state === 'ready_for_review' && confirming && (
           <div className="confirm" role="alertdialog" aria-label="Confirm filing">
             <p>
-              File this in <strong>{where}</strong> as <strong>{a.actingAs.displayName}</strong>? It goes in exactly as
-              shown above. Nothing else is sent.
+              File this in <strong>{where}</strong> as <strong>{a.actingAs.displayName}</strong>
+              {withFiles}? It goes in exactly as shown above. Nothing else is sent.
             </p>
             <div className="confirm__acts">
-              <button
-                className="btn btn--go"
-                autoFocus
-                disabled={editingCount > 0}
-                onClick={() => void submit(conv.id)}
-              >
+              <button className="btn btn--go" autoFocus disabled={editingCount > 0} onClick={() => void submit(conv.id)}>
                 yes, submit to Basecamp
               </button>
               <button className="btn btn--line" onClick={() => setConfirming(false)}>
@@ -227,15 +261,17 @@ export function RequestPanel({ conv, confirming, setConfirming, open, onClose }:
         )}
 
         {a.state === 'submitting' && (
-          <p role="status">
-            <Stripe live>Filing in Basecamp</Stripe>
+          <p role="status" className="filing">
+            Filing in Basecamp
+            <Dots />
           </p>
         )}
 
         {a.state === 'submitted' && a.receipt && (
           <div className="receipt" role="status">
             <p>
-              <strong>Submitted.</strong> Reference {a.receipt.reference}, filed as {a.actingAs.displayName}.
+              <strong>Submitted.</strong> Reference {a.receipt.reference}, filed as {a.actingAs.displayName}
+              {withFiles}.
             </p>
             <p className="sim sim--block">Simulated. Nothing was filed in Basecamp.</p>
             <Link className="btn btn--line" to="/">

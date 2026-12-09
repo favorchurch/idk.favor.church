@@ -1,268 +1,203 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { Link, navigate } from '../app/router';
-import { QUICK_LINKS } from '../data/articles';
-import type { Conversation, Message } from '../data/types';
-import { B3 } from '../components/B3';
-import { RequestPanel } from '../components/RequestPanel';
-import { ago, Byline, Icon, Prose, Stripe, Title } from '../components/ui';
-import { DEMO_ISSUE, runTurn, startConversation } from '../services/askService';
-import { visibleArticles } from '../store/access';
-import { actions, useStore, useViewer } from '../store/store';
+// Ask: a new conversation, and a conversation. The main experience is a conversation, so this is
+// all there is: a greeting, a composer, your own words and idk's, and a request that appears
+// beside them when one is needed.
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Link, navigate, useRoute } from '../app/router';
+import type { Attachment, Conversation, Message } from '../data/types';
+import { AttachmentChip, Composer } from '../components/Composer';
+import { RequestPanel, STATE_LABEL, STATE_TONE } from '../components/RequestPanel';
+import { ago, BasecampMark, Dots, Icon, Prose, Stripe } from '../components/ui';
+import {
+  contextOf,
+  DEMO_EMAIL,
+  DEMO_FORM,
+  DEMO_ISSUE,
+  REQUEST_OPENER,
+  retry,
+  runTurn,
+  startConversation,
+  stopTurn,
+} from '../services/askService';
+import { conversationsOf, readable, stampState } from '../store/access';
+import { setCorner, setSearching } from '../store/layout';
+import { useStore, useViewer } from '../store/store';
+import { person } from '../data/people';
 import { NotFound } from './States';
 
-const STATE_WORDS = {
-  drafting: 'Drafting',
-  needs_information: 'Needs information',
-  ready_for_review: 'Ready for review',
-  submitting: 'Submitting',
-  submitted: 'Submitted',
-  action_required: 'Action required',
-} as const;
+export function HomePage() {
+  const viewer = useViewer();
+  const state = useStore((s) => s);
+  // "Ask idk about this" on an article starts the message for you. Only for an article you may read.
+  const about = readable(state, viewer, useRoute().query.get('about') ?? '');
+  const [text, setText] = useState(about ? `About “${about.title}”: ` : '');
 
-interface ComposerProps {
-  value: string;
-  onChange: (v: string) => void;
-  onSend: (text: string) => void;
-  hint: string;
-  busy?: boolean;
-  autoFocus?: boolean;
-}
+  useEffect(() => setCorner({ context: 'home', lift: 0, inset: 0, pose: null }), []);
 
-export function Composer({ value, onChange, onSend, hint, busy, autoFocus }: ComposerProps) {
-  const ref = useRef<HTMLTextAreaElement>(null);
-  const [nudge, setNudge] = useState(false);
+  // The one request of yours that is not filed yet, if there is one. Finishing it comes first.
+  const waiting = conversationsOf(state, viewer).find(
+    (c) => c.artifact && c.artifact.state !== 'submitted' && c.artifact.state !== 'submitting',
+  );
 
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 220)}px`;
-  }, [value]);
+  const requests = [
+    { label: 'report an issue', text: DEMO_ISSUE },
+    { label: 'request a form', text: DEMO_FORM },
+    { label: 'request an email', text: DEMO_EMAIL },
+  ];
+  const questions = viewer.idkRock
+    ? [
+        { label: 'which template do I use?', text: 'Which template do I use for an email?' },
+        { label: 'what is Awaiting Reply?', text: 'What does Awaiting Reply mean?' },
+        { label: 'when do I ask for an email?', text: 'When do I need to ask for an email?' },
+      ]
+    : [
+        { label: 'how do requests work?', text: 'How do requests work at Favor?' },
+        { label: 'who is B3?', text: 'Who is B3, and how does idk work?' },
+        ...(viewer.tier === 'leader'
+          ? [
+              { label: 'where is my roster?', text: 'Where do I find my team roster?' },
+              { label: 'a label won’t print', text: 'What do I do when a check-in label will not print?' },
+            ]
+          : []),
+      ];
 
-  function send() {
-    const text = value.trim();
-    if (busy) return;
-    if (!text) {
-      // An empty send is not an error. Put the cursor where the question goes and say so.
-      ref.current?.focus();
-      setNudge(true);
-      return;
-    }
-    setNudge(false);
-    onSend(text);
-    onChange('');
+  function send(message: string, files: Attachment[]) {
+    const id = startConversation(message, files);
+    navigate(`/ask/${id}`);
+    void runTurn(id, message, files);
   }
 
-  function key(e: KeyboardEvent<HTMLTextAreaElement>) {
-    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-      e.preventDefault();
-      send();
-    }
+  function fill(starter: string) {
+    setText(starter);
+    document.getElementById('ask-input')?.focus();
   }
 
   return (
-    <div className="composer" role="group" aria-label="Message to B3">
-      <label className="sr" htmlFor="ask-input">
-        Your question
-      </label>
-      <textarea
-        id="ask-input"
-        ref={ref}
-        rows={1}
-        value={value}
-        autoFocus={autoFocus}
-        onChange={(e) => onChange(e.target.value)}
-        onKeyDown={key}
-        placeholder="Ask a question, or say what you need from Tech"
-        aria-describedby="ask-hint"
-      />
-      <div className="composer__foot">
-        <span id="ask-hint" className="composer__hint" role={nudge ? 'status' : undefined}>
-          {nudge && !value.trim() ? 'Type your question first.' : hint}
-        </span>
-        <button className="send" onClick={send} disabled={busy} aria-label="Send">
-          <Icon name="up" size={22} />
-        </button>
+    <div className="home">
+      <div className="home__in">
+        <h1 className="title home__hi">what do you need, {viewer.first.toLowerCase()}?</h1>
+        <Composer
+          value={text}
+          onChange={setText}
+          onSend={send}
+          autoFocus
+          templates={viewer.idkRock}
+          placeholder={viewer.idkRock ? 'Say what you need, or ask a question' : 'Ask how something works at Favor'}
+          hint={viewer.idkRock ? 'Nothing is filed until you confirm it.' : 'idk says so when it does not know.'}
+        />
+        <div className="starts">
+          {viewer.idkRock && (
+            <div className="starts__row" role="group" aria-label="Start a request">
+              {requests.map((s) => (
+                <button key={s.label} className="chip" onClick={() => fill(s.text)}>
+                  {s.label}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="starts__row starts__row--quiet" role="group" aria-label={viewer.idkRock ? 'Or ask a question' : 'Things to ask'}>
+            {viewer.idkRock && <span className="starts__or">or ask</span>}
+            {questions.map((s) => (
+              <button key={s.label} className="asklink" onClick={() => fill(s.text)}>
+                {s.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        {waiting?.artifact && (
+          <Link className="pickup" to={`/ask/${waiting.id}`}>
+            <span className="req__logo">
+              <BasecampMark size={16} />
+            </span>
+            <span className="pickup__text">
+              <strong>{waiting.artifact.title}</strong>
+              <span>
+                Your {waiting.artifact.template.label.toLowerCase()} is not filed yet. {STATE_LABEL[waiting.artifact.state]}.
+              </span>
+            </span>
+            <span className="pickup__go">
+              pick it up <Icon name="chev" size={16} />
+            </span>
+          </Link>
+        )}
       </div>
     </div>
   );
 }
 
-export function AskPage() {
+function RequestCard({ conv, onOpen }: { conv: Conversation; onOpen: () => void }) {
+  const a = conv.artifact;
+  if (!a) return null;
+  const required = a.fields.filter((f) => f.required);
+  const filled = required.filter((f) => f.value).length;
+  return (
+    <button className="reqcard" onClick={onOpen}>
+      <span className="req__logo">
+        <BasecampMark />
+      </span>
+      <span className="reqcard__main">
+        <strong>{a.title}</strong>
+        <span>
+          {a.template.label}, {filled} of {required.length} needed details
+          {a.attachments.length > 0 && `, ${a.attachments.length} ${a.attachments.length === 1 ? 'file' : 'files'}`}
+        </span>
+      </span>
+      <span className="pill" data-tone={STATE_TONE[a.state]}>
+        {STATE_LABEL[a.state]}
+      </span>
+      <span className="reqcard__open">
+        open <Icon name="chev" size={16} />
+      </span>
+    </button>
+  );
+}
+
+function Reply({
+  m,
+  conv,
+  last,
+  carriesCard,
+  onFill,
+  onOpenRequest,
+}: {
+  m: Message;
+  conv: Conversation;
+  last: boolean;
+  carriesCard: boolean;
+  onFill: (t: string) => void;
+  onOpenRequest: () => void;
+}) {
   const viewer = useViewer();
   const state = useStore((s) => s);
-  const fresh = visibleArticles(state, viewer).slice(0, 4);
-  // Only this viewer's own conversations. Somebody else's never reach this page.
-  const conversations = state.conversations.filter((c) => c.owner === viewer.id);
-  const [text, setText] = useState('');
+  const [copied, setCopied] = useState(false);
+  const running = m.steps?.find((s) => s.status === 'running');
+  const working = Boolean(m.streaming) && !m.text;
+  // An answer only ever cites what the asker may read. Checked again here, at the moment of showing.
+  const sources = (m.sources ?? []).map((slug) => readable(state, viewer, slug)).filter((a) => a !== null);
+  const help = (m.help ?? []).map((slug) => readable(state, viewer, slug)).filter((a) => a !== null);
+  const done = !m.streaming;
 
-  const starters = viewer.idkRock
-    ? [
-        { label: 'report an issue', text: DEMO_ISSUE },
-        { label: 'request a form', text: 'I need a sign-up form for our volunteer orientation night.' },
-        { label: 'which template do I use?', text: 'Which template do I use for an email?' },
-        { label: 'what is Awaiting Reply?', text: 'What does Awaiting Reply mean?' },
-      ]
-    : [
-        { label: 'how do requests work?', text: 'How do requests work at Favor?' },
-        { label: 'who is B3?', text: 'Who is B3, and how does idk work?' },
-        ...(viewer.tier === 'leader' ? [{ label: 'where is my roster?', text: 'Where do I find my team roster?' }] : []),
-      ];
-
-  function send(message: string) {
-    const id = startConversation(message);
-    navigate(`/ask/${id}`);
-    void runTurn(id, message);
+  function copy() {
+    void navigator.clipboard?.writeText(m.text.replace(/\*\*/g, ''));
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1600);
   }
 
   return (
-    <>
-      <section className="band band--ask">
-        <div className="wrap band__grid">
-          <div className="band__main">
-            <h1 className="hero">
-              <span>don’t know?</span> <span>ask.</span>
-            </h1>
-            <p className="hero__sub">
-              {viewer.idkRock
-                ? 'Ask B3 how something works at Favor. If it needs Tech, B3 helps you file the request.'
-                : 'Ask B3 how something works at Favor. It answers from the articles you can see.'}
-            </p>
-            <Composer
-              value={text}
-              onChange={setText}
-              onSend={send}
-              hint={viewer.idkRock ? 'Nothing is filed until you confirm it.' : 'B3 says so when it does not know.'}
-            />
-            <div className="chips" role="group" aria-label="Things to ask">
-              {starters.map((s) => (
-                <button
-                  key={s.label}
-                  className="chip"
-                  onClick={() => {
-                    setText(s.text);
-                    document.getElementById('ask-input')?.focus();
-                  }}
-                >
-                  {s.label}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="band__b3">
-            <B3 scale={3} context="ask" hatch />
-            <Link to="/how-idk-works" className="band__who">
-              <Stripe>B3, knowledge worker</Stripe>
-            </Link>
-          </div>
-        </div>
-      </section>
-
-      <div className="wrap below">
-        <section aria-labelledby="fresh">
-          <Title as="h2" className="title--m">
-            fresh from B3
-          </Title>
-          <ul className="rows" id="fresh">
-            {fresh.map((a) => (
-              <li key={a.slug}>
-                <Link to={`/${a.slug}`} className="row">
-                  <span className="row__main">
-                    <strong>{a.title}</strong>
-                    <span>{a.summary}</span>
-                  </span>
-                  <span className="row__meta">
-                    <span>updated {ago(a.updatedAt)}</span>
-                    <span>
-                      reviewed by <Byline id={a.reviewedBy} />
-                    </span>
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-          <Link to="/knowledge" className="more">
-            all knowledge <Icon name="chev" size={16} />
-          </Link>
-        </section>
-
-        <aside aria-labelledby="quick">
-          <Title as="h2" className="title--m">
-            quick links
-          </Title>
-          <QuickLinks id="quick" />
-          {conversations.length > 0 && (
-            <>
-              <h2 className="label">Pick up where you left off</h2>
-              <ul className="plain">
-                {conversations.slice(0, 4).map((c) => (
-                  <li key={c.id}>
-                    <Link to={`/ask/${c.id}`}>{c.title}</Link>
-                    <span>
-                      {c.artifact ? STATE_WORDS[c.artifact.state] : 'A question'}, {ago(c.startedAt)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-        </aside>
-      </div>
-    </>
-  );
-}
-
-export function QuickLinks({ id, links = QUICK_LINKS }: { id?: string; links?: typeof QUICK_LINKS }) {
-  const viewer = useViewer();
-  const state = useStore((s) => s);
-  // An internal quick link is shown only when its article is readable by this viewer.
-  const allowed = links.filter((l) => l.external || visibleArticles(state, viewer).some((a) => `/${a.slug}` === l.href));
-  return (
-    <ul className="quick" id={id}>
-      {allowed.map((l) => (
-        <li key={l.href}>
-          {l.external ? (
-            <a href={l.href} target="_blank" rel="noopener noreferrer">
-              <span>
-                {l.label}
-                {l.note && <small>{l.note}</small>}
-              </span>
-              <Icon name="out" size={16} />
-              <span className="sr">(opens in a new tab)</span>
-            </a>
-          ) : (
-            <Link to={l.href}>
-              <span>
-                {l.label}
-                {l.note && <small>{l.note}</small>}
-              </span>
-              <Icon name="chev" size={16} />
-            </Link>
-          )}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function Reply({ m, conv, onFill }: { m: Message; conv: Conversation; onFill: (t: string) => void }) {
-  const viewer = useViewer();
-  const state = useStore((s) => s);
-  const [missingSent, setMissingSent] = useState(false);
-  const running = m.steps?.find((s) => s.status === 'running');
-  const question = conv.messages[conv.messages.indexOf(m) - 1]?.text ?? '';
-  const sources = (m.sources ?? []).map((slug) => state.articles[slug]).filter((a) => a !== undefined);
-
-  return (
-    <li className="msg msg--b3">
-      <span className="msg__who">
-        <Stripe live={Boolean(running) || Boolean(m.streaming)}>B3</Stripe>
-      </span>
-      {m.steps && m.steps.length > 0 && (
+    <li className="msg msg--idk">
+      {(working || running) && (
+        <p className="working" role="status">
+          <span className="working__mark" aria-hidden="true">
+            idk
+            <Dots />
+          </span>
+          {running?.label ?? 'Thinking it over'}
+        </p>
+      )}
+      {!running && !working && m.steps && m.steps.length > 0 && (
         <details className="steps">
           <summary>
             <Icon name="chev" size={14} />
-            {running ? running.label : `Worked through ${m.steps.length} ${m.steps.length === 1 ? 'step' : 'steps'}`}
+            Worked through {m.steps.length} {m.steps.length === 1 ? 'step' : 'steps'}
           </summary>
           <ol>
             {m.steps.map((s) => (
@@ -273,53 +208,53 @@ function Reply({ m, conv, onFill }: { m: Message; conv: Conversation; onFill: (t
           </ol>
         </details>
       )}
-      <div className="msg__text" aria-busy={m.streaming || undefined}>
-        <Prose text={m.text} />
-      </div>
+      {m.text && (
+        <div className="msg__text" aria-busy={m.streaming || undefined} data-streaming={m.streaming || undefined}>
+          <Prose text={m.text} />
+        </div>
+      )}
 
-      {sources.length > 0 && (
+      {m.stopped && <p className="msg__note">You stopped this reply.</p>}
+
+      {done &&
+        sources.map((a) => (
+          <p className="from" key={a.slug}>
+            <span>From</span>
+            <Link to={`/${a.slug}`}>{a.title}</Link>
+            <Stripe>checked {ago(a.check.at)}</Stripe>
+            {stampState(a) === 'current' && <span>stamped by {person(a.stamp!.by).name}</span>}
+          </p>
+        ))}
+
+      {done && carriesCard && <RequestCard conv={conv} onOpen={onOpenRequest} />}
+
+      {done && help.length > 0 && carriesCard && (
         <p className="from">
-          From{' '}
-          {sources.map((a) => (
+          <span>Worth a read while you fill it in:</span>
+          {help.map((a) => (
             <Link key={a.slug} to={`/${a.slug}`}>
               {a.title}
             </Link>
           ))}
-          <span>reviewed {ago(sources[0]!.reviewedAt)}</span>
         </p>
       )}
 
-      {m.offerRequest && !conv.busy && (
+      {done && m.offerRequest && last && !conv.busy && (
         <div className="msg__acts">
-          <button className="btn btn--line" onClick={() => onFill('I need ')}>
-            start a request
+          <button className="btn btn--line" onClick={() => onFill(REQUEST_OPENER[m.offerRequest!].text)}>
+            {REQUEST_OPENER[m.offerRequest].label}
           </button>
         </div>
       )}
 
-      {m.uncertain && !m.streaming && (
+      {done && m.uncertain && last && (
         <div className="msg__acts">
-          <Link className="btn btn--line" to={`/knowledge?q=${encodeURIComponent(question)}`}>
+          <button className="btn btn--line" onClick={() => setSearching(true)}>
             search knowledge
-          </Link>
+          </button>
           {viewer.idkRock && (
             <button className="btn btn--line" onClick={() => onFill('I need ')}>
               start a request to Tech
-            </button>
-          )}
-          {missingSent ? (
-            <span className="quiet" role="status">
-              Sent to the editors. (simulated)
-            </span>
-          ) : (
-            <button
-              className="btn btn--ghost"
-              onClick={() => {
-                actions.reportMissing(viewer.id, question);
-                setMissingSent(true);
-              }}
-            >
-              tell the editors it’s missing
             </button>
           )}
         </div>
@@ -342,23 +277,45 @@ function Reply({ m, conv, onFill }: { m: Message; conv: Conversation; onFill: (t
       )}
 
       {m.failed && (
-        <div className="msg__acts">
-          <button className="btn btn--line" onClick={() => void runTurn(conv.id, question)}>
-            try again
-          </button>
-        </div>
+        <p className="msg__note" role="alert">
+          The reply stopped before it finished. Nothing was filed or changed.
+        </p>
       )}
 
-      {m.suggestedReply && !conv.busy && (
+      {done && m.suggestedReply && last && !conv.busy && (
         <div className="msg__acts">
           <button className="chip chip--paper" onClick={() => onFill(m.suggestedReply!)}>
             use a sample answer
           </button>
+          <span className="sim">scripted demo</span>
+        </div>
+      )}
+
+      {done && (m.text || m.failed || m.stopped) && (
+        <div className="msg__tools">
+          {m.text && (
+            <button className="tool" onClick={copy}>
+              <Icon name={copied ? 'check' : 'copy'} size={15} />
+              {copied ? 'copied' : 'copy'}
+            </button>
+          )}
+          {last && !conv.busy && (
+            <button className="tool" onClick={() => retry(conv.id)}>
+              <Icon name="retry" size={15} />
+              {m.failed || m.stopped ? 'try again' : 'retry'}
+            </button>
+          )}
+          <span className="sr" role="status">
+            {copied ? 'Copied' : ''}
+          </span>
         </div>
       )}
     </li>
   );
 }
+
+/** At this width the request sits beside the conversation. Below it, the request is a sheet over it. */
+const BESIDE = '(min-width: 1101px)';
 
 export function ConversationPage({ id }: { id: string }) {
   const viewer = useViewer();
@@ -366,26 +323,53 @@ export function ConversationPage({ id }: { id: string }) {
   const conv = useStore((s) => s.conversations.find((c) => c.id === id && c.owner === viewer.id));
   const [text, setText] = useState('');
   const [confirming, setConfirming] = useState(false);
-  const [sheet, setSheet] = useState(false);
+  const [beside, setBeside] = useState(() => matchMedia(BESIDE).matches);
+  const hasArtifact = Boolean(conv?.artifact);
+  const [panel, setPanel] = useState(() => hasArtifact && matchMedia(BESIDE).matches);
+  const dock = useRef<HTMLDivElement>(null);
   const logEnd = useRef<HTMLDivElement>(null);
   const count = conv?.messages.length ?? 0;
   const tail = conv?.messages.at(-1)?.text.length ?? 0;
+  const steps = conv?.messages.at(-1)?.steps?.length ?? 0;
+
+  useEffect(() => {
+    const mq = matchMedia(BESIDE);
+    const on = () => setBeside(mq.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
 
   useEffect(() => {
     logEnd.current?.scrollIntoView({ block: 'end' });
-  }, [count, tail]);
+  }, [count, tail, steps]);
 
-  // A draft arriving for the first time opens its sheet on narrow screens.
-  const hasArtifact = Boolean(conv?.artifact);
+  // A request arriving for the first time opens beside the conversation.
+  const had = useRef(hasArtifact);
   useEffect(() => {
-    if (hasArtifact) setSheet(true);
+    if (hasArtifact && !had.current) setPanel(true);
+    had.current = hasArtifact;
   }, [hasArtifact]);
+
+  const open = hasArtifact && panel;
+
+  // Tell the shell what the corner looks like, so B3 never sits on the composer or the request.
+  useLayoutEffect(() => {
+    const el = dock.current;
+    if (!el) return;
+    const report = () => setCorner({ context: contextOf(id), pose: null, lift: el.offsetHeight, inset: open && beside ? 440 : 0 });
+    report();
+    const ro = new ResizeObserver(report);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [id, open, beside, Boolean(conv)]);
 
   if (!conv) return <NotFound />;
 
   // Everything else steps back only while the request is being confirmed or filed.
   const state = conv.artifact?.state;
-  const stepBack = (confirming && state === 'ready_for_review') || state === 'submitting';
+  const stepBack = open && ((confirming && state === 'ready_for_review') || state === 'submitting');
+  const lastReply = conv.messages.findLast((m) => m.from === 'idk');
+  const cardOn = conv.messages.findLast((m) => m.from === 'idk' && m.card);
 
   function fill(t: string) {
     setText(t);
@@ -393,60 +377,66 @@ export function ConversationPage({ id }: { id: string }) {
   }
 
   return (
-    <div className="work" data-artifact={hasArtifact || undefined} data-confirming={stepBack || undefined}>
+    <div className="work" data-panel={open || undefined} data-confirming={stepBack || undefined}>
       <section className="talk" aria-label="Conversation" inert={stepBack || undefined}>
-        <div className="talk__head">
+        <header className="talk__head">
           <h1 className="talk__title">{conv.title}</h1>
           <span className="sim">scripted demo</span>
           {conv.artifact && (
-            <button className="btn btn--line talk__req" onClick={() => setSheet(true)}>
-              <Icon name="doc" size={16} /> request
+            <button className="btn btn--line btn--s" aria-pressed={open} onClick={() => setPanel(!open)}>
+              <BasecampMark size={15} /> request
             </button>
           )}
-          <Link className="btn btn--ghost" to="/">
-            new
-          </Link>
-        </div>
-        <ol className="log">
+        </header>
+        <ol className="log" aria-live="off">
           {conv.messages.map((m) =>
             m.from === 'you' ? (
               <li key={m.id} className="msg msg--you">
-                <p>{m.text}</p>
+                {m.attachments && m.attachments.length > 0 && (
+                  <ul className="atts atts--sent" aria-label="Files you attached">
+                    {m.attachments.map((a) => (
+                      <AttachmentChip key={a.id} a={a} />
+                    ))}
+                  </ul>
+                )}
+                {m.text && <p>{m.text}</p>}
               </li>
             ) : (
-              <Reply key={m.id} m={m} conv={conv} onFill={fill} />
+              <Reply
+                key={m.id}
+                m={m}
+                conv={conv}
+                last={m === lastReply}
+                carriesCard={m === cardOn}
+                onFill={fill}
+                onOpenRequest={() => setPanel(true)}
+              />
             ),
           )}
         </ol>
         <div ref={logEnd} className="log-end" />
-        <div className="talk__dock">
-          <div className="perch">
-            <B3 context="ask" scale={2} />
-          </div>
+        <div className="talk__dock" ref={dock}>
           <Composer
             value={text}
             onChange={setText}
-            onSend={(t) => void runTurn(conv.id, t)}
+            onSend={(t, files) => void runTurn(conv.id, t, files)}
+            onStop={() => stopTurn(conv.id)}
             busy={conv.busy}
             autoFocus
+            templates={false}
+            placeholder={conv.artifact ? 'Answer, or add what is missing' : 'Reply to idk'}
             hint={
               conv.busy
-                ? 'B3 is working on it.'
+                ? 'idk is working on it.'
                 : viewer.idkRock
                   ? 'Nothing is filed until you confirm it.'
-                  : 'B3 says so when it does not know.'
+                  : 'idk says so when it does not know.'
             }
           />
         </div>
       </section>
       {conv.artifact && (
-        <RequestPanel
-          conv={conv}
-          confirming={confirming}
-          setConfirming={setConfirming}
-          open={sheet}
-          onClose={() => setSheet(false)}
-        />
+        <RequestPanel conv={conv} confirming={confirming} setConfirming={setConfirming} open={open} onClose={() => setPanel(false)} />
       )}
     </div>
   );

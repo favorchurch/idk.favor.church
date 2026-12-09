@@ -1,11 +1,10 @@
 // The host wrapper around Astra's <b3-pet> (public/b3, unmodified at ad0b298).
 //
 // Two kinds of movement, kept apart on purpose:
-//   WORK      comes only from the activity stream (applyActivity). It is the
-//             only movement that gets a caption and a moving stripe.
-//   PRESENCE  is local company: the hatch, reading along while you scroll,
-//             dozing off when the page has been still, a wave when you return.
-//             It is never captioned and never announced.
+//   WORK      comes only from an authorized activity stream (applyActivity).
+//   PRESENCE  is local company: the hatch, a wave hello, dozing off when the page has been
+//             still, a wave when you come back. It never uses a work pose, and it is never
+//             captioned or announced.
 import { useEffect, useRef, useSyncExternalStore, type DetailedHTMLProps, type HTMLAttributes } from 'react';
 import type { ActivityKind } from '../data/types';
 import { CAPTION, current, subscribe, watch, type Snapshot } from '../services/activity';
@@ -41,17 +40,16 @@ interface Props {
   /** B3 renders only at whole multiples of its 96 x 94 grid. */
   scale?: 1 | 2 | 3;
   context: string;
-  /** Read along while the page scrolls, and doze when it has been still. */
+  /** Keep company: hatch once, wave hello once a visit, doze when the page is still. */
   company?: boolean;
-  /** Play the hatch the first time this browser meets B3. */
-  hatch?: boolean;
   /** Hold one pose. For state screens and the behaviour gallery, never for work. */
-  pose?: string;
+  pose?: string | null;
 }
 
 const DOZE_AFTER = 120_000;
+let greeted = false;
 
-export function B3({ scale = 1, context, company = false, hatch = false, pose }: Props) {
+export function B3({ scale = 1, context, company = false, pose }: Props) {
   const ref = useRef<PetElement>(null);
   const paused = useStore((s) => s.b3.paused);
 
@@ -60,70 +58,67 @@ export function B3({ scale = 1, context, company = false, hatch = false, pose }:
     if (!pet) return;
     let alive = true;
     let working = false;
-    let presence: 'idle' | 'read' | 'sleep' = 'idle';
+    let asleep = false;
     const timers: ReturnType<typeof setTimeout>[] = [];
-    const later = (fn: () => void, ms: number) => {
-      const t = setTimeout(fn, ms);
-      timers.push(t);
-      return t;
-    };
+    const later = (fn: () => void, ms: number) => timers.push(setTimeout(fn, ms));
     let workTimer: ReturnType<typeof setTimeout> | undefined;
-    let settle: ReturnType<typeof setTimeout> | undefined;
     let doze: ReturnType<typeof setTimeout> | undefined;
     let unsubscribe = () => {};
 
-    const be = (next: typeof presence) => {
-      if (working || presence === next) return;
-      presence = next;
-      pet.play(next);
-    };
+    const rest = pose ?? 'idle';
 
     const stir = () => {
       clearTimeout(doze);
-      if (presence === 'sleep' && !working) {
-        presence = 'idle';
-        pet.play('idle');
+      if (asleep && !working) {
+        asleep = false;
+        pet.play(rest);
         pet.react();
       }
-      if (company) doze = setTimeout(() => be('sleep'), DOZE_AFTER);
+      doze = setTimeout(() => {
+        if (working) return;
+        asleep = true;
+        pet.play('sleep');
+      }, DOZE_AFTER);
     };
 
-    const scrolled = () => {
-      stir();
-      be('read');
-      clearTimeout(settle);
-      settle = setTimeout(() => be('idle'), 2600);
+    const apply = (snapshot: Snapshot) => {
+      if (!pet.applyActivity(snapshot)) return;
+      const ms = snapshot.expiresAt - Date.now();
+      clearTimeout(workTimer);
+      working = snapshot.kind !== 'idle' && ms > 0;
+      asleep = false;
+      // When the work ends, B3 goes back to what the page asked for, not to whatever it was miming.
+      if (working) workTimer = setTimeout(() => ((working = false), pet.play(rest)), Math.min(ms, 30000));
+      else pet.play(rest);
     };
 
     customElements.whenDefined('b3-pet').then(() => {
       if (!alive) return;
       pet.reset();
-      if (pose) pet.play(pose);
-      if (hatch && !getState().b3.hatched) {
-        pet.play('hatch');
-        // Spent the moment it starts, so leaving the page mid-hatch never replays it.
-        actions.setB3({ hatched: true });
-        later(() => {
-          if (!working) pet.play('idle');
-        }, 2450);
+      pet.play(rest);
+      if (company && !pose) {
+        if (!getState().b3.hatched) {
+          pet.play('hatch');
+          // Spent the moment it starts, so leaving the page mid-hatch never replays it.
+          actions.setB3({ hatched: true });
+          greeted = true;
+          later(() => {
+            if (!working) pet.play('idle');
+          }, 2450);
+        } else if (!greeted) {
+          // One wave when you arrive. Not on every page.
+          greeted = true;
+          later(() => {
+            if (!working) pet.react();
+          }, 500);
+        }
       }
-      unsubscribe = subscribe(context, (snapshot) => {
-        if (!pet.applyActivity(snapshot)) return;
-        const ms = snapshot.expiresAt - Date.now();
-        clearTimeout(workTimer);
-        working = snapshot.kind !== 'idle' && ms > 0;
-        presence = 'idle';
-        if (working) workTimer = setTimeout(() => (working = false), Math.min(ms, 30000));
-      });
+      unsubscribe = subscribe(context, apply);
       // A snapshot that arrived before this element mounted still applies.
       const snapshot = current(context);
-      if (snapshot) {
-        pet.applyActivity(snapshot);
-        working = true;
-        workTimer = setTimeout(() => (working = false), Math.min(snapshot.expiresAt - Date.now(), 30000));
-      }
+      if (snapshot) apply(snapshot);
       if (company) {
-        window.addEventListener('scroll', scrolled, { passive: true });
+        window.addEventListener('scroll', stir, { passive: true });
         window.addEventListener('pointerdown', stir, { passive: true });
         window.addEventListener('keydown', stir);
         stir();
@@ -134,14 +129,14 @@ export function B3({ scale = 1, context, company = false, hatch = false, pose }:
       alive = false;
       unsubscribe();
       timers.forEach(clearTimeout);
-      [workTimer, settle, doze].forEach((t) => clearTimeout(t));
-      window.removeEventListener('scroll', scrolled);
+      [workTimer, doze].forEach((t) => clearTimeout(t));
+      window.removeEventListener('scroll', stir);
       window.removeEventListener('pointerdown', stir);
       window.removeEventListener('keydown', stir);
       // Navigation and context changes discard the old stream and its watermark.
       if (typeof pet.reset === 'function') pet.reset();
     };
-  }, [context, company, hatch, pose]);
+  }, [context, company, pose]);
 
   return <b3-pet ref={ref} className={`b3 b3--x${scale}`} paused={paused ? '' : undefined} />;
 }
