@@ -2,7 +2,7 @@
 
 Status: **initial design approved by the founder on 2026-12-09; gold stamp not issued.** The motion
 in section 8 has not been independently reviewed
-([issue 47](https://github.com/favorchurch/request-intelligence/issues/47)), and section 10 is still
+([issue 47](https://github.com/favorchurch/idk.favor.church/issues/47)), and section 10 is still
 open. It describes what the prototype in `prototype/` does today and what the real application
 should do. Where the two differ, it says so.
 

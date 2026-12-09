@@ -3,6 +3,11 @@
 Canonical guidance for any agent or person working in this repository.
 `CLAUDE.md` only points here.
 
+This repository is `favorchurch/idk.favor.church`. Until 2026-12-09 it was
+`favorchurch/request-intelligence`; GitHub redirects the old name, so never
+create a repository with it. The Vercel project, the `RI_*` variables and the
+`ri:` key prefixes keep their names on purpose.
+
 ## Deploy facts
 
 - **Deploy target and branch:** the Vercel project `request-intelligence-preview`

@@ -1,8 +1,9 @@
 # Repository migration readiness: `request-intelligence` to `idk.favor.church`
 
-Status: **assessment only**, 2026-12-09. Nothing was renamed, created or changed on GitHub, Vercel,
-Auth0, DNS, Upstash or Rock. The rename stays gated on Marco's explicit authorization
-([planning issue 44](https://github.com/favorchurch/request-intelligence/issues/44)).
+Status: **the repository was renamed by Marco on 2026-12-09**, after this assessment was written.
+It is now `favorchurch/idk.favor.church`, same repository id. Section 10 records what was done that
+day and what is left. Sections 1 to 9 are the assessment as written before the rename
+([planning issue 44](https://github.com/favorchurch/idk.favor.church/issues/44)).
 
 Each line below is marked **verified** (checked today, by the command named), **read** (taken from a
 document in this repository or a pull request, not rechecked), or **unknown**.
@@ -170,3 +171,34 @@ what a running page talks to, which is why it is last and separate.
 - Whether another organization member has a clone or a script that names the repository.
 - Auth0 application callbacks and allowed origins: none exist for this service yet (read, PR 43).
 - DNS for any `favor.church` host named here.
+
+## 10. After the rename, 2026-12-09
+
+Marco renamed the repository on GitHub. What was checked and changed the same day:
+
+| Item | Result |
+|---|---|
+| Repository | `favorchurch/idk.favor.church`, id `1478970148`, private. **verified**, `gh api` |
+| Old name | `favorchurch/request-intelligence` answers with the new repository. **verified**, `gh api` |
+| Local clone on Marco's Mac | `origin` now points at the new name, for the main clone and its three worktrees. The folder is still `~/request-intelligence`. **verified** |
+| Vercel service project | `request-intelligence-preview` is still connected to repository id `1478970148`. Its stored repository name still read `request-intelligence` minutes after the rename. **verified**, Vercel API. Not renamed, as section 5 recommends |
+| Links in the documents | Rewritten to the new name in the issue map, nine decision records, `PRODUCT.md`, `DESIGN.md`, `docs/design/`, the design handover and the issue template |
+| `package.json` | `name` is `idk.favor.church`. The lockfile does not record it |
+| Favor Review | Tested by the `/review` on the pull request that added this section. The result is recorded on that pull request, not here |
+
+Left alone on purpose:
+
+- **Four files that PR 43 also changes**: decision records 0002 and 0008, the decision-record
+  index, and the evidence matrix. Their links still use the old name and still work through the
+  redirect. Rewrite them after PR 43 merges, so the two do not conflict.
+- **The founding handover and the founder's quoted words.** Records of their day.
+- **`RI_*` variables, `ri:` key prefixes, the Vercel project name and the Upstash database name.**
+
+Still to do, none of it done here:
+
+1. `favorchurch/rock-pages`: its `AGENTS.md` and PR 1233's documents name this repository.
+2. Founder intent, `CONTEXT.md`, `README.md` and the architecture documents still describe Request
+   Intelligence only. New wording needs Marco (section 7, step 5).
+3. Hosts and the `idk-preview` Vercel project (section 7, step 6).
+4. Other people's clones, and any script or skill that names the repository. One local note on
+   Marco's Mac was found and updated; nothing else was searched outside this Mac.

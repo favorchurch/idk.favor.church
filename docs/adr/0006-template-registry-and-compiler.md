@@ -7,7 +7,7 @@ intent into the complete template; nothing is filed without the requester's
 confirmation. **Proposed**: the registry's shape, its change process and which
 template comes first.
 
-Ratified by: [Decision: template registry ownership, review of changes and the first template](https://github.com/favorchurch/request-intelligence/issues/19)
+Ratified by: [Decision: template registry ownership, review of changes and the first template](https://github.com/favorchurch/idk.favor.church/issues/19)
 
 ## Context
 
