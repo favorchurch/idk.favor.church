@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Artifact, Block, Conversation } from '../src/data/types';
 import { complete, runTurn, startConversation } from '../src/services/askService';
+import { historyFor } from '../src/store/access';
 import { actions, answerFrom, getState, restore } from '../src/store/store';
 
 const corrected: Block[] = [
@@ -126,5 +127,36 @@ describe('a conversation belongs to its owner', () => {
     actions.signIn('member');
     await runTurn(id, 'Let me in');
     expect(getState().conversations.find((c) => c.id === id)!.messages).toEqual([]);
+  });
+});
+
+describe('what a reader wrote when flagging an article', () => {
+  it('is shown to editors and to nobody else', () => {
+    actions.flag('basecamp-101', 'member', 'The triage list was renamed.');
+    const article = getState().articles['basecamp-101']!;
+    const forReader = historyFor(article, false)[0]!;
+    expect(forReader).toMatchObject({ action: 'flagged', by: null, note: 'Sent to the editors.' });
+    expect(JSON.stringify(historyFor(article, false))).not.toContain('renamed');
+    expect(historyFor(article, true)[0]).toMatchObject({ by: 'member', note: 'The triage list was renamed.' });
+  });
+});
+
+describe('a reply interrupted by a reload', () => {
+  it('is stopped and can be tried again, instead of looking like work in progress', () => {
+    const conv: Conversation = {
+      id: 'c-cut',
+      owner: 'staff',
+      startedAt: '2026-12-09T00:00:00.000Z',
+      title: 'A question',
+      messages: [
+        { id: 'm1', from: 'you', text: 'What does Awaiting Reply mean?' },
+        { id: 'm2', from: 'b3', text: '', streaming: true, steps: [{ id: 's1', label: 'Reading', status: 'running' }] },
+      ],
+      artifact: null,
+      busy: true,
+    };
+    const reply = restore([conv])[0]!.messages[1]!;
+    expect(reply).toMatchObject({ streaming: false, failed: true, text: 'The reply stopped before it finished.' });
+    expect(reply.steps).toEqual([{ id: 's1', label: 'Reading', status: 'failed' }]);
   });
 });

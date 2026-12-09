@@ -7,7 +7,7 @@ import { B3 } from '../components/B3';
 import { ago, Byline, fmtDate, Icon, Seal, Stripe, Title } from '../components/ui';
 import { ArticleBody, anchor } from '../components/ArticleBody';
 import { B3Dock } from '../components/B3Dock';
-import { openFlags, readable, search, VISIBILITY_LABEL, visibleArticles, waitingChange } from '../store/access';
+import { historyFor, openFlags, readable, search, VISIBILITY_LABEL, visibleArticles, waitingChange } from '../store/access';
 import { actions, useStore, useViewer } from '../store/store';
 import { QuickLinks } from './Ask';
 import { NotFound } from './States';
@@ -415,12 +415,12 @@ export function HistoryPage({ slug }: { slug: string }) {
             </tr>
           </thead>
           <tbody>
-            {[...article.history].reverse().map((h, i) => (
+            {historyFor(article, viewer.canEdit).map((h, i) => (
               <tr key={i}>
                 <td>
                   <time dateTime={h.at}>{fmtDate(h.at)}</time>
                 </td>
-                <td>{person(h.by).isBot ? <Stripe>B3</Stripe> : person(h.by).name}</td>
+                <td>{h.by === null ? 'A reader' : person(h.by).isBot ? <Stripe>B3</Stripe> : person(h.by).name}</td>
                 <td>
                   <span className="what">
                     {h.action === 'published' && <Seal size={22} />}

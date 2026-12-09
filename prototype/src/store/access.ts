@@ -54,3 +54,16 @@ export function search(s: State, p: Person, query: string): Article[] {
     .sort((x, y) => y.score - x.score)
     .map((r) => r.a);
 }
+
+/**
+ * An article's history, newest first, as this viewer may see it. What a reader wrote when
+ * flagging an article, and who they are, was sent to the editors and stays with them: everyone
+ * else sees only that it was flagged.
+ */
+export function historyFor(article: Article, isEditor: boolean) {
+  return [...article.history].reverse().map((h) =>
+    h.action === 'flagged' && !isEditor
+      ? { at: h.at, by: null, action: h.action, note: 'Sent to the editors.' }
+      : { ...h, by: h.by as string | null },
+  );
+}

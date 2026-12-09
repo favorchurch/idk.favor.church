@@ -75,6 +75,7 @@ is the companion in the corner of an article. Work and company are kept apart: s
 - Signed out, every address gives the same sign-in page: no title, no count.
 - Signed in, "does not exist" and "not yours to see" are one page with one message.
 - A conversation belongs to the person who started it. Nobody else can list it or open it.
+- What a reader writes when flagging an article, and who they are, is shown to editors only.
 - Lists, search, counts, related links, quick links and topics show only what the viewer may read.
   A topic with nothing visible is not shown at all.
 - B3's activity carries no content, and work the viewer may not see produces no event.
@@ -156,7 +157,7 @@ the design relies on it are marked with comments in the pages.
   not choose a production framework.
 - `prototype/` has its own `package.json` and lockfile and is excluded from the root ESLint run and
   from the service's Vercel deployment. The root `pnpm run check` does not cover it; `pnpm run check`
-  inside it does (typecheck, 17 tests, build).
+  inside it does (typecheck, 19 tests, build).
 - `prototype/tests/` states the no-leak and honesty rules as tests: who can see which articles,
   that a restricted article answers like a missing one, that search never returns what the viewer
   may not read, that a published correction changes what B3 answers, that a draft edit made while
@@ -176,7 +177,7 @@ the design relies on it are marked with comments in the pages.
   `prototype/public/b3/pet.js` is byte-identical to it (`cmp`).
 - Impeccable 4.13.2 matches upstream's tag file for file (`diff -r`, no differences).
 - `pnpm run check` at the repository root: 363 tests pass, boundaries pass, build passes.
-- The prototype typechecks, passes its 17 tests, and builds.
+- The prototype typechecks, passes its 19 tests, and builds.
 - In a browser: the ask landing, a full request from first message to simulated receipt, the
   confirmation stepping back, B3's poses following a turn, simulated activity on an article with its
   caption, the knowledge index, search with no result, an article, the review screens, sign-in, not

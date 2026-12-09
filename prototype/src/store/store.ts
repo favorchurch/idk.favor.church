@@ -36,7 +36,8 @@ function seed(): State {
 }
 
 /**
- * What a saved conversation looks like after a reload. A turn in progress is over, and a
+ * What a saved conversation looks like after a reload. A turn in progress is over, its reply is
+ * marked stopped so it can be tried again, and a
  * submission that was in flight goes back to "ready for review": its timer is gone, nothing was
  * filed, and the requester has to confirm again.
  */
@@ -46,6 +47,18 @@ export function restore(conversations: Conversation[]): Conversation[] {
     .map((c) => ({
       ...c,
       busy: false,
+      // A reply cut off by the reload is stopped, not left looking like work in progress.
+      messages: c.messages.map((m) =>
+        m.streaming || m.steps?.some((s) => s.status === 'running')
+          ? {
+              ...m,
+              streaming: false,
+              failed: true,
+              text: m.text || 'The reply stopped before it finished.',
+              steps: m.steps?.map((s) => (s.status === 'running' ? { ...s, status: 'failed' as const } : s)),
+            }
+          : m,
+      ),
       artifact:
         c.artifact?.state === 'submitting' ? { ...c.artifact, state: 'ready_for_review' as const } : c.artifact,
     }));

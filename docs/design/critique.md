@@ -94,6 +94,17 @@ that reviewer is meticulous. All five were judged worth doing and were fixed in 
 | Any reply to B3's questions filled in the same sample facts, even when the person typed something else | Sample facts apply only to the sample answer. To anything else B3 says it is a scripted demo and will not guess |
 | Stateful behaviour had no tests | 17 tests in `prototype/tests/`, covering visibility, search, publishing, drafts and conversation ownership |
 
+A second pass over the fixed head raised three more, each small and each against a rule the design
+states for itself, so they were fixed too. That was the last fix round.
+
+| Finding | Fix |
+|---|---|
+| A field edit opened after "submit" could be left unsaved while the final yes was pressed | Opening an edit withdraws the confirmation, and the final button is off while any edit is open |
+| The article history showed a reader's flag note and name to every reader | Readers see only that it was flagged. The note and the name stay with editors |
+| A reload during a reply left B3 looking like it was still working | The reply is marked stopped and offers "try again" |
+
+The prototype now has 19 tests.
+
 ## What the review did not judge
 
 Said plainly, because a score on a fix list is not approval of the whole surface.

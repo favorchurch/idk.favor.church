@@ -176,7 +176,11 @@ export function RequestPanel({ conv, confirming, setConfirming, open, onClose }:
               convId={conv.id}
               fresh={fresh.includes(f.key)}
               locked={locked}
-              onEditing={(o) => setEditingCount((n) => Math.max(0, n + (o ? 1 : -1)))}
+              onEditing={(o) => {
+                // Opening an edit withdraws a confirmation in progress: what is confirmed must be what is shown.
+                if (o) setConfirming(false);
+                setEditingCount((n) => Math.max(0, n + (o ? 1 : -1)));
+              }}
             />
           ))}
         </dl>
@@ -207,7 +211,12 @@ export function RequestPanel({ conv, confirming, setConfirming, open, onClose }:
               shown above. Nothing else is sent.
             </p>
             <div className="confirm__acts">
-              <button className="btn btn--go" autoFocus onClick={() => void submit(conv.id)}>
+              <button
+                className="btn btn--go"
+                autoFocus
+                disabled={editingCount > 0}
+                onClick={() => void submit(conv.id)}
+              >
                 yes, submit to Basecamp
               </button>
               <button className="btn btn--line" onClick={() => setConfirming(false)}>
