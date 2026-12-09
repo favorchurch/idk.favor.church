@@ -2,7 +2,8 @@ import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['dist/', 'node_modules/', 'coverage/', 'graft/'] },
+  // prototype/ is the idk design prototype: its own package, checked by its own `pnpm run build`.
+  { ignores: ['dist/', 'node_modules/', 'coverage/', 'graft/', 'prototype/'] },
   js.configs.recommended,
   ...tseslint.configs.strict,
   {

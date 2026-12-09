@@ -1,0 +1,615 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-09T09:32:20+00:00",
+  "title": "Design System: idk.favor.church",
+  "extensions": {
+    "colorMeta": {
+      "paper": {
+        "role": "neutral",
+        "displayName": "Paper",
+        "canonical": "#fef1e8",
+        "tonalRamp": [
+          "oklch(15% 0.008 57)",
+          "oklch(27% 0.015 57)",
+          "oklch(39% 0.019 57)",
+          "oklch(51% 0.019 57)",
+          "oklch(63% 0.019 57)",
+          "oklch(75% 0.019 57)",
+          "oklch(86% 0.013 57)",
+          "oklch(95% 0.005 57)"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Surface White",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "oklch(15% 0.0 90)",
+          "oklch(27% 0.0 90)",
+          "oklch(39% 0.0 90)",
+          "oklch(51% 0.0 90)",
+          "oklch(63% 0.0 90)",
+          "oklch(75% 0.0 90)",
+          "oklch(86% 0.0 90)",
+          "oklch(95% 0.0 90)"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#121411",
+        "tonalRamp": [
+          "oklch(15% 0.003 135)",
+          "oklch(27% 0.006 135)",
+          "oklch(39% 0.007 135)",
+          "oklch(51% 0.007 135)",
+          "oklch(63% 0.007 135)",
+          "oklch(75% 0.007 135)",
+          "oklch(86% 0.005 135)",
+          "oklch(95% 0.002 135)"
+        ]
+      },
+      "ink-2": {
+        "role": "neutral",
+        "displayName": "Muted Ink",
+        "canonical": "#625f59",
+        "tonalRamp": [
+          "oklch(15% 0.004 85)",
+          "oklch(27% 0.008 85)",
+          "oklch(39% 0.01 85)",
+          "oklch(51% 0.01 85)",
+          "oklch(63% 0.01 85)",
+          "oklch(75% 0.01 85)",
+          "oklch(86% 0.007 85)",
+          "oklch(95% 0.003 85)"
+        ]
+      },
+      "rule": {
+        "role": "neutral",
+        "displayName": "Rule",
+        "canonical": "#ded8d1",
+        "tonalRamp": [
+          "oklch(15% 0.005 72)",
+          "oklch(27% 0.01 72)",
+          "oklch(39% 0.012 72)",
+          "oklch(51% 0.012 72)",
+          "oklch(63% 0.012 72)",
+          "oklch(75% 0.012 72)",
+          "oklch(86% 0.008 72)",
+          "oklch(95% 0.003 72)"
+        ]
+      },
+      "yellow": {
+        "role": "primary",
+        "displayName": "Ask Yellow",
+        "canonical": "#ffb42a",
+        "tonalRamp": [
+          "oklch(15% 0.07 76)",
+          "oklch(27% 0.135 76)",
+          "oklch(39% 0.162 76)",
+          "oklch(51% 0.162 76)",
+          "oklch(63% 0.162 76)",
+          "oklch(75% 0.162 76)",
+          "oklch(86% 0.113 76)",
+          "oklch(95% 0.041 76)"
+        ]
+      },
+      "yellow-soft": {
+        "role": "primary",
+        "displayName": "Highlighter",
+        "canonical": "#ffe3ae",
+        "tonalRamp": [
+          "oklch(15% 0.032 83)",
+          "oklch(27% 0.062 83)",
+          "oklch(39% 0.075 83)",
+          "oklch(51% 0.075 83)",
+          "oklch(63% 0.075 83)",
+          "oklch(75% 0.075 83)",
+          "oklch(86% 0.052 83)",
+          "oklch(95% 0.019 83)"
+        ]
+      },
+      "blue": {
+        "role": "secondary",
+        "displayName": "Knowledge Blue",
+        "canonical": "#007fae",
+        "tonalRamp": [
+          "oklch(15% 0.051 233)",
+          "oklch(27% 0.097 233)",
+          "oklch(39% 0.117 233)",
+          "oklch(51% 0.117 233)",
+          "oklch(63% 0.117 233)",
+          "oklch(75% 0.117 233)",
+          "oklch(86% 0.082 233)",
+          "oklch(95% 0.029 233)"
+        ]
+      },
+      "blue-text": {
+        "role": "secondary",
+        "displayName": "Link Blue",
+        "canonical": "#00647f",
+        "tonalRamp": [
+          "oklch(15% 0.038 225)",
+          "oklch(27% 0.074 225)",
+          "oklch(39% 0.088 225)",
+          "oklch(51% 0.088 225)",
+          "oklch(63% 0.088 225)",
+          "oklch(75% 0.088 225)",
+          "oklch(86% 0.062 225)",
+          "oklch(95% 0.022 225)"
+        ]
+      },
+      "orange": {
+        "role": "tertiary",
+        "displayName": "Commit Orange",
+        "canonical": "#f45500",
+        "tonalRamp": [
+          "oklch(15% 0.09 40)",
+          "oklch(27% 0.173 40)",
+          "oklch(39% 0.207 40)",
+          "oklch(51% 0.207 40)",
+          "oklch(63% 0.207 40)",
+          "oklch(75% 0.207 40)",
+          "oklch(86% 0.145 40)",
+          "oklch(95% 0.052 40)"
+        ]
+      },
+      "orange-deep": {
+        "role": "tertiary",
+        "displayName": "Commit Orange, pressed",
+        "canonical": "#e65000",
+        "tonalRamp": [
+          "oklch(15% 0.082 40)",
+          "oklch(27% 0.158 40)",
+          "oklch(39% 0.19 40)",
+          "oklch(51% 0.19 40)",
+          "oklch(63% 0.19 40)",
+          "oklch(75% 0.19 40)",
+          "oklch(86% 0.133 40)",
+          "oklch(95% 0.048 40)"
+        ]
+      },
+      "mint": {
+        "role": "tertiary",
+        "displayName": "Pajama Mint",
+        "canonical": "#a4d9ba",
+        "tonalRamp": [
+          "oklch(15% 0.03 159)",
+          "oklch(27% 0.058 159)",
+          "oklch(39% 0.07 159)",
+          "oklch(51% 0.07 159)",
+          "oklch(63% 0.07 159)",
+          "oklch(75% 0.07 159)",
+          "oklch(86% 0.049 159)",
+          "oklch(95% 0.017 159)"
+        ]
+      },
+      "jade": {
+        "role": "tertiary",
+        "displayName": "Jade",
+        "canonical": "#70b7a1",
+        "tonalRamp": [
+          "oklch(15% 0.034 172)",
+          "oklch(27% 0.066 172)",
+          "oklch(39% 0.079 172)",
+          "oklch(51% 0.079 172)",
+          "oklch(63% 0.079 172)",
+          "oklch(75% 0.079 172)",
+          "oklch(86% 0.055 172)",
+          "oklch(95% 0.02 172)"
+        ]
+      },
+      "jade-deep": {
+        "role": "tertiary",
+        "displayName": "Jade Outline",
+        "canonical": "#325746",
+        "tonalRamp": [
+          "oklch(15% 0.022 163)",
+          "oklch(27% 0.043 163)",
+          "oklch(39% 0.052 163)",
+          "oklch(51% 0.052 163)",
+          "oklch(63% 0.052 163)",
+          "oklch(75% 0.052 163)",
+          "oklch(86% 0.036 163)",
+          "oklch(95% 0.013 163)"
+        ]
+      },
+      "mint-soft": {
+        "role": "tertiary",
+        "displayName": "Mint Ground",
+        "canonical": "#dff1e5",
+        "tonalRamp": [
+          "oklch(15% 0.011 157)",
+          "oklch(27% 0.021 157)",
+          "oklch(39% 0.025 157)",
+          "oklch(51% 0.025 157)",
+          "oklch(63% 0.025 157)",
+          "oklch(75% 0.025 157)",
+          "oklch(86% 0.017 157)",
+          "oklch(95% 0.006 157)"
+        ]
+      },
+      "ink-hover": {
+        "role": "neutral",
+        "displayName": "Ink Hover",
+        "canonical": "#2e302b",
+        "tonalRamp": [
+          "oklch(15% 0.004 125)",
+          "oklch(27% 0.008 125)",
+          "oklch(39% 0.009 125)",
+          "oklch(51% 0.009 125)",
+          "oklch(63% 0.009 125)",
+          "oklch(75% 0.009 125)",
+          "oklch(86% 0.006 125)",
+          "oklch(95% 0.002 125)"
+        ]
+      },
+      "focus": {
+        "role": "neutral",
+        "displayName": "Focus",
+        "canonical": "#005eb8",
+        "tonalRamp": [
+          "oklch(15% 0.07 255)",
+          "oklch(27% 0.134 255)",
+          "oklch(39% 0.161 255)",
+          "oklch(51% 0.161 255)",
+          "oklch(63% 0.161 255)",
+          "oklch(75% 0.161 255)",
+          "oklch(86% 0.113 255)",
+          "oklch(95% 0.04 255)"
+        ]
+      },
+      "positive": {
+        "role": "neutral",
+        "displayName": "Positive",
+        "canonical": "#34735a",
+        "tonalRamp": [
+          "oklch(15% 0.033 165)",
+          "oklch(27% 0.064 165)",
+          "oklch(39% 0.077 165)",
+          "oklch(51% 0.077 165)",
+          "oklch(63% 0.077 165)",
+          "oklch(75% 0.077 165)",
+          "oklch(86% 0.054 165)",
+          "oklch(95% 0.019 165)"
+        ]
+      },
+      "warning": {
+        "role": "neutral",
+        "displayName": "Warning",
+        "canonical": "#a65b00",
+        "tonalRamp": [
+          "oklch(15% 0.056 60)",
+          "oklch(27% 0.107 60)",
+          "oklch(39% 0.129 60)",
+          "oklch(51% 0.129 60)",
+          "oklch(63% 0.129 60)",
+          "oklch(75% 0.129 60)",
+          "oklch(86% 0.09 60)",
+          "oklch(95% 0.032 60)"
+        ]
+      },
+      "warn-bg": {
+        "role": "neutral",
+        "displayName": "Warning Ground",
+        "canonical": "#fdeed3",
+        "tonalRamp": [
+          "oklch(15% 0.017 82)",
+          "oklch(27% 0.032 82)",
+          "oklch(39% 0.039 82)",
+          "oklch(51% 0.039 82)",
+          "oklch(63% 0.039 82)",
+          "oklch(75% 0.039 82)",
+          "oklch(86% 0.027 82)",
+          "oklch(95% 0.01 82)"
+        ]
+      },
+      "bad": {
+        "role": "neutral",
+        "displayName": "Bad",
+        "canonical": "#a3271f",
+        "tonalRamp": [
+          "oklch(15% 0.07 29)",
+          "oklch(27% 0.135 29)",
+          "oklch(39% 0.162 29)",
+          "oklch(51% 0.162 29)",
+          "oklch(63% 0.162 29)",
+          "oklch(75% 0.162 29)",
+          "oklch(86% 0.113 29)",
+          "oklch(95% 0.04 29)"
+        ]
+      },
+      "bad-bg": {
+        "role": "neutral",
+        "displayName": "Bad Ground",
+        "canonical": "#fbe5e2",
+        "tonalRamp": [
+          "oklch(15% 0.011 27)",
+          "oklch(27% 0.02 27)",
+          "oklch(39% 0.025 27)",
+          "oklch(51% 0.025 27)",
+          "oklch(63% 0.025 27)",
+          "oklch(75% 0.025 27)",
+          "oklch(86% 0.017 27)",
+          "oklch(95% 0.006 27)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "hero": {
+        "displayName": "Hero",
+        "purpose": "The one line at the top of the ask and sign-in bands."
+      },
+      "title-xl": {
+        "displayName": "Title XL",
+        "purpose": "A section's own page title, and the \"idk.\" state."
+      },
+      "title-l": {
+        "displayName": "Title L",
+        "purpose": "Article and task page titles."
+      },
+      "title-m": {
+        "displayName": "Title M",
+        "purpose": "Section titles on a page."
+      },
+      "title-s": {
+        "displayName": "Title S",
+        "purpose": "Small section titles and topic headings."
+      },
+      "article-heading": {
+        "displayName": "Article heading",
+        "purpose": "An h2 inside an article."
+      },
+      "lede": {
+        "displayName": "Lede",
+        "purpose": "The sentence under a title, in muted ink, 62ch at most."
+      },
+      "reading": {
+        "displayName": "Reading",
+        "purpose": "Article text, 68ch at most."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "The interface."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "The heading of a small list and table column heads. Sentence case."
+      },
+      "meta": {
+        "displayName": "Meta",
+        "purpose": "Tags, status pills and B3 tags."
+      }
+    },
+    "shadows": [
+      {
+        "name": "float",
+        "value": "0 2px 4px rgb(18 20 17 / 0.08), 0 14px 32px -12px rgb(18 20 17 / 0.28)",
+        "purpose": "The account menu, which floats above the page and keeps its 2px ink border."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease",
+        "value": "cubic-bezier(0.2, 0.7, 0.2, 1)",
+        "purpose": "Favor's curve, for every colour change."
+      },
+      {
+        "name": "fast",
+        "value": "160ms",
+        "purpose": "Colour changes on hover, focus and press."
+      },
+      {
+        "name": "mid",
+        "value": "240ms",
+        "purpose": "The step back while a request is confirmed, and the stamp."
+      },
+      {
+        "name": "register",
+        "value": "300ms steps(3, end)",
+        "purpose": "A new page's title settles from two hard colour offsets into register."
+      },
+      {
+        "name": "stripe",
+        "value": "0.5s steps(6) infinite",
+        "purpose": "The pajama stripe drifts at B3's 12 frames a second, only while B3 is working."
+      },
+      {
+        "name": "wash",
+        "value": "1.5s cubic-bezier(0.2, 0.7, 0.2, 1)",
+        "purpose": "The highlighter wash on a newly filled request field."
+      },
+      {
+        "name": "page",
+        "value": "180ms",
+        "purpose": "The cross-fade between pages."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "sheet",
+        "value": "1100px"
+      },
+      {
+        "name": "stack",
+        "value": "900px"
+      },
+      {
+        "name": "phone",
+        "value": "640px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Ink Button",
+      "kind": "button",
+      "refersTo": "button-ink",
+      "description": "The everyday button.",
+      "html": "<button class=\"ds-btn-ink\">search</button>",
+      "css": ".ds-btn-ink { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 20px; border: 2px solid var(--ink, #121411); border-radius: 999px; font-family: var(--sans, 'Favor Sans', 'Helvetica Neue', Arial, sans-serif); font-weight: 700; font-size: 0.9375rem; line-height: 1; white-space: nowrap; cursor: pointer; transition: background-color 160ms cubic-bezier(0.2, 0.7, 0.2, 1), color 160ms cubic-bezier(0.2, 0.7, 0.2, 1), border-color 160ms cubic-bezier(0.2, 0.7, 0.2, 1); } .ds-btn-ink:focus-visible { outline: 3px solid var(--focus, #005eb8); outline-offset: 2px; } .ds-btn-ink { background: var(--ink, #121411); color: var(--paper, #fef1e8); } .ds-btn-ink:hover { background: var(--ink-hover, #2e302b); border-color: var(--ink-hover, #2e302b); }"
+    },
+    {
+      "name": "Go Button",
+      "kind": "button",
+      "refersTo": "button-go",
+      "description": "The one action that commits: file a request, or publish an article.",
+      "html": "<button class=\"ds-btn-go\">submit to Basecamp</button>",
+      "css": ".ds-btn-go { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 20px; border: 2px solid var(--ink, #121411); border-radius: 999px; font-family: var(--sans, 'Favor Sans', 'Helvetica Neue', Arial, sans-serif); font-weight: 700; font-size: 0.9375rem; line-height: 1; white-space: nowrap; cursor: pointer; transition: background-color 160ms cubic-bezier(0.2, 0.7, 0.2, 1), color 160ms cubic-bezier(0.2, 0.7, 0.2, 1), border-color 160ms cubic-bezier(0.2, 0.7, 0.2, 1); } .ds-btn-go:focus-visible { outline: 3px solid var(--focus, #005eb8); outline-offset: 2px; } .ds-btn-go { background: var(--orange, #f45500); color: var(--ink, #121411); } .ds-btn-go:hover { background: var(--orange-deep, #e65000); }"
+    },
+    {
+      "name": "Line Button",
+      "kind": "button",
+      "refersTo": "button-line",
+      "description": "A secondary action beside an ink or go button.",
+      "html": "<button class=\"ds-btn-line\">edit</button>",
+      "css": ".ds-btn-line { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 20px; border: 2px solid var(--ink, #121411); border-radius: 999px; font-family: var(--sans, 'Favor Sans', 'Helvetica Neue', Arial, sans-serif); font-weight: 700; font-size: 0.9375rem; line-height: 1; white-space: nowrap; cursor: pointer; transition: background-color 160ms cubic-bezier(0.2, 0.7, 0.2, 1), color 160ms cubic-bezier(0.2, 0.7, 0.2, 1), border-color 160ms cubic-bezier(0.2, 0.7, 0.2, 1); } .ds-btn-line:focus-visible { outline: 3px solid var(--focus, #005eb8); outline-offset: 2px; } .ds-btn-line { background: transparent; color: var(--ink, #121411); } .ds-btn-line:hover { background: var(--ink, #121411); color: var(--paper, #fef1e8); }"
+    },
+    {
+      "name": "Chip",
+      "kind": "chip",
+      "refersTo": "chip",
+      "description": "A starter question or a suggested reply. It fills the composer and does not send.",
+      "html": "<button class=\"ds-chip\">which template do I use?</button>",
+      "css": ".ds-chip { min-height: 36px; padding: 0 14px; border: 1.5px solid var(--ink, #121411); border-radius: 999px; background: transparent; color: var(--ink, #121411); font-family: var(--sans, 'Favor Sans', 'Helvetica Neue', Arial, sans-serif); font-size: 0.9375rem; font-weight: 700; cursor: pointer; transition: background-color 160ms cubic-bezier(0.2, 0.7, 0.2, 1), color 160ms cubic-bezier(0.2, 0.7, 0.2, 1), border-color 160ms cubic-bezier(0.2, 0.7, 0.2, 1); } .ds-chip:hover { background: var(--ink, #121411); color: var(--paper, #fef1e8); } .ds-chip:focus-visible { outline: 3px solid var(--focus, #005eb8); outline-offset: 2px; }"
+    },
+    {
+      "name": "Status Pill",
+      "kind": "chip",
+      "refersTo": "status-pill",
+      "description": "A status: a white pill, an ink outline, a word, and a dot whose colour repeats the word.",
+      "html": "<span class=\"ds-pill\" data-tone=\"good\">Basecamp connected</span> <span class=\"ds-pill\" data-tone=\"warn\">Basecamp not connected</span>",
+      "css": ".ds-pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border: 1.5px solid var(--ink, #121411); border-radius: 999px; background: var(--surface, #ffffff); color: var(--ink, #121411); font-family: var(--sans, 'Favor Sans', 'Helvetica Neue', Arial, sans-serif); font-size: 0.8125rem; font-weight: 700; white-space: nowrap; } .ds-pill::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--ink-2, #625f59); } .ds-pill[data-tone='good']::before { background: var(--positive, #34735a); } .ds-pill[data-tone='warn']::before { background: var(--warning, #a65b00); }"
+    },
+    {
+      "name": "Pajama Stripe (B3 Tag)",
+      "kind": "custom",
+      "refersTo": "b3-tag",
+      "description": "The mark for everything B3 wrote, suggested or is doing. Still means B3 made this. Moving, with an outline, means B3 is working right now.",
+      "html": "<span class=\"ds-b3tag\"><span class=\"ds-b3tag-swatch\" aria-hidden=\"true\"></span>B3</span> <span class=\"ds-b3tag ds-b3tag-live\"><span class=\"ds-b3tag-swatch\" aria-hidden=\"true\"></span>B3 is checking a source</span>",
+      "css": ".ds-b3tag { display: inline-flex; align-items: center; gap: 6px; padding: 1px 8px 1px 4px; border-radius: 4px; background: var(--mint-soft, #dff1e5); outline: 1.5px solid transparent; outline-offset: -1.5px; color: var(--ink, #121411); font-family: var(--sans, 'Favor Sans', 'Helvetica Neue', Arial, sans-serif); font-size: 0.8125rem; font-weight: 700; line-height: 1.5; white-space: nowrap; } .ds-b3tag-swatch { width: 18px; height: 12px; border-radius: 2px; background: repeating-linear-gradient(90deg, var(--jade, #70b7a1) 0 3px, var(--mint, #a4d9ba) 3px 6px); } .ds-b3tag-live { outline-color: var(--jade-deep, #325746); } .ds-b3tag-live .ds-b3tag-swatch { animation: ds-stripe 0.5s steps(6) infinite; } @keyframes ds-stripe { to { background-position-x: 6px; } } @media (prefers-reduced-motion: reduce) { .ds-b3tag-live .ds-b3tag-swatch { animation: none; } }"
+    },
+    {
+      "name": "Composer",
+      "kind": "input",
+      "refersTo": "composer",
+      "description": "Where a person asks. The send button is the period at the end of the sentence.",
+      "html": "<div class=\"ds-composer\"><textarea class=\"ds-composer-text\" rows=\"2\" placeholder=\"Ask B3 anything about how Favor works\"></textarea><div class=\"ds-composer-foot\"><span class=\"ds-composer-hint\">Nothing is filed until you confirm it.</span><button class=\"ds-send\" aria-label=\"Send\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 19V5M6 11l6-6 6 6\"/></svg></button></div></div>",
+      "css": ".ds-composer { max-width: 680px; background: var(--surface, #ffffff); border: 2px solid var(--ink, #121411); border-radius: 18px; padding: 16px 16px 12px 24px; font-family: var(--sans, 'Favor Sans', 'Helvetica Neue', Arial, sans-serif); } .ds-composer:focus-within { outline: 2px solid var(--focus, #005eb8); outline-offset: 2px; } .ds-composer-text { display: block; width: 100%; min-height: 56px; border: 0; outline: none; resize: none; background: none; color: var(--ink, #121411); font: inherit; font-size: 1.125rem; line-height: 1.5; } .ds-composer-text::placeholder { color: var(--ink-2, #625f59); opacity: 1; } .ds-composer-foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 8px; } .ds-composer-hint { color: var(--ink-2, #625f59); font-size: 0.9375rem; } .ds-send { display: grid; place-items: center; flex: none; width: 48px; height: 48px; border: 0; border-radius: 50%; background: var(--ink, #121411); color: var(--paper, #fef1e8); cursor: pointer; transition: background-color 160ms cubic-bezier(0.2, 0.7, 0.2, 1), scale 160ms cubic-bezier(0.2, 0.7, 0.2, 1); } .ds-send:hover { background: var(--ink-hover, #2e302b); } .ds-send:active { scale: 0.94; } .ds-send:focus-visible { outline: 3px solid var(--focus, #005eb8); outline-offset: 2px; }"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "A form field with its label above.",
+      "html": "<label class=\"ds-field\">Title<input class=\"ds-input\" value=\"basecamp 101\"></label>",
+      "css": ".ds-field { display: grid; gap: 8px; font-family: var(--sans, 'Favor Sans', 'Helvetica Neue', Arial, sans-serif); font-weight: 700; color: var(--ink, #121411); } .ds-input { width: 100%; padding: 10px 12px; border: 2px solid var(--ink, #121411); border-radius: 10px; background: var(--surface, #ffffff); color: var(--ink, #121411); font: inherit; font-weight: 400; } .ds-input:focus-visible { outline: 3px solid var(--focus, #005eb8); outline-offset: 2px; }"
+    },
+    {
+      "name": "Navigation",
+      "kind": "nav",
+      "refersTo": "nav-link",
+      "description": "The top bar: the wordmark and lowercase pill links. Ink marks where you are.",
+      "html": "<div class=\"ds-bar\"><a class=\"ds-wordmark\" href=\"#\">idk.</a><nav class=\"ds-nav\"><a href=\"#\" aria-current=\"page\">ask</a><a href=\"#\">knowledge</a><a href=\"#\">review <span class=\"ds-count\">2</span></a></nav></div>",
+      "css": ".ds-bar { display: flex; align-items: center; gap: 24px; height: 64px; padding: 0 24px; background: var(--paper, #fef1e8); border-bottom: 2px solid var(--ink, #121411); font-family: var(--sans, 'Favor Sans', 'Helvetica Neue', Arial, sans-serif); } .ds-wordmark { font-family: var(--display, 'Favorvetica', 'Helvetica Neue', Arial, sans-serif); font-weight: 700; font-size: 2rem; letter-spacing: -0.04em; line-height: 1; color: var(--ink, #121411); text-decoration: none; padding-bottom: 3px; } .ds-nav { display: flex; gap: 4px; } .ds-nav a { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border-radius: 999px; color: var(--ink, #121411); font-weight: 700; text-decoration: none; transition: background-color 160ms cubic-bezier(0.2, 0.7, 0.2, 1); } .ds-nav a:hover { background: color-mix(in srgb, var(--ink, #121411) 6%, transparent); } .ds-nav a[aria-current='page'] { background: var(--ink, #121411); color: var(--paper, #fef1e8); } .ds-nav a:focus-visible { outline: 3px solid var(--focus, #005eb8); outline-offset: 2px; } .ds-count { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; background: var(--ink, #121411); color: var(--paper, #fef1e8); font-size: 0.8125rem; }"
+    },
+    {
+      "name": "Ruled Rows",
+      "kind": "custom",
+      "description": "Repeated content as a ruled list: a 2px ink rule on top, a 1px rule under each row. Used where another system would use cards.",
+      "html": "<ul class=\"ds-rows\"><li><a class=\"ds-row\" href=\"#\"><span class=\"ds-row-main\"><strong>basecamp 101</strong><span>Where requests live, and how to read one.</span></span><span class=\"ds-row-meta\"><span>updated 3 days ago</span><span>reviewed by a person</span></span></a></li><li><a class=\"ds-row\" href=\"#\"><span class=\"ds-row-main\"><strong>connecting your basecamp</strong><span>One sign-in, so requests are filed as you.</span></span><span class=\"ds-row-meta\"><span>updated yesterday</span><span>reviewed by a person</span></span></a></li></ul>",
+      "css": ".ds-rows { list-style: none; margin: 0; padding: 0; border-top: 2px solid var(--ink, #121411); font-family: var(--sans, 'Favor Sans', 'Helvetica Neue', Arial, sans-serif); } .ds-rows > li { border-bottom: 1px solid var(--rule, #ded8d1); } .ds-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 24px; align-items: baseline; padding: 16px 8px; color: var(--ink, #121411); text-decoration: none; transition: background-color 160ms cubic-bezier(0.2, 0.7, 0.2, 1); } .ds-row:hover { background: var(--surface, #ffffff); } .ds-row:hover strong { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 0.16em; } .ds-row:focus-visible { outline: 3px solid var(--focus, #005eb8); outline-offset: 2px; } .ds-row-main { display: grid; gap: 2px; } .ds-row-main strong { font-size: 1.1875rem; line-height: 1.3; } .ds-row-main > span { color: var(--ink-2, #625f59); } .ds-row-meta { display: grid; justify-items: end; color: var(--ink-2, #625f59); font-size: 0.875rem; line-height: 1.6; font-variant-numeric: tabular-nums; }"
+    },
+    {
+      "name": "Ink Seal",
+      "kind": "custom",
+      "description": "A person reviewed this. Used nowhere else. It sits across the rule above an article's review line.",
+      "html": "<div class=\"ds-prov\"><svg class=\"ds-seal\" width=\"76\" height=\"76\" viewBox=\"0 0 100 100\" aria-hidden=\"true\"><g fill=\"currentColor\"><circle cx=\"84.00\" cy=\"50.00\" r=\"13.5\"/><circle cx=\"79.44\" cy=\"67.00\" r=\"13.5\"/><circle cx=\"67.00\" cy=\"79.44\" r=\"13.5\"/><circle cx=\"50.00\" cy=\"84.00\" r=\"13.5\"/><circle cx=\"33.00\" cy=\"79.44\" r=\"13.5\"/><circle cx=\"20.56\" cy=\"67.00\" r=\"13.5\"/><circle cx=\"16.00\" cy=\"50.00\" r=\"13.5\"/><circle cx=\"20.56\" cy=\"33.00\" r=\"13.5\"/><circle cx=\"33.00\" cy=\"20.56\" r=\"13.5\"/><circle cx=\"50.00\" cy=\"16.00\" r=\"13.5\"/><circle cx=\"67.00\" cy=\"20.56\" r=\"13.5\"/><circle cx=\"79.44\" cy=\"33.00\" r=\"13.5\"/><circle cx=\"50\" cy=\"50\" r=\"36\"/></g><path d=\"M33 51l11.5 11.5L68 39\" fill=\"none\" stroke=\"var(--paper, #fef1e8)\" stroke-width=\"8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg><p><strong>Reviewed by a person on Dec 3</strong><span>Drafted by B3, updated 3 days ago.</span></p></div>",
+      "css": ".ds-prov { display: flex; align-items: center; gap: 16px; margin-top: 40px; padding-block: 16px; border-top: 2px solid var(--ink, #121411); border-bottom: 1px solid var(--rule, #ded8d1); font-family: var(--sans, 'Favor Sans', 'Helvetica Neue', Arial, sans-serif); color: var(--ink, #121411); } .ds-seal { flex: none; color: var(--ink, #121411); rotate: -8deg; margin-top: -52px; } .ds-prov p { flex: 1; display: grid; gap: 2px; margin: 0; } .ds-prov span { color: var(--ink-2, #625f59); font-size: 0.9375rem; }"
+    },
+    {
+      "name": "Callout",
+      "kind": "card",
+      "refersTo": "callout",
+      "description": "A note a person must see. One bordered white box, never a grid of them.",
+      "html": "<p class=\"ds-callout\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"8\"/><path d=\"M12 7.5V12l3 2\"/></svg><span>A correction is waiting for review. Readers still see this version.</span></p>",
+      "css": ".ds-callout { display: flex; gap: 12px; align-items: flex-start; margin: 0; padding: 12px 16px; border: 1.5px solid var(--ink, #121411); border-radius: 10px; background: var(--surface, #ffffff); color: var(--ink, #121411); max-width: 72ch; font-family: var(--sans, 'Favor Sans', 'Helvetica Neue', Arial, sans-serif); } .ds-callout svg { flex: none; margin-top: 2px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Campaign print, put to work",
+    "overview": "The system is Favor Church's 2026 print language used as a working tool. The ground is paper, the type and rules are ink, and the work happens on white surfaces with ink borders. Colour arrives in full-width bands and in small marks, and each colour does one job, so a person can tell what a thing is by its colour before reading it.\n\nAsking comes first. The ask page opens on a yellow band with the question, the composer and B3 standing on the band's lower edge. Knowledge opens on a blue band. Below the bands, content is set as ruled lists and tables. The density is that of a printed schedule: generous at the top of a page, tight where the work is.\n\nB3 is Astra's character, used unmodified from the `b3-pet` repository at commit `ad0b298`. Its outline, peel, cheek, mint and jade colours are its own and are not ours to change. How it is embedded, when it moves and what each pose means is specified in [docs/design/b3-integration.md](docs/design/b3-integration.md). This file does not repeat that.\n\nThe interface moves like print. Colour changes take 160ms on Favor's curve (`cubic-bezier(0.2, 0.7, 0.2, 1)`). There is no bounce and there are no section entrances. Four moments are authored: a new page's title settles into register, a new fact gets a highlighter wash, the screen steps back while a request is confirmed, and a person's review lands as a stamp. With reduced motion on, the states still change and the travel is dropped.",
+    "keyCharacteristics": [
+      "Paper ground, ink type, white work surfaces with ink borders.",
+      "One job for each colour.",
+      "Lowercase display titles that end in a period.",
+      "Ruled lists and tables for content.",
+      "B3 at whole multiples of its own pixel grid, with the pajama stripe as its mark.",
+      "Flat. Borders and rules carry structure."
+    ],
+    "rules": [
+      {
+        "name": "The One Job Rule",
+        "body": "Each colour has one job. Yellow is asking. Blue is knowledge. Orange is the action that commits. Mint and jade are B3. Ink is text, rules, the everyday button and where you are. Before using a colour, name the job. If the job is not on this list, use ink.",
+        "section": "colors"
+      },
+      {
+        "name": "The One Orange Rule",
+        "body": "A view shows at most one orange button, and it is the one that files or publishes. Every other button is ink, outlined or ghost.",
+        "section": "colors"
+      },
+      {
+        "name": "The Mint Is B3 Rule",
+        "body": "No status, success state or decoration uses a mint or green ground. A status pill stays white with an ink outline, so a status is never read as B3.",
+        "section": "colors"
+      },
+      {
+        "name": "The Period Rule",
+        "body": "A title is Favorvetica Bold, lowercase, and ends in a period. A question mark or an exclamation mark also ends it. Proper nouns keep their capitals: `fresh from B3.` The `Title` component adds the period.",
+        "section": "typography"
+      },
+      {
+        "name": "The Two Voices Rule",
+        "body": "Favor Sans is for things you operate. Helvetica Neue is for things you read: ledes, articles, what you said, what B3 replied, and the values in a request. Favorvetica is for titles only.",
+        "section": "typography"
+      },
+      {
+        "name": "The Sentence Case Rule",
+        "body": "Labels, buttons and tags are never uppercase and never letter-spaced. Buttons and navigation are lowercase. Labels and tags are sentence case.",
+        "section": "typography"
+      },
+      {
+        "name": "The Lists Not Cards Rule",
+        "body": "Repeated content is a ruled list or a table: a 2px ink rule on top and a 1px rule under each row. It is never a grid of cards. A bordered white box is used only for one object a person is working on or must notice: the composer, an input, a callout, a diff.",
+        "section": "layout"
+      },
+      {
+        "name": "The Step Back Rule",
+        "body": "Emphasis is made by quieting everything else, never by lifting the thing. While a request is being confirmed, the conversation drops to 32% opacity and half saturation over 240ms.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do name the job before using a colour: yellow asks, blue is knowledge, orange commits, mint and jade are B3, ink is everything else.",
+      "Do set titles in lowercase Favorvetica Bold ending in a period, and keep the capitals of proper nouns such as B3 and Basecamp.",
+      "Do set repeated content as ruled rows or a table, with a 2px ink rule on top and 1px rules between.",
+      "Do use the ink button for everyday actions and keep the orange button for filing a request or publishing an article.",
+      "Do put the pajama stripe on anything B3 wrote, suggested or is doing, and move it only while work is really happening.",
+      "Do render B3 at 96px, 192px or 288px wide and nothing between.",
+      "Do set long-form reading in Helvetica Neue at 1.125rem and 1.65, 68ch at most.",
+      "Do keep muted ink on paper or on white, and keep paper text on the blue band at 24px or larger.",
+      "Do keep every state change working with reduced motion on."
+    ],
+    "donts": [
+      "Don't use the ink seal for anything except \"a person reviewed this\".",
+      "Don't put a mint or green ground on a status, a success message or a decoration. Mint is B3.",
+      "Don't show a second orange button in a view, and don't use orange for emphasis.",
+      "Don't set repeated content as a grid of cards.",
+      "Don't set labels, buttons or tags in uppercase or with letter-spacing.",
+      "Don't add a shadow to anything that is part of the page. Only a thing that floats above the page has one.",
+      "Don't add bounce or entrance animations on sections.",
+      "Don't redraw, recolour, crop or fractionally scale B3, and don't restate its integration rules here. Change `docs/design/b3-integration.md`.",
+      "Don't move the pajama stripe as decoration. If B3 is not working, it is still."
+    ]
+  }
+}
