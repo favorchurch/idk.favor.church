@@ -1,0 +1,284 @@
+// "What idk knows about you": one page for everything that is yours. What idk may use to suggest
+// things, your history, your Basecamp connection, and B3's motion. Every control acts on your
+// own records only. Permissions are shown here and cannot be changed here: Rock Security owns them.
+import { useEffect, useState } from 'react';
+import { Link, navigate } from '../app/router';
+import { SIGNAL_KIND, SIGNALS } from '../data/people';
+import type { Signal } from '../data/types';
+import { Confirm, Switch, Title } from '../components/ui';
+import { canSee, conversationsOf, VISIBILITY_LABEL } from '../store/access';
+import { setCorner } from '../store/layout';
+import { actions, personalOf, useStore, useViewer } from '../store/store';
+
+type Asking = 'conversations' | 'reading' | 'basecamp' | null;
+
+export function YouPage() {
+  const viewer = useViewer();
+  const state = useStore((s) => s);
+  const mine = personalOf(state, viewer.id);
+  const [asking, setAsking] = useState<Asking>(null);
+  const conversations = conversationsOf(state, viewer);
+  const filed = conversations.filter((c) => c.artifact?.state === 'submitted').length;
+  const files = conversations.reduce((n, c) => n + c.messages.reduce((m, msg) => m + (msg.attachments?.length ?? 0), 0), 0);
+  const opened = Object.keys(mine.reading).length;
+  const signals = SIGNALS[viewer.id] ?? [];
+  const kinds = [...new Set(signals.map((s) => s.kind))] as Signal['kind'][];
+  const tiers = (['signed-in', 'leaders', 'staff'] as const).filter((v) => canSee(viewer, v));
+
+  useEffect(() => setCorner({ context: 'you', lift: 0, inset: 0, pose: null }), []);
+  useEffect(() => {
+    if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
+  }, []);
+
+  return (
+    <div className="page__in page page--narrow you">
+      <Title className="title--l">what idk knows about you</Title>
+      <p className="dek">
+        Everything here is yours. Nobody else can open your conversations, your files, your history, or your suggestions.
+      </p>
+
+      <section aria-labelledby="y-you">
+        <Title as="h2" className="title--m" id="y-you">
+          you
+        </Title>
+        <dl className="ledger">
+          <div className="ledger__row">
+            <dt>Signed in as</dt>
+            <dd>
+              <span>
+                <strong>{viewer.name}</strong>, {viewer.role.charAt(0).toLowerCase() + viewer.role.slice(1)}
+              </span>
+            </dd>
+          </div>
+          <div className="ledger__row">
+            <dt>You can read</dt>
+            <dd>
+              <span>{tiers.map((t) => VISIBILITY_LABEL[t]).join(', ')}</span>
+            </dd>
+          </div>
+          <div className="ledger__row">
+            <dt>You can also</dt>
+            <dd>
+              <span>
+                {[
+                  viewer.idkRock && 'file requests to Tech',
+                  viewer.canWrite && 'write and correct articles',
+                  viewer.owns.length > 0 && `stamp and decide in ${viewer.owns.join(' and ')}`,
+                ]
+                  .filter(Boolean)
+                  .join(', ') || 'Nothing else yet.'}
+              </span>
+              <span className="ledger__sub">These come from Rock Security. idk cannot change them.</span>
+            </dd>
+          </div>
+        </dl>
+      </section>
+
+      <section aria-labelledby="suggestions">
+        <Title as="h2" className="title--m" id="suggestions">
+          suggestions
+        </Title>
+        <p className="quiet">
+          idk can suggest articles from your own work in Rock. It uses only what is about you, it never suggests an article
+          you cannot open, and nobody else sees what it suggests. <span className="sim">every signal here is synthetic</span>
+        </p>
+        <div className="settings">
+          <Switch
+            label="Suggest articles for me"
+            note="Off means idk uses nothing below, and your library shows no suggestions."
+            on={mine.suggestions}
+            onChange={(on) => actions.setSuggestions(viewer.id, on)}
+          />
+          {kinds.map((kind) => {
+            const on = mine.suggestions && !mine.signalsOff.includes(kind);
+            return (
+              <Switch
+                key={kind}
+                label={SIGNAL_KIND[kind].name}
+                disabled={!mine.suggestions}
+                on={on}
+                onChange={(next) => actions.setSignalKind(viewer.id, kind, next)}
+                note={
+                  <>
+                    {SIGNAL_KIND[kind].about}
+                    <span className="signals">
+                      {signals
+                        .filter((s) => s.kind === kind)
+                        .map((s) => (
+                          <span key={s.id}>
+                            <strong>{s.label}.</strong> From {s.source.charAt(0).toLowerCase() + s.source.slice(1)}.
+                          </span>
+                        ))}
+                    </span>
+                  </>
+                }
+              />
+            );
+          })}
+          {kinds.length === 0 && <p className="empty">idk has nothing about you to suggest from yet.</p>}
+        </div>
+        {mine.dismissed.length > 0 && (
+          <p className="quiet">
+            You said {mine.dismissed.length} {mine.dismissed.length === 1 ? 'suggestion was' : 'suggestions were'} not useful.{' '}
+            <button className="textbtn" onClick={() => actions.restoreSuggestions(viewer.id)}>
+              bring {mine.dismissed.length === 1 ? 'it' : 'them'} back
+            </button>
+          </p>
+        )}
+      </section>
+
+      <section aria-labelledby="history">
+        <Title as="h2" className="title--m" id="history">
+          your history
+        </Title>
+        <div className="settings">
+          <div className="setting">
+            <div className="switch__text">
+              <span className="switch__label">Conversations</span>
+              <span className="switch__note">
+                {conversations.length === 0
+                  ? 'You have none.'
+                  : `${conversations.length} ${conversations.length === 1 ? 'conversation' : 'conversations'}, with ${files} ${files === 1 ? 'file' : 'files'} attached. Delete one from the sidebar, or all of them here.`}{' '}
+                Deleting takes the messages, the request drafts, and the files. A request you already filed stays in
+                Basecamp.
+              </span>
+            </div>
+            <button className="btn btn--line btn--s" disabled={!conversations.length} onClick={() => setAsking('conversations')}>
+              delete all
+            </button>
+          </div>
+          <Switch
+            label="Remember what I read"
+            note="Powers “keep reading” and “recently viewed” in your library. Off means nothing you open is remembered."
+            on={!mine.historyPaused}
+            onChange={(on) => actions.setHistoryPaused(viewer.id, !on)}
+          />
+          <div className="setting">
+            <div className="switch__text">
+              <span className="switch__label">Reading history</span>
+              <span className="switch__note">
+                {opened === 0 ? 'Nothing is remembered.' : `${opened} ${opened === 1 ? 'article' : 'articles'} remembered.`} Your stars
+                and bookmarks are kept separately and are not cleared.
+              </span>
+            </div>
+            <button className="btn btn--line btn--s" disabled={!opened} onClick={() => setAsking('reading')}>
+              clear
+            </button>
+          </div>
+          <div className="setting setting--note">
+            <div className="switch__text">
+              <span className="switch__label">
+                How long idk keeps it <span className="tag">Not decided</span>
+              </span>
+              <span className="switch__note">
+                This design proposes: your conversations and files are kept until you delete them, and reading history for 12
+                months. The real periods are an engineering and policy decision that is still open.
+              </span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {viewer.idkRock && (
+        <section aria-labelledby="basecamp">
+          <Title as="h2" className="title--m" id="basecamp">
+            Basecamp
+          </Title>
+          <div className="settings">
+            <div className="setting">
+              <div className="switch__text">
+                <span className="switch__label">
+                  Your Basecamp account{' '}
+                  <span className="pill" data-tone={state.basecampConnected ? 'good' : 'warn'}>
+                    {state.basecampConnected ? 'Connected' : 'Not connected'}
+                  </span>
+                </span>
+                <span className="switch__note">
+                  Requests are filed as you, through your own connection, and only after you confirm each one. B3 never files
+                  anything for you. <Link to="/connect-basecamp">How the connection works</Link>
+                </span>
+              </div>
+              {state.basecampConnected ? (
+                <button className="btn btn--line btn--s" onClick={() => setAsking('basecamp')}>
+                  disconnect
+                </button>
+              ) : (
+                <button className="btn btn--ink btn--s" onClick={() => actions.setBasecamp(true)}>
+                  connect
+                </button>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
+
+      <section aria-labelledby="y-b3">
+        <Title as="h2" className="title--m" id="y-b3">
+          B3
+        </Title>
+        <div className="settings">
+          <Switch
+            label="Let B3 move"
+            note="Off shows B3 as a still picture. Your device’s reduced-motion setting does the same."
+            on={!state.b3.paused}
+            onChange={(on) => actions.setB3({ paused: !on })}
+          />
+          <Switch
+            label="Show B3 in the corner"
+            note="Off folds B3 into a small tab. The tab still shows when B3 is working."
+            on={!state.b3.minimized}
+            onChange={(on) => actions.setB3({ minimized: !on })}
+          />
+        </div>
+      </section>
+
+      {asking === 'conversations' && (
+        <Confirm
+          title="delete all your conversations?"
+          yes="delete all of them"
+          no="keep them"
+          onClose={() => setAsking(null)}
+          onYes={() => {
+            actions.deleteAllConversations(viewer.id);
+            navigate('/you');
+          }}
+        >
+          <p>
+            All {conversations.length} go for good, with their messages, {files} attached {files === 1 ? 'file' : 'files'}, and
+            any request drafts.
+          </p>
+          {filed > 0 && (
+            <p>
+              The {filed} {filed === 1 ? 'request' : 'requests'} you already filed {filed === 1 ? 'stays' : 'stay'} in Basecamp.
+            </p>
+          )}
+        </Confirm>
+      )}
+      {asking === 'reading' && (
+        <Confirm
+          title="clear your reading history?"
+          yes="clear it"
+          no="keep it"
+          onClose={() => setAsking(null)}
+          onYes={() => actions.clearReading(viewer.id)}
+        >
+          <p>idk forgets which articles you opened and where you stopped. Your stars and bookmarks stay.</p>
+        </Confirm>
+      )}
+      {asking === 'basecamp' && (
+        <Confirm
+          title="disconnect Basecamp?"
+          yes="disconnect"
+          no="stay connected"
+          onClose={() => setAsking(null)}
+          onYes={() => actions.setBasecamp(false)}
+        >
+          <p>
+            idk will not be able to file requests as you until you connect again. Your drafts stay here, and you can still
+            file in Basecamp by hand.
+          </p>
+        </Confirm>
+      )}
+    </div>
+  );
+}

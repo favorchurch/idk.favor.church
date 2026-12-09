@@ -5,68 +5,73 @@ primary_target: "prototype/src/main.tsx"
 related_targets: []
 ---
 
-# idk.favor.church: app shell and ask landing
+# idk.favor.church: the personal assistant (second design pass)
 
-Scope: the whole prototype app in `prototype/`. The first surface is the ask landing (`/`).
-Visitor mode: Operate for ask, the conversation workspace, the editor and review; Read for
-articles and the knowledge index, which inherit this world.
+Scope: the whole prototype app in `prototype/`. The first surface is a new conversation (`/`).
+Visitor mode: Operate for the conversation, the request, settings and the steward's escalations;
+Read for articles and the personal library, which inherit this world.
 
-Audience and job: Favor staff at a desk between other work, who need an answer or a filed Basecamp
-request without learning another system. Leaders, volunteers and members read what they may see.
-Constraints: mock data only, B3 used unmodified from `ad0b298`, nothing restricted leaks, WCAG 2.2 AA.
+Audience and job: Favor staff at a desk between other work, who want a complete Basecamp request
+filed, or an answer, without learning another system. Leaders and volunteers read on a phone.
+Each of them should feel the assistant, the history and the library are their own.
+Constraints: mock data only, B3 used unmodified from `ad0b298`, nothing restricted leaks, nobody
+sees another person's conversations, attachments, history or recommendations, WCAG 2.2 AA.
+
+This replaces the first pass's interaction model on the founder's direction of 2026-12-10. The
+visual world (Favor's 2026 campaign print) is kept. The first pass refused the sidebar and centred
+composer; this pass adopts them because the founder asked for the familiar assistant shape.
 
 ## Direction contract
 
-THESIS: Favor's own 2026 campaign print, put to work as a tool. Asking is the first thing on the
-page and B3 is visibly on shift. It refuses the grey sidebar-and-centred-composer assistant and the
-card-grid help centre.
+THESIS: Your own assistant, set in Favor's print. The assistant shape people already know (a
+sidebar of your conversations, one centred conversation, one composer) carries Favor's print
+language in its details. It refuses the communal help-centre dashboard: no activity feed, no
+shared-publication bands, no mascot hero.
 
-OWN-WORLD: Paper ground `#FEF1E8`, ink `#121411` type and 2px rules, white work surfaces. Each
-colour has one job: yellow `#FFB42A` is asking, blue `#007FAE` is knowledge and wayfinding, orange
-`#F45500` is the one committing action, pajama mint and jade (`#A4D9BA`, `#70B7A1`) are B3. An ink
-scalloped seal means a person reviewed it and appears nowhere else. Favorvetica Bold lowercase
-titles ending in a period; Favor Sans for everything else. Lists and ruled tables, not cards.
+OWN-WORLD: Paper `#FEF1E8` ground, ink `#121411` type and 2px rules, white work surfaces. Yellow
+`#FFB42A` is asking: the new-conversation screen is one yellow field, the new-conversation button
+is yellow, what you said is highlighter. Blue `#007FAE` is knowledge: the library's header and
+links. Orange `#F45500` is the one action that commits. The jade and mint pajama stripe is B3's
+knowledge work. The ink scalloped seal is a person's stamp on a version. Favorvetica Bold lowercase
+titles ending in a period; Favor Sans to operate; Helvetica Neue to read. Ruled lists, not cards.
 
-STORY: The visitor sees that not knowing is expected, asks in plain words, and gets a sourced
-answer or a request draft they confirm before anything is filed. They can see who wrote an article,
-who reviewed it and when, and say when it is wrong.
+STORY: The visitor opens idk and it is theirs: their name, their conversations, their library. They
+say what they need; idk gets the request ready, and nothing is filed until they confirm it. The
+library shows what they starred, where they stopped reading and what suits their work, with the
+reason. B3 keeps the shared knowledge fresh on its own, and each article says who wrote it, what
+checked it and whether a person stamped it.
 
-FIRST VIEWPORT: A 64px paper top bar: `idk.` wordmark, `ask` and `knowledge`, find, Basecamp status,
-account. Below it a full-bleed yellow band about 440px tall. Left: `don't know? ask.` at up to 96px,
-one line of support, the white ink-bordered composer about 640px wide with its round ink send
-button, and a row of starter chips. Right: B3 at three times size, standing on the band's bottom
-edge. Under the band on paper: `fresh from B3.` as ruled rows, and `quick links.` beside it.
+FIRST VIEWPORT: Left, a 288px paper sidebar behind a 2px ink rule: `idk.` wordmark, a yellow
+`new conversation` pill, search, knowledge, then the visitor's own conversations by day, the
+account at the foot. Right, the main area is one yellow field: `what do you need, sam?` in
+Favorvetica at about 64px, centred above a white ink-bordered composer 720px wide with attach at
+its left and the round ink send button at its right. Under it, request starters as chips and
+questions as a quieter row. B3 stands at 96px in the lower-right corner.
 
-FORM: Favor Church 2026 campaign print system, position 3 of 7 on the ordered list;
-seed:536c66d5cf088a03.
+FORM: the familiar assistant workspace; seed: none (pinned). "Redesign the Ask experience around
+the familiar interaction patterns of Claude." "A familiar conversation sidebar." "B3 should occupy
+the lower-right corner." "Knowledge: a personal library."
 
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
 
 ## Signature interaction and motion grammar
 
-Signature move: the pajama stripe. A jade and mint stripe marks everything B3 wrote, suggested or is
-doing. It is still at rest and drifts, stepped at B3's 12 frames a second, only while work is
-really happening. A moving stripe with a caption is work; B3 moving without one is only company.
+Signature interaction: the request grows beside the conversation. When idk recognises a request, a
+request card appears in the conversation and its panel opens at the right; each fact the visitor
+gives lands in its field with a highlighter wash. Filing takes a second explicit yes, and while
+that question is open everything else steps back.
 
-Signature interaction: B3 is the working indicator. Sending a message puts B3 through the poses
-that match the turn's real steps (reading, thinking, typing, checking), and a confirmed filing or
-publication is the only thing that earns the celebration.
+Signature mark: the provenance ledger on every article, three rows: written, checked, stamped. The
+seal appears only when a person stamped the version being read.
 
-Motion grammar: the interface moves like print, quietly: 160ms colour changes on Favor's curve,
-no bounce, no section entrances. One authored moment per page: a new page's title settles into
-register. New facts in a draft get a highlighter wash that fades. Confirming a request makes the
-rest of the screen step back. A person's review lands as a stamp. Reduced motion keeps the state
-changes and drops the travel.
-
-## Raises kept from the dealt hand
-
-- One mark reserved for a person's review (design annual plates).
-- Each colour has one job, and B3's layer never edits the reading layer (orienteering map).
-- B3 renders only at whole multiples of its pixel grid (grid specimen).
-- While a request is being confirmed, everything else steps back (title card wall).
-- Template fields at table density, not padded into cards (data field).
+Motion grammar: the interface moves like print, quietly. Colour and state changes take 160ms on
+Favor's curve. Panels and the sidebar drawer travel 200 to 240ms with no bounce. A reply streams in
+behind an ink period. New facts get the highlighter wash. Confirming a request makes the rest step
+back. A person's stamp lands. B3 is where the life is, at its own 12 frames a second: it works only
+on authorized events and otherwise only keeps company. Reduced motion keeps every state change and
+drops the travel.
 
 ## Unresolved
 
 - A dark theme for Rock's dark mode when embedded.
-- Whether the yellow band appears when embedded in Rock or becomes a contained panel.
+- Whether a person's B3 and personalization preferences are stored per browser or per person in Rock.
