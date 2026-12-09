@@ -33,7 +33,7 @@ export async function runCheck(slug: string, outcome: CheckOutcome, viewerMaySee
   if (!article || article.watch?.state === 'checking') return;
   const context = contextOf(slug);
   const count = article.sources.length;
-  const sources = `${count === 1 ? 'The source' : `All ${count} sources`} still ${count === 1 ? 'matches' : 'match'}.`;
+  const sources = count === 1 ? 'The source still matches.' : count === 2 ? 'Both sources still match.' : `All ${count} sources still match.`;
 
   actions.setWatch(slug, { state: 'checking', reason: 'B3 is checking this article against its sources.' });
   simulate(context, 'reading', viewerMaySee);

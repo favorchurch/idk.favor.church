@@ -66,7 +66,7 @@ function Field({
   }
 
   return (
-    <div className="field" data-fresh={fresh || undefined} data-needed={needed || undefined}>
+    <div className="field" data-key={f.key} data-fresh={fresh || undefined} data-needed={needed || undefined}>
       <dt>
         {f.label}
         {f.provenance === 'model-suggested' && <span className="tag tag--idk">idk suggested</span>}
@@ -130,6 +130,28 @@ export function RequestPanel({ conv, confirming, setConfirming, open, onClose }:
   const [editingCount, setEditingCount] = useState(0);
   const previous = useRef<Record<string, string> | null>(null);
   const [fresh, setFresh] = useState<string[]>([]);
+  const body = useRef<HTMLDivElement>(null);
+  const foot = useRef<HTMLElement>(null);
+  const footHeight = useRef(0);
+  // The final yes appears where "submit" was a moment ago. It is not armed straight away, so a
+  // double click on the first button can never be the second yes.
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    setArmed(false);
+    if (!confirming) return;
+    const t = setTimeout(() => setArmed(true), 700);
+    return () => clearTimeout(t);
+  }, [confirming]);
+
+  // When the foot grows to ask its question, the fields above keep their place: what is being
+  // confirmed must stay what is shown.
+  useEffect(() => {
+    const el = foot.current;
+    if (!el) return;
+    const grown = el.offsetHeight - footHeight.current;
+    if (footHeight.current && grown > 0 && body.current) body.current.scrollTop += grown;
+    footHeight.current = el.offsetHeight;
+  });
 
   // Newly arrived facts get a highlighter wash, so the eye finds what changed. Not on first sight:
   // opening an old request should not light every field.
@@ -140,13 +162,23 @@ export function RequestPanel({ conv, confirming, setConfirming, open, onClose }:
     const changed = a.fields.filter((f) => f.value && before[f.key] !== f.value).map((f) => f.key);
     if (!changed.length) return;
     setFresh(changed);
+    // A new fact that landed below the fold is brought into view, so it is seen arriving.
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    requestAnimationFrame(() =>
+      body.current
+        ?.querySelector(`[data-key="${changed.at(-1)}"]`)
+        ?.scrollIntoView({ block: 'nearest', behavior: still ? 'auto' : 'smooth' }),
+    );
     const t = setTimeout(() => setFresh([]), 1600);
     return () => clearTimeout(t);
   }, [a.fields]);
 
   // Any change to the draft voids a confirmation in progress.
+  const seen = useRef(`${a.revision}:${a.state}`);
   useEffect(() => {
-    setConfirming(false);
+    const now = `${a.revision}:${a.state}`;
+    if (seen.current !== now) setConfirming(false);
+    seen.current = now;
   }, [a.revision, a.state, setConfirming]);
 
   const required = a.fields.filter((f) => f.required);
@@ -171,7 +203,7 @@ export function RequestPanel({ conv, confirming, setConfirming, open, onClose }:
         </button>
       </header>
 
-      <div className="req__body">
+      <div className="req__body" ref={body}>
         <h2 className="req__title">{a.title}</h2>
         <p className="req__count">
           {filled === required.length
@@ -225,7 +257,7 @@ export function RequestPanel({ conv, confirming, setConfirming, open, onClose }:
         </dl>
       </div>
 
-      <footer className="req__foot">
+      <footer className="req__foot" ref={foot}>
         {a.state === 'needs_information' && (
           <p>
             {required.length - filled} needed {required.length - filled === 1 ? 'detail is' : 'details are'} still
@@ -250,10 +282,14 @@ export function RequestPanel({ conv, confirming, setConfirming, open, onClose }:
               {withFiles}? It goes in exactly as shown above. Nothing else is sent.
             </p>
             <div className="confirm__acts">
-              <button className="btn btn--go" autoFocus disabled={editingCount > 0} onClick={() => void submit(conv.id)}>
+              <button
+                className="btn btn--go"
+                aria-disabled={!armed || editingCount > 0}
+                onClick={() => armed && editingCount === 0 && void submit(conv.id)}
+              >
                 yes, submit to Basecamp
               </button>
-              <button className="btn btn--line" onClick={() => setConfirming(false)}>
+              <button className="btn btn--line" autoFocus onClick={() => setConfirming(false)}>
                 keep editing
               </button>
             </div>

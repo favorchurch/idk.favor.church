@@ -208,8 +208,11 @@ export function fmtDate(iso: string): string {
 }
 
 export function daysAgo(iso: string): number {
-  const today = new Date().toISOString().slice(0, 10);
-  return Math.round((new Date(today).getTime() - new Date(iso.slice(0, 10)).getTime()) / 86400000);
+  const now = Date.now();
+  const today = new Date(now - new Date(now).getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  // A full timestamp is turned into the person's own calendar day first.
+  const then = iso.length > 10 ? new Date(new Date(iso).getTime() - new Date(iso).getTimezoneOffset() * 60000).toISOString().slice(0, 10) : iso;
+  return Math.round((new Date(today).getTime() - new Date(then).getTime()) / 86400000);
 }
 
 export function ago(iso: string): string {

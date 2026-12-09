@@ -5,7 +5,11 @@ import type { Article, Block, Contribution, Escalation, Flag, Revision, Source }
 // Favor knowledge, B3 did not really write them, and no person really stamped them.
 
 /** A date some days before today, so "2 days ago" stays true whenever the prototype is opened. */
-export const day = (ago: number) => new Date(Date.now() - ago * 86400000).toISOString().slice(0, 10);
+export function day(ago: number): string {
+  const ms = Date.now() - ago * 86400000;
+  // The person's own calendar day, not UTC's.
+  return new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+}
 
 export const TOPICS = ['requests', 'tools and accounts', 'serving teams', 'new here', 'about idk'] as const;
 

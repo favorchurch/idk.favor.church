@@ -10,11 +10,14 @@ import { person } from '../data/people';
 import type { Article } from '../data/types';
 import { canStamp, stampState } from '../store/access';
 import { actions, useViewer } from '../store/store';
+import { activityCaption, useActivity } from './B3';
 import { ago, Byline, Confirm, fmtDate, Seal, Stripe } from './ui';
 
 export function checkWords(a: Pick<Article, 'check' | 'sources'>): string {
   const n = a.sources.length;
-  if (a.check.result === 'match') return n === 1 ? 'its source still matches' : `all ${n} sources still match`;
+  if (a.check.result === 'match') {
+    return n === 1 ? 'its source still matches' : n === 2 ? 'both sources still match' : `all ${n} sources still match`;
+  }
   if (a.check.result === 'changed') return 'a source has changed';
   return 'a source could not be reached';
 }
@@ -28,6 +31,9 @@ export function Provenance({ article }: { article: Article }) {
   const n = article.sources.length;
   const writer = person(article.writtenBy);
   const publisher = person(article.publishedBy);
+  // What B3 is doing to this article right now, from the same event the corner shows.
+  const doing = activityCaption(useActivity(`article:${article.slug}`));
+  const checking = article.watch?.state === 'checking';
 
   return (
     <dl className="ledger" aria-label="Where this version came from">
@@ -49,11 +55,20 @@ export function Provenance({ article }: { article: Article }) {
       </div>
       <div className="ledger__row">
         <dt>Checked</dt>
-        <dd>
-          <span>
-            <Stripe>B3</Stripe> checked it automatically <span className="nb">{ago(article.check.at)}:</span>{' '}
-            {checkWords(article)}.
-          </span>
+        <dd role="status">
+          {checking ? (
+            <>
+              <span>
+                <Stripe live>{doing || 'B3 is checking this article'}</Stripe> <span className="sim">simulated</span>
+              </span>
+              <span className="ledger__sub">You are reading the published version.</span>
+            </>
+          ) : (
+            <span>
+              <Stripe>B3</Stripe> checked it automatically <span className="nb">{ago(article.check.at)}:</span>{' '}
+              {checkWords(article)}.
+            </span>
+          )}
         </dd>
       </div>
       <div className="ledger__row" data-stamp={stamp}>

@@ -11,7 +11,7 @@ import { runCheck } from '../services/steward';
 import { conversationsOf, escalationsFor, readable, signedIn } from '../store/access';
 import { setSearching, useCorner } from '../store/layout';
 import { actions, getState, useStore, useViewer, type State } from '../store/store';
-import { Dock } from './Dock';
+import { Dock, ROOMY } from './Dock';
 import { Search } from './Search';
 import { Avatar, Confirm, daysAgo, Icon, Menu } from './ui';
 
@@ -378,8 +378,20 @@ export function Shell({ children }: { children: ReactNode }) {
 
   const toggle = () => (overlay ? setDrawer(!drawer) : actions.setSidebar(!pinned));
 
+  // B3 stands in the corner when there is a clear gutter for it. Otherwise it is a tab: above the
+  // composer in a conversation, on a shelf of its own everywhere else. It never sits on content.
+  const minimized = useStore((s) => s.b3.minimized);
+  const roomy = width - corner.inset >= ROOMY;
+  const b3 = roomy && !minimized ? 'full' : corner.lift > 0 ? 'tab' : 'shelf';
+
   return (
-    <div className="app" data-embed={embed || undefined} data-side={open ? 'open' : 'closed'} data-overlay={overlay || undefined}>
+    <div
+      className="app"
+      data-embed={embed || undefined}
+      data-side={open ? 'open' : 'closed'}
+      data-overlay={overlay || undefined}
+      data-b3={b3}
+    >
       <a className="skip" href="#main">
         Skip to content
       </a>
@@ -401,7 +413,7 @@ export function Shell({ children }: { children: ReactNode }) {
         {inside && open && overlay && <button className="scrim" aria-label="Close the sidebar" onClick={() => setDrawer(false)} />}
         {inside && open && <Sidebar onClose={toggle} embed={embed} />}
         <div className="stagearea">
-          {inside && !open && (
+          {inside && (!open || overlay) && (
             <header className="topbar">
               <button className="iconbtn" onClick={toggle} aria-label="Open the sidebar">
                 <Icon name="sidebar" size={20} />
@@ -425,7 +437,7 @@ export function Shell({ children }: { children: ReactNode }) {
       </div>
 
       {inside && <Search />}
-      <Dock free={width - corner.inset} />
+      <Dock mode={b3} roomy={roomy} />
     </div>
   );
 }

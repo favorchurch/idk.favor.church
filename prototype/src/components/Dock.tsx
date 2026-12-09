@@ -8,19 +8,18 @@ import { activityCaption, B3, useActivity } from './B3';
 import { Icon, Stripe } from './ui';
 
 /** The width the page needs before B3 can stand beside its content instead of on it. */
-const ROOMY = 1040;
+export const ROOMY = 1040;
 
-export function Dock({ free }: { free: number }) {
+export function Dock({ mode, roomy }: { mode: 'full' | 'tab' | 'shelf'; roomy: boolean }) {
   const corner = useCorner();
-  const { minimized, paused } = useStore((s) => s.b3);
+  const paused = useStore((s) => s.b3.paused);
   const kind = useActivity(corner.context);
   // In a conversation the working line already says what is happening, in words, where you are
   // looking. The corner caption is for B3's own knowledge work, which has no other text.
   const caption = corner.context.startsWith('conversation:') ? '' : activityCaption(kind);
   const [peek, setPeek] = useState(false);
-  const roomy = free >= ROOMY;
-  const full = roomy && !minimized;
-  const phone = free <= 720 && corner.lift === 0;
+  const full = mode === 'full';
+  const phone = mode === 'shelf';
 
   useEffect(() => setPeek(false), [corner.context, roomy]);
 

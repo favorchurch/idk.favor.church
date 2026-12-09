@@ -55,7 +55,8 @@ function seed(): State {
     conversations: structuredClone(SEED_CONVERSATIONS),
     basecampConnected: true,
     personal: seedPersonal(),
-    b3: { minimized: false, paused: false, hatched: false },
+    // `?settled=1` starts with B3 already hatched, so a capture of something else is not a capture of the hatch.
+    b3: { minimized: false, paused: false, hatched: params().has('settled') },
     sidebar: true,
     nextCheck: 'publish',
   };
@@ -155,7 +156,12 @@ export const personalOf = (s: State, id: string): Personal => s.personal[id] ?? 
 const EMPTY = emptyPersonal();
 export const usePersonal = () => useStore((s) => personalOf(s, s.viewerId));
 
-export const today = () => new Date().toISOString().slice(0, 10);
+/** Today's date where the person is, not in UTC: after midnight in Manila it is already tomorrow. */
+export const today = () => localDate(Date.now());
+export function localDate(ms: number): string {
+  const d = new Date(ms);
+  return new Date(ms - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+}
 const uid = (p: string) => `${p}-${Math.random().toString(36).slice(2, 8)}`;
 
 function mine(s: State, who: string, fn: (p: Personal) => Personal): State {
