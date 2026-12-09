@@ -10,6 +10,11 @@ Canonical guidance for any agent or person working in this repository.
   environment only. There is no production project, no custom domain and no
   Rock page. `main` is the default branch and the only one pull requests
   target.
+- **Design prototype:** `prototype/` is the idk.favor.church design prototype (mock data only). It
+  deploys to its own Vercel project, `idk-design-preview`, by hand from inside `prototype/`
+  (`vercel deploy`, never `--prod`). That project is **not** connected to this repository, so a push
+  deploys nothing there, and every one of its deployments is behind Vercel sign-in. It has no
+  environment variables and must never get the service's.
 - **Merge to main auto-deploys prod:** no. There is no production. A merge does
   not deploy the preview either: Vercel blocks every deployment whose commit
   author is not on its team, including ones started by a deploy hook, and

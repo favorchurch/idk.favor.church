@@ -11,6 +11,7 @@ engineering has started and none should until Marco approves the design.
 |---|---|
 | The interactive design | `prototype/`. Run it with `pnpm install --ignore-workspace && pnpm run dev` |
 | The approval page | `/design` in the prototype |
+| Hosted preview | <https://idk-design-preview-kfs2drbho-favor-church.vercel.app> (start at `/design`). Vercel sign-in required, as a member of the `favor-church` team |
 | Product intent | [`PRODUCT.md`](../../PRODUCT.md) |
 | The design system | [`DESIGN.md`](../../DESIGN.md) |
 | B3: integration and motion | [`docs/design/b3-integration.md`](../design/b3-integration.md) |
@@ -202,7 +203,27 @@ descriptions and documents.
 10. **Bananabot.** Not touched. The design only names the account where an account is the honest
     answer.
 
-## 7. What this session did not do
+## 7. Two mistakes made while deploying the preview, and what was done
+
+Both are closed. They are written down because "finish honestly" means saying so.
+
+1. **The first deployment was public for about three minutes.** A new Vercel project promotes its
+   first deployment to production with no sign-in protection. From about 5:22PM to 5:25PM Manila
+   time on 2026-12-09, `idk-design-preview.vercel.app` served the prototype, including Favor's
+   proprietary font files, to anyone with the address. Sign-in protection was then switched on for
+   every deployment of the project (`ssoProtection: all`), and that first deployment was removed.
+   Nothing in the prototype is real data. Whether anyone fetched it in that window was not checked;
+   the project's access logs would show.
+2. **`vercel link` connected the new project to this repository.** The first push of the design
+   branch therefore triggered a build of the repository root, the service, inside the prototype's
+   project. It was behind sign-in and had no environment variables. Git was disconnected from the
+   project and that deployment was removed. The project now deploys only by hand from `prototype/`.
+
+What remains in Vercel: one project, `idk-design-preview`, with one preview deployment, protected,
+not connected to Git, with no environment variables. To remove it entirely:
+`vercel project rm idk-design-preview --scope favor-church`.
+
+## 8. What this session did not do
 
 No model call. No Basecamp, Rock, Auth0, DNS or Upstash change. No Rock Security grant. No merge.
 No rename. Bananabot was not accessed or configured.
