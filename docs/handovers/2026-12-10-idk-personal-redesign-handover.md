@@ -18,6 +18,7 @@ telemetry or staff file was used, and nothing was published.
 |---|---|
 | The interactive design | `prototype/`. `pnpm install --ignore-workspace && pnpm run dev` |
 | The stamp page | `/design` in the prototype |
+| The protected preview | `https://idk-design-preview-qwrbtqbd3-favor-church.vercel.app`, behind Vercel sign-in. A preview deployment of the Vercel project `idk-design-preview`, made by hand from `prototype/`. Not production, not connected to Git, no environment variables |
 | Product intent | [`PRODUCT.md`](../../PRODUCT.md) |
 | The design system | [`DESIGN.md`](../../DESIGN.md) |
 | B3: integration and motion | [`docs/design/b3-integration.md`](../design/b3-integration.md) |
@@ -95,6 +96,7 @@ reason.
 | **Escalations** | A decision record, shown to the section's owner only, with evidence the decider may read |
 | **Stamps** | Give and withdraw, by a section owner, on one version |
 | **Contributions** | A writer's private drafts and the outcome of B3's check |
+| **A newer version, without a reload** | An open article learns that a newer version exists and keeps showing the one it has until the reader asks. The reading record stores the version that was shown |
 | **One search** | Over the asker's own conversations and the articles they may read, as two labelled groups |
 
 ### Two boundaries, and the prototype's are not real ones
@@ -107,7 +109,7 @@ reason.
 - **Personal records**: every read is by the owner's id. There is no listing endpoint, and no role
   that opens another person's conversations, files, stars, history, suggestions or drafts.
 
-`prototype/tests/` states both as 54 tests. They run against the mock and are meant to be carried
+`prototype/tests/` states both as 55 tests. They run against the mock and are meant to be carried
 to the real service.
 
 ### Decisions this design needs from engineering and policy
@@ -140,7 +142,49 @@ Each is written up where it belongs. None is decided.
 
 ## 4. Verified, read, not verified
 
-Filled in at the end of the session: see section 7.
+**Verified by running it**
+
+- `pnpm run check` in `prototype/`: typecheck, 55 tests, build. Passes.
+- `pnpm run check` at the root: typecheck, lint, boundaries, 363 tests, build. Passes. It does not
+  cover `prototype/`.
+- `gitleaks dir . --config .gitleaks.toml --redact`: no leaks. `git diff --check`: clean.
+- Impeccable's detector over `prototype/src`: no findings. Its first-viewport checks at 1440 by 900
+  and 390 by 844: all pass.
+- In a browser, by hand and by script: a request from a new conversation with a file attached,
+  through a sample answer, to ready, to the second yes (not armed for 700 ms, focus on "keep
+  editing"), to a simulated receipt. Stop and retry. An upload that is refused and one that fails.
+  Search. Starring, bookmarking, a suggestion dismissed and a signal switched off. A stamp given.
+  A simulated check that ends in a published update, and one that ends in an escalation. A
+  writer's correction published by B3. The layouts at 1440, 1000 and 390 px wide and embedded.
+- Measured in captured motion: nothing on the page moves when the drawer opens, when a seal lands,
+  or while B3 checks and publishes; the highlighter wash survives reduced motion; a new fact below
+  the fold is brought into view.
+
+**Reviewed independently**
+
+- Design: Impeccable's finish reviewer, five runs, ending in **ship** for the eight fixes and two
+  regressions it scored. Not a judgment of the whole surface.
+- Motion: Impeccable's motion reviewer, from recorded motion at 1440, 1000 and 390 px and embedded,
+  with reduced motion on and off. It ended in **ship**: its ten fixes and two later defects are all
+  resolved. This closes issue 47. It covers what was captured, not every motion in the product.
+- Code: Favor Review, requested on the pull request with `/review`. Its published review is on the
+  pull request, which is the record; this file was written before it ran.
+
+Both records, with every finding and what was done: [critique.md](../design/critique.md).
+
+**Read, not run**
+
+- PR 43's wire contract, rock-pages PR 1233's safeguards and Astra's `b3-pet` activity contract.
+  The mock follows them as read. Nothing here was run against the service.
+
+**Not verified**
+
+- Anything on a real device, in a real Rock page, with a screen reader, or with real staff.
+- Cloud CI. GitHub Actions is disabled for this repository, so no CI ran.
+- Frame pacing on a slow machine, hover states, and motion driven by a real pointer or keyboard.
+- Whether any Rock signal named in the personalization document exists. None was looked at.
+- Contrast was computed for the palette in the first pass. The new pairs in this pass (the ink ring
+  on yellow, muted ink on the paper sidebar) reuse those colours and were not re-measured.
 
 ## 5. What is waiting on Marco
 

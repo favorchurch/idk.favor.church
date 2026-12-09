@@ -279,7 +279,7 @@ export function RequestPanel({ conv, confirming, setConfirming, open, onClose }:
           <div className="confirm" role="alertdialog" aria-label="Confirm filing">
             <p>
               File this in <strong>{where}</strong> as <strong>{a.actingAs.displayName}</strong>
-              {withFiles}? It goes in exactly as shown above. Nothing else is sent.
+              {withFiles}? It goes in exactly as this request reads. Nothing else is sent.
             </p>
             <div className="confirm__acts">
               <button
