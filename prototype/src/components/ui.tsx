@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from 'react';
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { person } from '../data/people';
 
 const PATHS: Record<string, ReactNode> = {
@@ -12,10 +12,11 @@ const PATHS: Record<string, ReactNode> = {
   out: <path d="M14 5h5v5M19 5l-8 8M11 7H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-4" />,
   check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
   x: <path d="M6 6l12 12M18 6L6 18" />,
+  plus: <path d="M12 5v14M5 12h14" />,
   edit: (
     <>
       <path d="M4.5 19.5h3.6L19 8.6a2.1 2.1 0 0 0-3-3L5.1 16.5l-.6 3Z" />
-      <path d="M14.3 7.3l3 3" />
+      <path d="M14.3 7.300l3 3" />
     </>
   ),
   flag: <path d="M6 21V4M6 5h11l-2 4 2 4H6" />,
@@ -23,43 +24,77 @@ const PATHS: Record<string, ReactNode> = {
   down: <path d="M6 9l6 6 6-6" />,
   menu: <path d="M4 7h16M4 12h16M4 17h16" />,
   pause: <path d="M9 6v12M15 6v12" />,
-  play: <path d="M8 5.5v13l10-6.5-10-6.5Z" />,
+  play: <path d="M8 5.500v13l10-6.500-10-6.500Z" />,
+  stop: <rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" stroke="none" />,
+  retry: <path d="M19 12a7 7 0 1 1-2.050-4.950M19 5v4.500h-4.500" />,
   clock: (
     <>
       <circle cx="12" cy="12" r="8" />
-      <path d="M12 7.5V12l3 2" />
+      <path d="M12 7.500V12l3 2" />
     </>
   ),
   doc: (
     <>
-      <path d="M7 3.5h7l4 4V19a1.5 1.5 0 0 1-1.5 1.5h-9.5A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5Z" />
-      <path d="M14 3.5V8h4M9 12.5h6M9 16h4" />
+      <path d="M7 3.500h7l4 4V19a1.500 1.500 0 0 1-1.500 1.500h-9.500A1.500 1.500 0 0 1 5.500 19V5A1.500 1.500 0 0 1 7 3.500Z" />
+      <path d="M14 3.500V8h4M9 12.500h6M9 16h4" />
     </>
   ),
-  thumb: <path d="M8 20H5.5a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1H8m0 9V11m0 9h8.2a2 2 0 0 0 2-1.6l1-5.4a2 2 0 0 0-2-2.4H14l.6-3.3A2 2 0 0 0 12.700 5L8 11" />,
+  image: (
+    <>
+      <rect x="4" y="5" width="16" height="14" rx="2" />
+      <circle cx="9" cy="10" r="1.500" />
+      <path d="M5 17l4.500-4.500 3.500 3.500 2.500-2.500L20 17" />
+    </>
+  ),
+  clip: <path d="M19.500 11.500l-7.800 7.800a4.500 4.500 0 0 1-6.400-6.400l8.200-8.200a3 3 0 0 1 4.300 4.300l-8.200 8.100a1.500 1.500 0 0 1-2.100-2.100l7.500-7.500" />,
   copy: (
     <>
-      <rect x="9" y="9" width="11" height="11" rx="2.5" />
-      <path d="M15 9V6.5A2.5 2.5 0 0 0 12.5 4h-6A2.5 2.5 0 0 0 4 6.5v6A2.5 2.5 0 0 0 6.5 15H9" />
+      <rect x="9" y="9" width="11" height="11" rx="2.500" />
+      <path d="M15 9V6.500A2.500 2.500 0 0 0 12.500 4h-6A2.500 2.500 0 0 0 4 6.500v6A2.500 2.500 0 0 0 6.500 15H9" />
+    </>
+  ),
+  star: <path d="M12 4.200l2.400 4.900 5.400.8-3.900 3.800.9 5.400-4.800-2.600-4.800 2.600.9-5.400-3.900-3.800 5.400-.8L12 4.200Z" />,
+  bookmark: <path d="M7 4.500h10a1 1 0 0 1 1 1V20l-6-4-6 4V5.500a1 1 0 0 1 1-1Z" />,
+  trash: <path d="M5 7h14M10 7V4.500h4V7M7 7l.8 12a1.500 1.500 0 0 0 1.500 1.400h5.400a1.500 1.500 0 0 0 1.500-1.400L17 7M10 11v6M14 11v6" />,
+  more: (
+    <>
+      <circle cx="6" cy="12" r="1.200" fill="currentColor" />
+      <circle cx="12" cy="12" r="1.200" fill="currentColor" />
+      <circle cx="18" cy="12" r="1.200" fill="currentColor" />
+    </>
+  ),
+  sidebar: (
+    <>
+      <rect x="4" y="5" width="16" height="14" rx="2.500" />
+      <path d="M9.500 5v14" />
+    </>
+  ),
+  book: <path d="M12 6.500c-1.800-1.300-4.200-1.800-7-1.500v13c2.800-.3 5.200.2 7 1.500m0-13c1.800-1.300 4.200-1.800 7-1.500v13c-2.800-.3-5.200.2-7 1.500m0-13v13" />,
+  info: (
+    <>
+      <circle cx="12" cy="12" r="8" />
+      <path d="M12 11v5M12 8v.500" />
     </>
   ),
   sliders: <path d="M5 7h9M18 7h1M5 12h2M11 12h8M5 17h7M16 17h3M14 5v4M7 10v4M12 15v4" />,
   user: (
     <>
-      <circle cx="12" cy="9" r="3.5" />
-      <path d="M5 19.5c1.2-3 3.800-4.500 7-4.500s5.800 1.500 7 4.500" />
+      <circle cx="12" cy="9" r="3.500" />
+      <path d="M5 19.500c1.200-3 3.800-4.500 7-4.500s5.800 1.500 7 4.500" />
     </>
   ),
+  leave: <path d="M14 4.500h3.500A1.500 1.500 0 0 1 19 6v12a1.500 1.500 0 0 1-1.500 1.500H14M10 8l-4 4 4 4M6 12h9" />,
+  hand: <path d="M8 13V6.500a1.500 1.500 0 0 1 3 0V11m0-5.500a1.500 1.500 0 0 1 3 0V11m0-4a1.500 1.500 0 0 1 3 0v7.500a6 6 0 0 1-6 6h-.500a6 6 0 0 1-5.200-3L4 15.500a1.500 1.500 0 0 1 2.600-1.500L8 16" />,
 };
 
-export function Icon({ name, size = 20 }: { name: keyof typeof PATHS | string; size?: number }) {
+export function Icon({ name, size = 20, fill = false }: { name: keyof typeof PATHS | string; size?: number; fill?: boolean }) {
   return (
     <svg
       className="icon"
       width={size}
       height={size}
       viewBox="0 0 24 24"
-      fill="none"
+      fill={fill ? 'currentColor' : 'none'}
       stroke="currentColor"
       strokeWidth="1.75"
       strokeLinecap="round"
@@ -81,8 +116,8 @@ export function BasecampMark({ size = 18 }: { size?: number }) {
 }
 
 /**
- * The pajama stripe: the mark for everything B3 wrote, suggested or is doing.
- * `live` drifts the stripe and is used only while work is really happening.
+ * The pajama stripe: the mark for B3's knowledge work. Still means B3 wrote, checked or keeps
+ * this. `live` drifts the stripe and is used only while that work is really happening.
  */
 export function Stripe({ live = false, children }: { live?: boolean; children?: ReactNode }) {
   return (
@@ -93,20 +128,47 @@ export function Stripe({ live = false, children }: { live?: boolean; children?: 
   );
 }
 
-/** The ink seal means one thing: a person reviewed this. It is used nowhere else. */
-export function Seal({ size = 56, stamped = false }: { size?: number; stamped?: boolean }) {
+/**
+ * The ink seal means one thing: a person put their name on this version. `hollow` is the same
+ * shape in outline, for a stamp that was given to an earlier version.
+ */
+export function Seal({ size = 56, stamped = false, hollow = false }: { size?: number; stamped?: boolean; hollow?: boolean }) {
   // Scalloped circle, twelve lobes, drawn to match Favor's "Scalloped Circle" motif.
   const lobes = Array.from({ length: 12 }, (_, i) => {
     const a = (i / 12) * Math.PI * 2;
     return <circle key={i} cx={50 + Math.cos(a) * 34} cy={50 + Math.sin(a) * 34} r="13.5" />;
   });
   return (
-    <svg className="seal" data-stamped={stamped || undefined} width={size} height={size} viewBox="0 0 100 100" aria-hidden="true">
+    <svg
+      className="seal"
+      data-stamped={stamped || undefined}
+      data-hollow={hollow || undefined}
+      width={size}
+      height={size}
+      viewBox="0 0 100 100"
+      aria-hidden="true"
+    >
       <g fill="currentColor">
         {lobes}
         <circle cx="50" cy="50" r="36" />
       </g>
-      <path d="M33 51l11.5 11.500L68 39" fill="none" stroke="var(--paper)" strokeWidth="8" strokeLinecap="round" strokeLinejoin="round" />
+      {hollow && (
+        <g fill="var(--seal-ground, var(--paper))">
+          {Array.from({ length: 12 }, (_, i) => {
+            const a = (i / 12) * Math.PI * 2;
+            return <circle key={i} cx={50 + Math.cos(a) * 34} cy={50 + Math.sin(a) * 34} r="9.5" />;
+          })}
+          <circle cx="50" cy="50" r="34" />
+        </g>
+      )}
+      <path
+        d="M33 51l11.500 11.500L68 39"
+        fill="none"
+        stroke={hollow ? 'currentColor' : 'var(--seal-ground, var(--paper))'}
+        strokeWidth={hollow ? 6 : 8}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </svg>
   );
 }
@@ -114,6 +176,26 @@ export function Seal({ size = 56, stamped = false }: { size?: number; stamped?: 
 export function Byline({ id }: { id: string }) {
   const p = person(id);
   return p.isBot ? <Stripe>B3</Stripe> : <span className="byline">{p.name}</span>;
+}
+
+/** Three ink periods that fill in one at a time: idk is working. Decorative; the words beside it say what on. */
+export function Dots() {
+  return (
+    <span className="dots" aria-hidden="true">
+      <i />
+      <i />
+      <i />
+    </span>
+  );
+}
+
+/** A person's initial in a ring. Decorative: the name is always beside it. */
+export function Avatar({ name }: { name: string }) {
+  return (
+    <span className="avatar" aria-hidden="true">
+      {name.slice(0, 1)}
+    </span>
+  );
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -125,8 +207,16 @@ export function fmtDate(iso: string): string {
   return y === new Date().getFullYear() ? label : `${label}, ${y}`;
 }
 
+export function daysAgo(iso: string): number {
+  const now = Date.now();
+  const today = new Date(now - new Date(now).getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  // A full timestamp is turned into the person's own calendar day first.
+  const then = iso.length > 10 ? new Date(new Date(iso).getTime() - new Date(iso).getTimezoneOffset() * 60000).toISOString().slice(0, 10) : iso;
+  return Math.round((new Date(today).getTime() - new Date(then).getTime()) / 86400000);
+}
+
 export function ago(iso: string): string {
-  const days = Math.round((Date.now() - new Date(iso.slice(0, 10)).getTime()) / 86400000);
+  const days = daysAgo(iso);
   if (days <= 0) return 'today';
   if (days === 1) return 'yesterday';
   if (days < 14) return `${days} days ago`;
@@ -172,7 +262,246 @@ export function Prose({ text }: { text: string }) {
 }
 
 /** A page title in the Favor manner: lowercase, ending in a period. */
-export function Title({ children, as: Tag = 'h1', className = '' }: { children: string; as?: 'h1' | 'h2'; className?: string }) {
+export function Title({
+  children,
+  as: Tag = 'h1',
+  className = '',
+  id,
+}: {
+  children: string;
+  as?: 'h1' | 'h2' | 'h3';
+  className?: string;
+  id?: string;
+}) {
   const text = /[.?!]$/.test(children) ? children : `${children}.`;
-  return <Tag className={`title ${className}`}>{text}</Tag>;
+  return (
+    <Tag className={`title ${className}`} id={id}>
+      {text}
+    </Tag>
+  );
+}
+
+/** An on/off setting. A real switch: it says its state, and Space or Enter flips it. */
+export function Switch({
+  on,
+  onChange,
+  label,
+  note,
+  disabled,
+}: {
+  on: boolean;
+  onChange: (on: boolean) => void;
+  label: string;
+  note?: ReactNode;
+  disabled?: boolean;
+}) {
+  const id = useId();
+  return (
+    <div className="switch">
+      <div className="switch__text">
+        <span id={id} className="switch__label">
+          {label}
+        </span>
+        {note && <span className="switch__note">{note}</span>}
+      </div>
+      <button
+        role="switch"
+        aria-checked={on}
+        aria-labelledby={id}
+        disabled={disabled}
+        className="switch__track"
+        onClick={() => onChange(!on)}
+      >
+        <span className="switch__state" aria-hidden="true">
+          {on ? 'on' : 'off'}
+        </span>
+        <span className="switch__thumb" />
+      </button>
+    </div>
+  );
+}
+
+export interface MenuItem {
+  label: string;
+  icon?: string;
+  onSelect: () => void;
+  danger?: boolean;
+  /** Items that share a group sit under one small heading. */
+  group?: string;
+  /** Marks an item that exists only for whoever is reviewing the prototype. */
+  sim?: boolean;
+}
+
+/**
+ * A small menu that opens from a button. It is placed against the button with fixed positioning,
+ * so a scrolling list around it never clips it. Escape and a click elsewhere close it.
+ */
+export function Menu({
+  label,
+  items,
+  children,
+  className = 'iconbtn',
+  side = 'below',
+  head,
+}: {
+  label: string;
+  items: MenuItem[];
+  children: ReactNode;
+  className?: string;
+  side?: 'below' | 'above';
+  head?: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const [at, setAt] = useState<{ left: number; top: number } | null>(null);
+
+  useLayoutEffect(() => {
+    if (!open || !button.current || !list.current) return;
+    const b = button.current.getBoundingClientRect();
+    const m = list.current.getBoundingClientRect();
+    const left = Math.max(8, Math.min(b.left, innerWidth - m.width - 8));
+    const below = b.bottom + 6;
+    const above = b.top - m.height - 6;
+    const top = side === 'above' || below + m.height > innerHeight - 8 ? Math.max(8, above) : below;
+    setAt({ left, top });
+    list.current.querySelector<HTMLElement>('button')?.focus();
+  }, [open, side]);
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent) {
+        if (e.key !== 'Escape') return;
+        button.current?.focus();
+      } else if (list.current?.contains(e.target as Node) || button.current?.contains(e.target as Node)) return;
+      setOpen(false);
+    };
+    document.addEventListener('pointerdown', close);
+    document.addEventListener('keydown', close);
+    window.addEventListener('resize', close);
+    return () => {
+      document.removeEventListener('pointerdown', close);
+      document.removeEventListener('keydown', close);
+      window.removeEventListener('resize', close);
+    };
+  }, [open]);
+
+  function arrows(e: React.KeyboardEvent) {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    const buttons = [...(list.current?.querySelectorAll<HTMLElement>('button') ?? [])];
+    const i = buttons.indexOf(document.activeElement as HTMLElement);
+    buttons[(i + (e.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length]?.focus();
+  }
+
+  return (
+    <>
+      <button
+        ref={button}
+        className={className}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={label}
+        onClick={() => setOpen(!open)}
+      >
+        {children}
+      </button>
+      {open && (
+        <div
+          ref={list}
+          className="menu"
+          role="menu"
+          aria-label={label}
+          onKeyDown={arrows}
+          style={{ left: at?.left ?? 0, top: at?.top ?? 0, visibility: at ? 'visible' : 'hidden' }}
+        >
+          {head}
+          {items.map((item, i) => (
+            <Fragment key={item.label}>
+              {item.group && item.group !== items[i - 1]?.group && (
+                <p className="menu__group">
+                  {item.group}
+                  {item.sim && <span className="sim">prototype</span>}
+                </p>
+              )}
+              <button
+                role="menuitem"
+                data-danger={item.danger || undefined}
+                onClick={() => {
+                  setOpen(false);
+                  item.onSelect();
+                }}
+              >
+                {item.icon && <Icon name={item.icon} size={16} />}
+                {item.label}
+              </button>
+            </Fragment>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+/**
+ * The question asked before anything that cannot be taken back. It names what will happen, and
+ * the way out is always the first thing focus lands on.
+ */
+export function Confirm({
+  title,
+  children,
+  yes,
+  no = 'never mind',
+  tone = 'ink',
+  onYes,
+  onClose,
+}: {
+  title: string;
+  children: ReactNode;
+  yes: string;
+  no?: string;
+  /** Orange is kept for filing a request and publishing an article. Everything else is ink. */
+  tone?: 'ink' | 'go';
+  onYes: () => void;
+  onClose: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const id = useId();
+  useEffect(() => {
+    const el = ref.current;
+    if (el && !el.open) el.showModal();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      className="ask"
+      aria-labelledby={id}
+      onClose={onClose}
+      onClick={(e) => {
+        if (e.target === ref.current) ref.current?.close();
+      }}
+    >
+      <div className="ask__in">
+        <h2 id={id} className="title title--s">
+          {title}
+        </h2>
+        <div className="ask__body">{children}</div>
+        <div className="ask__acts">
+          <button className="btn btn--line" autoFocus onClick={() => ref.current?.close()}>
+            {no}
+          </button>
+          <button
+            className={`btn btn--${tone}`}
+            onClick={() => {
+              onYes();
+              ref.current?.close();
+            }}
+          >
+            {yes}
+          </button>
+        </div>
+      </div>
+    </dialog>
+  );
 }
