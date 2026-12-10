@@ -236,6 +236,14 @@ describe('escalations', () => {
     expect(decided).toEqual({ status: 200, body: { decision: 'publish', version: 3 } });
     const article = await h.json<Record<string, unknown>>('olu', '/v1/knowledge/articles/leader-notes');
     expect(article.body).toMatchObject({ version: 3, writtenBy: 'person:synthetic-olu', publishedBy: 'person:synthetic-olu', aiAuthored: true, watch: null });
+    const contributors = await h.db.admin<{ contributor_kind: string; contributor_id: string }>(
+      `SELECT c.contributor_kind, c.contributor_id FROM idk.revision_contributors c
+       JOIN idk.articles a ON a.id = c.article_id AND a.published_revision_id = c.revision_id
+       WHERE a.id = $1 ORDER BY c.contributor_kind`, [A.leaders]);
+    expect(contributors).toEqual([
+      { contributor_kind: 'person', contributor_id: people.olu.principal.id },
+      { contributor_kind: 'worker', contributor_id: steward.id },
+    ]);
     expect((await h.json('olu', `/v1/knowledge/escalations/${ESC}/decide`, { method: 'POST', body: { choice: 'keep', sawRevisionId: await h.current(A.leaders) } })).status).toBe(409);
   });
 });

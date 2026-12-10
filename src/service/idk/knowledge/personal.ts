@@ -413,6 +413,10 @@ export async function decideEscalation(tx: Queryable, reader: Reader, person: Pe
         : outcome.reason === 'invalid' ? 'invalid' : outcome.reason === 'forbidden' ? 'forbidden' : 'not_found';
       return fail(error, ...outcome.detail);
     }
+    await tx.query(
+      `INSERT INTO idk.revision_contributors (article_id, revision_id, contributor_kind, contributor_id)
+       VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
+      [row.article_id, outcome.revisionId, proposal.author_kind, proposal.author_id]);
     version = outcome.version;
   }
   // Clear the watch while the escalation is still open: the owner may write only while deciding.
