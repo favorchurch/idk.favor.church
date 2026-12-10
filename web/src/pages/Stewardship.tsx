@@ -5,7 +5,7 @@
 //
 // PROPOSED: B3 publishes on its own what its sources settle, and stops for policy, for sources
 // that disagree, for a source more restricted than the article, and for anything people plan
-// around. A person's stamp is a separate, optional act: deciding is not endorsing. Opus
+// around. B3 may endorse separately. Opus
 // formalizes the rules; docs/design/stewardship.md has the proposal.
 import { useEffect, useState } from 'react';
 import { Link, navigate } from '../app/router';
@@ -13,7 +13,7 @@ import { person } from '../data/people';
 import type { ArticleAuthorship, KnowledgeCampus, ViewTier, VariantState, Contribution, EscalationReason } from '../data/types';
 import { contribute, editVariant, myKnowledge, preferences, rollbackVariant } from '../api/client';
 import { ArticleBody, diffLines, fromText, plainLines, toText } from '../components/ArticleBody';
-import { ago, Byline, Confirm, fmtDate, Icon, Seal, Stripe, Title } from '../components/ui';
+import { ago, Byline, Confirm, fmtDate, Icon, Stripe, Title } from '../components/ui';
 import { contributionsOf, escalationFor, escalationsFor, readable, VISIBILITY_LABEL } from '../store/access';
 import { setCorner } from '../store/layout';
 import { actions, getState, loadArticle, loadEscalations, setPersonal, useStore, useViewer } from '../store/store';
@@ -368,7 +368,6 @@ export function EscalationPage({ id }: { id: string }) {
   const e = live ?? mine;
   const [choice, setChoice] = useState<'publish' | 'keep'>('publish');
   const [note, setNote] = useState('');
-  const [stamp, setStamp] = useState(false);
   const [checked, setChecked] = useState(false);
   useEffect(() => setCorner({ context: 'knowledge', slot: null, inset: 0, pose: null }), []);
   useEffect(() => void loadEscalations().catch(() => {}), []);
@@ -393,7 +392,6 @@ export function EscalationPage({ id }: { id: string }) {
   const decided = e.status === 'decided';
   // The article can change while a proposal waits. The owner decides knowing that.
   const movedOn = !decided && article && e.proposal?.from !== undefined && article.version !== e.proposal.from ? e.proposal.from : null;
-  const stampedNow = decided && article?.stamp?.by === viewer.id && article.stamp.version === article.version;
 
   return (
     <div className="page__in page page--narrow">
@@ -497,12 +495,10 @@ export function EscalationPage({ id }: { id: string }) {
 
       {decided ? (
         <div className="published" role="status">
-          {stampedNow && <Seal size={72} stamped />}
           <div>
             <p>
               <strong>{e.decision!.choice === 'publish' ? 'Published.' : 'Kept as it was.'}</strong> Recorded as your decision
-              on {fmtDate(e.decision!.at)}
-              {stampedNow ? ', with your stamp on that version' : '. You did not stamp it'}.
+              on {fmtDate(e.decision!.at)}.
             </p>
             <div className="acts">
               {article && readable(getState(), viewer, e.slug) && (
@@ -521,7 +517,7 @@ export function EscalationPage({ id }: { id: string }) {
           className="decide"
           onSubmit={(ev) => {
             ev.preventDefault();
-            void actions.decide(e.id, viewer.id, choice, note.trim(), choice === 'publish' && stamp, article?.revisionId).catch(() => {});
+            void actions.decide(e.id, viewer.id, choice, note.trim(), article?.revisionId).catch(() => {});
           }}
         >
           <Title as="h2" className="title--s">
@@ -556,11 +552,6 @@ export function EscalationPage({ id }: { id: string }) {
                   ? `I looked at what the sources say, and at the comparison with version ${article.version}, which readers see today.`
                   : 'I looked at what the sources say, above.'}
               </label>
-              <label className="check">
-                <input type="checkbox" checked={stamp} onChange={(ev) => setStamp(ev.target.checked)} />
-                Stamp it too. I read this whole version against its sources.
-              </label>
-              <p className="help">Deciding is not stamping. Without a stamp, the article says no person has stamped this version.</p>
             </>
           )}
 

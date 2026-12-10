@@ -12,7 +12,7 @@ import { getState, setConversations, setIndex, setPersonal, signedOut, update } 
 
 /**
  * What /v1/me says, as the person the pages already know how to read. `owns` is the sections the
- * tree marks as the reader's own, which only matters to someone who may stamp or decide there.
+ * tree marks as the reader's own, which only matters to someone who may decide there.
  */
 export function personFrom(me: MeResponse, owned: string[] = []): Person {
   const caps = new Set<Capability>(me.capabilities);
@@ -32,7 +32,7 @@ export function personFrom(me: MeResponse, owned: string[] = []): Person {
     tier,
     idkRock: caps.has('request'),
     canWrite: caps.has('contribute'),
-    owns: caps.has('decide-escalation') || caps.has('endorse') ? owned : [],
+    owns: caps.has('decide-escalation') ? owned : [],
   };
 }
 

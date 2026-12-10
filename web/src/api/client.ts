@@ -126,9 +126,6 @@ export const contribute = async (
   body: { articleId: string; baseRevisionId: string; title: string; summary: string; blocks: Contribution['blocks']; note: string; audiences?: readonly ViewTier[]; campuses?: readonly KnowledgeCampus[] },
   by: string,
 ): Promise<Contribution> => fromContribution(await api<WireContribution>('/v1/knowledge/contributions', { method: 'POST', body }), by);
-/** A stamp names the published revision the owner read. Withdrawing names none. */
-export const endorse = (articleId: string, on: boolean, revisionId?: string) =>
-  api<unknown>(`/v1/knowledge/articles/${seg(articleId)}/endorse`, { method: on ? 'POST' : 'DELETE', body: on ? { revisionId } : undefined });
 export const escalations = async (): Promise<{ escalations: StewardEscalation[]; people?: PersonRef[] }> =>
   fromEscalations(await api<WireEscalations>('/v1/knowledge/escalations'));
 export const decide = (id: string, body: DecideBody) =>
