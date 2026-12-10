@@ -36,6 +36,12 @@ CREATE FUNCTION idk.owns_article(a uuid) RETURNS boolean LANGUAGE sql STABLE AS 
       AND (n.owner_person_id = idk.actor() OR (n.kind = 'subtopic' AND p.owner_person_id = idk.actor())))
 $$;
 GRANT EXECUTE ON FUNCTION idk.owns_article(uuid) TO idk_app;
+-- An owner may write knowledge only while deciding an open escalation about the article.
+CREATE FUNCTION idk.owner_deciding(a uuid) RETURNS boolean LANGUAGE sql STABLE AS $$
+  SELECT idk.owns_article(a) AND EXISTS (
+    SELECT 1 FROM idk.escalations e WHERE e.article_id = a AND e.status = 'open')
+$$;
+GRANT EXECUTE ON FUNCTION idk.owner_deciding(uuid) TO idk_app;
 
 -- 5. Escalations, for the owner of the section only.
 GRANT SELECT ON idk.escalations TO idk_app;
@@ -50,8 +56,8 @@ DROP POLICY readable ON idk.revisions;
 CREATE POLICY readable ON idk.revisions FOR SELECT TO idk_app
   USING (idk.article_visible(article_id) AND (change <> 'contribution'
     OR (author_kind = 'person' AND author_id = idk.actor())
-    OR EXISTS (SELECT 1 FROM idk.escalations e
-               WHERE e.article_id = revisions.article_id AND e.proposal_revision_id = revisions.id)));
+    OR (idk.owns_article(article_id) AND EXISTS (SELECT 1 FROM idk.escalations e
+               WHERE e.article_id = revisions.article_id AND e.proposal_revision_id = revisions.id))));
 
 -- 4. A person's contribution: their own words, against an article they may read.
 GRANT INSERT ON idk.revisions TO idk_app;
@@ -60,22 +66,22 @@ CREATE POLICY contribute ON idk.revisions FOR INSERT TO idk_app
     AND idk.article_visible(article_id));
 -- An owner publishing a decided proposal in their own section.
 CREATE POLICY owner_publish ON idk.revisions FOR INSERT TO idk_app
-  WITH CHECK (change <> 'contribution' AND idk.owns_article(article_id));
+  WITH CHECK (change <> 'contribution' AND idk.owner_deciding(article_id));
 GRANT UPDATE (published_revision_id, generation, current_version, first_published_at, watch_state, watch_reason)
   ON idk.articles TO idk_app;
 CREATE POLICY owner_publish ON idk.articles FOR UPDATE TO idk_app
-  USING (idk.owns_article(id)) WITH CHECK (idk.owns_article(id));
+  USING (idk.owner_deciding(id)) WITH CHECK (idk.owner_deciding(id));
 GRANT INSERT ON idk.revision_sources, idk.revision_contributors TO idk_app;
-CREATE POLICY owner_publish ON idk.revision_sources FOR INSERT TO idk_app WITH CHECK (idk.owns_article(article_id));
-CREATE POLICY owner_publish ON idk.revision_contributors FOR INSERT TO idk_app WITH CHECK (idk.owns_article(article_id));
+CREATE POLICY owner_publish ON idk.revision_sources FOR INSERT TO idk_app WITH CHECK (idk.owner_deciding(article_id));
+CREATE POLICY owner_publish ON idk.revision_contributors FOR INSERT TO idk_app WITH CHECK (idk.owner_deciding(article_id));
 GRANT SELECT, INSERT, UPDATE ON idk.section_aliases TO idk_app;
 CREATE POLICY owner_publish ON idk.section_aliases TO idk_app
-  USING (idk.owns_article(article_id)) WITH CHECK (idk.owns_article(article_id));
+  USING (idk.owner_deciding(article_id)) WITH CHECK (idk.owner_deciding(article_id));
 
 -- 6. Who published each version. The actor of a publication is a writer or B3, never a reader.
 GRANT SELECT, INSERT ON idk.publication_audit TO idk_app;
 CREATE POLICY readable ON idk.publication_audit FOR SELECT TO idk_app USING (idk.article_visible(article_id));
 CREATE POLICY owner_publish ON idk.publication_audit FOR INSERT TO idk_app
-  WITH CHECK (actor_kind = 'person' AND actor_id = idk.actor() AND idk.owns_article(article_id));
+  WITH CHECK (actor_kind = 'person' AND actor_id = idk.actor() AND idk.owner_deciding(article_id));
 
 COMMIT;

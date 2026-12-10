@@ -431,11 +431,12 @@ export async function decideEscalation(tx: Queryable, reader: Reader, person: Pe
     }
     version = outcome.version;
   }
+  // Clear the watch while the escalation is still open: the owner may write only while deciding.
+  await tx.query(`UPDATE idk.articles SET watch_state = NULL, watch_reason = NULL WHERE id = $1 AND watch_state = 'escalated'`, [row.article_id]);
   await tx.query(
     `UPDATE idk.escalations SET status = 'decided', decided_by = $2, decided_at = $3::timestamptz, decision = $4,
        decision_note = $5, decided_against_revision_id = $6 WHERE id = $1`,
     [row.id, reader.actorId, new Date(at).toISOString(), choice, typeof note === 'string' ? note : null, sawRevisionId]);
-  await tx.query(`UPDATE idk.articles SET watch_state = NULL, watch_reason = NULL WHERE id = $1 AND watch_state = 'escalated'`, [row.article_id]);
   await audit(tx, reader.actorId, 'knowledge.decide', row.article_id, { escalationId: row.id, choice, sawRevisionId }, at);
   return done({ decision: choice, version });
 }
