@@ -31,6 +31,8 @@ export const PRIVACY = {
     `Want to start this as a ${label} request? A request has to be read to be filed, so idk keeps it with standard protection: encrypted, and opened by Favor only through a traced access. This conversation stays locked to your devices.`,
   toB3: 'This conversation is locked to your devices. What you send to B3 leaves that lock: B3 and Marco can read it.',
   noFiles: 'Files can’t be added to a conversation locked to your devices.',
+  unsaved:
+    'Part of this conversation isn’t saved yet: idk couldn’t store the copy this browser locked. Keep this tab open. It tries again with your next message.',
   notSent: 'Nothing was sent. idk couldn’t use your passkey. Try again, or turn device protection off under your privacy if the passkey is lost.',
 } as const;
 

@@ -528,6 +528,7 @@ function ConversationView({ id }: { id: string }) {
 function OpenConversation({ id }: { id: string }) {
   const viewer = useViewer();
   const conv = useStore((s) => s.conversations.find((c) => c.id === id));
+  const unsaved = useStore((s) => Boolean(s.unsealed[id]));
   const [text, setText] = useState('');
   const hasArtifact = Boolean(conv?.artifact);
   // Confirming is only ever true while the service's answer to "what would be filed" is on screen.
@@ -655,6 +656,11 @@ function OpenConversation({ id }: { id: string }) {
             }
             {...(conv.protection === 'device' ? { noFiles: PRIVACY.noFiles } : {})}
           />
+          {unsaved && (
+            <p className="composer__privacy" role="alert">
+              <strong>{PRIVACY.unsaved}</strong>
+            </p>
+          )}
           <PrivacyLine device={conv.protection === 'device'} />
         </div>
       </section>

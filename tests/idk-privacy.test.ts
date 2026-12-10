@@ -471,3 +471,25 @@ describe('WebAuthn verification, without a dependency', () => {
     }
   });
 });
+
+describe('review round 1 (fr-a1b38732)', () => {
+  it('refuses a credential id someone else registered as a conflict, not an error', async () => {
+    const h = await makeHarness({ db });
+    const passkey = new FakePasskey();
+    const forAna = await json(await h.call('ana', 'POST', '/v1/me/device-keys/challenge', { purpose: 'register' }));
+    expect((await h.call('ana', 'POST', '/v1/me/device-keys', { challengeId: forAna.challengeId, ...passkey.register(forAna.challenge) })).status).toBe(201);
+    const forBen = await json(await h.call('ben', 'POST', '/v1/me/device-keys/challenge', { purpose: 'register' }));
+    const again = await h.call('ben', 'POST', '/v1/me/device-keys', { challengeId: forBen.challengeId, ...passkey.register(forBen.challenge) });
+    expect([again.status, (await json(again)).error]).toEqual([409, 'already_registered']);
+  });
+
+  it('holds the daily limit when one operator sends many traced reads at once', async () => {
+    const h = await makeHarness({ db });
+    const path = `/v1/admin/conversations/${encodeURIComponent(ANA)}/00000000-0000-4000-8000-00000000dead/read`;
+    const statuses = await Promise.all(Array.from({ length: TRACED_READS_PER_DAY + 5 }, () =>
+      h.call('ben', 'POST', path, { reason: 'Synthetic concurrent reason for reading' }).then((r) => r.status)));
+    expect(statuses.filter((s) => s === 404)).toHaveLength(TRACED_READS_PER_DAY);
+    expect(statuses.filter((s) => s === 429)).toHaveLength(5);
+    expect(await h.db.admin('SELECT 1 FROM idk.privacy_access_log')).toHaveLength(TRACED_READS_PER_DAY);
+  });
+});

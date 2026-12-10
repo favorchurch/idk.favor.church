@@ -274,8 +274,8 @@ export async function openTitle(item: { id: string; owner: string; protection?: 
     .catch(() => '');
 }
 
-/** Seals what a turn produced and the title, and hands them to the service. */
-export async function sealAndStore(c: Conversation, ids: string[], title?: string): Promise<void> {
+/** Seals what a turn produced and the title, and hands them to the service. Returns what it stored, by id. */
+export async function sealAndStore(c: Conversation, ids: string[], title?: string): Promise<Record<string, string>> {
   const key = keyFor(c.deviceKeyId);
   if (!key) throw new DeviceError('no_key');
   const at = (record: string): Binding => ({ owner: c.owner, conversation: c.id, record });
@@ -285,20 +285,32 @@ export async function sealAndStore(c: Conversation, ids: string[], title?: strin
     if (m && !m.streaming && !m.gap && !m.followUp) messages.push({ id, sealed: await seal(key, at(id), sealable(m)) });
   }
   const sealedTitle = title === undefined ? undefined : await seal(key, at('title'), { title });
-  if (!messages.length && sealedTitle === undefined) return;
+  if (!messages.length && sealedTitle === undefined) return {};
   await api.putSealed(c.id, { ...(sealedTitle ? { title: sealedTitle } : {}), ...(messages.length ? { messages } : {}) });
+  return Object.fromEntries(messages.map((m) => [m.id, m.sealed]));
 }
 
-/** How many earlier messages go with a turn, and how much text at most. Oldest go first. */
-const CONTEXT_MESSAGES = 24;
-const CONTEXT_CHARS = 40_000;
+/**
+ * Messages this tab holds in words that the service has no sealed copy of yet: settled, not one of
+ * idk's notices, and with something to keep. They are handed back at the next chance.
+ */
+export const unsealedIds = (c: Conversation) =>
+  c.messages.filter((m) => !m.sealed && !m.streaming && !m.gap && !m.followUp && !m.withheld && m.text.trim()).map((m) => m.id);
 
-/** The conversation so far, opened here, for the model: words only, and never a withheld answer. */
-export function contextOf(messages: Message[]): api.TurnContext {
+/** How many earlier messages go with a turn. Oldest go first. */
+const CONTEXT_MESSAGES = 24;
+/**
+ * The service refuses a turn body over 64 KiB, measured as the JSON text. The history, the new
+ * message and the rest of the body must fit with room to spare, escapes included.
+ */
+const BODY_BUDGET = 60_000;
+
+/** The conversation so far, opened here, for the model: words only, never a withheld answer, and small enough to send with `text`. */
+export function contextOf(messages: Message[], text = ''): api.TurnContext {
   const usable = messages
     .filter((m) => m.text.trim() && !m.withheld && !m.gap && !m.followUp && !m.streaming)
     .slice(-CONTEXT_MESSAGES)
     .map((m) => ({ from: m.from, text: m.text.slice(0, 8000) }));
-  while (usable.reduce((n, m) => n + m.text.length, 0) > CONTEXT_CHARS) usable.shift();
+  while (usable.length && JSON.stringify({ clientKey: 'x'.repeat(120), text, attachmentIds: [], context: usable }).length > BODY_BUDGET) usable.shift();
   return usable;
 }

@@ -141,14 +141,17 @@ export class DeviceKeys {
         throw error;
       }
       if (!registered.credentialId.equals(base64url.decode(body.credentialId))) return no(422, 'passkey_mismatch');
-      const taken = await tx.query(`SELECT 1 FROM idk.device_keys WHERE owner_id = $1 AND credential_id = $2`, [owner, registered.credentialId]);
-      if (taken.rows.length > 0) return no(409, 'already_registered');
       const id = this.newId();
+      // A credential id is unique across everyone. One already registered (by this person, or, if a
+      // client replays another's, by anyone) is refused as a conflict, never as an error. The row it
+      // collides with stays invisible to this person.
       const inserted = await tx.query<KeyRow>(
         `INSERT INTO idk.device_keys (owner_id, id, credential_id, public_key, algorithm, sign_count, created_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7)
+         ON CONFLICT (credential_id) DO NOTHING
          RETURNING id, credential_id, public_key, sign_count, created_at, last_used_at, disabled_at`,
         [owner, id, registered.credentialId, registered.publicKey, registered.algorithm, registered.signCount, now]);
+      if (inserted.rows.length === 0) return no(409, 'already_registered');
       await tx.query(
         `INSERT INTO idk.audit_log (occurred_at, actor_kind, actor_id, action, target_kind, target_id)
          VALUES ($1::timestamptz, 'person', $2, 'privacy.device-key.add', 'device_key', $3)`, [now, owner, id]);

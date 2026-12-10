@@ -16,6 +16,7 @@ import {
   seal,
   toB64url,
   unlock,
+  unsealedIds,
   type Env,
 } from '../src/services/device';
 
@@ -178,7 +179,28 @@ describe('device protection with a passkey PRF', () => {
     ];
     const context = contextOf(messages);
     expect(context.length).toBeLessThanOrEqual(24);
-    expect(context.reduce((n, m) => n + m.text.length, 0)).toBeLessThanOrEqual(40_000);
+    expect(JSON.stringify(context).length).toBeLessThanOrEqual(60_000);
     expect(context.some((m) => m.text.includes('no longer read') || m.text === 'Sent to B3.')).toBe(false);
+  });
+
+  it('keeps a turn under the service’s 64 KiB body limit, escapes included (review fr-a1b38732)', () => {
+    const quoted = '"\\\n'.repeat(1500);
+    const messages: Message[] = Array.from({ length: 24 }, (_, i) => ({ id: `q${i}`, from: 'you' as const, text: quoted }));
+    const text = 'z'.repeat(8000);
+    const body = JSON.stringify({ clientKey: 'x'.repeat(120), text, attachmentIds: [], context: contextOf(messages, text) });
+    expect(body.length).toBeLessThanOrEqual(64 * 1024);
+  });
+
+  it('knows which settled messages still need a sealed copy handed back', () => {
+    const conversation = {
+      id: 'c-1', owner: 'o', startedAt: '', updatedAt: '', title: '', artifact: null, busy: false, protection: 'device' as const,
+      messages: [
+        { id: 'a', from: 'you' as const, text: 'held here only' },
+        { id: 'b', from: 'idk' as const, text: 'sealed already', sealed: 'AQ==' },
+        { id: 'c', from: 'idk' as const, text: 'still streaming', streaming: true },
+        { id: 'd', from: 'idk' as const, text: 'Sent to B3.', gap: 'r' },
+      ],
+    };
+    expect(unsealedIds(conversation)).toEqual(['a']);
   });
 });

@@ -173,6 +173,9 @@ async function stream(convId: string, turn: { pending: string; youPending?: stri
       if (e.event === 'message') token.replyId = e.data.replyId;
       if (e.event === 'done' || e.event === 'error') ended = true;
       applyTurnEvent(convId, e, turn);
+      // Device protection: the person's words are sealed and handed back as soon as they have an id,
+      // so closing the tab mid-reply does not lose them.
+      if (e.event === 'message' && turn.youPending) void sealAsked(convId, e.data.youId);
     }, token.controller.signal);
     if (!ended) throw new Error('The stream ended early.');
   } catch (error) {
@@ -192,21 +195,55 @@ async function stream(convId: string, turn: { pending: string; youPending?: stri
     actions.patchConversation(convId, (c) => ({ ...c, busy: false }));
   }
   // Device protection: the service kept nothing of this turn it can read. Seal it here and hand it back.
-  await sealTurn(convId, turn).catch(() => {});
+  // If that fails, what this tab holds stays on screen: reading the service's copy now would blank it.
+  if (!(await sealTurn(convId, turn))) return;
   // The reply as the service saved it (its sources, the request card, a decline) replaces what streamed.
   if (!running.has(convId)) await loadConversation(convId, true).catch(() => {});
 }
 
-/** Seals the person's message, the reply and (the first time) the title of a device-protected turn. */
-async function sealTurn(convId: string, turn: { replyId: string | null }) {
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Seals messages of a device-protected conversation and hands them to the service, trying a few
+ * times. True once the service has them (or there is nothing to hand back). On failure the
+ * conversation is marked unsaved, the page says so, and the next turn tries again.
+ */
+async function handBack(convId: string, ids: string[], title?: string): Promise<boolean> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const c = getState().conversations.find((x) => x.id === convId);
+    if (c?.protection !== 'device') return true;
+    try {
+      const stored = await device.sealAndStore(c, ids, title);
+      actions.patchConversation(convId, (x) => ({
+        ...x,
+        ...(title && !x.title ? { title } : {}),
+        messages: x.messages.map((m) => (stored[m.id] ? { ...m, sealed: stored[m.id] } : m)),
+      }));
+      if (!device.unsealedIds(getState().conversations.find((x) => x.id === convId) ?? c).length) actions.setUnsealed(convId, false);
+      return true;
+    } catch {
+      await pause(400 * 2 ** attempt);
+    }
+  }
+  actions.setUnsealed(convId, true);
+  return false;
+}
+
+/** The person's message (and, the first time, the title), the moment the service names it. */
+async function sealAsked(convId: string, youId: string) {
   const c = getState().conversations.find((x) => x.id === convId);
-  if (c?.protection !== 'device' || !turn.replyId) return;
-  const ids = [turn.replyId];
-  const reply = c.messages.findIndex((m) => m.id === turn.replyId);
-  const asked = c.messages.slice(0, reply).findLast((m) => m.from === 'you');
-  if (asked && !asked.sealed) ids.unshift(asked.id);
-  const title = c.title ? undefined : shorten(asked?.text ?? '', 64) || undefined;
-  await device.sealAndStore(c, ids, title);
+  if (c?.protection !== 'device') return;
+  const asked = c.messages.find((m) => m.id === youId);
+  await handBack(convId, [youId], c.title ? undefined : shorten(asked?.text ?? '', 64) || undefined);
+}
+
+/** The reply, and anything earlier this tab still holds unsealed. True when the service has it all. */
+async function sealTurn(convId: string, turn: { replyId: string | null }): Promise<boolean> {
+  const c = getState().conversations.find((x) => x.id === convId);
+  if (c?.protection !== 'device' || !turn.replyId) return true;
+  const ids = [...new Set([...device.unsealedIds(c), turn.replyId])];
+  const asked = c.messages.find((m) => m.from === 'you' && ids.includes(m.id));
+  return handBack(convId, ids, c.title ? undefined : shorten(asked?.text ?? '', 64) || undefined);
 }
 
 /**
@@ -221,7 +258,7 @@ export async function runTurn(id: string, text: string, files: Attachment[] = []
   // A device-protected conversation takes no files: the service would have to seal them itself.
   const sent = protectedHere ? [] : files.filter((a) => a.status === 'ready' && !pastKeep(a.keptUntil));
   // The model gets the conversation so far from this tab, which is the only place it can be read.
-  const context = protectedHere ? device.contextOf(conv.messages) : undefined;
+  const context = protectedHere ? device.contextOf(conv.messages, text) : undefined;
   const youPending = uid('you');
   const pending = uid('reply');
   const turn = { pending, youPending, replyId: null as string | null };
@@ -273,7 +310,7 @@ export async function retry(id: string) {
   const at = conv.messages.indexOf(reply);
   const asked = conv.messages.slice(0, at).findLast((m) => m.from === 'you');
   const again = conv.protection === 'device' && asked
-    ? { text: asked.text, context: device.contextOf(conv.messages.slice(0, conv.messages.indexOf(asked))) }
+    ? { text: asked.text, context: device.contextOf(conv.messages.slice(0, conv.messages.indexOf(asked)), asked.text) }
     : undefined;
   if (conv.protection === 'device' && !again?.text) return;
   const turn = { pending: reply.id, replyId: reply.id };

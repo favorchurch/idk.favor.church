@@ -90,6 +90,8 @@ export async function tracedConversationRead(
   if (!PERSON_ID.test(ownerId) || !UUID.test(conversationId)) return { kind: 'not_found' };
   const now = deps.now();
   const read = await deps.db.transaction(operatorScope(operator), async (tx) => {
+    // One operator's traced reads are counted one at a time, so concurrent requests cannot pass the limit together.
+    await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended('idk.traced-read:' || $1, 0))`, [operator.principal.id]);
     const recent = await tx.query<{ n: string }>(
       `SELECT count(*) AS n FROM idk.privacy_access_log WHERE actor_id = $1 AND occurred_at > $2`,
       [operator.principal.id, new Date(now - 24 * 3_600_000).toISOString()]);

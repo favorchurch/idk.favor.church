@@ -50,6 +50,8 @@ export interface State {
   privacy: PrivacySettings | null;
   /** Device-protected conversations this tab cannot open: no unlocked passkey for them here. */
   locked: Record<string, boolean>;
+  /** Device-protected conversations whose latest words this tab could not hand back sealed yet. */
+  unsealed: Record<string, boolean>;
   gaps: Gap[];
   basecampConnected: boolean;
   /** Set when connecting Basecamp is not offered here, in the service's words. */
@@ -118,6 +120,7 @@ function blank(phase: Phase): State {
     requestStates: {},
     privacy: null,
     locked: {},
+    unsealed: {},
     gaps: [],
     basecampConnected: false,
     basecampUnavailable: null,
@@ -568,6 +571,9 @@ export const actions = {
       };
     });
   },
+  setUnsealed(id: string, on: boolean) {
+    update((s) => ({ ...s, unsealed: { ...s.unsealed, [id]: on } }));
+  },
   patchConversation(id: string, fn: (c: Conversation) => Conversation) {
     update((s) => ({ ...s, conversations: s.conversations.map((c) => (c.id === id ? fn(c) : c)) }));
   },
@@ -749,10 +755,20 @@ export function loadConversation(id: string, force = false): Promise<void> {
     try {
       const sent = await api.conversation(id);
       // Device protection: opened here with this tab's key, or kept locked.
-      const { conversation: c, locked } = await device.openConversation(sent);
+      const { conversation: opened, locked } = await device.openConversation(sent);
       const had = state.conversations.find((x) => x.id === id);
       // A turn running in this tab owns the messages until it ends.
       if (had?.busy) return;
+      // Device protection: a message the service has no sealed copy of yet keeps the words this tab holds.
+      const c = opened.protection === 'device' && had
+        ? {
+            ...opened,
+            messages: opened.messages.map((m) => {
+              const mine = !m.sealed && !m.text ? had.messages.find((x) => x.id === m.id && x.text) : undefined;
+              return mine ? { ...m, ...device.sealable(mine), failed: m.failed, stopped: m.stopped, streaming: m.streaming } : m;
+            }),
+          }
+        : opened;
       actions.putConversation(sweepFiles([{ ...c, busy: false }])[0]!);
       update((s) => ({ ...s, locked: { ...s.locked, [id]: locked } }));
     } catch (error) {
