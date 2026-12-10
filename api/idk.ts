@@ -13,6 +13,7 @@ import type { DeployedEnvironment } from '../src/config/environment.js';
 import { PostgresSpendLedger } from '../src/adapters/postgres/spend-ledger.js';
 import { createModelGateway, type ModelGateway } from '../src/model-gateway/gateway.js';
 import { ModelAccessError } from '../src/model-gateway/errors.js';
+import { createAdminAnalytics } from '../src/model-gateway/admin-analytics.js';
 import { createStoredCredentialGateway } from '../src/model-gateway/stored-credential-gateway.js';
 import { ModelSettings } from '../src/service/idk/model/settings.js';
 import { Sealer } from '../src/service/idk/sealing.js';
@@ -162,6 +163,12 @@ export function createIdkFromEnv(
     },
     gateway,
     modelSettings,
+    ...(gateway.access.mode === 'live' ? {
+      readAdminCost: (key: string, start: Date, end: Date) => {
+        if (gateway.access.mode !== 'live') throw new ModelAccessError('Live access is unavailable.');
+        return createAdminAnalytics(env, gateway.access, key).cost(start, end);
+      },
+    } : {}),
     model: NATIVE_ASK_SETTINGS.model,
     linkHosts: list(env['IDK_LINK_HOSTS']),
     templates,

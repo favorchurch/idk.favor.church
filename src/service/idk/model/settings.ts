@@ -135,6 +135,8 @@ export class ModelSettings {
     const sealed = await this.#sealer.text(apiKey, at.adminCredential(this.#environment));
     await this.#db.transaction(scope, async (tx) => {
       await ModelSettings.#lock(tx);
+      await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended('idk.usage-cache:' || $1, 0))`, [this.#environment]);
+      await tx.query(`UPDATE idk.usage_cache SET spent_usd = NULL, updated_at = NULL, failed = false WHERE environment = $1`, [this.#environment]);
       const params = [this.#environment, sealed, this.#sealer.keyId, new Date(this.#now()).toISOString(), operator.principal.id];
       const result = await tx.query(`UPDATE idk.admin_credential SET api_key_enc = $2, key_id = $3, set_at = $4, set_by = $5 WHERE environment = $1`, params);
       if (result.rowCount === 0) await tx.query(`INSERT INTO idk.admin_credential (environment, api_key_enc, key_id, set_at, set_by) VALUES ($1, $2, $3, $4, $5)`, params);
@@ -144,6 +146,8 @@ export class ModelSettings {
   async clearAdminCredential(operator: PersonContext): Promise<void> {
     await this.#db.transaction(ModelSettings.#operator(operator), async (tx) => {
       await ModelSettings.#lock(tx);
+      await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended('idk.usage-cache:' || $1, 0))`, [this.#environment]);
+      await tx.query(`UPDATE idk.usage_cache SET spent_usd = NULL, updated_at = NULL, failed = false WHERE environment = $1`, [this.#environment]);
       await tx.query(`DELETE FROM idk.admin_credential WHERE environment = $1`, [this.#environment]);
     });
   }

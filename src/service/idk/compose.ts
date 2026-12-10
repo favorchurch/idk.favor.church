@@ -22,6 +22,8 @@ import { createSteward } from './steward/index.js';
 import { createOwnAgentRoutes } from './own-agent/index.js';
 import { createModelRoutes } from './model/routes.js';
 import { ModelSettings } from './model/settings.js';
+import { UsageService, type UsageOptions } from './model/usage.js';
+import { createUsageRoutes } from './model/usage-routes.js';
 import { purgeExpiredAttachments } from './attachments/index.js';
 import { Sealer } from './sealing.js';
 import { rewrapBatch } from './sealing-rewrap.js';
@@ -62,6 +64,7 @@ export interface IdkApplicationDependencies {
    * key through it. Absent: built here, answering `available` from `gateway.access`.
    */
   readonly modelSettings?: ModelSettings;
+  readonly readAdminCost?: UsageOptions['readCost'];
 }
 
 export interface IdkApplication {
@@ -212,6 +215,10 @@ export function createIdkApplication(deps: IdkApplicationDependencies): IdkAppli
     ...steward.routes,
     // The operator's model settings: the stored key and live answers on or off.
     ...createModelRoutes({ authenticate: auth, serviceOrigin: deps.serviceOrigin, settings: modelSettings }),
+    ...createUsageRoutes(auth, deps.serviceOrigin, new UsageService({
+      db: deps.db, sealer, environment: deps.identity.environment, now,
+      ...(deps.readAdminCost === undefined ? {} : { readCost: deps.readAdminCost }),
+    })),
     // Bring your own AI: the original Request Intelligence workflow, for a person's own agent.
     ...createOwnAgentRoutes({ authenticate: auth, templates: deps.templates }),
     // Dots bridge: an MCP tool call runs through `steward.routes` as the worker, with a minted credential.
