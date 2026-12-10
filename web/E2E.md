@@ -95,9 +95,22 @@ keyboard journeys (the page had not drawn before 60 Tab presses); a rerun passed
 Found by running it: the privacy line under the composer failed contrast on the home page's yellow
 (ink-2); it is ink now.
 
+## Model journeys (models lane): 4 of 4 passed
+
+On both the 1440×900 desktop and emulated 390×844 phone, a non-operator gets 404 from the settings
+API, sees “idk that page” at the direct address, and has no Model link in the navigation. An
+operator opens Model, saves a synthetic key, sees the empty password field and metadata-only
+response, switches live answers on and off, and clears the key. On the phone the journey opens
+the sidebar drawer first. The local app never uses the stored key for a model call; its gateway
+stays the mock even when the journey arms the switch.
+
+Whole run: **62 of 62 passed**, with 30 axe scans. The four Model scans (empty and on, both sizes)
+had no violations. The filing confirmation still reported contrast at both sizes; the Model
+lane did not change it.
+
 ## Accessibility
 
-**Automated:** axe-core 4.14.1, WCAG 2.0, 2.1 and 2.2 A and AA rules, 24 scans of 12 screens at both
+**Automated (before the privacy and Model additions):** axe-core 4.14.1, WCAG 2.0, 2.1 and 2.2 A and AA rules, 24 scans of 12 screens at both
 sizes (signed out, home, conversation, article, explore, my knowledge, the filing confirmation, the
 send-to-B3 sheet, the own-AI sheet, the operator list and question, no access).
 

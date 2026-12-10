@@ -204,3 +204,57 @@ export function createClaudeProviderFactory(deps: ClaudeClientDependencies = {})
     return new ClaudeModelProvider(createClaudeClient(env, access, deps), { effort });
   };
 }
+
+/** Also checked at startup, before asking the database for a credential. */
+export function assertStoredKeyConfiguration(env: EnvSource): void {
+  // A copied set of RI_* variables is not sufficient, and Vercel CLI dev uses "development".
+  if (env['VERCEL'] !== '1' || env['VERCEL_ENV'] !== 'preview' ||
+      !env['VERCEL_REGION'] || env['NODE_ENV'] === 'test') {
+    throw new ModelAccessError('Stored model credentials require the hosted Vercel Preview runtime.');
+  }
+  refuseIfPresent(
+    env,
+    [CLAUDE_ENV.credential, CLAUDE_ENV.apiKey, CLAUDE_ENV.authToken, CLAUDE_ENV.profile, ...FEDERATION_NAMES, 'ANTHROPIC_CUSTOM_HEADERS'],
+    "idk uses only its stored model credential and does not accept SDK header overrides",
+  );
+}
+
+/**
+ * The live provider factory for a key the operator typed into idk's settings screen
+ * (`src/service/idk/model/`). The key is handed in per call, held only in this closure and the SDK
+ * client built from it, and never read from, or reconciled with, the environment: a deployment
+ * that also carries an environment credential is refused, so exactly one source of credentials
+ * exists. Like every live path it needs a live decision the gateway issued, so a local, test or CI
+ * process cannot build it.
+ */
+export function createStoredKeyProviderFactory(
+  apiKey: string,
+  deps: Pick<ClaudeClientDependencies, 'fetch'> = {},
+): LiveProviderFactory {
+  return (env, access) => {
+    if (!isIssuedLiveAccess(access)) {
+      throw new ModelAccessError(
+        'A live model provider can only be built for a live decision issued by the model gateway.',
+      );
+    }
+    assertStoredKeyConfiguration(env);
+    if (apiKey === '') {
+      throw new ModelAccessError('No stored model credential was supplied.');
+    }
+    const effort = parseEffort(env);
+    return new ClaudeModelProvider(
+      new Anthropic({
+        baseURL: CLAUDE_API_BASE_URL,
+        fetch: deps.fetch,
+        apiKey,
+        // Do not let ambient SDK settings log or trace request headers, content or vendor errors.
+        logLevel: 'off',
+        openTelemetry: false,
+        // The ledger has one reservation per HTTP attempt, not per SDK retry sequence.
+        maxRetries: 0,
+        fetchOptions: { redirect: 'error' },
+      }),
+      { effort },
+    );
+  };
+}

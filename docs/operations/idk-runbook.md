@@ -152,6 +152,53 @@ key, and nothing else. Consequences for operators:
 4. Verify: `GET /health` returns `status`, `environment`, `modelMode` only; `GET /v1/me` signed out
    is `401 signed_out` with no other data; one synthetic sign-in reaches `/v1/me`.
 
+## Model key and live answers
+
+Marco's screen: **Model** in the sidebar (operators only), or `/knowledge/model`. Everything below
+is done there. Nobody else, and no agent, ever sees the key.
+
+**One-time, per deployment** (a Tech person with Vercel access, once, to let the screen go live;
+until then it saves the key but cannot turn live answers on, and says so):
+
+| Variable | Value |
+|---|---|
+| `RI_MODEL_CALLS` | `enabled` (was `mock`) |
+| `RI_MODEL_ALLOWLIST` | `claude-sonnet-5-5` |
+| `RI_MODEL_EFFORT` | `medium` |
+| `RI_MODEL_MONTHLY_LIMIT_USD` | `120` |
+| `RI_MODEL_BILLING_RESET_DAY` | `23` |
+
+Live startup requires Vercel's Preview runtime signals (`VERCEL`, `VERCEL_ENV`, `VERCEL_REGION`)
+and `RI_ENVIRONMENT=deployed-preview`. Local development, CI, Vercel CLI dev and production cannot
+use the stored key for live calls. The startup log names invalid settings, not their values.
+Leave `RI_CLAUDE_CREDENTIAL`, Anthropic credential/federation variables, and
+`ANTHROPIC_CUSTOM_HEADERS` unset. The stored key is the only credential source.
+`RI_USAGE_LEDGER_ARMED` is not needed: the switch arms the Postgres ledger.
+
+- **Set the key.** Paste Anthropic's API key into "the key" and press save. The field empties; the
+  key is never shown again, to anyone. It is sealed with `IDK_DATA_KEYS` before it is stored.
+- **Turn live answers on.** Check spend and the workspace limit in Anthropic's console, then press
+  the switch and confirm. New paid calls reserve against the US$120 budget. The page shows settled
+  and reserved spend and the reset date (the 23rd, UTC). The vendor limit is authoritative: the
+  settled cost can exceed a reservation.
+- **Turn them off.** Press the switch. New answers use the mock on every instance. A paid call
+  already admitted can finish. The key stays stored.
+- **Rotate.** Paste the new key and save. It is used from the next call on every instance (nothing
+  is cached). Then revoke the old key in Anthropic's console.
+- **Clear.** "clear the key" forgets it and turns live answers off with it.
+- **idk stopped itself.** If a call's spend could not be recorded, idk engages the `model-calls`
+  switch and refuses model answers, mock or live. The page shows "Stopped" and since when. Check
+  spend in Anthropic's console, then turn live answers on again to release it.
+- **A wrong or revoked key** is not caught on save (idk never calls Anthropic to test it). An Ask
+  turn fails without showing the vendor's error text. Check your key in Anthropic's console and
+  save a replacement.
+- **Rotating `IDK_DATA_KEYS`:** `data.rewrap` moves the stored model key like every other sealed value.
+  If an old environment key is retired before that, the stored key will not open and turns that
+  need it will fail. Re-enter the model key using the currently active environment key.
+- **Who did what:** `idk.audit_log`, `action LIKE 'model.%'`. It records who and when, never the key.
+- **Emergency off without the screen:** the SQL under "Kill switches". An engaged `model-calls` row
+  refuses every turn (stronger than the screen's off, which falls back to the mock).
+
 ## Kill switches
 
 Rows in `idk.kill_switches`, read by every instance on every decision. Engage with the migrator or
@@ -166,7 +213,7 @@ ON CONFLICT (name) DO UPDATE SET engaged = excluded.engaged, reason = excluded.r
 
 | Name | Stops |
 |---|---|
-| `model-calls` | Every paid model call (Ask and Bananabot). Also tripped automatically when the spend ledger cannot record |
+| `model-calls` | Ask model calls. Also tripped automatically when the spend ledger cannot record. Absent means live answers are off; armed plus a stored key and an eligible deployment means on; engaged means stopped. The Model screen arms and disarms it for an operator. Bananabot does not use this credential or ledger |
 | `filing` | Every Basecamp filing; drafts stay editable, nothing is sent |
 | `knowledge-publish` | Every publication and rollback, by anyone |
 | `steward` | Bananabot's control plane: no leases, no writes |
@@ -229,6 +276,6 @@ before any limit threatens retention or another app.
 
 ## Gates (each needs the founder's recorded authorization)
 
-Production project and DNS; `RI_MODEL_CALLS=live` in any environment; live Basecamp filing as
+Production project and DNS; `RI_MODEL_CALLS=enabled` in any environment (the Model screen cannot turn live answers on without it); live Basecamp filing as
 real people; Google Chat delivery; Bananabot's credentials and its production worker; new Rock
 grants; any new recurring charge.

@@ -57,8 +57,16 @@ Postgres allocation. Readback on 2026-12-10 (Vercel team `favor-church`, names o
    Rock Security groups map to idk capabilities through a versioned table. Every read decides
    against current grants. Unknown or revoked means deny.
 7. **Model.** Claude Sonnet at medium effort through `src/model-gateway/` only, US$120 a month
-   resetting on the 23rd, live only where `RI_MODEL_CALLS=live` in the authorized deployed
+   resetting on the 23rd, live only where `RI_MODEL_CALLS=enabled` in the authorized deployed
    environment. Local work, tests and CI use the mock.
+   *Amended 2026-12-10 (founder ratified live models).* The credential is not an environment
+   variable. An operator types the Anthropic key into idk's settings screen; it is sealed under the
+   environment key in `idk.model_credential` (migration 0019), readable only by the runtime that
+   answers a turn, and used per call through the same gateway, allowlist, effort, ledger and latch.
+   Live answers are on only while an operator has turned them on (the `model-calls` switch) **and**
+   the hosted Vercel Preview deployment says `RI_MODEL_CALLS=enabled`. Off uses the mock; a
+   stopped spend latch refuses model answers. Production stays refused until a decision record
+   adds it.
 8. **Web client.** The approved prototype is promoted to `web/`: its components and styles move
    unchanged, its mock services are replaced by API clients. `prototype/` stays as the design
    authority until the client reaches parity, then retires.
@@ -70,6 +78,7 @@ Postgres allocation. Readback on 2026-12-10 (Vercel team `favor-church`, names o
 
 ## Not decided here
 
-Production activation, live model calls, live Basecamp filing, Google Chat delivery, new grants,
+Production activation, preview activation and verification with a real model key, live Basecamp
+filing, Google Chat delivery, new grants,
 the production Vercel project and the DNS records for `idk.favor.church` and
 `idk-preview.favor.church`.

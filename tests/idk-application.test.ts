@@ -151,11 +151,69 @@ describe('mounting in a deployment', () => {
     expect(mounted?.routes.map((r) => r.pattern)).toEqual(expect.arrayContaining(['/v1/conversations', '/auth/sign-in', '/auth/callback']));
   });
 
-  it('refuses to mount with live model calls until the activation wiring is reviewed', async () => {
-    const { createIdkFromEnv } = await import('../api/idk.js');
-    const said: string[] = [];
-    expect(createIdkFromEnv({ IDK_DATABASE_APP_URL: 'postgres://synthetic.example.test/idk' }, 'deployed-preview', 'live', (m) => said.push(m))).toBeUndefined();
-    expect(said.join(' ')).toMatch(/live model calls/);
+  describe('live model answers', () => {
+    // Everything idk needs, synthetic; nothing connects until a request.
+    const provisioned = () => ({
+      IDK_DATABASE_APP_URL: 'postgres://synthetic.example.test/idk',
+      IDK_SERVICE_ORIGIN: ORIGIN,
+      IDK_ROCK_API_URL: 'https://rock.example.test/api',
+      IDK_ROCK_API_KEY: 'synthetic-rock-key',
+      AUTH0_DOMAIN: 'tenant.example.test', AUTH0_AUDIENCE: 'https://rock.example.test', AUTH0_CLIENT_ID: 'synthetic-client',
+      AUTH0_CLIENT_SECRET: 'synthetic-client-secret',
+      IDK_DATA_KEYS: JSON.stringify({ activeKeyId: 'preview-2026a', keys: { 'preview-2026a': Buffer.from(freshKey()).toString('base64') } }),
+    });
+    const decided = {
+      VERCEL: '1', VERCEL_ENV: 'preview', VERCEL_REGION: 'sin1',
+      RI_ENVIRONMENT: 'deployed-preview', RI_MODEL_CALLS: 'enabled', RI_MODEL_ALLOWLIST: 'claude-sonnet-5-5',
+      RI_MODEL_EFFORT: 'medium', RI_MODEL_MONTHLY_LIMIT_USD: '120', RI_MODEL_BILLING_RESET_DAY: '23',
+    };
+
+    it('does not mount unless the deployment carries the decided settings, and names the setting, never a value', async () => {
+      const { createIdkFromEnv } = await import('../api/idk.js');
+      const said: string[] = [];
+      expect(createIdkFromEnv(provisioned(), 'deployed-preview', 'live', (m) => said.push(m))).toBeUndefined();
+      expect(said.join(' ')).toMatch(/live answers need the decided settings.*RI_MODEL_ALLOWLIST is not set/);
+      said.length = 0;
+      expect(createIdkFromEnv({ ...provisioned(), ...decided, RI_MODEL_MONTHLY_LIMIT_USD: '500', RI_MODEL_EFFORT: 'high' },
+        'deployed-preview', 'live', (m) => said.push(m))).toBeUndefined();
+      expect(said.join(' ')).toMatch(/RI_MODEL_EFFORT is not the decided value/);
+      expect(said.join(' ')).not.toContain('500');
+    });
+
+    it('mounts with the settings, serving the operator routes, and answers from the mock until a key is stored', async () => {
+      const { createIdkFromEnv } = await import('../api/idk.js');
+      const said: string[] = [];
+      const mounted = createIdkFromEnv({ ...provisioned(), ...decided }, 'deployed-preview', 'live', (m) => said.push(m));
+      expect(said.filter((m) => /not mounted/.test(m))).toEqual([]);
+      expect(mounted?.routes.map((r) => r.pattern)).toEqual(expect.arrayContaining(
+        ['/v1/admin/model', '/v1/admin/model/credential', '/v1/admin/model/live']));
+    });
+
+    it('is refused outright when asked to go live outside a deployed environment, whatever else is set', async () => {
+      const { createIdkFromEnv } = await import('../api/idk.js');
+      for (const RI_ENVIRONMENT of ['local', 'test', 'ci', 'deployed-production']) {
+        const said: string[] = [];
+        expect(createIdkFromEnv({ ...provisioned(), ...decided, RI_ENVIRONMENT }, 'deployed-preview', 'live', (m) => said.push(m))).toBeUndefined();
+        expect(said.join(' ')).toMatch(/idk is not mounted:/);
+      }
+    });
+
+    it('rejects other credential/header sources on startup, without logging their values', async () => {
+      const { createIdkFromEnv } = await import('../api/idk.js');
+      for (const name of ['ANTHROPIC_API_KEY', 'ANTHROPIC_CUSTOM_HEADERS']) {
+        const said: string[] = [];
+        expect(createIdkFromEnv({ ...provisioned(), ...decided, [name]: 'synthetic-value' },
+          'deployed-preview', 'live', (m) => said.push(m))).toBeUndefined();
+        expect(said.join(' ')).toContain(name);
+        expect(said.join(' ')).not.toContain('synthetic-value');
+      }
+    });
+
+    it('mounts the same routes when the deployment is mock-only, and live answers cannot be turned on there', async () => {
+      const { createIdkFromEnv } = await import('../api/idk.js');
+      const mounted = createIdkFromEnv({ ...provisioned(), RI_ENVIRONMENT: 'deployed-preview', RI_MODEL_CALLS: 'mock' }, 'deployed-preview', 'mock', () => undefined);
+      expect(mounted?.routes.map((r) => r.pattern)).toContain('/v1/admin/model/live');
+    });
   });
 });
 

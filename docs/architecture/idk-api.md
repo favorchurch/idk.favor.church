@@ -108,6 +108,35 @@ the operator's gap views read carries a name from the directory.
 | `DELETE /v1/me/device-keys/:id` | Turns a passkey off (disabled, never deleted). Conversations sealed with it stay listed, locked; new conversations are standard |
 | `POST /v1/admin/conversations/:ownerId/:id/read` | The traced read: `operate` only (404 for anyone else signed in), `{ reason }` of 10 to 500 characters, 20 per operator per 24 hours (`429`). Writes the person's access log and `idk.audit_log` (`privacy.admin-read`) before any ciphertext can be selected, decrypts only after that commits, answers `no-store`. A device-protected conversation answers `409 device_protected` with no content, and the attempt is still logged |
 
+## Model (models lane, migration 0019)
+
+`operate` only: a signed-in person without it gets `404` as if the address did not exist, signed
+out gets `401`, an unsafe method from another origin gets `403`. Every answer, refusals included,
+is `no-store`. **No answer carries the key, any part of it, or a fingerprint of it.** Nothing here
+calls the vendor: the shape check is local, and a wrong key shows up as the first answer that fails.
+
+| Method and path | What |
+|---|---|
+| `GET /v1/admin/model` | `{ credential: { set, setAt, setBy }, live, stopped, available, budget: { limitUsd, spentUsd, resetsOn }, model, effort }`. `live` is true only while the deployment is eligible, the `model-calls` switch is armed, and a key is stored. `stopped` is `{ reason, since }` when idk's own latch has engaged (a ledger failure): every turn is refused until live answers are turned on again. `available` is false where the deployment is set to `RI_MODEL_CALLS=mock`. `budget` is the decided US$120, what is reserved or settled this period, and the date it resets (the 23rd, UTC) |
+| `PUT /v1/admin/model/credential` | `{ apiKey }`, strict: one printable ASCII token of 8 to 512 characters, nothing else (`400 invalid_request`, with no echo; JSON body capped at 4 KiB). Seals it under the environment key and replaces any earlier one. Answers the new status. Live answers keep their state |
+| `DELETE /v1/admin/model/credential` | Removes the key, and turns live answers off with it (a stopped switch is left stopped). Answers the new status |
+| `POST /v1/admin/model/live` | `{ on }`. `on: true` needs a stored key (`409 key_not_set`) and a deployment that may answer live (`409 live_not_available`); it arms the `model-calls` switch, and re-arms one idk stopped. `on: false` removes the arming, so turns are answered by the mock again; it does not release a stopped switch. Answers the new status |
+
+Where the key lives and who can read it: `idk.model_credential` (one row per environment), sealed with
+`IDK_DATA_KEYS` and bound to its table, column and environment. The operator path (`idk_worker` acting
+as a person) can write and remove it and can read only *when* and *by whom*; the one reader of the key
+is the runtime that answers a turn, as its own scope (`service:model-credential`), once per call, in
+memory. Scheduled maintenance can read and rewrap ciphertext; it does not return or open the key
+as application text. Every credential change and live-switch transition is audited in the same
+transaction (`model.credential-set`, `model.credential-cleared`, `model.live-on`, `model.live-off`).
+Audit events carry an actor, time and fixed metadata, never key material or raw stop text.
+
+Answers: with live answers **on** in hosted Vercel Preview with `RI_MODEL_CALLS=enabled`, each model
+call reserves against the durable US$120 ledger and uses the stored key through the Claude provider
+(`claude-sonnet-5-5`, medium effort). Switching off returns new answers to the mock; an already
+admitted call can finish. The spend latch fails closed instead of switching to the mock. Local runs,
+Vercel CLI dev, tests, CI and production are not eligible for the stored-key provider.
+
 ## B3 (steward lane)
 
 | Method and path | What |

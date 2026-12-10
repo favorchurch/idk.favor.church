@@ -267,3 +267,20 @@ export type TurnEvent =
   | { event: 'error'; data: { replyId?: string; error: string; message?: string } };
 
 export type { Escalation };
+
+/**
+ * GET /v1/admin/model (and what each change answers with). `operate` only. There is no field for
+ * the key, or any part of it: the service never sends one back.
+ */
+export interface ModelSettings {
+  credential: { set: boolean; setAt: string | null; setBy: string | null };
+  /** Live answers are on: the stored key is used and idk answers with the model. */
+  live: boolean;
+  /** idk stopped itself (its spend latch). No turn is answered until an operator turns live answers on again. */
+  stopped: { reason: string; since: string } | null;
+  /** False where the deployment is set to answer with the mock: live answers cannot be turned on there. */
+  available: boolean;
+  budget: { limitUsd: number; spentUsd: number; resetsOn: string };
+  model: string;
+  effort: string;
+}

@@ -17,7 +17,7 @@ Rock or the hosted database. Earlier 0011 rows are historical, not the active so
 | Auth0 code flow bound to an idk environment | `src/adapters/auth0/idk.ts` (wraps PR 43's provider and verifier, unchanged) |
 | Rock readers, one least-privilege key: person standing, Ask Rock's internal-Rock rule, tier memberships | `src/adapters/rock/idk.ts` (`createIdkRockReaders`), `person-standing.ts`, `internal-access.ts` (PR 43's, reused), `group-memberships.ts` |
 | Rock access map, memberships and database kill switch | `src/adapters/rock/access-map.ts`, `principal-memberships.ts`, `src/adapters/postgres/identity-grants.ts` |
-| Retired grant table (historical rows retained) | `db/migrations/0019_retire_capability_grants.sql` |
+| Retired grant table (historical rows retained) | `db/migrations/0020_retire_capability_grants.sql` |
 | Tests | `tests/idk-identity.test.ts`, `tests/idk-identity-adapters.test.ts` |
 
 ## Person sessions
