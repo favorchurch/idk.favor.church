@@ -7,6 +7,12 @@ INSERT INTO idk.revisions (article_id, id, title, schema_version, blocks, author
     'Synthetic title', 1, '[]', 'worker', 'synthetic-agent', now());
 INSERT INTO idk.conversations VALUES ('synthetic-one', '00000000-0000-0000-0000-000000000010', 'Synthetic', now());
 INSERT INTO idk.preferences (owner_id) VALUES ('synthetic-one');
+INSERT INTO idk.messages (owner_id, conversation_id, id, role, body, sent_at, assistant_provenance)
+  VALUES ('synthetic-one', '00000000-0000-0000-0000-000000000010', '00000000-0000-0000-0000-000000000011',
+    'assistant', 'Synthetic reply', now(), 'knowledge');
+INSERT INTO idk.saved_reply_dependencies (owner_id, conversation_id, message_id, article_id, revision_id)
+  VALUES ('synthetic-one', '00000000-0000-0000-0000-000000000010', '00000000-0000-0000-0000-000000000011',
+    '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000003');
 DO $$
 BEGIN
   IF EXISTS (SELECT FROM pg_class WHERE relnamespace = 'idk'::regnamespace AND relkind = 'r'
@@ -23,9 +29,17 @@ BEGIN
   EXCEPTION WHEN foreign_key_violation THEN NULL;
   END;
   BEGIN
-    INSERT INTO idk.messages VALUES ('synthetic-two', '00000000-0000-0000-0000-000000000010',
-      '00000000-0000-0000-0000-000000000011', 'person', 'Synthetic', now());
+    INSERT INTO idk.messages (owner_id, conversation_id, id, role, body, sent_at)
+      VALUES ('synthetic-two', '00000000-0000-0000-0000-000000000010',
+        '00000000-0000-0000-0000-000000000011', 'person', 'Synthetic', now());
     RAISE EXCEPTION 'Cross-owner message accepted';
+  EXCEPTION WHEN foreign_key_violation THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO idk.saved_reply_dependencies (owner_id, conversation_id, message_id, article_id, revision_id)
+      VALUES ('synthetic-two', '00000000-0000-0000-0000-000000000010', '00000000-0000-0000-0000-000000000011',
+        '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000003');
+    RAISE EXCEPTION 'Cross-owner knowledge dependency accepted';
   EXCEPTION WHEN foreign_key_violation THEN NULL;
   END;
   BEGIN

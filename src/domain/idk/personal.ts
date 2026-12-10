@@ -1,3 +1,5 @@
+import type { RevisionKey } from './knowledge.js';
+
 export interface Conversation {
   readonly id: string;
   readonly ownerId: string;
@@ -5,13 +7,21 @@ export interface Conversation {
   readonly updatedAt: number;
 }
 
-export interface Message {
+interface MessageBody {
   readonly id: string;
   readonly conversationId: string;
-  readonly role: 'person' | 'assistant';
   readonly text: string;
   readonly at: number;
 }
+
+export type ReplyProvenance =
+  | { readonly kind: 'independent' }
+  | { readonly kind: 'knowledge'; readonly revisions: readonly RevisionKey[] };
+
+export type Message = MessageBody & (
+  | { readonly role: 'person' }
+  | { readonly role: 'assistant'; readonly provenance: ReplyProvenance }
+);
 
 export interface Preferences {
   readonly rockUsagePersonalization: boolean;

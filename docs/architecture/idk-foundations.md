@@ -75,6 +75,16 @@ of revisions and audit tables to operational roles.
   telemetry. Library state is IDs only and must resolve through current
   article and draft permissions before titles, counts or resume links.
   No recommendation collector. Preferences for Rock usage start false.
+- Saved assistant replies inherit the provenance of every exact knowledge
+  revision they used, including from earlier turns supplied to the model.
+  Record dependencies at generation/commit, not from client claims or from
+  the visible citation list. Suppress the whole reply when any dependency
+  cannot be read now, is no longer current, or is missing; unclassified
+  legacy replies fail closed. Apply this to history display, export, model
+  replay and search. The initial conversation search only matches owner-set
+  titles or fixed labels; no grounded text may feed title, snippets, search
+  rank or counts. Full message search is deferred until the same provenance
+  predicate runs before matching/ranking.
 
 ## Search and retrieval
 
@@ -126,11 +136,14 @@ guarantees before real uploads.
 ## Gap intake
 
 Use a short-lived private preview of the exact, screened text. The person
-chooses the summary or the message IDs, sees any redactions, then opts in
+chooses their own summary or their own message IDs, sees any redactions, then opts in
 and confirms the preview digest. An atomic consume writes a submission
 with owner+digest deduplication (no cross-person membership oracle) and
 returns an opaque receipt. No file, reading history, blanket transcript access
-or auto-share on unanswered turns. Reject uncertain screening; use approved
+or auto-share on unanswered turns. Assistant turns are excluded from
+this scaffold's intake; don't enable their selection until exact source
+provenance survives and is re-authorized at preview, confirmation and
+research access. Reject uncertain screening; use approved
 PII/secret policy vetted against safe fixtures before enabling it. Status,
 classification and article/work-item links are separate, scoped readbacks.
 Research gets the approved excerpt, not access to the conversation. Write

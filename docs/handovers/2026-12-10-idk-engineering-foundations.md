@@ -33,6 +33,12 @@ above the pin. Re-request review on the reconciled head and base.
   and [usage](https://github.com/favorchurch/favor-review/blob/main/docs/USAGE.md)
   require the default `/review` and matching HEAD/base. The draft PR records
   status and findings. No substitute review, merge authorization or CI.
+  [Review fr-f8d2a7f1](https://github.com/favorchurch/idk.favor.church/pull/51#pullrequestreview-6273590446)
+  identified that the inherited prototype exposes saved answers after source
+  revocation and omits the filing dialog description. The engineering layer
+  now rechecks saved reply provenance and searches titles only. The prototype
+  still needs both fixes, including screen-reader validation of the exact
+  confirmation destination, identity and files.
 - No live model, Basecamp, Google Chat or Rock call. Canonical `rock-favor`
   routing and repo docs read; no live keys needed. Claude API reference skill
   was not available in this harness; no model gateway changes or provider
@@ -43,7 +49,7 @@ above the pin. Re-request review on the reconciled head and base.
 
 | Implemented offline | Scaffolded (no live wiring) | Deferred |
 |---|---|---|
-| Separate principal types/actions, fail-closed authority helper, owner-gated conversation reads/search, default-off preference | Session and worker credential ports, personal library/write schema | Real Auth0 integration, current Rock grants, per-request authorization, revocation SLO, privacy and deletion workflow, embed |
+| Separate principal types/actions, fail-closed authority helper, owner-gated conversation reads and title-only search, saved reply provenance gates, default-off preference | Session and worker credential ports, personal library/write schema | Real Auth0 integration, current Rock grants, per-request authorization, revocation SLO, privacy and deletion workflow, embed |
 | Published revision read and Ask retrieval, exact-key filtered search boundary, draft insert and generation/freshness-gated publish/recover with mock audit | Postgres tables, FTS index, taxonomy, provenance, endorsements and revision history, eligibility receipt contract | Real FTS/audience join, immutable DB role policies, validation/update pipeline, source disclosures, UI block vocabulary, slug aliases |
 | Owned attachment reservations and mock download checks, absolute expiry and verified purge orchestration | Private object, quarantine/scanner and manifest interfaces | Streaming transport, malware scanner, provider deletion/backups evidence, model access to files (off) |
 | Gap selection/screened preview, owner opt-in and deduplicated receipts | Outcome contract, job schema, disabled Chat/Basecamp adapters | Real screening, status and link readbacks, approved delivery destinations, consent withdrawal and retention |

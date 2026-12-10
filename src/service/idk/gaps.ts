@@ -19,7 +19,7 @@ export class GapIntake {
       const ids = new Set(selection.messageIds);
       if (ids.size === 0 || ids.size > 20) return null;
       const messages = (await this.personal.selectedMessages(actor.id, conversation.id, [...ids]))
-        .filter((row) => row.conversationId === conversation.id && ids.has(row.id));
+        .filter((row) => row.role === 'person' && row.conversationId === conversation.id && ids.has(row.id));
       if (messages.length !== ids.size) return null;
       raw = messages.map((row) => row.text).join('\n\n');
     }
