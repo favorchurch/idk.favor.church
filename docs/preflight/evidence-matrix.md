@@ -233,3 +233,12 @@ nothing here duplicates one.
 | No secrets or formatting defects in the change | `gitleaks dir . --config .gitleaks.toml --redact`; Git diff check | No leaks; whitespace check passed. |
 | The previous design review route recovered | GitHub published Design #50 review `fr-efdd3031`, exact baseline/base | Canonical service worked; design findings remain open here. Engineering review tracked on the draft PR. |
 | Existing infrastructure is suitable for real data | Read repo history, public plan docs and verified GitHub metadata; account quotas, region and isolation unavailable | Recommendation only. No production readiness, external integration, vendor metrics or actual retention/delete guarantees verified. |
+
+## Request Intelligence parity (2026-12-10, lane `engineering/idk-lane-parity`)
+
+| Claim | How it was checked | Result |
+|---|---|---|
+| Nothing PR 43 built was deleted on the way to idk | `git diff --stat --diff-filter=D b6cd6d0 HEAD` | Empty. Missing pieces were never built in PR 43 (no template definitions in any commit; Ask Rock routes never mounted) |
+| The Ask Rock page still carries PR 43's copy prompt | Read rock-pages `feat/ask-rock-page` `tests/core_checks.js` through `gh`; SHA-256 test here | Same pin `a15171...fc24` on both sides. Not applied or re-run on Rock |
+| The proposed template catalog is structurally valid and the own-agent prompt, Ask Rock builder and native Ask settings behave as described | `pnpm run check`, `tests/idk-request-parity.test.ts` (32 tests, offline, every transport refuses calls) | Passed locally. Not CI. No Basecamp, Rock, Auth0, Chat or model call |
+| The template wording matches Basecamp today | Not re-read; derived from the 2026-12-01 audit | **Not tested** |

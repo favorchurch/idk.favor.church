@@ -75,13 +75,16 @@ _Avoid_: The bot, the assistant, the AI
 
 **Own-agent path**:
 The second way to use Request Intelligence: from the staff member's own AI
-agent, connected through rock-mcp. Offered as "Already subscribed? Use your own
-agent". The same rules apply as in Ask Rock.
+(ChatGPT or Claude), with their own Basecamp connector, and through rock-mcp
+where it offers request tools. Offered as "Use your own AI" (founder,
+2026-12-10). The same templates and rules apply as in idk Ask; the person
+confirms in their own app, and files as themselves.
 _Avoid_: BYO, plugin, integration
 
 **Copy prompt**:
-The text a staff member copies from the Ask Rock page into their own agent to
-set up its connection to rock-mcp. It contains no secret.
+The text a staff member copies into their own AI. idk's (`GET /v1/own-agent`)
+carries the workflow and the templates they may use; the Ask Rock page's sets up
+rock-mcp. Neither contains a secret.
 _Avoid_: Setup script, API key
 
 **Draft**:
@@ -103,6 +106,12 @@ _Avoid_: Approval field, checkbox
 The versioned, machine-readable form of each template, each version tied to the
 Basecamp source it was built from.
 _Avoid_: Schema store, prompt library, service catalog
+
+**Filing target**:
+Where a template's requests are filed, in the request system's own IDs, verified
+by a person and supplied by the deployment. A template without one is drafted
+but never filed.
+_Avoid_: Destination ID, routing table
 
 **Template drift**:
 The Basecamp source of a template having changed since the registry version was
