@@ -4,6 +4,7 @@ import { ConversationPage, HomePage } from '../pages/Ask';
 import { CategoryPage, CollectionPage, CollectionsPage, ExplorePage, IndexPage, RecordPage, SentPage } from '../pages/Explore';
 import { ArticlePage, MyKnowledgePage } from '../pages/Knowledge';
 import { NoAccess, SignIn, Unavailable } from '../pages/States';
+import { ModelPage } from '../pages/Model';
 import { QuestionPage, QuestionsPage } from '../pages/Questions';
 import { EditorPage, EscalationPage, EscalationsPage, YoursPage } from '../pages/Stewardship';
 import { YouPage } from '../pages/You';
@@ -53,6 +54,8 @@ function page(route: Route) {
       return <QuestionsPage />;
     case 'question':
       return <QuestionPage id={route.id!} />;
+    case 'model':
+      return <ModelPage />;
     case 'you':
       return <YouPage />;
   }

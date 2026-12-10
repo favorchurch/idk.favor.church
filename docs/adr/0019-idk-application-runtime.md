@@ -59,6 +59,13 @@ Postgres allocation. Readback on 2026-12-10 (Vercel team `favor-church`, names o
 7. **Model.** Claude Sonnet at medium effort through `src/model-gateway/` only, US$120 a month
    resetting on the 23rd, live only where `RI_MODEL_CALLS=live` in the authorized deployed
    environment. Local work, tests and CI use the mock.
+   *Amended 2026-12-10 (founder ratified live models).* The credential is not an environment
+   variable. An operator types the Anthropic key into idk's settings screen; it is sealed under the
+   environment key in `idk.model_credential` (migration 0019), readable only by the runtime that
+   answers a turn, and used per call through the same gateway, allowlist, effort, ledger and latch.
+   Live answers are on only while an operator has turned them on (the `model-calls` switch) **and**
+   the deployment says `RI_MODEL_CALLS=enabled`; otherwise the mock answers. Production stays
+   refused by the gateway until a decision record adds it.
 8. **Web client.** The approved prototype is promoted to `web/`: its components and styles move
    unchanged, its mock services are replaced by API clients. `prototype/` stays as the design
    authority until the client reaches parity, then retires.

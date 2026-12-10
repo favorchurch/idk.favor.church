@@ -392,6 +392,60 @@ async function journeys(browser, base, unbound, viewport) {
   });
   await oliContext.close();
 
+  // ----- The model settings: the stored key, and live answers on or off -----
+  await step('a non-operator cannot reach the model settings', page, async () => {
+    await page.goto(`${base}/knowledge/model`);
+    await page.getByRole('heading', { name: 'idk that page.' }).waitFor();
+    for (const [method, path] of [['GET', '/v1/admin/model'], ['DELETE', '/v1/admin/model/credential']]) {
+      const refused = await page.evaluate(async ([m, p]) => (await fetch(p, { method: m, credentials: 'same-origin', headers: { origin: location.origin } })).status, [method, path]);
+      expect(refused === 404, `${method} ${path} answered ${refused} to a non-operator`);
+    }
+    expect((await page.getByRole('link', { name: 'model', exact: true }).count()) === 0, 'the model link showed');
+  });
+
+  const SYNTHETIC_KEY = `sk-synthetic-e2e-${'0123456789abcdef'.repeat(3)}`;
+  const operatorAgain = await browser.newContext(options);
+  const oli2 = await operatorAgain.newPage();
+  await step('the operator saves a key that is never shown again, turns live answers on and off, and clears the key', oli2, async () => {
+    await signIn(oli2, base, 'Oli Operator');
+    await oli2.getByRole('link', { name: 'model', exact: true }).click();
+    await oli2.getByRole('heading', { name: 'model.' }).waitFor();
+    const toggle = oli2.getByRole('switch', { name: /Answer with/ });
+    expect(await toggle.isDisabled(), 'live answers could be turned on with no key');
+    const field = oli2.getByLabel('Anthropic API key');
+    expect((await field.getAttribute('type')) === 'password' && (await field.getAttribute('autocomplete')) === 'off', 'the key field is not a private field');
+    await shot(oli2, '80-model-empty');
+    await scan(oli2, 'model-empty');
+
+    await field.fill(SYNTHETIC_KEY);
+    await oli2.getByRole('button', { name: 'save the key' }).click();
+    await oli2.getByText(/^A key is saved\./).waitFor();
+    expect((await oli2.getByLabel('Replace it with a new key').inputValue()) === '', 'the key field was not emptied');
+    const page1 = await oli2.content();
+    expect(!page1.includes(SYNTHETIC_KEY) && !page1.includes(SYNTHETIC_KEY.slice(0, 18)), 'the page holds the key');
+    const status = await json(oli2, '/v1/admin/model');
+    expect(status.status === 200 && !JSON.stringify(status.body).includes(SYNTHETIC_KEY.slice(3, 20)), 'the service returned part of the key');
+    expect(status.body.credential.set === true && status.body.live === false && status.body.budget.limitUsd === 120, 'the status is not what was just done');
+
+    await toggle.click();
+    await oli2.getByRole('dialog').getByRole('button', { name: 'turn them on' }).click();
+    await oli2.getByText('Live answers are on.').waitFor();
+    expect((await toggle.getAttribute('aria-checked')) === 'true', 'the switch did not turn on');
+    await shot(oli2, '81-model-on');
+    await scan(oli2, 'model-on');
+    await toggle.click();
+    await oli2.getByText(/^Live answers are off\./).waitFor();
+    expect((await toggle.getAttribute('aria-checked')) === 'false', 'the switch did not turn off');
+
+    await oli2.getByRole('button', { name: 'clear the key' }).click();
+    await oli2.getByRole('dialog').getByRole('button', { name: 'clear it' }).click();
+    await oli2.getByText('No key is saved yet.').waitFor();
+    expect(await toggle.isDisabled(), 'live answers could be turned on with the key cleared');
+    const reload = await oli2.content();
+    expect(!reload.includes(SYNTHETIC_KEY), 'the key came back');
+  });
+  await operatorAgain.close();
+
   await step('B3 says when it will come back, then that it found too little; the receipt shows both', page, async () => {
     await dev(base, `/dev/b3/progress?case=${caseId}&expected=2026-12-24T00:00:00Z`);
     await page.goto(`${base}/knowledge/sent`);

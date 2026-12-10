@@ -173,6 +173,7 @@ function Sidebar({ onClose, embed }: { onClose: () => void; embed: boolean }) {
   const inKnowledge = ['knowledge', 'article', 'edit', 'new', 'yours', 'explore', 'category', 'section', 'index', 'collections', 'collection', 'record', 'sent'].includes(route.name);
   const inEscalations = route.name === 'escalations' || route.name === 'escalation';
   const inQuestions = route.name === 'questions' || route.name === 'question';
+  const inModel = route.name === 'model';
   const operator = state.capabilities.includes('operate');
 
   return (
@@ -216,6 +217,12 @@ function Sidebar({ onClose, embed }: { onClose: () => void; embed: boolean }) {
           <Link to="/knowledge/b3-questions" className="side__link" aria-current={inQuestions ? 'page' : undefined}>
             <Icon name="send" size={18} />
             questions sent to B3
+          </Link>
+        )}
+        {operator && (
+          <Link to="/knowledge/model" className="side__link" aria-current={inModel ? 'page' : undefined}>
+            <Icon name="sliders" size={18} />
+            model
           </Link>
         )}
       </div>

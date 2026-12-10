@@ -1,0 +1,246 @@
+// The operator's model settings: the key idk uses to answer, and whether it answers with the model
+// or the mock. For someone with `operate`, and nobody else: anyone else gets the page of an
+// address that does not exist, and the service answers 404.
+//
+// The key is typed here and sent once. The field is emptied the moment it is sent, whatever the
+// answer, and the key is never drawn back: the service does not return it, so this page could not
+// show it if it tried. It is never put in the address, storage, or an error message.
+import { useEffect, useId, useRef, useState } from 'react';
+import * as api from '../api/client';
+import { ApiError } from '../api/http';
+import type { ModelSettings } from '../api/types';
+import { Confirm, fmtDate, Switch, Title } from '../components/ui';
+import { setCorner } from '../store/layout';
+import { useStore, useViewer } from '../store/store';
+import { NotFound } from './States';
+
+/** The service's own shape check, so a slip is caught before anything is sent. */
+const LOOKS_LIKE_A_KEY = /^[\x21-\x7e]{8,512}$/;
+
+const usd = (n: number) => `US$${n.toFixed(2).replace(/\.00$/, '')}`;
+
+type Asking = 'live-on' | 'clear' | null;
+
+function said(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.code === 'key_not_set') return 'Save a key first. Live answers need one.';
+    if (error.code === 'live_not_available') {
+      return 'This deployment is set to answer with the mock, so live answers cannot be turned on here. Tech changes that setting where idk is deployed.';
+    }
+    if (error.code === 'invalid_request') return 'That does not look like an API key. It is one line, with no spaces.';
+    if (error.code === 'origin_not_allowed') return 'idk would not take that from this page. Reload it and try again.';
+  }
+  return 'That did not go through. Nothing changed. Try again in a moment.';
+}
+
+export function ModelPage() {
+  const operator = useStore((s) => s.capabilities.includes('operate'));
+  const viewer = useViewer();
+  const [got, setGot] = useState<{ settings: ModelSettings | null; failed: boolean }>({ settings: null, failed: false });
+  const [key, setKey] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
+  const [asking, setAsking] = useState<Asking>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const keyId = useId();
+  const helpId = useId();
+
+  useEffect(() => setCorner({ context: 'knowledge', slot: null, inset: 0, pose: null }), []);
+  useEffect(() => {
+    if (!operator) return;
+    api
+      .adminModel()
+      .then((settings) => setGot({ settings, failed: false }))
+      .catch(() => setGot({ settings: null, failed: true }));
+  }, [operator]);
+  if (!operator) return <NotFound />;
+
+  const s = got.settings;
+
+  /** Run one change. Its answer is the new state; a refusal says why and changes nothing. */
+  async function run(change: () => Promise<ModelSettings>, done: string) {
+    setBusy(true);
+    setNote('');
+    try {
+      setGot({ settings: await change(), failed: false });
+      setNote(done);
+    } catch (error) {
+      setNote(said(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function save() {
+    const typed = key.trim();
+    // The field is emptied now, before the answer: the key is not kept on this page.
+    setKey('');
+    if (!LOOKS_LIKE_A_KEY.test(typed)) {
+      setNote('That does not look like an API key. It is one line, with no spaces.');
+      field.current?.focus();
+      return;
+    }
+    void run(() => api.saveModelKey(typed), 'Saved. idk keeps it sealed and will not show it again.');
+  }
+
+  const who = (by: string | null) => (by === null ? '' : by === viewer.id ? 'you' : 'another operator');
+
+  return (
+    <div className="page__in page page--narrow">
+      <Title className="title--l">model</Title>
+      <p className="dek">
+        The key idk answers with, and whether it answers with the model or with the mock. Only operators see this page.
+      </p>
+
+      {got.failed ? (
+        <p className="quiet" role="alert">
+          idk could not load the model settings. Try again in a moment.
+        </p>
+      ) : s === null ? (
+        <p className="quiet loading" aria-busy="true">
+          Getting the settings…
+        </p>
+      ) : (
+        <>
+          <section aria-labelledby="model-live">
+            <Title as="h2" className="title--m" id="model-live">
+              live answers
+            </Title>
+            <div className="settings">
+              <Switch
+                label={
+                  <>
+                    Answer with {s.model}{' '}
+                    <span className="pill" data-tone={s.stopped ? 'bad' : s.live ? 'good' : 'warn'}>
+                      {s.stopped ? 'Stopped' : s.live ? 'On' : 'Off'}
+                    </span>
+                  </>
+                }
+                note={
+                  s.stopped ? (
+                    <>
+                      idk stopped itself and answers nobody: {s.stopped.reason} (since {fmtDate(s.stopped.since)}). Check spend in
+                      Anthropic’s console first, then turn live answers on again.
+                    </>
+                  ) : s.live ? (
+                    <>Every answer goes to the model, {s.effort} effort, and is counted against the budget below.</>
+                  ) : !s.available ? (
+                    <>This deployment is set to answer with the mock, so live answers cannot be turned on here.</>
+                  ) : !s.credential.set ? (
+                    <>Off. idk answers with the mock. Save a key to be able to turn this on.</>
+                  ) : (
+                    <>Off. idk answers with the mock. Nothing is sent to the model.</>
+                  )
+                }
+                on={s.live}
+                disabled={busy || (!s.live && (!s.available || !s.credential.set))}
+                onChange={(on) => {
+                  if (on) setAsking('live-on');
+                  else void run(() => api.setModelLive(false), 'Live answers are off. idk answers with the mock.');
+                }}
+              />
+            </div>
+          </section>
+
+          <section aria-labelledby="model-key">
+            <Title as="h2" className="title--m" id="model-key">
+              the key
+            </Title>
+            <form
+              className="form"
+              autoComplete="off"
+              onSubmit={(ev) => {
+                ev.preventDefault();
+                if (!busy && key.trim() !== '') save();
+              }}
+            >
+              <p className="quiet">
+                {s.credential.set
+                  ? `A key is saved. Set ${s.credential.setAt ? fmtDate(s.credential.setAt) : ''}${who(s.credential.setBy) ? ` by ${who(s.credential.setBy)}` : ''}. idk cannot show it again, to anyone.`
+                  : 'No key is saved yet.'}
+              </p>
+              <label htmlFor={keyId}>{s.credential.set ? 'Replace it with a new key' : 'Anthropic API key'}</label>
+              <input
+                id={keyId}
+                ref={field}
+                name="idk-model-key"
+                type="password"
+                autoComplete="off"
+                autoCapitalize="off"
+                autoCorrect="off"
+                spellCheck={false}
+                data-1p-ignore="true"
+                data-lpignore="true"
+                className="mono"
+                value={key}
+                onChange={(ev) => setKey(ev.target.value)}
+                aria-describedby={helpId}
+              />
+              <p className="help" id={helpId}>
+                It is sealed as soon as it arrives, and only the part of idk that answers can open it. idk does not check it with
+                Anthropic: a wrong key shows up as the first answer that fails.
+              </p>
+              <div className="acts">
+                <button className="btn btn--ink" disabled={busy || key.trim() === ''}>
+                  save the key
+                </button>
+                {s.credential.set && (
+                  <button type="button" className="btn btn--line" disabled={busy} onClick={() => setAsking('clear')}>
+                    clear the key
+                  </button>
+                )}
+              </div>
+            </form>
+          </section>
+
+          <section aria-labelledby="model-budget">
+            <Title as="h2" className="title--m" id="model-budget">
+              the budget
+            </Title>
+            <p>
+              {usd(s.budget.spentUsd)} of {usd(s.budget.limitUsd)} spent this month. It starts again on {fmtDate(s.budget.resetsOn)}.
+            </p>
+            <p className="quiet">
+              idk stops answering with the model before it passes the limit, and says so to the person asking. Anthropic’s own
+              console limit is the one that counts; this is a second, earlier stop.
+            </p>
+          </section>
+        </>
+      )}
+
+      <p className="quiet" role="status">
+        {note}
+      </p>
+
+      {asking === 'live-on' && (
+        <Confirm
+          title="turn live answers on?"
+          yes="turn them on"
+          onClose={() => setAsking(null)}
+          onYes={() => {
+            setAsking(null);
+            void run(() => api.setModelLive(true), 'Live answers are on.');
+          }}
+        >
+          <p>
+            From the next question, idk answers with {s?.model ?? 'the model'} using the saved key, and each answer is paid for from the
+            monthly budget.
+          </p>
+        </Confirm>
+      )}
+      {asking === 'clear' && (
+        <Confirm
+          title="clear the key?"
+          yes="clear it"
+          onClose={() => setAsking(null)}
+          onYes={() => {
+            setAsking(null);
+            void run(() => api.clearModelKey(), 'The key is cleared, and live answers are off.');
+          }}
+        >
+          <p>idk forgets the key and goes back to answering with the mock. To use the model again, save a key and turn live answers on.</p>
+        </Confirm>
+      )}
+    </div>
+  );
+}

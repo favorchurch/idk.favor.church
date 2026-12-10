@@ -35,6 +35,7 @@ import { createService } from '../../src/service/router.js';
 import { createTemplateCatalog } from '../../src/service/idk/ask/template-catalog.js';
 import { NATIVE_ASK_SETTINGS } from '../../src/service/idk/ask/native-settings.js';
 import { createIdkApplication } from '../../src/service/idk/compose.js';
+import { ModelSettings } from '../../src/service/idk/model/settings.js';
 import { JobQueue } from '../../src/service/idk/jobs/queue.js';
 import { PostgresKnowledgePublisher } from '../../src/service/idk/knowledge/publisher.js';
 import { stewardConfigFromEnv } from '../../src/service/idk/steward/config.js';
@@ -119,9 +120,16 @@ const plane = new StewardControlPlane({
   config: { chatMessagesPerDay: 50, followUpsPerQuestion: 10, chatSpaces: [] },
 });
 
+// The operator's model settings screen, working end to end: a key is sealed and stored, the switch
+// moves, the audit rows are written. The stand-in difference: this process can never build the live
+// provider (its gateway is the dev mock, in a `local` environment), so "live answers on" changes the
+// switch and nothing else: answers stay the mock, and no key is ever used.
+const modelSettings = new ModelSettings({ db, sealer, environment: 'preview', available: true, now });
+
 const app = createIdkApplication({
   db,
   cipher,
+  modelSettings,
   serviceOrigin: ORIGIN,
   identity: {
     environment: 'preview',
