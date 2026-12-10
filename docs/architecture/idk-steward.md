@@ -219,3 +219,12 @@ The gold-stamped design docs are not edited here. Where they differ, the decisio
 - Direct Google Chat messages to a person: needs a Chat app with its own identity.
 - Retention for withdrawn and deleted receipts beyond what exists: the decision keeps submissions
   until withdrawal; nothing more was asked for.
+
+## Traceable, not recorded (founder, 2026-12-10)
+
+idk keeps a trace that Bananabot said something, not what it said. When a follow-up job or a chat
+message reaches a final state (done, dead, cancelled, delivered, uncertain), its free text is
+replaced by `textDigest` (SHA-256) and `textLength`; a chat message held because delivery is off is
+cancelled and stripped after 7 days. The audit log records actions and ids, never text. A follow-up
+delivered into a conversation becomes the asker's message and is sealed like any other (0013).
+Bananabot owns its own logs, and their PII guards, in its own environment.

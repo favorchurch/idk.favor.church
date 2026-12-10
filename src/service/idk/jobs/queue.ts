@@ -3,6 +3,15 @@ import { backoffMs } from '../../../domain/idk/steward.js';
 import type { Queryable } from '../../../ports/idk/database.js';
 
 /**
+ * Traceable, not recorded (founder, 2026-12-10): once a job is finished its free text (Bananabot's
+ * wording) is replaced by a digest and a length, so idk keeps that something was said, not what.
+ * Bananabot keeps its own logs, with its own PII guards.
+ */
+export const FORGET_TEXT = `CASE WHEN payload ? 'text' THEN (payload - 'text') || jsonb_build_object(
+  'textDigest', encode(sha256(convert_to(payload->>'text', 'UTF8')), 'hex'),
+  'textLength', length(payload->>'text')) ELSE payload END`;
+
+/**
  * The durable job queue (ADR 0019, section 5): `idk.jobs` in Postgres. Every function takes the
  * caller's transaction, so enqueueing commits with the write that caused it, under the caller's
  * role. A lease is fenced: each lease increments the fence, and only the holder of the current,
@@ -150,7 +159,7 @@ export class JobQueue {
     const now = this.#clock();
     const result = await tx.query(
       `UPDATE idk.jobs SET state = 'done', lease_holder = NULL, lease_until = NULL, last_error = NULL,
-         updated_at = $4::timestamptz
+         payload = ${FORGET_TEXT}, updated_at = $4::timestamptz
        WHERE id = $1 AND fence = $2 AND lease_holder = $3 AND state = 'running' AND lease_until > $4::timestamptz`,
       [lease.id, lease.fence, lease.holder, at(now)],
     );
@@ -175,7 +184,8 @@ export class JobQueue {
     const dead = !options.retryable || row.attempts >= row.max_attempts;
     await tx.query(
       `UPDATE idk.jobs SET state = $2, run_at = $3::timestamptz, lease_holder = NULL, lease_until = NULL,
-         last_error = $4, updated_at = $5::timestamptz
+         last_error = $4, updated_at = $5::timestamptz,
+         payload = CASE WHEN $2 = 'dead' THEN ${FORGET_TEXT} ELSE payload END
        WHERE id = $1`,
       [lease.id, dead ? 'dead' : 'queued', at(now + backoffMs(row.attempts, this.#baseMs, this.#maxMs)),
         error.slice(0, 500), at(now)],
@@ -187,7 +197,7 @@ export class JobQueue {
   async cancelForCase(tx: Queryable, caseId: string): Promise<number> {
     const result = await tx.query(
       `UPDATE idk.jobs SET state = 'cancelled', lease_holder = NULL, lease_until = NULL,
-         last_error = 'the question was taken back', updated_at = $2::timestamptz
+         last_error = 'the question was taken back', payload = ${FORGET_TEXT}, updated_at = $2::timestamptz
        WHERE payload->>'caseId' = $1 AND state IN ('queued', 'running')`,
       [caseId, at(this.#clock())],
     );

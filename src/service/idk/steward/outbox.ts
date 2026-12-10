@@ -4,6 +4,10 @@ import {
   AmbiguousDeliveryError, RejectedDeliveryError, type ChatRecipient, type StewardChatChannel,
 } from '../../../ports/idk/steward-runtime.js';
 import { switchedOff } from './control-plane.js';
+import { FORGET_TEXT } from '../jobs/queue.js';
+
+/** A message held because delivery is off is forgotten after a week. */
+const MAX_HOLD_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
  * Delivers the Google Chat messages Bananabot chose to send (founder decision #59). Nothing here
@@ -36,6 +40,7 @@ interface Item {
   attempt: number;
   payload: { text?: string; recipient?: StoredRecipient };
   gap_case_id: string | null;
+  created_at?: string | Date;
 }
 
 export interface DrainSummary {
@@ -67,7 +72,7 @@ export class StewardOutbox {
       }
       const now = clock();
       const due = await tx.query<Item & { case_status: string | null }>(
-        `SELECT o.idempotency_key, o.attempt, o.payload, o.gap_case_id, c.status AS case_status
+        `SELECT o.idempotency_key, o.attempt, o.payload, o.gap_case_id, o.created_at, c.status AS case_status
          FROM idk.steward_outbox o LEFT JOIN idk.gap_cases c ON c.id = o.gap_case_id
          WHERE o.state = 'pending' AND o.kind = $3 AND o.next_attempt_at <= $1::timestamptz
          ORDER BY o.next_attempt_at, o.idempotency_key LIMIT $2 FOR UPDATE OF o SKIP LOCKED`,
@@ -75,8 +80,14 @@ export class StewardOutbox {
       const ready: Item[] = [];
       for (const item of due.rows) {
         if (item.case_status === 'withdrawn') {
-          await tx.query(`UPDATE idk.steward_outbox SET state = 'cancelled', pending_reason = 'the question was taken back'
-            WHERE idempotency_key = $1`, [item.idempotency_key]);
+          await tx.query(`UPDATE idk.steward_outbox SET state = 'cancelled', pending_reason = 'the question was taken back',
+            payload = ${FORGET_TEXT} WHERE idempotency_key = $1`, [item.idempotency_key]);
+          counts.cancelled += 1;
+        } else if ((!deliveryEnabled || chat === undefined) && item.created_at !== undefined
+            && now - new Date(item.created_at).getTime() > MAX_HOLD_MS) {
+          // Held too long with nowhere to go: give up and forget the words, keep the trace.
+          await tx.query(`UPDATE idk.steward_outbox SET state = 'cancelled', pending_reason = 'expired undelivered',
+            payload = ${FORGET_TEXT} WHERE idempotency_key = $1`, [item.idempotency_key]);
           counts.cancelled += 1;
         } else if (!deliveryEnabled || chat === undefined) {
           await tx.query(`UPDATE idk.steward_outbox SET pending_reason = $2, next_attempt_at = $3::timestamptz
@@ -98,7 +109,8 @@ export class StewardOutbox {
         const now = clock();
         if (outcome.ok) {
           await tx.query(`UPDATE idk.steward_outbox SET state = 'delivered', delivered_at = $2::timestamptz, receipt_ref = $3,
-            pending_reason = NULL, last_error = NULL WHERE idempotency_key = $1`, [item.idempotency_key, at(now), outcome.ref]);
+            pending_reason = NULL, last_error = NULL, payload = ${FORGET_TEXT} WHERE idempotency_key = $1`,
+          [item.idempotency_key, at(now), outcome.ref]);
           counts.delivered += 1;
           return;
         }
@@ -106,7 +118,9 @@ export class StewardOutbox {
         const state = outcome.kind === 'cancelled' ? 'cancelled'
           : outcome.kind === 'ambiguous' ? 'uncertain' : dead ? 'dead' : 'pending';
         await tx.query(`UPDATE idk.steward_outbox SET state = $2, pending_reason = $3, last_error = $4,
-          next_attempt_at = $5::timestamptz WHERE idempotency_key = $1`,
+          next_attempt_at = $5::timestamptz,
+          payload = CASE WHEN $2 IN ('cancelled', 'dead', 'uncertain') THEN ${FORGET_TEXT} ELSE payload END
+          WHERE idempotency_key = $1`,
         [item.idempotency_key, state, state === 'pending' ? 'retrying' : state, outcome.error.slice(0, 300),
           at(now + backoffMs(item.attempt))]);
         if (state === 'uncertain') counts.uncertain += 1;
