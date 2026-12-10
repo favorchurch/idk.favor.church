@@ -66,6 +66,8 @@ export const at = {
   /** The model API key the operator stored. Bound to its environment: it opens nowhere else. */
   modelCredential: (environment: string): FieldBinding =>
     ({ table: 'model_credential', column: 'api_key', ownerId: 'service:model', recordId: environment }),
+  adminCredential: (environment: string): FieldBinding =>
+    ({ table: 'admin_credential', column: 'api_key', ownerId: 'service:admin-analytics', recordId: environment }),
   /** An operator's answer belongs to the operator who wrote it, on that one question. */
   answerBody: (contributorId: string, caseId: string, id: string): FieldBinding =>
     ({ table: 'gap_answers', column: 'body', ownerId: contributorId, recordId: `${caseId}/${id}` }),

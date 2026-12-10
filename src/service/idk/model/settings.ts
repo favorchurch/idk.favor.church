@@ -26,9 +26,11 @@ export const MODEL_CALLS = 'model-calls';
 
 /** Light shape check only: one printable ASCII token, 8 to 512 characters. */
 export const API_KEY_PATTERN = /^[\x21-\x7e]{8,512}$/;
+export const ADMIN_KEY_PATTERN = /^sk-ant-admin[\x21-\x7e]{1,500}$/;
 
 export interface ModelSettingsStatus {
   readonly credential: { readonly set: boolean; readonly setAt: string | null; readonly setBy: string | null };
+  readonly adminCredential: { readonly set: boolean; readonly setAt: string | null; readonly setBy: string | null };
   /** Live answers are on: armed, and not stopped. */
   readonly live: boolean;
   /** idk stopped itself (the shared latch). Every turn is refused until an operator turns live on again. */
@@ -99,16 +101,21 @@ export class ModelSettings {
     const read = await this.#db.transaction(ModelSettings.#operator(operator), async (tx) => {
       const credential = await tx.query<{ set_at: Date | string; set_by: string }>(
         `SELECT set_at, set_by FROM idk.model_credential WHERE environment = $1`, [this.#environment]);
+      const adminCredential = await tx.query<{ set_at: Date | string; set_by: string }>(
+        `SELECT set_at, set_by FROM idk.admin_credential WHERE environment = $1`, [this.#environment]);
       const latch = await tx.query<{ engaged: boolean; reason: string; set_at: Date | string }>(
         `SELECT engaged, reason, set_at FROM idk.kill_switches WHERE name = $1`, [MODEL_CALLS]);
       const spend = await tx.query<{ spent: string }>(
         `SELECT settled_micros + reserved_micros AS spent FROM idk.spend_periods WHERE period_start = $1`, [key]);
-      return { credential: credential.rows[0], latch: latch.rows[0], spend: spend.rows[0] };
+      return { credential: credential.rows[0], adminCredential: adminCredential.rows[0], latch: latch.rows[0], spend: spend.rows[0] };
     });
     return {
       credential: read.credential === undefined
         ? { set: false, setAt: null, setBy: null }
         : { set: true, setAt: iso(read.credential.set_at), setBy: read.credential.set_by },
+      adminCredential: read.adminCredential === undefined
+        ? { set: false, setAt: null, setBy: null }
+        : { set: true, setAt: iso(read.adminCredential.set_at), setBy: read.adminCredential.set_by },
       live: this.#available && read.latch !== undefined && !read.latch.engaged && read.credential !== undefined,
       stopped: read.latch?.engaged === true ? { reason: stoppedReason(read.latch.reason), since: iso(read.latch.set_at) } : null,
       available: this.#available,
@@ -120,6 +127,25 @@ export class ModelSettings {
       model: NATIVE_ASK_SETTINGS.model,
       effort: NATIVE_ASK_SETTINGS.effort,
     };
+  }
+
+  /** Seal the analytics credential separately. The database records the audit event. */
+  async setAdminCredential(operator: PersonContext, apiKey: string): Promise<void> {
+    const scope = ModelSettings.#operator(operator);
+    const sealed = await this.#sealer.text(apiKey, at.adminCredential(this.#environment));
+    await this.#db.transaction(scope, async (tx) => {
+      await ModelSettings.#lock(tx);
+      const params = [this.#environment, sealed, this.#sealer.keyId, new Date(this.#now()).toISOString(), operator.principal.id];
+      const result = await tx.query(`UPDATE idk.admin_credential SET api_key_enc = $2, key_id = $3, set_at = $4, set_by = $5 WHERE environment = $1`, params);
+      if (result.rowCount === 0) await tx.query(`INSERT INTO idk.admin_credential (environment, api_key_enc, key_id, set_at, set_by) VALUES ($1, $2, $3, $4, $5)`, params);
+    });
+  }
+
+  async clearAdminCredential(operator: PersonContext): Promise<void> {
+    await this.#db.transaction(ModelSettings.#operator(operator), async (tx) => {
+      await ModelSettings.#lock(tx);
+      await tx.query(`DELETE FROM idk.admin_credential WHERE environment = $1`, [this.#environment]);
+    });
   }
 
   /** Seal and store the key, replacing any earlier one. Live answers keep their state. */

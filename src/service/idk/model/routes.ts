@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { RequestAuthenticator, PersonContext } from '../../../ports/idk/request-context.js';
 import { jsonResponse, type RouteDefinition, type RouteHandler } from '../../router.js';
 import { BodyError, readJson } from '../knowledge/http.js';
-import { API_KEY_PATTERN, type ModelSettings } from './settings.js';
+import { ADMIN_KEY_PATTERN, API_KEY_PATTERN, type ModelSettings } from './settings.js';
 
 /**
  * Model settings routes (docs/architecture/idk-api.md, "Model"). `operate` only: a signed-in person
@@ -32,6 +32,7 @@ async function body<T>(request: Request, schema: z.ZodType<T>): Promise<T> {
 // A failed check says only that the key is not acceptable; it never repeats any of it.
 const KeyBody = z.object({ apiKey: z.string().regex(API_KEY_PATTERN) }).strict();
 const LiveBody = z.object({ on: z.boolean() }).strict();
+const AdminKeyBody = z.object({ apiKey: z.string().regex(ADMIN_KEY_PATTERN) }).strict();
 
 export interface ModelRoutesOptions {
   readonly authenticate: RequestAuthenticator;
@@ -78,6 +79,20 @@ export function createModelRoutes(options: ModelRoutesOptions): RouteDefinition[
         }),
         DELETE: operator(async (_request, who) => {
           await options.settings.clearCredential(who);
+          return jsonResponse(200, await options.settings.status(who), NEVER);
+        }),
+      },
+    },
+    {
+      pattern: '/v1/admin/model/admin-credential',
+      methods: {
+        PUT: operator(async (request, who) => {
+          const input = await body(request, AdminKeyBody);
+          await options.settings.setAdminCredential(who, input.apiKey);
+          return jsonResponse(200, await options.settings.status(who), NEVER);
+        }),
+        DELETE: operator(async (_request, who) => {
+          await options.settings.clearAdminCredential(who);
           return jsonResponse(200, await options.settings.status(who), NEVER);
         }),
       },
