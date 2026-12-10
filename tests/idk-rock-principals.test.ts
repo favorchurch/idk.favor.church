@@ -36,4 +36,23 @@ describe('Rock principal membership', () => {
     const member = await read('9001', new Set([`GroupRole:${LEADER}`]));
     expect(decideCapabilities({ activePerson: true, seesInternalRock: false, memberOf: new Set(), principals: member }, grants).has('read-leaders')).toBe(false);
   });
+
+  it('matches a group-scoped role only in the named active group, without broadening it', async () => {
+    const group = '44444444-4444-4444-8444-444444444444';
+    const other = '55555555-5555-4555-8555-555555555555';
+    const rows: Record<string, unknown[]> = {
+      Groups: [{ Id: 20, Guid: group, GroupTypeId: 25, IsActive: true, IsSecurityRole: false }],
+      GroupTypeRoles: [{ Id: 30, Guid: LEADER, GroupTypeId: 25 }],
+      GroupMembers: [{ GroupId: 20, GroupRoleId: 30, GroupMemberStatus: 1 }],
+    };
+    const read = createRockPrincipalMemberships({ apiUrl: 'https://rock.example.test/api', apiKey: 'synthetic', transport: async (url) =>
+      new Response(JSON.stringify(rows[new URL(url).pathname.split('/').at(-1) ?? ''] ?? [])) });
+    const exact = `GroupRole:${LEADER}:${group}`;
+    const wrong = `GroupRole:${LEADER}:${other}`;
+    expect([...await read('9001', new Set([exact, wrong]))]).toEqual([exact]);
+    expect([...await read('9001', new Set([wrong]))]).toEqual([]);
+    rows['Groups'] = [{ Id: 20, Guid: group, GroupTypeId: 25, IsActive: false, IsSecurityRole: false }];
+    expect([...await read('9001', new Set([exact]))]).toEqual([]);
+    await expect(read('9001', new Set([`SecurityRole:${SECURITY}:${group}`]))).rejects.toThrow();
+  });
 });

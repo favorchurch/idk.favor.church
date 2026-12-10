@@ -42,7 +42,7 @@ export interface RockGroupMemberships {
    * person is an active, unarchived member right now. Throws when Rock cannot answer.
    */
   activeSecurityRoles(rockPersonId: string, candidateGroupIds: ReadonlySet<number>): Promise<ReadonlySet<number>>;
-  /** Keys are `SecurityRole:<guid>` or `GroupRole:<guid>`, among the requested principals. */
+  /** Keys are `SecurityRole:<guid>`, `GroupRole:<guid>`, or `GroupRole:<role-guid>:<group-guid>`. */
   activePrincipals?(rockPersonId: string, candidates: ReadonlySet<string>): Promise<ReadonlySet<string>>;
 }
 

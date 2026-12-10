@@ -14,9 +14,12 @@ export function createRockPrincipalMemberships(options: RockReaderOptions) {
   return async (personId: string, candidates: ReadonlySet<string>): Promise<ReadonlySet<string>> => {
     if (!ROCK_PERSON_ID.test(personId) || candidates.size > 100) throw new RockAccessError('Invalid principal request.');
     const parsed = [...candidates].map((key) => {
-      const match = /^(SecurityRole|GroupRole):(.+)$/.exec(key);
-      if (!match || !match[1] || !match[2] || !GUID.test(match[2])) throw new RockAccessError('Invalid Rock principal.');
-      return { kind: match[1], guid: match[2].toLowerCase() };
+      const match = /^(SecurityRole|GroupRole):([^:]+)(?::([^:]+))?$/.exec(key);
+      if (!match || !match[1] || !match[2] || !GUID.test(match[2]) ||
+          (match[3] !== undefined && (match[1] !== 'GroupRole' || !GUID.test(match[3])))) {
+        throw new RockAccessError('Invalid Rock principal.');
+      }
+      return { kind: match[1], guid: match[2].toLowerCase(), groupGuid: match[3]?.toLowerCase() };
     });
     const security = parsed.filter((p) => p.kind === 'SecurityRole');
     const roles = parsed.filter((p) => p.kind === 'GroupRole');
@@ -50,7 +53,14 @@ export function createRockPrincipalMemberships(options: RockReaderOptions) {
       const securityGroup = usable.find((g) => g.Id === group.Id);
       if (securityGroup && group.IsSecurityRole) result.add(`SecurityRole:${securityGroup.Guid.toLowerCase()}`);
       const role = roleRows.find((r) => r.Id === member.GroupRoleId && r.GroupTypeId === group.GroupTypeId);
-      if (role && roleIds.includes(role.Id)) result.add(`GroupRole:${role.Guid.toLowerCase()}`);
+      if (role && roleIds.includes(role.Id)) {
+        for (const candidate of roles) {
+          if (candidate.guid === role.Guid.toLowerCase() &&
+              (candidate.groupGuid === undefined || candidate.groupGuid === group.Guid.toLowerCase())) {
+            result.add(`GroupRole:${candidate.guid}${candidate.groupGuid === undefined ? '' : `:${candidate.groupGuid}`}`);
+          }
+        }
+      }
     }
     return result;
   };
