@@ -685,3 +685,5 @@ tbody th {
   animation-duration: 180ms;
   animation-timing-function: var(--ease);
 }
+:root[data-theme='dark'] .btn--go,
+:root[data-theme='dark'] .btn--go:hover { color: #121411; }

@@ -55,3 +55,7 @@ captures/
 .impeccable/build/
 .vercel
 .env*
+
+# Playwright output
+web/test-results/
+web/playwright-report/

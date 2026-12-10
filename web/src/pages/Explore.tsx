@@ -38,7 +38,7 @@ function useFilters() {
 function FinderField({ label, band }: { label: string; band?: boolean }) {
   const f = useFilters();
   return (
-    <label className={`finder__field${band ? ' band__field' : ''}`} role={band ? 'search' : undefined}>
+    <label className={`finder__field${band ? ' band__field' : ''}`}>
       <Icon name="search" size={20} />
       <span className="sr">{label}</span>
       <input type="search" value={f.q} onChange={(e) => f.set({ q: e.target.value })} placeholder={label} />
