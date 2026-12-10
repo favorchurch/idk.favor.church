@@ -1,7 +1,7 @@
 // One function per route in docs/architecture/idk-api.md that the web client uses. Nothing here
 // decides access: the service does, before it reads anything. A 401 anywhere signs the page out.
 // Every answer passes through ./wire.ts on its way in, so pages only ever see ./types.ts shapes.
-import type { Artifact, Contribution, Conversation, DeviceKey, Gap, PrivacySettings, RequestOffer } from '@contract/idk';
+import type { ArticleSettings, KnowledgeCampus, ViewTier, Artifact, Contribution, Conversation, DeviceKey, Gap, PrivacySettings, RequestOffer } from '@contract/idk';
 import { ApiError, api, doFetch, errorFrom, init, noteSignedOut, seg } from './http';
 import { readSse } from './sse';
 import type {
@@ -123,7 +123,7 @@ export const patchPreferences = (patch: Partial<Preferences>) => api<Preferences
  * taken by the service yet; the writer is told so rather than shown a send that fails.
  */
 export const contribute = async (
-  body: { articleId: string; baseRevisionId: string; title: string; summary: string; blocks: Contribution['blocks']; note: string },
+  body: { articleId: string; baseRevisionId: string; title: string; summary: string; blocks: Contribution['blocks']; note: string; audiences?: readonly ViewTier[]; campuses?: readonly KnowledgeCampus[] },
   by: string,
 ): Promise<Contribution> => fromContribution(await api<WireContribution>('/v1/knowledge/contributions', { method: 'POST', body }), by);
 /** A stamp names the published revision the owner read. Withdrawing names none. */
@@ -218,6 +218,14 @@ export const submitRequest = async (id: string, body: { revision: number; finger
   fromFiling(await api<WireFiling>(`/v1/conversations/${seg(id)}/request/submit`, { method: 'POST', body }), had);
 export const requestStatus = async (id: string, had: Artifact): Promise<FilingResult> =>
   fromFiling(await api<WireFiling>(`/v1/conversations/${seg(id)}/request/status`), had);
+
+export const editVariant = (slug: string, body: {
+  baseRevisionId: string; title: string; summary: string; blocks: Contribution['blocks']; note: string; settings: ArticleSettings;
+}) => api<{ revisionId: string; version: number }>(`/v1/knowledge/articles/${encodeURIComponent(slug)}/edit`, { method: 'PATCH', body });
+export const rollbackVariant = (slug: string, expectedRevisionId: string, reason: string) =>
+  api<{ revisionId: string; version: number }>(`/v1/knowledge/articles/${encodeURIComponent(slug)}/rollback`, {
+    method: 'POST', body: { expectedRevisionId, reason },
+  });
 
 export const basecamp = async (): Promise<BasecampConnection> => fromConnection(await api<WireConnection>('/v1/connections/basecamp'));
 /** Basecamp's own consent screen, which comes back to `returnTo` on this site. */

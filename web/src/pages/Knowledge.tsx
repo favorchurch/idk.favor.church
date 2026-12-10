@@ -617,10 +617,23 @@ function ArticleView({ slug }: { slug: string }) {
         <Crumbs trail={trailTo(article)} />
         <Title className="title--l">{article.title}</Title>
         <p className="dek">{article.summary}</p>
+        {article.variants && article.variants.length > 1 && (
+          <nav aria-label="Article variants" className="art__acts">
+            {article.variants.map((variant) => (
+              <Link key={variant.slug} to={`/${variant.slug}`} className="btn btn--line btn--s"
+                aria-current={variant.slug === article.slug ? 'page' : undefined}>
+                KB-{variant.kbNumber} {variant.title}
+              </Link>
+            ))}
+          </nav>
+        )}
+        {article.state === 'outdated' && <p className="callout callout--warn">This article may be out of date.</p>}
+        {article.kbNumber !== undefined && <p className="quiet">KB-{article.kbNumber}</p>}
+
         <p className="art__tags">
           <span className="tag tag--ink">{kindDetails(article.kind).name}</span>
           {sub && <span className="tag">{sub}</span>}
-          {article.campus ? (
+          {article.campuses ? <span className="tag">{article.campuses.length === 3 ? 'Every campus' : article.campuses.join(', ')}</span> : article.campus ? (
             <span className="tag">
               <Icon name="pin" size={13} /> {article.campus} only
             </span>
@@ -628,7 +641,7 @@ function ArticleView({ slug }: { slug: string }) {
             article.topic === 'central standards' && <span className="tag">Every campus</span>
           )}
           <span className="tag">
-            <Icon name="lock" size={13} /> {VISIBILITY_LABEL[article.visibility]}
+            <Icon name="lock" size={13} /> {article.audiences?.map((tier) => tier === 'signed-in' ? 'Signed in' : tier).join(', ') ?? VISIBILITY_LABEL[article.visibility]}
           </span>
         </p>
 
@@ -646,17 +659,25 @@ function ArticleView({ slug }: { slug: string }) {
           >
             ask idk about this
           </button>
-          {viewer.canWrite && (
-            <Link className="btn btn--line btn--s" to={`/${slug}/edit`}>
-              <Icon name="edit" size={16} /> write a correction
-            </Link>
-          )}
+          <Link className="btn btn--line btn--s" to={`/${slug}/edit`}>
+            <Icon name="edit" size={16} /> {article.canEdit ? 'Edit' : 'Suggest a change'}
+          </Link>
         </div>
 
         <Provenance article={article} newer={newer && live ? { version: live.version, show: showNewer } : undefined} />
 
         {/* Said plainly on every article B3 wrote or published, before the reading starts. */}
-        {(isB3(article.writtenBy) || isB3(article.publishedBy)) && (
+        {article.authorship && (
+          <p className="quiet">
+            {{ 'fully-ai': 'Fully AI generated', 'partially-ai': 'Partially AI generated', human: 'Fully human written' }[article.authorship]}
+          </p>
+        )}
+        {article.agentVersion && (
+          <p><a href={`https://github.com/${article.agentVersion.repo}/blob/${article.agentVersion.commit}/${article.agentVersion.path.split('/').map(encodeURIComponent).join('/')}`}>Open the agent version</a></p>
+        )}
+        {state.favorSkillsUrl && <p><a href={state.favorSkillsUrl}>Get Favor skills</a></p>}
+        {(article.authorship === 'fully-ai' || article.authorship === 'partially-ai' ||
+          (article.authorship === undefined && (isB3(article.writtenBy) || isB3(article.publishedBy)))) && (
           <p className="ainote">
             <span>
               <Stripe>B3</Stripe> <strong>is AI, so this article can be wrong.</strong> Check what matters against{' '}

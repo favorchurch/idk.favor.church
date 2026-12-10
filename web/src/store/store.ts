@@ -27,6 +27,9 @@ export interface State {
   viewer: Person;
   /** What the service says this person may do, as it said it. `operate` opens the operator's view. */
   capabilities: Capability[];
+  viewRoles?: Partial<Record<'signed-in' | 'leaders' | 'staff' | 'admins', readonly string[]>> | undefined;
+  basecampAvailable?: boolean | undefined;
+  favorSkillsUrl?: string | undefined;
   /** By slug. A summary until the article is opened, then the full article. */
   articles: Record<string, Cached>;
   /** Slugs whose full text is loaded. */
@@ -454,7 +457,8 @@ export const actions = {
       return;
     }
     await api.disconnectBasecamp();
-    update((s) => ({ ...s, basecampConnected: false }));
+    update((s) => ({ ...s, basecampConnected: false, capabilities: s.capabilities.filter((cap) => cap !== 'request') }));
+    if (state.basecampAvailable) location.reload();
   },
 
   // ----- A person's own corner -----

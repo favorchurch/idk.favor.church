@@ -56,20 +56,20 @@ export async function seed(db: DevDatabase, publisher: PostgresKnowledgePublishe
     ('synthetic-staff-handbook', '1', true, '{staff}', '{}', 'synthetic', 'A synthetic staff handbook', 'Guidelines')`);
 
   const sha = createHash('sha256').update(PNG).digest('hex');
-  await db.admin(`INSERT INTO idk.assets (id, kind, media_type, size_bytes, sha256, object_key, audience, created_by_kind, created_by_id, created_at, state)
-    VALUES ('synthetic-check-in-screen', 'image', 'image/png', $1, $2, 'assets/synthetic-check-in-screen', 'signed-in', 'worker', $3, $4, 'approved')`,
+  await db.admin(`INSERT INTO idk.assets (id, kind, media_type, size_bytes, sha256, object_key, created_by_kind, created_by_id, created_at, state)
+    VALUES ('synthetic-check-in-screen', 'image', 'image/png', $1, $2, 'assets/synthetic-check-in-screen', 'worker', $3, $4, 'approved')`,
   [PNG.length, sha, steward.id, at]);
   await objects.put('assets/synthetic-check-in-screen', PNG, 'image/png');
 
-  await db.admin(`INSERT INTO idk.articles (id, slug, audience, campus, category, section, node_id, kind) VALUES
-    ($1, 'which-request-template', 'signed-in', NULL, 'work-with-tech', 'requests', 'requests', 'sop'),
-    ($2, 'report-a-broken-page', 'signed-in', NULL, 'work-with-tech', 'requests', 'requests', 'troubleshooting'),
-    ($3, 'basecamp-101', 'signed-in', NULL, 'work-with-tech', 'basecamp', 'basecamp', 'guide'),
-    ($4, 'check-in-labels', 'leaders', NULL, 'sundays', 'check-in', 'labels', 'troubleshooting'),
-    ($5, 'check-in-standard', 'leaders', NULL, 'sundays', 'check-in', 'check-in', 'sop'),
-    ($6, 'sample-north-check-in', 'leaders', 'Sample North', 'sundays', 'check-in', 'check-in', 'guide'),
-    ($7, 'staff-payroll-dates', 'staff', NULL, 'people-matters', 'payroll', 'payroll', 'policy'),
-    ($8, 'email-request-lead-times', 'signed-in', NULL, 'work-with-tech', 'requests', 'requests', 'policy')`,
+  await db.admin(`INSERT INTO idk.articles (id, slug, category, section, node_id, kind, audiences, campuses) VALUES
+    ($1, 'which-request-template', 'work-with-tech', 'requests', 'requests', 'sop', idk.expand_audience('signed-in'), ARRAY['MNL','BNE','SEL']),
+    ($2, 'report-a-broken-page', 'work-with-tech', 'requests', 'requests', 'troubleshooting', idk.expand_audience('signed-in'), ARRAY['MNL','BNE','SEL']),
+    ($3, 'basecamp-101', 'work-with-tech', 'basecamp', 'basecamp', 'guide', idk.expand_audience('signed-in'), ARRAY['MNL','BNE','SEL']),
+    ($4, 'check-in-labels', 'sundays', 'check-in', 'labels', 'troubleshooting', idk.expand_audience('leaders'), ARRAY['MNL','BNE','SEL']),
+    ($5, 'check-in-standard', 'sundays', 'check-in', 'check-in', 'sop', idk.expand_audience('leaders'), ARRAY['MNL','BNE','SEL']),
+    ($6, 'sample-north-check-in', 'sundays', 'check-in', 'check-in', 'guide', idk.expand_audience('leaders'), ARRAY['MNL']),
+    ($7, 'staff-payroll-dates', 'people-matters', 'payroll', 'payroll', 'policy', idk.expand_audience('staff'), ARRAY['MNL','BNE','SEL']),
+    ($8, 'email-request-lead-times', 'work-with-tech', 'requests', 'requests', 'policy', idk.expand_audience('signed-in'), ARRAY['MNL','BNE','SEL'])`,
   [ARTICLE.template, ARTICLE.broken, ARTICLE.basecamp, ARTICLE.labels, ARTICLE.standard, ARTICLE.north, ARTICLE.payroll, ARTICLE.email]);
 
   const sop = [{ sourceId: 'synthetic-request-sop', sourceVersion: '1', evidenceId: 'e1' }];
@@ -91,6 +91,19 @@ export async function seed(db: DevDatabase, publisher: PostgresKnowledgePublishe
     { t: 'checklist', id: 'before-you-file', title: 'Before you file', items: ['Say what you need in one line.', 'Add the page address, if there is one.', 'Say when you need it.'] },
     { t: 'request', kind: 'issue', text: 'Something broken? Start an issue request and idk drafts it with you.' },
   ]);
+  const variants = [
+    { id: '00000000-0000-4000-8000-0000000d0009', slug: 'request-templates-staff', title: 'Request templates for staff', tier: 'staff' },
+    { id: '00000000-0000-4000-8000-0000000d0010', slug: 'request-templates-admins', title: 'Request templates for admins', tier: 'admins' },
+  ] as const;
+  for (const variant of variants) {
+    const result = await publisher.publish({
+      actor: steward, articleId: variant.id, baseRevisionId: null, change: 'published', note: 'Synthetic variant',
+      title: variant.title, summary: 'Which request template to use.', blocks: [p('Start with General issue for a fault.')], sources: sop,
+      create: { slug: variant.slug, familyOf: ARTICLE.template },
+      settings: { campuses: ['MNL'], audiences: [variant.tier], state: 'active', kind: 'guide', authorship: 'human' },
+    });
+    if (!result.ok) throw new Error(`Synthetic variant publish failed: ${result.reason}`);
+  }
   await publish(ARTICLE.broken, 'Report a broken page', 'What to send Tech when a page in Rock shows the wrong thing.', [
     { t: 'lead', text: 'Tech fixes a broken page fastest when it can see what you saw.' },
     { t: 'h2', text: 'What to send' },

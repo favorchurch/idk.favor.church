@@ -35,6 +35,16 @@ type Env = Readonly<Record<string, string | undefined>>;
 const list = (value: string | undefined): string[] =>
   (value ?? '').split(',').map((item) => item.trim()).filter((item) => item !== '');
 
+function safeSkillsUrl(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && url.username === '' && url.password === '' ? url.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Bananabot's verifier, or one that refuses every token until its configuration is complete. */
 function workerTokens(env: Env, now: () => number, log: (message: string) => void): WorkerTokenVerifier {
   try {
@@ -183,6 +193,7 @@ export function createIdkFromEnv(
     },
   } : {};
 
+  const favorSkillsUrl = safeSkillsUrl(env['IDK_FAVOR_SKILLS_URL']);
   return createIdkApplication({
     db,
     cipher,
@@ -196,6 +207,7 @@ export function createIdkFromEnv(
       sessions,
       grants: { forEnvironment: () => Promise.resolve([]), killSwitchEngaged: (name, reader) => switches.killSwitchEngaged(name, reader) },
       accessMap,
+      ...(favorSkillsUrl === undefined ? {} : { favorSkillsUrl }),
       memberships: rock.memberships,
       personStanding: rock.personStanding,
       workerTokens: eitherWorkerVerifier(workerTokens(env, now, log), dots?.minter.verifier),

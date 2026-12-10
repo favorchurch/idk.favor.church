@@ -2619,3 +2619,10 @@ a.row:hover strong {
   display: grid;
   gap: var(--s2);
 }
+
+.starts__req button:disabled,
+.ab-request button:disabled {
+  opacity: .65;
+  filter: grayscale(1);
+  cursor: not-allowed;
+}

@@ -368,7 +368,7 @@ export function YouPage() {
         </div>
       </section>
 
-      {viewer.idkRock && (
+      {(viewer.idkRock || state.basecampAvailable) && (
         <section aria-labelledby="basecamp">
           <Title as="h2" className="title--m" id="basecamp">
             Basecamp

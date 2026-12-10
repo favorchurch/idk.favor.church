@@ -190,6 +190,27 @@ async function journeys(browser, base, unbound, viewport) {
     await scan(page, 'article');
   });
 
+  await step('a variant switcher shows only variants the reader can View, and Edit updates one KB number', page, async () => {
+    await page.goto(`${base}/which-request-template`);
+    const variants = page.getByRole('navigation', { name: 'Article variants' });
+    await variants.getByRole('link', { name: /Request templates for staff/ }).click();
+    await page.waitForURL(`${base}/request-templates-staff`);
+    await page.getByRole('heading', { name: 'Request templates for staff' }).waitFor();
+    expect((await variants.getByRole('link').count()) === 2, 'an unreadable variant appeared');
+    expect((await json(page, '/v1/knowledge/articles/request-templates-admins')).status === 404, 'an unreadable variant resolved by slug');
+    await page.getByRole('link', { name: 'Edit', exact: true }).click();
+    await page.getByRole('heading', { name: 'Edit variant' }).waitFor();
+    expect(await page.getByRole('checkbox', { name: 'Staff' }).isChecked(), 'the exact Staff scope was not checked');
+    expect(!(await page.getByRole('checkbox', { name: 'Admins' }).isChecked()), 'the Admins scope was checked');
+    await page.getByRole('button', { name: 'Who can View as Staff?' }).focus();
+    await page.getByRole('tooltip').filter({ hasText: 'Synthetic staff' }).waitFor();
+    await page.getByLabel('Summary', { exact: true }).fill('Choose a template for a staff request.');
+    await page.getByRole('button', { name: 'Publish edit' }).click();
+    await page.waitForURL(`${base}/request-templates-staff`);
+    await page.getByText('Choose a template for a staff request.').waitFor();
+    expect((await json(page, '/v1/knowledge/articles/request-templates-staff')).body.version === 2, 'Edit did not publish a new version');
+  });
+
   await step('a section link lands cold, after the page has loaded', page, async () => {
     await page.goto(`${base}/which-request-template#when-it-is-due`);
     const heading = page.locator('#when-it-is-due');
@@ -273,27 +294,26 @@ async function journeys(browser, base, unbound, viewport) {
 
   await step('a request is drafted, edited, and the confirmation names where, as whom and what files', page, async () => {
     await page.goto(`${base}/`);
+    const start = page.getByRole('group', { name: 'Start a request to Tech' });
+    expect(await start.getByRole('button', { name: 'an issue' }).isDisabled(), 'requests were available before connecting');
+    await start.getByRole('button', { name: 'Connect Basecamp' }).click();
+    await page.waitForURL(/\/dev\/basecamp/);
+    await page.getByRole('link', { name: /Allow idk to file as/ }).click();
+    await page.waitForURL(/connection=connected/);
+    await ready(page);
     await page.locator('.composer input[type=file]').first().setInputFiles({ name: 'synthetic-screen.png', mimeType: 'image/png', buffer: PNG });
     await page.locator('ul[aria-label="Attached files"]').getByText('synthetic-screen.png').waitFor();
     await page.waitForTimeout(1200);
     await ask(page, 'The check-in page is broken, it shows last week’s services.');
     await page.waitForURL(/\/ask\//);
     await idle(page);
-    let panel = await openRequest(page);
+    const panel = await openRequest(page);
     await panel.getByText('Check-in page shows last week’s services').first().waitFor();
     await panel.getByRole('button', { name: 'Edit Request title' }).click();
     await panel.getByRole('textbox', { name: 'Request title' }).fill('Check-in page shows last week');
     await panel.getByRole('button', { name: 'save' }).click();
     await panel.getByText('Check-in page shows last week', { exact: true }).first().waitFor();
     await shot(page, '30-request-edited');
-    // Not connected yet: the service will not confirm a request it cannot file as you.
-    await panel.getByRole('button', { name: 'submit to Basecamp' }).click();
-    await panel.getByRole('button', { name: 'connect Basecamp' }).click();
-    await page.waitForURL(/\/dev\/basecamp/);
-    await page.getByRole('link', { name: /Allow idk to file as/ }).click();
-    await page.waitForURL(/connection=connected/);
-    await ready(page);
-    panel = await openRequest(page);
     await panel.getByRole('button', { name: 'submit to Basecamp' }).click();
     const dialog = page.getByRole('alertdialog', { name: 'Confirm filing' });
     await dialog.waitFor();

@@ -81,7 +81,7 @@ export async function boot(): Promise<void> {
       api.preferences(),
       caps.has('ask') ? api.conversations(first.id) : Promise.resolve({ conversations: [] }),
       caps.has('ask') ? api.myGaps() : Promise.resolve({ gaps: [] }),
-      first.idkRock ? api.basecamp().catch(() => none) : Promise.resolve(none),
+      (first.idkRock || me.basecampAvailable === true) ? api.basecamp().catch(() => none) : Promise.resolve(none),
       // Device protection and the access log. Absent where the service does not offer them.
       caps.has('ask') ? api.privacy().catch(() => null) : Promise.resolve(null),
     ]);
@@ -95,6 +95,9 @@ export async function boot(): Promise<void> {
       viewerId: viewer.id,
       viewer,
       capabilities: [...me.capabilities],
+      basecampAvailable: me.basecampAvailable,
+      viewRoles: me.viewRoles,
+      favorSkillsUrl: me.favorSkillsUrl,
       basecampConnected: bc.connected,
       basecampUnavailable: bc.unavailable ?? null,
       privacy,

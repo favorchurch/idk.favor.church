@@ -69,6 +69,7 @@ export interface IdentityDependencies {
   readonly accessMap?: AccessMapDecisionSource;
   /** Account membership is checked apart from cached Rock grants, so disconnect takes effect immediately. */
   readonly basecampAvailable?: boolean;
+  readonly favorSkillsUrl?: string;
   readonly basecampMember?: (personId: string) => Promise<boolean>;
   readonly workerTokens: WorkerTokenVerifier;
   readonly now?: () => number;
@@ -214,6 +215,7 @@ export function createIdentity(deps: IdentityDependencies): Identity {
           capabilities: orderedCapabilities(context.capabilities),
           audiences: context.audiences,
           ...(deps.accessMap === undefined ? {} : { basecampAvailable: deps.basecampAvailable === true }),
+          ...(deps.favorSkillsUrl === undefined ? {} : { favorSkillsUrl: deps.favorSkillsUrl }),
           ...(context.viewRoles === undefined ? {} : { viewRoles: context.viewRoles }),
         });
       }

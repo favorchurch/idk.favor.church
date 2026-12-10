@@ -58,6 +58,13 @@ export interface WireSummary {
   updatedAt: string;
   firstPublishedAt: string | null;
   aiAuthored: boolean;
+  familyId?: string;
+  kbNumber?: number;
+  campuses?: Article['campuses'];
+  audiences?: Article['audiences'];
+  state?: Article['state'];
+  authorship?: Article['authorship'];
+  canEdit?: boolean;
 }
 
 export interface WireTreeNode {
@@ -82,7 +89,7 @@ export type WireArticle = Article & {
   canonicalSlug: string;
   anchors: { id: string; level: number; text: string }[];
   category?: string;
-  state: 'active' | 'deprecated' | 'superseded';
+  state: Article['state'];
   replacedBy?: string;
   unshown: number;
   mine: { starred: boolean; useful: 'useful' | 'not' | null; ticks: Record<string, number[]> };
@@ -92,7 +99,7 @@ export type WireArticle = Article & {
 
 /** GET /v1/knowledge/search */
 export interface WireSearch {
-  hits: { article: WireSummary; snippet: string }[];
+  hits: { article: WireSummary; snippet: string; variants?: Article['variants'] }[];
 }
 
 /** GET /v1/knowledge/paths */
@@ -234,6 +241,13 @@ export function fromSummary(w: WireSummary): ArticleSummary {
     ...(w.sub ? { sub: w.sub } : {}),
     kind: w.kind,
     ...(w.campus ? { campus: w.campus } : {}),
+    ...(w.campuses ? { campuses: w.campuses } : {}),
+    ...(w.audiences ? { audiences: w.audiences } : {}),
+    ...(w.state ? { state: w.state } : {}),
+    ...(w.kbNumber === undefined ? {} : { kbNumber: w.kbNumber }),
+    ...(w.familyId === undefined ? {} : { familyId: w.familyId }),
+    ...(w.authorship === undefined ? {} : { authorship: w.authorship }),
+    ...(w.canEdit === undefined ? {} : { canEdit: w.canEdit }),
     visibility: w.visibility,
     version: w.version,
     updatedAt: w.updatedAt,
@@ -275,11 +289,11 @@ export function fromTree(w: WireTree): TreeResponse {
 }
 
 export function fromArticle(w: WireArticle): ArticleResponse {
-  const { mine: _mine, unshown: _unshown, state: _state, ...rest } = w;
+  const { mine: _mine, unshown: _unshown, ...rest } = w;
   return { ...rest, topic: w.topic ?? '' };
 }
 
-export const fromSearch = (w: WireSearch) => ({ hits: w.hits.map((h) => fromSummary(h.article)) });
+export const fromSearch = (w: WireSearch) => ({ hits: w.hits.map((h) => ({ ...fromSummary(h.article), ...(h.variants ? { variants: h.variants } : {}) })) });
 
 export const fromPaths = (w: WirePaths): PathsResponse => ({
   paths: w.paths.map((p) => ({ id: p.id, name: p.title, blurb: p.summary, slugs: p.articles.map((a) => a.slug) })),
