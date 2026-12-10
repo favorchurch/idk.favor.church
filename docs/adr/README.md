@@ -37,3 +37,6 @@ accepted.
 | [0013](0013-founder-only-credential-settings.md) | Founder-only settings for entering bot credentials | Accepted in part | [Decision: founder-only settings for bot credentials](https://github.com/favorchurch/request-intelligence/issues/25) |
 
 | [0014](0014-own-agent-path-through-rock-mcp.md) | A second door: staff use their own agent through rock-mcp | Accepted in part | [Decision: the own-agent path through rock-mcp: operations, confirmation and where the tools live](https://github.com/favorchurch/request-intelligence/issues/37) |
+| [0018](0018-idk-autonomy-personal-data-and-intake.md) | Steward autonomy, personal data and retention, voluntary knowledge-gap intake | Accepted | Founder direction, 2026-12-10 |
+
+The open Ask Rock backend branch holds ADRs 0015–0017; reconcile them with its code.
