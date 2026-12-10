@@ -30,12 +30,15 @@ describe('shared usage cache', () => {
     const settings = new ModelSettings({ db, sealer, environment: 'preview', available: false, now: () => START });
     const usage = new UsageService({ db, sealer, environment: 'preview', now: () => START });
     expect((await usage.availability()).reason).toBe(null);
-    await settings.runtime.markProviderExhausted!();
+    if (!settings.runtime.markProviderExhausted) throw new Error('missing provider exhaustion handler');
+    await settings.runtime.markProviderExhausted();
     expect((await usage.availability()).reason).toBe('provider');
     const service = createService({ environment: 'test', modelMode: 'mock', routes: createUsageRoutes(fakeAuthenticator, ORIGIN, usage) });
     const result = await service(new Request(`${ORIGIN}/v1/usage`, { headers: { 'x-synthetic-person': 'ana' } }));
     expect(await result.json()).toMatchObject({ percent: 100 });
-    await settings.clearProviderExhaustion(PEOPLE['ben']!);
+    const operator = PEOPLE['ben'];
+    if (!operator) throw new Error('missing synthetic operator');
+    await settings.clearProviderExhaustion(operator);
     expect((await usage.availability()).reason).toBe(null);
     await db.admin(`INSERT INTO idk.kill_switches (name, engaged, reason, set_by, set_at) VALUES ('model-calls', true, 'synthetic', 'service:ask-spend', now())`);
     expect((await usage.availability()).reason).toBe('paused');
@@ -54,7 +57,8 @@ describe('shared usage cache', () => {
   it('shares refreshes between instances and keeps the last value on failure', async () => {
     let now = START;
     const sealer = new Sealer(testCipher());
-    const operator = PEOPLE['ben']!;
+    const operator = PEOPLE['ben'];
+    if (!operator) throw new Error('missing synthetic operator');
     const settings = new ModelSettings({ db, sealer, environment: 'preview', available: false, now: () => now });
     await settings.setAdminCredential(operator, 'sk-ant-admin-synthetic-value');
     const readCost = vi.fn().mockResolvedValueOnce({ spentUsd: 30, refreshedAt: new Date(START - 60_000).toISOString() }).mockRejectedValueOnce(new Error('synthetic failure'));
