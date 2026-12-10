@@ -42,12 +42,14 @@ export function isGrantableCapability(value: unknown): value is Capability {
  * member of. A row for a policy capability (`read-signed-in`, `ask`, `request`) grants nothing.
  */
 export function capabilitiesFrom(
-  memberOf: ReadonlySet<number>, grants: readonly CapabilityGrant[],
+  memberOf: ReadonlySet<number>, grants: readonly CapabilityGrant[], principals: ReadonlySet<string> = new Set(),
 ): ReadonlySet<Capability> {
   const out = new Set<Capability>();
   for (const grant of grants) {
-    if (isGrantableCapability(grant.capability) && Number.isSafeInteger(grant.rockGroupId) && grant.rockGroupId > 0 &&
-        memberOf.has(grant.rockGroupId)) {
+    if (!isGrantableCapability(grant.capability)) continue;
+    if (grant.rockGroupId !== undefined && Number.isSafeInteger(grant.rockGroupId) && grant.rockGroupId > 0 && memberOf.has(grant.rockGroupId)) {
+      out.add(grant.capability);
+    } else if (grant.principalKind !== undefined && principals.has(`${grant.principalKind}:${grant.principalGuid}`)) {
       out.add(grant.capability);
     }
   }
@@ -62,6 +64,7 @@ export interface RockStanding {
   readonly seesInternalRock: boolean;
   /** Active memberships of active security roles, among the groups the grant table names. */
   readonly memberOf: ReadonlySet<number>;
+  readonly principals?: ReadonlySet<string>;
 }
 
 /** Every capability a signed-in person holds now. Not active in Rock: none. */
@@ -74,7 +77,7 @@ export function decideCapabilities(
     out.add('ask');
     out.add('request');
   }
-  for (const capability of capabilitiesFrom(standing.memberOf, grants)) out.add(capability);
+  for (const capability of capabilitiesFrom(standing.memberOf, grants, standing.principals)) out.add(capability);
   return out;
 }
 

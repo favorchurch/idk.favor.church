@@ -12,10 +12,9 @@ import type { Capability } from './request-context.js';
 export type GrantEnvironment = 'preview' | 'production';
 
 /** One row of `idk.capability_grants` for this environment. Never `read-signed-in`, `ask` or `request`. */
-export interface CapabilityGrant {
-  readonly capability: Capability;
-  readonly rockGroupId: number;
-}
+export type CapabilityGrant =
+  | { readonly capability: Capability; readonly principalKind: 'SecurityRole' | 'GroupRole'; readonly principalGuid: string; readonly rockGroupId?: never }
+  | { readonly capability: Capability; readonly rockGroupId: number; readonly principalKind?: never; readonly principalGuid?: never };
 
 /** Who is reading the grant table or a kill switch. The database's policies see this actor. */
 export interface IdentityReader {
@@ -43,6 +42,8 @@ export interface RockGroupMemberships {
    * person is an active, unarchived member right now. Throws when Rock cannot answer.
    */
   activeSecurityRoles(rockPersonId: string, candidateGroupIds: ReadonlySet<number>): Promise<ReadonlySet<number>>;
+  /** Keys are `SecurityRole:<guid>` or `GroupRole:<guid>`, among the requested principals. */
+  activePrincipals?(rockPersonId: string, candidates: ReadonlySet<string>): Promise<ReadonlySet<string>>;
 }
 
 /** A Rock person's record standing now. */

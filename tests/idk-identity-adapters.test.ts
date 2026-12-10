@@ -228,7 +228,7 @@ describe('the grant table and kill switches in Postgres', () => {
 
   it('carries 0011’s proposed preview tiers only: staff and internal, nothing explicit, nothing in production', async () => {
     const proposed = (await new PostgresCapabilityGrants(db).forEnvironment('preview', app)).filter((g) => g.rockGroupId !== 11);
-    const of = (capability: string) => proposed.filter((g) => g.capability === capability).map((g) => g.rockGroupId).sort((a, b) => a - b);
+    const of = (capability: string) => proposed.filter((g) => g.capability === capability).flatMap((g) => g.rockGroupId === undefined ? [] : [g.rockGroupId]).sort((a, b) => a - b);
     expect(of('read-staff')).toEqual([46, 32894, 32895, 32899, 32900, 32903, 33131, 103370, 171691]);
     expect(of('read-leaders')).toEqual([24379, 33130, 33132, 34441, 34442, 57919, 57920, 57921, 103375]);
     expect(proposed).toHaveLength(18);

@@ -61,14 +61,18 @@ export function createDecisions(options: DecisionOptions): Decisions {
         : options.internalAccess.canSeeInternalRock(rockPersonId),
     ]);
     if (typeof seesInternalRock !== 'boolean') throw new TypeError('Rock answered something unexpected.');
-    const candidates = new Set(grants.map((grant) => grant.rockGroupId));
+    const candidates = new Set(grants.flatMap((grant) => grant.rockGroupId === undefined ? [] : [grant.rockGroupId]));
+    const principalCandidates = new Set(grants.flatMap((grant) => grant.principalKind === undefined ? [] : [`${grant.principalKind}:${grant.principalGuid}`]));
     // A person is only asked about groups some grant names; with none, Rock is not asked at all.
     const memberOf = candidates.size === 0
       ? new Set<number>()
       : await options.memberships.activeSecurityRoles(rockPersonId, candidates);
     // Only groups that were asked about count, whatever the reader returned.
     const asked = new Set([...memberOf].filter((id) => candidates.has(id)));
-    return decideCapabilities({ activePerson, seesInternalRock, memberOf: asked }, grants);
+    const matched = principalCandidates.size === 0 ? new Set<string>() :
+      await (options.memberships.activePrincipals?.(rockPersonId, principalCandidates) ?? Promise.reject(new Error('Rock principal reader unavailable.')));
+    const principals = new Set([...matched].filter((key) => principalCandidates.has(key)));
+    return decideCapabilities({ activePerson, seesInternalRock, memberOf: asked, principals }, grants);
   }
 
   return {
