@@ -5,7 +5,7 @@
 import { PgDatabase } from '../src/adapters/postgres/index.js';
 import { PostgresCapabilityGrants } from '../src/adapters/postgres/identity-grants.js';
 import { createIdkSignInFromEnv } from '../src/adapters/auth0/idk.js';
-import { createRockGroupMemberships } from '../src/adapters/rock/group-memberships.js';
+import { createIdkRockReaders } from '../src/adapters/rock/idk.js';
 import type { DeployedEnvironment } from '../src/config/environment.js';
 import { createModelGateway } from '../src/model-gateway/gateway.js';
 import type { StateStore } from '../src/ports/state-store.js';
@@ -80,6 +80,9 @@ export function createIdkFromEnv(
   const worker = env['IDK_DATABASE_WORKER_URL']?.trim();
   const db = new PgDatabase({ urls: { app: appUrl, ...(worker ? { worker } : {}) } });
   const now = Date.now;
+  // One least-privilege key for every Rock read idk makes: person standing, Ask Rock's internal-Rock
+  // rule (ask, request) and the tier memberships. Never Ask Rock's ROCK_API_KEY, never an admin key.
+  const rock = createIdkRockReaders({ apiUrl: rockUrl, apiKey: rockKey, transport: (url, init) => fetch(url, init) });
 
   return createIdkApplication({
     db,
@@ -91,7 +94,9 @@ export function createIdkFromEnv(
       signIn,
       sessions,
       grants: new PostgresCapabilityGrants(db),
-      memberships: createRockGroupMemberships({ apiUrl: rockUrl, apiKey: rockKey, transport: (url, init) => fetch(url, init) }),
+      memberships: rock.memberships,
+      personStanding: rock.personStanding,
+      internalAccess: rock.internalAccess,
       workerTokens: workerTokens(env, now, log),
       now,
     },

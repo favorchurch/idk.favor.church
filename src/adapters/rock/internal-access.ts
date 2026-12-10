@@ -84,6 +84,9 @@ const MemberRow = z.object({
   IsArchived: z.boolean().optional(),
 });
 
+/** Ids per OData filter; Rock's validator refuses more than 100 nodes (four per id). */
+const GROUP_ID_BATCH = 20;
+
 /** Carries what failed, never the key. */
 export class RockAccessError extends Error {
   override readonly name = 'RockAccessError';
@@ -149,14 +152,17 @@ export function createRockInternalAccess(options: RockInternalAccessOptions): In
         }));
     const chain = [await viewRules(pageType, homepageId), await viewRules(siteType, siteId)];
     const groupIds = [...new Set(chain.flat().flatMap((rule) => (rule.groupId === null ? [] : [rule.groupId])))];
-    const groups =
-      groupIds.length === 0
-        ? []
-        : await get(
-            'Groups',
-            { $filter: groupIds.map((id) => `Id eq ${String(id)}`).join(' or '), $select: 'Id,IsActive,IsSecurityRole' },
-            GroupRow,
-          );
+    // In batches: Rock refuses an OData filter over 100 nodes (about 24 ids), and the internal-Rock
+    // chain names more groups than that (31 on rock-preview, 2026-12-10).
+    const batches: number[][] = [];
+    for (let i = 0; i < groupIds.length; i += GROUP_ID_BATCH) batches.push(groupIds.slice(i, i + GROUP_ID_BATCH));
+    const groups = (
+      await Promise.all(
+        batches.map((batch) =>
+          get('Groups', { $filter: batch.map((id) => `Id eq ${String(id)}`).join(' or '), $select: 'Id,IsActive,IsSecurityRole' }, GroupRow),
+        ),
+      )
+    ).flat();
     // Rock grants through a group only while it is an active security role.
     const usableGroups = new Set(groups.filter((group) => group.IsActive && group.IsSecurityRole).map((group) => group.Id));
     cached = { at: now(), chain, usableGroups };

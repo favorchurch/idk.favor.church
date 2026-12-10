@@ -7,9 +7,14 @@ import {
   STEWARD_KILL_SWITCH,
 } from '../../../domain/idk/authorization.js';
 import type { PersonAccessDirectory } from '../../../ports/idk/steward-runtime.js';
-import type { CapabilityGrants, GrantEnvironment, RockGroupMemberships } from '../../../ports/idk/identity.js';
+import type {
+  CapabilityGrants,
+  GrantEnvironment,
+  RockGroupMemberships,
+  RockPersonStanding,
+} from '../../../ports/idk/identity.js';
 import type { PersonContext, RequestAuthenticator, WorkerContext } from '../../../ports/idk/request-context.js';
-import type { SignInProvider } from '../../../ports/sign-in.js';
+import type { InternalRockAccess, SignInProvider } from '../../../ports/sign-in.js';
 import type { StateStore } from '../../../ports/state-store.js';
 import { jsonResponse, type RouteDefinition, type RouteHandler } from '../../router.js';
 import { createDecisions, type Decisions } from './decisions.js';
@@ -44,6 +49,16 @@ export interface IdentityDependencies {
   readonly sessions: StateStore;
   readonly grants: CapabilityGrants;
   readonly memberships: RockGroupMemberships;
+  /**
+   * Whether the person is an active, living Rock person now. Absent: nobody is, so nobody gets
+   * anything (fail closed). The composition root always provides it.
+   */
+  readonly personStanding?: RockPersonStanding;
+  /**
+   * Ask Rock's rule for `ask` and `request` (Internal Homepage, then the Rock RMS site; PR 43's
+   * `createRockInternalAccess`). Absent: nobody may ask or request.
+   */
+  readonly internalAccess?: InternalRockAccess;
   readonly workerTokens: WorkerTokenVerifier;
   readonly now?: () => number;
   readonly random?: (bytes: number) => Buffer;
@@ -88,6 +103,8 @@ export function createIdentity(deps: IdentityDependencies): Identity {
     environment: deps.environment,
     grants: deps.grants,
     memberships: deps.memberships,
+    ...(deps.personStanding === undefined ? {} : { personStanding: deps.personStanding }),
+    ...(deps.internalAccess === undefined ? {} : { internalAccess: deps.internalAccess }),
     now,
     ...(deps.decisionTtlMs === undefined ? {} : { ttlMs: deps.decisionTtlMs }),
   });
@@ -105,7 +122,7 @@ export function createIdentity(deps: IdentityDependencies): Identity {
     if (session === null) return { kind: 'signed-out' };
     const decision = await decisions.decide(session.rockPersonId);
     if (decision.kind === 'unavailable') return { kind: 'unavailable' };
-    // A Rock account alone grants nothing: no capability, no person context.
+    // Not an active Rock person now: no capability, no person context.
     if (decision.capabilities.size === 0) return { kind: 'no-access', session };
     const displayName = session.displayName;
     return {

@@ -1,8 +1,14 @@
-// What a signed-in person may do in idk, decided from Rock Security group memberships and the
-// environment's grant table (ADR 0019 section 6). Pure rules: no I/O, no clock, no provider.
+// What a signed-in person may do in idk (ADR 0019 section 6, as decided by the founder on
+// 2026-12-10 in idk #55 and #63). Pure rules: no I/O, no clock, no provider.
 //
-// - A Rock account alone grants nothing. Only a grant row naming a group the person is an active
-//   member of gives a capability.
+// - Standing first. A person who is not an active, living Rock person now gets nothing at all.
+// - Everyone active and signed in reads the knowledge published for signed-in readers. No group is
+//   needed for that, and nothing here can grant it to someone who is not signed in.
+// - `ask` and `request` follow Ask Rock's rule, unchanged: anyone who can see the internal version
+//   of Rock (Rock's own View rules for Internal Homepage, then the Rock RMS site). Not a group row.
+// - Everything else is explicit: a row in the environment's grant table naming a Rock Security
+//   group the person is an active member of. `read-leaders` and `read-staff` are the internal and
+//   staff tiers; `contribute`, `endorse`, `decide-escalation` and `operate` are never implied.
 // - Audiences come from the read-* capabilities only, and they are ranked: whoever may read staff
 //   material may read what leaders and everyone signed in may read (the prototype's tiers).
 // - A person id is bound to the environment it was proven in, so a preview person can never own,
@@ -15,21 +21,60 @@ export const CAPABILITIES: readonly Capability[] = [
   'decide-escalation', 'operate',
 ];
 
+/** Decided by policy, never by a grant row. A grant row naming one of these is drift. */
+export const POLICY_CAPABILITIES: readonly Capability[] = ['read-signed-in', 'ask', 'request'];
+
+/** The only capabilities a row in `idk.capability_grants` may carry (migration 0011 enforces it). */
+export const GRANTABLE_CAPABILITIES: readonly Capability[] = CAPABILITIES.filter(
+  (capability) => !POLICY_CAPABILITIES.includes(capability),
+);
+
 export function isCapability(value: unknown): value is Capability {
   return typeof value === 'string' && (CAPABILITIES as readonly string[]).includes(value);
 }
 
-/** The capabilities a person holds: the union of grants whose group they are an active member of. */
+export function isGrantableCapability(value: unknown): value is Capability {
+  return typeof value === 'string' && (GRANTABLE_CAPABILITIES as readonly string[]).includes(value);
+}
+
+/**
+ * The explicit capabilities a person holds: the union of grant rows whose group they are an active
+ * member of. A row for a policy capability (`read-signed-in`, `ask`, `request`) grants nothing.
+ */
 export function capabilitiesFrom(
   memberOf: ReadonlySet<number>, grants: readonly CapabilityGrant[],
 ): ReadonlySet<Capability> {
   const out = new Set<Capability>();
   for (const grant of grants) {
-    if (isCapability(grant.capability) && Number.isSafeInteger(grant.rockGroupId) && grant.rockGroupId > 0 &&
+    if (isGrantableCapability(grant.capability) && Number.isSafeInteger(grant.rockGroupId) && grant.rockGroupId > 0 &&
         memberOf.has(grant.rockGroupId)) {
       out.add(grant.capability);
     }
   }
+  return out;
+}
+
+/** What Rock says about a verified, signed-in person now. Every field is read, never assumed. */
+export interface RockStanding {
+  /** An active, living Rock person (record status Active, not deceased). */
+  readonly activePerson: boolean;
+  /** Ask Rock's rule: Rock would let this person view the internal site. */
+  readonly seesInternalRock: boolean;
+  /** Active memberships of active security roles, among the groups the grant table names. */
+  readonly memberOf: ReadonlySet<number>;
+}
+
+/** Every capability a signed-in person holds now. Not active in Rock: none. */
+export function decideCapabilities(
+  standing: RockStanding, grants: readonly CapabilityGrant[],
+): ReadonlySet<Capability> {
+  if (!standing.activePerson) return new Set();
+  const out = new Set<Capability>(['read-signed-in']);
+  if (standing.seesInternalRock) {
+    out.add('ask');
+    out.add('request');
+  }
+  for (const capability of capabilitiesFrom(standing.memberOf, grants)) out.add(capability);
   return out;
 }
 
