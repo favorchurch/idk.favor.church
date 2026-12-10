@@ -158,30 +158,33 @@ until then it saves the key but cannot turn live answers on, and says so):
 | `RI_MODEL_MONTHLY_LIMIT_USD` | `120` |
 | `RI_MODEL_BILLING_RESET_DAY` | `23` |
 
-Names, not values, are checked on start: a deployment that departs from these (or that still sets
-`RI_CLAUDE_CREDENTIAL`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_PROFILE` or any
-federation variable) does not mount idk and logs which name is wrong. There is no environment
-credential: the stored key is the only one. `RI_USAGE_LEDGER_ARMED` is not needed. Preview only:
-production stays refused until a decision record authorizes it.
+Live startup requires Vercel's Preview runtime signals (`VERCEL`, `VERCEL_ENV`, `VERCEL_REGION`)
+and `RI_ENVIRONMENT=deployed-preview`. Local development, CI, Vercel CLI dev and production cannot
+use the stored key for live calls. The startup log names invalid settings, not their values.
+Leave `RI_CLAUDE_CREDENTIAL`, Anthropic credential/federation variables, and
+`ANTHROPIC_CUSTOM_HEADERS` unset. The stored key is the only credential source.
+`RI_USAGE_LEDGER_ARMED` is not needed: the switch arms the Postgres ledger.
 
 - **Set the key.** Paste Anthropic's API key into "the key" and press save. The field empties; the
   key is never shown again, to anyone. It is sealed with `IDK_DATA_KEYS` before it is stored.
-- **Turn live answers on.** Press the switch and confirm. From the next question, answers use the
-  model and spend from the US$120 budget. The page shows spend so far and the reset date (the 23rd).
-- **Turn them off.** Press the switch. Answers go back to the mock at once, on every instance. The
-  key stays stored.
+- **Turn live answers on.** Check spend and the workspace limit in Anthropic's console, then press
+  the switch and confirm. New paid calls reserve against the US$120 budget. The page shows settled
+  and reserved spend and the reset date (the 23rd, UTC). The vendor limit is authoritative: the
+  settled cost can exceed a reservation.
+- **Turn them off.** Press the switch. New answers use the mock on every instance. A paid call
+  already admitted can finish. The key stays stored.
 - **Rotate.** Paste the new key and save. It is used from the next call on every instance (nothing
   is cached). Then revoke the old key in Anthropic's console.
 - **Clear.** "clear the key" forgets it and turns live answers off with it.
 - **idk stopped itself.** If a call's spend could not be recorded, idk engages the `model-calls`
-  switch and refuses every turn, mock or live. The page shows "Stopped", why, and since when. Check
+  switch and refuses model answers, mock or live. The page shows "Stopped" and since when. Check
   spend in Anthropic's console, then turn live answers on again to release it.
-- **A wrong or revoked key** is not caught on save (idk never calls Anthropic to test it). The first
-  answer fails with "idk cannot answer right now" and the staff member is told they can still file in
-  Basecamp. Save a good key.
+- **A wrong or revoked key** is not caught on save (idk never calls Anthropic to test it). An Ask
+  turn fails without showing the vendor's error text. Check your key in Anthropic's console and
+  save a replacement.
 - **Rotating `IDK_DATA_KEYS`:** `data.rewrap` moves the stored model key like every other sealed value.
-  If an old environment key is retired before that, the key will not open; turns then fail loudly
-  and the page asks for the key again. Save it again.
+  If an old environment key is retired before that, the stored key will not open and turns that
+  need it will fail. Re-enter the model key using the currently active environment key.
 - **Who did what:** `idk.audit_log`, `action LIKE 'model.%'`. It records who and when, never the key.
 - **Emergency off without the screen:** the SQL under "Kill switches". An engaged `model-calls` row
   refuses every turn (stronger than the screen's off, which falls back to the mock).
@@ -200,7 +203,7 @@ ON CONFLICT (name) DO UPDATE SET engaged = excluded.engaged, reason = excluded.r
 
 | Name | Stops |
 |---|---|
-| `model-calls` | Every paid model call (Ask and Bananabot). Also tripped automatically when the spend ledger cannot record. Absent means live answers are off (the Model screen's off); not engaged means on; engaged means stopped. The Model screen arms and disarms it for an operator |
+| `model-calls` | Ask model calls. Also tripped automatically when the spend ledger cannot record. Absent means live answers are off; armed plus a stored key and an eligible deployment means on; engaged means stopped. The Model screen arms and disarms it for an operator. Bananabot does not use this credential or ledger |
 | `filing` | Every Basecamp filing; drafts stay editable, nothing is sent |
 | `knowledge-publish` | Every publication and rollback, by anyone |
 | `steward` | Bananabot's control plane: no leases, no writes |

@@ -273,4 +273,3 @@ describe('answering with the stored key', () => {
     for (const log of logs) expect(log).not.toHaveBeenCalled();
   });
 });
-
