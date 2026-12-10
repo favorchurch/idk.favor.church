@@ -13,6 +13,7 @@ import { ArticleBody, anchor, outline } from '../components/ArticleBody';
 import { GapRow } from '../components/Gap';
 import { ArticleRow, Crumbs, KnowBand, trailTo } from '../components/Know';
 import { checkWords, Provenance } from '../components/Provenance';
+import { useActivity } from '../components/B3';
 import { ago, Byline, fmtDate, Icon, Seal, Stripe, Title } from '../components/ui';
 import {
   availableQuickLinks,
@@ -527,6 +528,12 @@ export function ArticlePage({ slug }: { slug: string }) {
 
 function ArticleView({ slug }: { slug: string }) {
   const viewer = useViewer();
+  // B3 just published a new version of this article: read it, so the ledger can offer it. The
+  // page itself does not change under the reader (below).
+  const work = useActivity(`article:${slug}`);
+  useEffect(() => {
+    if (work === 'published') void loadArticle(slug, true).catch(() => {});
+  }, [work, slug]);
   const state = useStore((s) => s);
   const live = readable(state, viewer, slug);
   // The version this reader opened. If B3 publishes a newer one while they are reading, the page

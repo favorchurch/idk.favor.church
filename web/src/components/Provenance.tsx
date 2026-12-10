@@ -39,8 +39,10 @@ export function Provenance({ article, newer }: { article: Article; newer?: Newer
   const writer = person(article.writtenBy);
   const publisher = person(article.publishedBy);
   // What B3 is doing to this article right now, from the same event the corner shows.
-  const doing = activityCaption(useActivity(`article:${article.slug}`));
-  const checking = article.watch?.state === 'checking';
+  const kind = useActivity(`article:${article.slug}`);
+  const doing = activityCaption(kind);
+  // The row says what the corner says, from the same event: the feed is enough, with or without a watch.
+  const checking = article.watch?.state === 'checking' || (kind !== null && kind !== 'published');
 
   // On a phone the three claims fold into one line, still three, and open on a tap. Anything that
   // needs the reader's attention (a newer version, a check under way, a stamp to give) keeps it open.
