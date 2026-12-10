@@ -12,3 +12,7 @@
 *.sql text eol=lf
 *.lava text eol=lf
 *.sh text eol=lf
+
+# Vendored agent tooling is kept byte-identical to upstream: no line-ending
+# conversion (the Windows launcher needs CRLF) and no whitespace findings.
+.claude/** -text -whitespace

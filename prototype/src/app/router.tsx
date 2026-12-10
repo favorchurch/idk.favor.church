@@ -1,47 +1,70 @@
 // A small History API router. Article addresses are top-level
 // (`/basecamp-101`), so every other route name is reserved.
-import { useSyncExternalStore, type AnchorHTMLAttributes, type MouseEvent } from 'react';
+import { useEffect, useSyncExternalStore, type AnchorHTMLAttributes, type MouseEvent } from 'react';
 import { flushSync } from 'react-dom';
+import { lander } from './fragment';
 
 export type RouteName =
-  | 'ask'
+  | 'home'
   | 'conversation'
   | 'knowledge'
+  | 'explore'
+  | 'category'
+  | 'section'
+  | 'index'
+  | 'collections'
+  | 'collection'
+  | 'record'
+  | 'sent'
   | 'article'
   | 'edit'
-  | 'history'
-  | 'review'
-  | 'review-item'
+  | 'new'
+  | 'yours'
+  | 'escalations'
+  | 'escalation'
+  | 'you'
   | 'stage';
 
 export interface Route {
   name: RouteName;
   slug?: string;
   id?: string;
+  /** A section inside a category, on a section page. */
+  section?: string;
   query: URLSearchParams;
   path: string;
 }
 
 /** Slugs an article may never take. The real router needs the same list. */
-export const RESERVED = ['ask', 'knowledge', 'review', 'design', 'sign-in', 'api', 'b3', 'fonts', 'assets', 'embed'];
+export const RESERVED = ['ask', 'knowledge', 'you', 'design', 'sign-in', 'api', 'b3', 'fonts', 'assets', 'embed'];
 
-/** Parameters that follow the viewer from page to page: the pinned persona and the Rock embed. */
-const STICKY = ['as', 'embed', 'bare', 'slow'];
+/** Parameters that follow the viewer from page to page: the window's own saved state and the Rock embed. */
+const STICKY = ['as', 'frame', 'embed', 'bare', 'slow', 'settled', 'typing'];
 
 export function parse(url: string): Route {
   const u = new URL(url, location.origin);
   const parts = u.pathname.split('/').filter(Boolean);
   const base = { query: u.searchParams, path: u.pathname };
-  const [a, b] = parts;
-  if (!a) return { name: 'ask', ...base };
+  const [a, b, c] = parts;
+  if (!a) return { name: 'home', ...base };
   if (a === 'ask' && b) return { name: 'conversation', id: b, ...base };
-  if (a === 'ask') return { name: 'ask', ...base };
+  if (a === 'ask') return { name: 'home', ...base };
+  if (a === 'knowledge' && b === 'yours') return { name: 'yours', ...base };
+  if (a === 'knowledge' && b === 'new') return { name: 'new', ...base };
+  if (a === 'knowledge' && b === 'needs-a-person' && c) return { name: 'escalation', id: c, ...base };
+  if (a === 'knowledge' && b === 'needs-a-person') return { name: 'escalations', ...base };
+  if (a === 'knowledge' && b === 'explore' && c && parts[3]) return { name: 'section', id: c, section: parts[3], ...base };
+  if (a === 'knowledge' && b === 'explore' && c) return { name: 'category', id: c, ...base };
+  if (a === 'knowledge' && b === 'explore') return { name: 'explore', ...base };
+  if (a === 'knowledge' && b === 'index') return { name: 'index', ...base };
+  if (a === 'knowledge' && b === 'collections' && c) return { name: 'collection', id: c, ...base };
+  if (a === 'knowledge' && b === 'collections') return { name: 'collections', ...base };
+  if (a === 'knowledge' && b === 'record') return { name: 'record', ...base };
+  if (a === 'knowledge' && b === 'sent') return { name: 'sent', ...base };
   if (a === 'knowledge') return { name: 'knowledge', ...base };
-  if (a === 'review' && b) return { name: 'review-item', id: b, ...base };
-  if (a === 'review') return { name: 'review', ...base };
+  if (a === 'you') return { name: 'you', ...base };
   if (a === 'design') return { name: 'stage', ...base };
   if (b === 'edit') return { name: 'edit', slug: a, ...base };
-  if (b === 'history') return { name: 'history', slug: a, ...base };
   return { name: 'article', slug: a, ...base };
 }
 
@@ -52,7 +75,45 @@ function emit() {
   current = location.href;
   listeners.forEach((l) => l());
 }
-window.addEventListener('popstate', emit);
+
+/** Ends on the fragment once the destination has rendered, or at the top when there is none. */
+const landing = lander({
+  find: (id) => {
+    const el = document.getElementById(id);
+    if (el && !el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
+    return el;
+  },
+  toTop: () => window.scrollTo(0, 0),
+  nextFrame: (fn) => requestAnimationFrame(fn),
+});
+const settle = (target: string) => landing.now(target);
+window.addEventListener('popstate', () => {
+  // Back and forward keep the browser's own scroll position, except onto a fragment, and then
+  // only once the page gone back to has rendered.
+  if (location.hash) landing.go(location.href, location.href !== current);
+  else landing.stay();
+  emit();
+});
+// A link opened cold lands on its fragment too: the browser looked before the page had rendered.
+// Fonts and pictures that arrive after that move everything below them, so a shared section link
+// would end up past its heading. The page lands once more when each is in, unless the reader has
+// already started to move.
+if (location.hash) {
+  const opened = location.href;
+  let moved = false;
+  const stop = () => {
+    moved = true;
+  };
+  for (const kind of ['wheel', 'touchstart', 'keydown', 'pointerdown'] as const) {
+    window.addEventListener(kind, stop, { once: true, passive: true });
+  }
+  const again = () => {
+    if (!moved && location.href === opened) settle(opened);
+  };
+  requestAnimationFrame(() => settle(opened));
+  void document.fonts?.ready.then(() => requestAnimationFrame(again));
+  window.addEventListener('load', () => requestAnimationFrame(again), { once: true });
+}
 
 export function href(to: string): string {
   const u = new URL(to, location.origin);
@@ -64,13 +125,18 @@ export function href(to: string): string {
   return u.pathname + (u.search || '') + u.hash;
 }
 
-export function navigate(to: string, opts: { replace?: boolean } = {}) {
+/** `keep` leaves the page where it is scrolled: for a filter that only rewrites the address. */
+export function navigate(to: string, opts: { replace?: boolean; keep?: boolean } = {}) {
   const target = href(to);
   const go = () => {
+    const before = current;
     if (opts.replace) history.replaceState(null, '', target);
     else history.pushState(null, '', target);
+    // To the section, or to the top, but only after the destination is on the page (see useRoute).
+    // An address that did not change renders nothing, so it lands now.
+    if (opts.keep) landing.stay();
+    else landing.go(target, location.href !== before);
     emit();
-    if (!target.includes('#')) window.scrollTo(0, 0);
   };
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const samePage = new URL(target, location.origin).pathname === location.pathname;
@@ -89,6 +155,8 @@ export function useRoute(): Route {
     },
     () => current,
   );
+  // Runs after the page for this address has rendered, which is when a landing may look for its section.
+  useEffect(() => landing.committed(), [url]);
   return parse(url);
 }
 

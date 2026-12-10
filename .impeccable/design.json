@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-09T09:32:20+00:00",
+  "generatedAt": "2026-12-10T19:00:00Z",
   "title": "Design System: idk.favor.church",
   "extensions": {
     "colorMeta": {
@@ -333,6 +333,21 @@
           "oklch(86% 0.017 27)",
           "oklch(95% 0.006 27)"
         ]
+      },
+      "yellow-deep": {
+        "role": "primary",
+        "displayName": "Ask Yellow, pressed",
+        "canonical": "#f2a417",
+        "tonalRamp": [
+          "oklch(15% 0.07 76)",
+          "oklch(27% 0.135 76)",
+          "oklch(39% 0.162 76)",
+          "oklch(51% 0.162 76)",
+          "oklch(63% 0.162 76)",
+          "oklch(75% 0.162 76)",
+          "oklch(86% 0.113 76)",
+          "oklch(95% 0.041 76)"
+        ]
       }
     },
     "typographyMeta": {
@@ -385,29 +400,44 @@
       {
         "name": "float",
         "value": "0 2px 4px rgb(18 20 17 / 0.08), 0 14px 32px -12px rgb(18 20 17 / 0.28)",
-        "purpose": "The account menu, which floats above the page and keeps its 2px ink border."
+        "purpose": "Menus, dialogs, search, the sidebar as a drawer, the request as a panel over the conversation and menus. Each keeps its 2px ink border."
       }
     ],
     "motion": [
       {
         "name": "ease",
         "value": "cubic-bezier(0.2, 0.7, 0.2, 1)",
-        "purpose": "Favor's curve, for every colour change."
+        "purpose": "Favor's curve, for every colour change and every arrival."
       },
       {
         "name": "fast",
         "value": "160ms",
-        "purpose": "Colour changes on hover, focus and press."
+        "purpose": "Colour changes on hover, focus and press, and the switch."
       },
       {
         "name": "mid",
         "value": "240ms",
-        "purpose": "The step back while a request is confirmed, and the stamp."
+        "purpose": "The request arriving beside the conversation, or sliding in from the right below 1101px, the step back, and the stamp."
       },
       {
-        "name": "register",
-        "value": "300ms steps(3, end)",
-        "purpose": "A new page's title settles from two hard colour offsets into register."
+        "name": "overlay",
+        "value": "200ms",
+        "purpose": "Search, a confirmation and a menu rise 8px. The drawer slides in over 220ms."
+      },
+      {
+        "name": "page",
+        "value": "180ms",
+        "purpose": "The cross-fade between pages."
+      },
+      {
+        "name": "working",
+        "value": "1.2s step-end infinite",
+        "purpose": "The three periods after `idk` fill in one at a time, only while idk is working."
+      },
+      {
+        "name": "streaming",
+        "value": "0.9s step-end infinite",
+        "purpose": "An ink period blinks after the last word of a reply that is arriving."
       },
       {
         "name": "stripe",
@@ -417,26 +447,34 @@
       {
         "name": "wash",
         "value": "1.5s cubic-bezier(0.2, 0.7, 0.2, 1)",
-        "purpose": "The highlighter wash on a newly filled request field."
+        "purpose": "A newly filled request field holds the highlighter and fades. Kept under reduced motion."
       },
       {
-        "name": "page",
-        "value": "180ms",
-        "purpose": "The cross-fade between pages."
+        "name": "arm",
+        "value": "700ms",
+        "purpose": "The second yes is not armed for this long after it appears, because it appears where the first button was."
       }
     ],
     "breakpoints": [
       {
-        "name": "sheet",
-        "value": "1100px"
+        "name": "beside",
+        "value": "1101px",
+        "purpose": "From here the request sits beside the conversation. Below it, the request is a panel from the right."
       },
       {
-        "name": "stack",
-        "value": "900px"
+        "name": "roomy",
+        "value": "880px of main area",
+        "purpose": "From here pages keep a gutter and B3 stands free at 96px. Below it, B3 stands at its compact, pixel-exact size in an ink-bordered tile in the same corner."
+      },
+      {
+        "name": "drawer",
+        "value": "900px",
+        "purpose": "At and below this, and whenever idk is embedded in Rock, the sidebar is a drawer."
       },
       {
         "name": "phone",
-        "value": "640px"
+        "value": "640px",
+        "purpose": "Type steps down once. Rows, ledger rows and request fields stack. A row's actions keep left. An article gets one bar along the bottom edge: its tools at the left, B3 at the right. The ledger folds to one line."
       }
     ]
   },
@@ -485,7 +523,7 @@
       "name": "Pajama Stripe (B3 Tag)",
       "kind": "custom",
       "refersTo": "b3-tag",
-      "description": "The mark for everything B3 wrote, suggested or is doing. Still means B3 made this. Moving, with an outline, means B3 is working right now.",
+      "description": "The mark for B3's knowledge work. Still: B3 wrote, checked or keeps this. Moving: B3 is working right now.",
       "html": "<span class=\"ds-b3tag\"><span class=\"ds-b3tag-swatch\" aria-hidden=\"true\"></span>B3</span> <span class=\"ds-b3tag ds-b3tag-live\"><span class=\"ds-b3tag-swatch\" aria-hidden=\"true\"></span>B3 is checking a source</span>",
       "css": ".ds-b3tag { display: inline-flex; align-items: center; gap: 6px; padding: 1px 8px 1px 4px; border-radius: 4px; background: var(--mint-soft, #dff1e5); outline: 1.5px solid transparent; outline-offset: -1.5px; color: var(--ink, #121411); font-family: var(--sans, 'Favor Sans', 'Helvetica Neue', Arial, sans-serif); font-size: 0.8125rem; font-weight: 700; line-height: 1.5; white-space: nowrap; } .ds-b3tag-swatch { width: 18px; height: 12px; border-radius: 2px; background: repeating-linear-gradient(90deg, var(--jade, #70b7a1) 0 3px, var(--mint, #a4d9ba) 3px 6px); } .ds-b3tag-live { outline-color: var(--jade-deep, #325746); } .ds-b3tag-live .ds-b3tag-swatch { animation: ds-stripe 0.5s steps(6) infinite; } @keyframes ds-stripe { to { background-position-x: 6px; } } @media (prefers-reduced-motion: reduce) { .ds-b3tag-live .ds-b3tag-swatch { animation: none; } }"
     },
@@ -493,9 +531,9 @@
       "name": "Composer",
       "kind": "input",
       "refersTo": "composer",
-      "description": "Where a person asks. The send button is the period at the end of the sentence.",
-      "html": "<div class=\"ds-composer\"><textarea class=\"ds-composer-text\" rows=\"2\" placeholder=\"Ask B3 anything about how Favor works\"></textarea><div class=\"ds-composer-foot\"><span class=\"ds-composer-hint\">Nothing is filed until you confirm it.</span><button class=\"ds-send\" aria-label=\"Send\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 19V5M6 11l6-6 6 6\"/></svg></button></div></div>",
-      "css": ".ds-composer { max-width: 680px; background: var(--surface, #ffffff); border: 2px solid var(--ink, #121411); border-radius: 18px; padding: 16px 16px 12px 24px; font-family: var(--sans, 'Favor Sans', 'Helvetica Neue', Arial, sans-serif); } .ds-composer:focus-within { outline: 2px solid var(--focus, #005eb8); outline-offset: 2px; } .ds-composer-text { display: block; width: 100%; min-height: 56px; border: 0; outline: none; resize: none; background: none; color: var(--ink, #121411); font: inherit; font-size: 1.125rem; line-height: 1.5; } .ds-composer-text::placeholder { color: var(--ink-2, #625f59); opacity: 1; } .ds-composer-foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 8px; } .ds-composer-hint { color: var(--ink-2, #625f59); font-size: 0.9375rem; } .ds-send { display: grid; place-items: center; flex: none; width: 48px; height: 48px; border: 0; border-radius: 50%; background: var(--ink, #121411); color: var(--paper, #fef1e8); cursor: pointer; transition: background-color 160ms cubic-bezier(0.2, 0.7, 0.2, 1), scale 160ms cubic-bezier(0.2, 0.7, 0.2, 1); } .ds-send:hover { background: var(--ink-hover, #2e302b); } .ds-send:active { scale: 0.94; } .ds-send:focus-visible { outline: 3px solid var(--focus, #005eb8); outline-offset: 2px; }"
+      "description": "One place to say what you need, with files beside the words. No modes. Its focus is a second ink rule, and the send button is an ink ring until there is something to send.",
+      "html": "<div class=\"ds-composer\"><textarea class=\"ds-composer-text\" rows=\"2\" placeholder=\"Say what you need, or ask a question\"></textarea><div class=\"ds-composer-foot\"><button class=\"ds-composer-add\" aria-label=\"Add files or start from a template\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" aria-hidden=\"true\"><path d=\"M12 5v14M5 12h14\"/></svg></button><span class=\"ds-composer-hint\">Nothing is filed until you confirm it.</span><button class=\"ds-send\" aria-label=\"Send\" aria-disabled=\"true\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 19V5M6 11l6-6 6 6\"/></svg></button></div></div>",
+      "css": ".ds-composer { max-width: 720px; background: var(--surface, #ffffff); border: 2px solid var(--ink, #121411); border-radius: 18px; padding: 16px 12px 10px 22px; font-family: var(--sans, 'Favor Sans', 'Helvetica Neue', Arial, sans-serif); } .ds-composer:focus-within { outline: 2px solid var(--ink, #121411); outline-offset: 2px; } .ds-composer-text { display: block; width: 100%; min-height: 56px; border: 0; outline: none; resize: none; background: none; color: var(--ink, #121411); font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 1.0625rem; line-height: 1.5; } .ds-composer-text::placeholder { color: var(--ink-2, #625f59); opacity: 1; font-family: var(--sans, 'Favor Sans', 'Helvetica Neue', Arial, sans-serif); } .ds-composer-foot { display: flex; align-items: center; gap: 12px; margin-top: 8px; } .ds-composer-add { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border: 1.5px solid var(--ink, #121411); border-radius: 50%; background: none; color: var(--ink, #121411); cursor: pointer; } .ds-composer-hint { flex: 1; color: var(--ink-2, #625f59); font-size: 0.9375rem; } .ds-send { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border: 2px solid var(--ink, #121411); border-radius: 50%; background: var(--ink, #121411); color: var(--paper, #fef1e8); cursor: pointer; transition: background-color 160ms cubic-bezier(0.2, 0.7, 0.2, 1), color 160ms cubic-bezier(0.2, 0.7, 0.2, 1); } .ds-send[aria-disabled='true'] { background: transparent; color: var(--ink, #121411); } .ds-send:focus-visible, .ds-composer-add:focus-visible { outline: 3px solid var(--focus, #005eb8); outline-offset: 2px; }"
     },
     {
       "name": "Text Field",
@@ -504,14 +542,6 @@
       "description": "A form field with its label above.",
       "html": "<label class=\"ds-field\">Title<input class=\"ds-input\" value=\"basecamp 101\"></label>",
       "css": ".ds-field { display: grid; gap: 8px; font-family: var(--sans, 'Favor Sans', 'Helvetica Neue', Arial, sans-serif); font-weight: 700; color: var(--ink, #121411); } .ds-input { width: 100%; padding: 10px 12px; border: 2px solid var(--ink, #121411); border-radius: 10px; background: var(--surface, #ffffff); color: var(--ink, #121411); font: inherit; font-weight: 400; } .ds-input:focus-visible { outline: 3px solid var(--focus, #005eb8); outline-offset: 2px; }"
-    },
-    {
-      "name": "Navigation",
-      "kind": "nav",
-      "refersTo": "nav-link",
-      "description": "The top bar: the wordmark and lowercase pill links. Ink marks where you are.",
-      "html": "<div class=\"ds-bar\"><a class=\"ds-wordmark\" href=\"#\">idk.</a><nav class=\"ds-nav\"><a href=\"#\" aria-current=\"page\">ask</a><a href=\"#\">knowledge</a><a href=\"#\">review <span class=\"ds-count\">2</span></a></nav></div>",
-      "css": ".ds-bar { display: flex; align-items: center; gap: 24px; height: 64px; padding: 0 24px; background: var(--paper, #fef1e8); border-bottom: 2px solid var(--ink, #121411); font-family: var(--sans, 'Favor Sans', 'Helvetica Neue', Arial, sans-serif); } .ds-wordmark { font-family: var(--display, 'Favorvetica', 'Helvetica Neue', Arial, sans-serif); font-weight: 700; font-size: 2rem; letter-spacing: -0.04em; line-height: 1; color: var(--ink, #121411); text-decoration: none; padding-bottom: 3px; } .ds-nav { display: flex; gap: 4px; } .ds-nav a { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border-radius: 999px; color: var(--ink, #121411); font-weight: 700; text-decoration: none; transition: background-color 160ms cubic-bezier(0.2, 0.7, 0.2, 1); } .ds-nav a:hover { background: color-mix(in srgb, var(--ink, #121411) 6%, transparent); } .ds-nav a[aria-current='page'] { background: var(--ink, #121411); color: var(--paper, #fef1e8); } .ds-nav a:focus-visible { outline: 3px solid var(--focus, #005eb8); outline-offset: 2px; } .ds-count { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; background: var(--ink, #121411); color: var(--paper, #fef1e8); font-size: 0.8125rem; }"
     },
     {
       "name": "Ruled Rows",
@@ -523,7 +553,7 @@
     {
       "name": "Ink Seal",
       "kind": "custom",
-      "description": "A person reviewed this. Used nowhere else. It sits across the rule above an article's review line.",
+      "description": "A person stamped this version. Optional, and never a condition of publishing. Drawn only for a stamp on the version being read, never for an earlier one.",
       "html": "<div class=\"ds-prov\"><svg class=\"ds-seal\" width=\"76\" height=\"76\" viewBox=\"0 0 100 100\" aria-hidden=\"true\"><g fill=\"currentColor\"><circle cx=\"84.00\" cy=\"50.00\" r=\"13.5\"/><circle cx=\"79.44\" cy=\"67.00\" r=\"13.5\"/><circle cx=\"67.00\" cy=\"79.44\" r=\"13.5\"/><circle cx=\"50.00\" cy=\"84.00\" r=\"13.5\"/><circle cx=\"33.00\" cy=\"79.44\" r=\"13.5\"/><circle cx=\"20.56\" cy=\"67.00\" r=\"13.5\"/><circle cx=\"16.00\" cy=\"50.00\" r=\"13.5\"/><circle cx=\"20.56\" cy=\"33.00\" r=\"13.5\"/><circle cx=\"33.00\" cy=\"20.56\" r=\"13.5\"/><circle cx=\"50.00\" cy=\"16.00\" r=\"13.5\"/><circle cx=\"67.00\" cy=\"20.56\" r=\"13.5\"/><circle cx=\"79.44\" cy=\"33.00\" r=\"13.5\"/><circle cx=\"50\" cy=\"50\" r=\"36\"/></g><path d=\"M33 51l11.5 11.5L68 39\" fill=\"none\" stroke=\"var(--paper, #fef1e8)\" stroke-width=\"8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg><p><strong>Reviewed by a person on Dec 3</strong><span>Drafted by B3, updated 3 days ago.</span></p></div>",
       "css": ".ds-prov { display: flex; align-items: center; gap: 16px; margin-top: 40px; padding-block: 16px; border-top: 2px solid var(--ink, #121411); border-bottom: 1px solid var(--rule, #ded8d1); font-family: var(--sans, 'Favor Sans', 'Helvetica Neue', Arial, sans-serif); color: var(--ink, #121411); } .ds-seal { flex: none; color: var(--ink, #121411); rotate: -8deg; margin-top: -52px; } .ds-prov p { flex: 1; display: grid; gap: 2px; margin: 0; } .ds-prov span { color: var(--ink-2, #625f59); font-size: 0.9375rem; }"
     },
@@ -534,81 +564,124 @@
       "description": "A note a person must see. One bordered white box, never a grid of them.",
       "html": "<p class=\"ds-callout\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"8\"/><path d=\"M12 7.5V12l3 2\"/></svg><span>A correction is waiting for review. Readers still see this version.</span></p>",
       "css": ".ds-callout { display: flex; gap: 12px; align-items: flex-start; margin: 0; padding: 12px 16px; border: 1.5px solid var(--ink, #121411); border-radius: 10px; background: var(--surface, #ffffff); color: var(--ink, #121411); max-width: 72ch; font-family: var(--sans, 'Favor Sans', 'Helvetica Neue', Arial, sans-serif); } .ds-callout svg { flex: none; margin-top: 2px; }"
+    },
+    {
+      "name": "Sidebar",
+      "kind": "nav",
+      "refersTo": "side-link",
+      "description": "New conversation in yellow, links, then your own conversations. Ink says where you are.",
+      "html": "<nav class=\"ds-side\"><a class=\"ds-side-new\" href=\"#\">+ new conversation</a><a class=\"ds-side-link\" href=\"#\">search</a><a class=\"ds-side-link\" aria-current=\"page\" href=\"#\">knowledge</a><p class=\"ds-side-label\">Your conversations</p><a class=\"ds-side-conv\" href=\"#\"><span>Sign-up form for volunteer orientation</span><small>draft</small></a><a class=\"ds-side-conv\" href=\"#\"><span>What does Awaiting Reply mean?</span></a></nav>",
+      "css": ".ds-side { display: grid; gap: 2px; width: 264px; padding: 12px; background: #fef1e8; border-right: 2px solid #121411; font-family: var(--sans, 'Favor Sans', 'Helvetica Neue', Arial, sans-serif); } .ds-side-new { display: flex; align-items: center; min-height: 44px; margin-bottom: 8px; padding: 0 14px; border: 2px solid #121411; border-radius: 999px; background: #ffb42a; color: #121411; font-weight: 700; text-decoration: none; transition: background-color 160ms cubic-bezier(0.2, 0.7, 0.2, 1); } .ds-side-new:hover { background: #f2a417; } .ds-side-link { display: flex; align-items: center; min-height: 40px; padding: 0 14px; border-radius: 10px; color: #121411; font-weight: 700; text-decoration: none; } .ds-side-link:hover { background: color-mix(in srgb, #121411 6%, transparent); } .ds-side-link[aria-current='page'] { background: #121411; color: #fef1e8; } .ds-side-label { margin: 16px 14px 4px; color: #625f59; font-size: 0.8125rem; font-weight: 700; } .ds-side-conv { display: flex; align-items: baseline; gap: 8px; min-height: 36px; padding: 7px 14px; border-radius: 10px; color: #121411; font-size: 0.9375rem; text-decoration: none; } .ds-side-conv span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ds-side-conv small { color: #625f59; font-size: 0.75rem; font-weight: 700; } .ds-side-conv:hover { background: color-mix(in srgb, #121411 6%, transparent); }"
+    },
+    {
+      "name": "Attachment",
+      "kind": "custom",
+      "refersTo": "attachment",
+      "description": "A file on a message, in the state it is in. An error says what happened and what to do.",
+      "html": "<ul class=\"ds-atts\"><li class=\"ds-att\"><span class=\"ds-att-thumb\"></span><span class=\"ds-att-text\"><b>schedule-page.png</b><span>Uploading, 42%</span></span><i class=\"ds-att-bar\" style=\"scale: 0.42 1\"></i></li><li class=\"ds-att\" data-status=\"error\"><span class=\"ds-att-thumb\"></span><span class=\"ds-att-text\"><b>sunday-recording.pdf</b><span>Too big at 45.8 MB. The limit is 10 MB.</span></span></li></ul>",
+      "css": ".ds-atts { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; font-family: var(--sans, 'Favor Sans', 'Helvetica Neue', Arial, sans-serif); } .ds-att { position: relative; display: flex; align-items: center; gap: 8px; max-width: 300px; padding: 5px 10px 5px 5px; overflow: hidden; border: 1.5px solid #121411; border-radius: 10px; background: #fff; } .ds-att-thumb { flex: none; width: 40px; height: 40px; border-radius: 6px; background: #fef1e8; } .ds-att-text { display: grid; line-height: 1.3; } .ds-att-text b { font-size: 0.875rem; } .ds-att-text span { color: #625f59; font-size: 0.8125rem; font-variant-numeric: tabular-nums; } .ds-att-bar { position: absolute; left: 0; bottom: 0; width: 100%; height: 3px; background: #121411; transform-origin: left; } .ds-att[data-status='error'] { border-color: #a3271f; background: #fbe5e2; } .ds-att[data-status='error'] .ds-att-text span { color: #a3271f; font-weight: 700; } .ds-att[data-status='error'] .ds-att-thumb { background: #fff; }"
+    },
+    {
+      "name": "Switch",
+      "kind": "input",
+      "refersTo": "",
+      "description": "An on/off setting. It says its state in a word, so it never depends on colour alone.",
+      "html": "<button class=\"ds-switch\" role=\"switch\" aria-checked=\"true\" aria-label=\"Suggest articles for me\"><span>on</span><i></i></button> <button class=\"ds-switch\" role=\"switch\" aria-checked=\"false\" aria-label=\"Remember what I read\"><span>off</span><i></i></button>",
+      "css": ".ds-switch { position: relative; width: 68px; height: 32px; border: 2px solid #121411; border-radius: 999px; background: #fff; cursor: pointer; font-family: var(--sans, 'Favor Sans', 'Helvetica Neue', Arial, sans-serif); transition: background-color 160ms cubic-bezier(0.2, 0.7, 0.2, 1); } .ds-switch i { position: absolute; left: 3px; top: 3px; width: 22px; height: 22px; border-radius: 50%; background: #121411; transition: translate 160ms cubic-bezier(0.2, 0.7, 0.2, 1); } .ds-switch span { position: absolute; right: 9px; top: 50%; translate: 0 -50%; font-size: 0.75rem; font-weight: 700; line-height: 1; color: #121411; } .ds-switch[aria-checked='true'] { background: #121411; } .ds-switch[aria-checked='true'] i { translate: 36px 0; background: #fef1e8; } .ds-switch[aria-checked='true'] span { right: auto; left: 11px; color: #fef1e8; } .ds-switch:focus-visible { outline: 3px solid #005eb8; outline-offset: 2px; }"
+    },
+    {
+      "name": "Provenance Ledger",
+      "kind": "custom",
+      "refersTo": "",
+      "description": "Three claims, never merged: who wrote this version, when B3 last checked it, whether a person stamped it.",
+      "html": "<dl class=\"ds-ledger\"><div><dt>Written</dt><dd>B3 wrote version 4 from 3 sources, 3 days ago.<small>B3 published it without a person reading it first.</small></dd></div><div><dt>Checked</dt><dd>B3 checked it automatically yesterday: all 3 sources still match.</dd></div><div><dt>Stamped</dt><dd><span>No person has stamped this version.</span></dd></div></dl>",
+      "css": ".ds-ledger { max-width: 39rem; margin: 0; border-top: 2px solid #121411; font-family: var(--sans, 'Favor Sans', 'Helvetica Neue', Arial, sans-serif); } .ds-ledger div { display: grid; grid-template-columns: 124px minmax(0, 1fr); align-items: baseline; gap: 12px; padding: 12px 0; border-bottom: 1px solid #ded8d1; } .ds-ledger dt { color: #625f59; font-size: 0.875rem; font-weight: 700; } .ds-ledger dd { display: grid; gap: 4px; margin: 0; color: #121411; } .ds-ledger small, .ds-ledger dd span { color: #625f59; font-size: 0.9375rem; }"
     }
   ],
   "narrative": {
-    "northStar": "Campaign print, put to work",
-    "overview": "The system is Favor Church's 2026 print language used as a working tool. The ground is paper, the type and rules are ink, and the work happens on white surfaces with ink borders. Colour arrives in full-width bands and in small marks, and each colour does one job, so a person can tell what a thing is by its colour before reading it.\n\nAsking comes first. The ask page opens on a yellow band with the question, the composer and B3 standing on the band's lower edge. Knowledge opens on a blue band. Below the bands, content is set as ruled lists and tables. The density is that of a printed schedule: generous at the top of a page, tight where the work is.\n\nB3 is Astra's character, used unmodified from the `b3-pet` repository at commit `ad0b298`. Its outline, peel, cheek, mint and jade colours are its own and are not ours to change. How it is embedded, when it moves and what each pose means is specified in [docs/design/b3-integration.md](docs/design/b3-integration.md). This file does not repeat that.\n\nThe interface moves like print. Colour changes take 160ms on Favor's curve (`cubic-bezier(0.2, 0.7, 0.2, 1)`). There is no bounce and there are no section entrances. Four moments are authored: a new page's title settles into register, a new fact gets a highlighter wash, the screen steps back while a request is confirmed, and a person's review lands as a stamp. With reduced motion on, the states still change and the travel is dropped.",
+    "northStar": "Your own assistant, set in Favor's print",
+    "overview": "The shape is the one people already know from an assistant: a sidebar with your own conversations,\none conversation in the middle, one composer. The material is Favor Church's 2026 print language:\na paper ground, ink type and rules, white work surfaces with ink borders, lowercase titles that end\nin a period. Colour arrives in whole fields and in small marks, and each colour does one job, so a\nperson can tell what a thing is by its colour before reading it.\n\nA new conversation is one yellow field with a greeting by name and the composer. Once you have\nasked, the yellow is in your own words and the page is paper. Knowledge opens on a blue header.\nOrange appears once, on the button that files or publishes.\n\nNothing personal is communal. There is no activity feed, no count of what other people did, and no\nlist of other people's work. Knowledge has two halves under one blue header: **my knowledge**,\nwhich is the reader's own, and **explore the knowledge base**, the shared tree as far as the reader\nmay read it. The knowledge base shows that it is kept through a dated record of what changed to\narticles. It never shows who read or asked what.\n\nB3 is Astra's character, used unmodified from the `b3-pet` repository at commit `ad0b298`. It lives\nin one place, the lower-right corner, on every screen size, and is there by default. How it is embedded, when it moves and what each pose means is\nspecified in [docs/design/b3-integration.md](docs/design/b3-integration.md). This file does not\nrepeat that.\n\nThe interface moves like print. Colour changes take 160ms on Favor's curve\n(`cubic-bezier(0.2, 0.7, 0.2, 1)`). There is no bounce and there are no section entrances. With\nreduced motion on, the states still change and the travel is dropped.",
     "keyCharacteristics": [
+      "A familiar assistant shape: sidebar, conversation, composer.",
       "Paper ground, ink type, white work surfaces with ink borders.",
       "One job for each colour.",
       "Lowercase display titles that end in a period.",
       "Ruled lists and tables for content.",
-      "B3 at whole multiples of its own pixel grid, with the pajama stripe as its mark.",
+      "Three provenance claims, never merged: written, checked, stamped.",
+      "Articles built from one closed set of components, never from markup.",
+      "B3 in one place on every screen, at a whole number of device pixels per sprite pixel.",
       "Flat. Borders and rules carry structure."
     ],
     "rules": [
       {
         "name": "The One Job Rule",
-        "body": "Each colour has one job. Yellow is asking. Blue is knowledge. Orange is the action that commits. Mint and jade are B3. Ink is text, rules, the everyday button and where you are. Before using a colour, name the job. If the job is not on this list, use ink.",
-        "section": "colors"
+        "body": "Each colour has one job. Yellow is asking. Blue is knowledge. Orange is the action that commits. Mint and jade are B3's knowledge work. Ink is text, rules, the everyday button and where you are. Before using a colour, name the job. If the job is not on this list, use ink."
       },
       {
         "name": "The One Orange Rule",
-        "body": "A view shows at most one orange button, and it is the one that files or publishes. Every other button is ink, outlined or ghost.",
-        "section": "colors"
+        "body": "A view shows at most one orange button, and it files a request or publishes knowledge. Deleting, stamping and disconnecting are confirmed with ink, never orange."
       },
       {
         "name": "The Mint Is B3 Rule",
-        "body": "No status, success state or decoration uses a mint or green ground. A status pill stays white with an ink outline, so a status is never read as B3.",
-        "section": "colors"
+        "body": "No status, success state or decoration uses a mint or green ground. What idk filled in on your request is marked with an ink-outlined \"idk suggested\" tag, not the stripe: your request is not B3's work."
       },
       {
         "name": "The Period Rule",
-        "body": "A title is Favorvetica Bold, lowercase, and ends in a period. A question mark or an exclamation mark also ends it. Proper nouns keep their capitals: `fresh from B3.` The `Title` component adds the period.",
-        "section": "typography"
+        "body": "A title is Favorvetica Bold, lowercase, and ends in a period. A question mark also ends it. Proper nouns keep their capitals: `kept by B3.` The `Title` component adds the period."
       },
       {
         "name": "The Two Voices Rule",
-        "body": "Favor Sans is for things you operate. Helvetica Neue is for things you read: ledes, articles, what you said, what B3 replied, and the values in a request. Favorvetica is for titles only.",
-        "section": "typography"
+        "body": "Favor Sans is for things you operate. Helvetica Neue is for things you read: ledes, articles, what you said, what idk replied, the values in a request, and the body of a confirmation. Favorvetica is for titles, the wordmark, and the working mark `idk...`."
       },
       {
         "name": "The Sentence Case Rule",
-        "body": "Labels, buttons and tags are never uppercase and never letter-spaced. Buttons and navigation are lowercase. Labels and tags are sentence case.",
-        "section": "typography"
+        "body": "Labels, buttons and tags are never uppercase and never letter-spaced. Buttons and sidebar items are lowercase. Labels and tags are sentence case."
       },
       {
         "name": "The Lists Not Cards Rule",
-        "body": "Repeated content is a ruled list or a table: a 2px ink rule on top and a 1px rule under each row. It is never a grid of cards. A bordered white box is used only for one object a person is working on or must notice: the composer, an input, a callout, a diff.",
-        "section": "layout"
+        "body": "Repeated content is a ruled list or a table: a 2px ink rule on top and a 1px rule under each row. It is never a grid of cards. A bordered white box is used only for one object a person is working on or must notice: the composer, the request card in a conversation, an attachment, an input, a callout, a diff, a dialog."
+      },
+      {
+        "name": "The Yours First Rule",
+        "body": "Knowledge opens on what belongs to the reader: their unfinished reading, their suggestions, their stars, their history, what they sent to B3. The shared tree is one tab away and is never buried under it. No page lists what other people did."
       },
       {
         "name": "The Step Back Rule",
-        "body": "Emphasis is made by quieting everything else, never by lifting the thing. While a request is being confirmed, the conversation drops to 32% opacity and half saturation over 240ms.",
-        "section": "elevation"
+        "body": "Emphasis is made by quieting everything else, never by lifting the thing. While a request is being confirmed or filed, the conversation, the sidebar and B3 drop to 32% opacity and half saturation over 240ms, and the conversation is inert."
+      },
+      {
+        "name": "The Kept, Not Busy Rule",
+        "body": "The knowledge base shows that it is maintained through facts about articles: a \"New\" or \"Updated\" tag, a \"checked\" date, and a dated record of what was published, updated, corrected or rolled back. It never shows counts, streaks, charts, leaderboards, or anything about readers."
       }
     ],
     "dos": [
       "Do name the job before using a colour: yellow asks, blue is knowledge, orange commits, mint and jade are B3, ink is everything else.",
-      "Do set titles in lowercase Favorvetica Bold ending in a period, and keep the capitals of proper nouns such as B3 and Basecamp.",
-      "Do set repeated content as ruled rows or a table, with a 2px ink rule on top and 1px rules between.",
-      "Do use the ink button for everyday actions and keep the orange button for filing a request or publishing an article.",
-      "Do put the pajama stripe on anything B3 wrote, suggested or is doing, and move it only while work is really happening.",
-      "Do render B3 at 96px, 192px or 288px wide and nothing between.",
-      "Do set long-form reading in Helvetica Neue at 1.125rem and 1.65, 68ch at most.",
-      "Do keep muted ink on paper or on white, and keep paper text on the blue band at 24px or larger.",
+      "Do set titles in lowercase Favorvetica Bold ending in a period.",
+      "Do set repeated content as ruled rows or a table.",
+      "Do show what is the reader's own before what is shared.",
+      "Do keep written, checked and stamped on three rows, and draw the solid seal only for the version being read.",
+      "Do say why, wherever idk suggests something, and put the off switch beside the reason.",
+      "Do confirm what cannot be taken back, naming what happens and what does not.",
+      "Do render B3 at a whole number of device pixels per sprite pixel: 96, 192 or 288px wide, or the compact width for the screen (48px at 2x, 64px at 3x).",
+      "Do build an article only from the component set, and let a component that cannot be shown say so.",
+      "Do show a person exactly what will be shared before anything goes to B3.",
+      "Do say whose a Basecamp item is: a request is filed as the person, a work item is B3's own.",
       "Do keep every state change working with reduced motion on."
     ],
     "donts": [
-      "Don't use the ink seal for anything except \"a person reviewed this\".",
-      "Don't put a mint or green ground on a status, a success message or a decoration. Mint is B3.",
-      "Don't show a second orange button in a view, and don't use orange for emphasis.",
+      "Don't show a feed, a count or a list of what other people asked, read or published.",
+      "Don't use the ink seal for anything except \"a person stamped this version\", and don't let a check or a decision stand in for a stamp.",
+      "Don't put a mint or green ground on a status or a success message. Mint is B3.",
+      "Don't show a second orange button in a view, and don't use orange to delete.",
       "Don't set repeated content as a grid of cards.",
       "Don't set labels, buttons or tags in uppercase or with letter-spacing.",
-      "Don't add a shadow to anything that is part of the page. Only a thing that floats above the page has one.",
-      "Don't add bounce or entrance animations on sections.",
-      "Don't redraw, recolour, crop or fractionally scale B3, and don't restate its integration rules here. Change `docs/design/b3-integration.md`.",
+      "Don't add a shadow to anything that is part of the page.",
+      "Don't add bounce, entrance animations on sections, or motion on scroll.",
+      "Don't put B3 anywhere but the corner, don't remove it to simplify a small screen, and don't redraw, recolour, crop or fractionally scale it.",
+      "Don't render markup or run anything from an article. Text is text.",
+      "Don't turn the record of what changed into a dashboard: no counts, charts or reader activity.",
+      "Don't imply a person approved what B3 published, or that B3's work waits on one.",
+      "Don't show a preview, a download or a \"restore\" for a file that has expired.",
       "Don't move the pajama stripe as decoration. If B3 is not working, it is still."
     ]
   }
