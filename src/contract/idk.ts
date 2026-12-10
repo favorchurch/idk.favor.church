@@ -360,6 +360,19 @@ export interface Message {
   sealed?: string | null;
   /** A saved answer that may no longer be shown: no text and no sealed copy come with it. */
   withheld?: boolean;
+  /**
+   * Device protection: a request idk offered to start. It lives only in the person's own sealed
+   * copy until they take it; taking it starts the request with standard protection.
+   */
+  offer?: RequestOffer;
+}
+
+export interface RequestOffer {
+  templateId: string;
+  /** The template's name, as idk's registry has it. */
+  label: string;
+  fields: Record<string, string>;
+  unknowns: { key: string; question: string }[];
 }
 
 /**

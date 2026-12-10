@@ -54,14 +54,16 @@ route decides access on the server before it reads, searches, ranks, counts or r
 
 | Method and path | What |
 |---|---|
-| `GET /v1/conversations?q=` | The person's own conversations, newest first: id, title, dates, and `requestState` when one has a request. `q` matches titles only |
-| `POST /v1/conversations` | Start one |
+| `GET /v1/conversations?q=` | The person's own conversations, newest first: id, title, dates, and `requestState` when one has a request. A device-protected one also carries `protection: 'device'`, `deviceKeyId` and `sealedTitle` (its `title` is empty). `q` matches titles only, and leaves device-protected ones out: the browser searches their titles itself |
+| `POST /v1/conversations` | Start one. `{ title? }` for standard protection; `{ protection: 'device', deviceKeyId, sealedTitle? }` for device protection (no title in clear; `422 device_key_unavailable` unless the key is the person's own and turned on). The mode is fixed for good |
 | `GET /v1/conversations/:id` | Messages, the request artifact if any, receipts. Saved knowledge answers are reauthorized against their exact revisions before they are returned |
-| `PATCH /v1/conversations/:id` | `{ title }`: renames the person's own conversation |
+| `PATCH /v1/conversations/:id` | `{ title }`: renames the person's own conversation. `409 device_protected` for a device-protected one: its title goes through `PUT …/sealed` |
+| `PUT /v1/conversations/:id/sealed` | Device protection only: `{ title?, messages?: [{ id, sealed }] }`, what the browser sealed (base64 envelopes, version 1). Never opened by the service. A reply still streaming, or one of idk's fixed notices, takes none (`409 not_sealable`). `409 not_device` for a standard conversation |
 | `DELETE /v1/conversations/:id` | Deletes it, its messages and its files (questions already sent are not taken back; the response says so) |
-| `POST /v1/conversations/:id/turns` | `{ clientKey, text, attachmentIds }`. Streams `text/event-stream`: `message` (ids for the person's message and the reply), `delta`, `step`, `artifact`, `sources`, `done`, `error` |
+| `POST /v1/conversations/:id/turns` | `{ clientKey, text, attachmentIds, context? }`. Streams `text/event-stream`: `message` (ids for the person's message and the reply), `delta`, `step`, `artifact`, `offer`, `sources`, `done`, `error`. `context` (the conversation so far, opened by the browser) is required for, and only accepted by, a device-protected conversation: the model reads it in memory and nothing readable is stored. There, files are refused (`422 device_protected`) and a template match sends `offer` instead of opening a draft |
 | `POST /v1/conversations/:id/turns/:replyId/stop` | Stops a streaming reply; what arrived is kept and marked stopped |
-| `POST /v1/conversations/:id/turns/:replyId/retry` | Replays the interrupted turn into the same reply id |
+| `POST /v1/conversations/:id/turns/:replyId/retry` | Replays the interrupted turn into the same reply id. A device-protected conversation sends `{ text, context }` again; a standard one sends nothing |
+| `POST /v1/conversations/:id/request` | Device protection only, `request` capability: the person takes idk's `offer` (`{ templateId, fields, unknowns }`). Starts the request with standard protection; `409 draft_exists`, `409 not_device` |
 | `PATCH /v1/conversations/:id/request` | Edit fields: `{ revision, fields }`. Any edit bumps the revision and clears a confirmation |
 | `POST /v1/conversations/:id/request/confirm` | `{ revision, fingerprint }`. Returns what will be filed: destination, acting-as identity, files |
 | `POST /v1/conversations/:id/request/submit` | `{ revision, fingerprint, idempotencyKey }`. Files once. `uncertain` blocks another filing until reconciled |
@@ -78,11 +80,22 @@ route decides access on the server before it reads, searches, ranks, counts or r
 
 | Method and path | What |
 |---|---|
-| `POST /v1/conversations/:id/gaps/preview` | `{ shared: 'summary' or 'conversation', summary?, attachmentIds }` returns exactly what would be sent, with a digest. Stores nothing |
+| `POST /v1/conversations/:id/gaps/preview` | `{ shared: 'summary' or 'conversation', summary?, attachmentIds, messages? }` returns exactly what would be sent, with a digest. Stores nothing. `messages` (the browser's opened copy) is required for, and only accepted with, `conversation` in a device-protected conversation |
 | `POST /v1/conversations/:id/gaps` | `{ digest, shared, summary?, attachmentIds }`. Sends only if the digest matches the preview rebuilt now. Returns the receipt |
 | `GET /v1/me/gaps` | The person's receipts |
 | `POST /v1/me/gaps/:id/withdraw` | Takes it back: Bananabot's record is emptied, the receipt stays as "withdrawn" |
 | `GET /v1/admin/gaps`, `GET /:id`, `POST /:id/answers` | The operator's view (`operate`): what each asker confirmed sending, never who; an answer for B3. 404 for anyone else |
+
+## Privacy (privacy lane, migration 0018)
+
+| Method and path | What |
+|---|---|
+| `GET /v1/me/privacy` | The person's passkeys for device protection (`id`, `credentialId`, dates, `disabled`) and their access log: each time Favor opened, or tried to open, one of their conversations, with the date, the reason and the outcome (`read`, `device-locked`, `not-found`). Never who |
+| `POST /v1/me/device-keys/challenge` | `{ purpose: 'register' or 'assert' }`: a one-time challenge (5 minutes), the relying party id, a user handle derived from the person id, and their active passkeys' credential ids |
+| `POST /v1/me/device-keys` | Registers a passkey: `{ challengeId, credentialId, clientDataJSON, attestationObject, prf: true }`, checked (origin, relying party, user presence, ES256 or EdDSA) with `node:crypto`. Keeps the credential id and public key only |
+| `POST /v1/me/device-keys/assert` | Checks a passkey's signature on an `assert` challenge, and its counter. Returns which device key it is. The PRF output that makes the key is never sent |
+| `DELETE /v1/me/device-keys/:id` | Turns a passkey off (disabled, never deleted). Conversations sealed with it stay listed, locked; new conversations are standard |
+| `POST /v1/admin/conversations/:ownerId/:id/read` | The traced read: `operate` only (404 for anyone else signed in), `{ reason }` of 10 to 500 characters, 20 per operator per 24 hours (`429`). Writes the person's access log and `idk.audit_log` (`privacy.admin-read`) before any ciphertext can be selected, decrypts only after that commits, answers `no-store`. A device-protected conversation answers `409 device_protected` with no content, and the attempt is still logged |
 
 ## B3 (steward lane)
 

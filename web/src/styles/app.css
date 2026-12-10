@@ -2196,6 +2196,28 @@ a.row:hover strong {
   max-width: 68ch;
   margin-bottom: var(--s4);
 }
+/* Your access log: one plain line per time Favor opened, or tried to open, a conversation. */
+.you > section > .title--s {
+  margin: var(--s6) 0 var(--s3);
+}
+.access > li {
+  padding: var(--s3) 0;
+}
+.access > li > span {
+  display: block;
+  max-width: 68ch;
+}
+/* Under the composer: how what you type is kept, and where it goes to be answered. */
+.composer__privacy {
+  margin-top: var(--s2);
+  /* Ink, not ink-2: on the home page this sits on yellow, where ink-2 is below 4.5:1. */
+  color: var(--ink);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+.composer__privacy a {
+  color: inherit;
+}
 
 /* ---------- Signed out, and not found ---------- */
 
@@ -2586,4 +2608,14 @@ a.row:hover strong {
   .dock {
     transition: opacity var(--mid) var(--ease), filter var(--mid) var(--ease);
   }
+}
+/* Device protection: idk's offer to start a request, and a conversation this tab cannot open. */
+.offer {
+  margin-top: var(--s3);
+}
+.offer > div,
+.locked .callout > div {
+  flex: 1;
+  display: grid;
+  gap: var(--s2);
 }

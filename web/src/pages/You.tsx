@@ -1,24 +1,58 @@
 // "What idk knows about you": one page for everything that is yours. What idk may use to suggest
-// things, your history and how long it is kept, what you sent to B3, your Basecamp connection, and
-// B3's motion. Every control acts on your
+// things, your history and how long it is kept, your privacy in Ask (how conversations are kept and
+// who has ever opened one), what you sent to B3, your Basecamp connection, and B3's motion. Every control acts on your
 // own records only. Permissions are shown here and cannot be changed here: Rock Security owns them.
 import { useEffect, useState } from 'react';
+import * as api from '../api/client';
 import { Link, navigate } from '../app/router';
 import { SIGNAL_KIND } from '../data/people';
 import type { Signal } from '../data/types';
 import { Confirm, Switch, Title } from '../components/ui';
 import { CAMPUSES } from '../data/taxonomy';
+import { accessLine, PASSKEY_TROUBLE, PRIVACY } from '../data/privacy';
+import { DeviceError, deviceSupported, enable, forget } from '../services/device';
 import { canSee, conversationsOf, gapsOf, VISIBILITY_LABEL } from '../store/access';
 import { setCorner } from '../store/layout';
-import { actions, personalOf, useStore, useViewer } from '../store/store';
+import { actions, devicePreferred, loadPrivacy, personalOf, refreshConversations, shownTitle, useStore, useViewer } from '../store/store';
 
-type Asking = 'conversations' | 'reading' | 'basecamp' | null;
+type Asking = 'conversations' | 'reading' | 'basecamp' | 'device-on' | 'device-off' | null;
 
 export function YouPage() {
   const viewer = useViewer();
   const state = useStore((s) => s);
   const mine = personalOf(state, viewer.id);
   const [asking, setAsking] = useState<Asking>(null);
+  const [passkey, setPasskey] = useState<{ busy: boolean; trouble: string }>({ busy: false, trouble: '' });
+  const privacy = state.privacy;
+  const protectedOn = devicePreferred(state);
+  const canAsk = state.capabilities.includes('ask');
+
+  useEffect(() => {
+    if (canAsk) void loadPrivacy();
+  }, [canAsk]);
+
+  async function turnOn() {
+    setPasskey({ busy: true, trouble: '' });
+    try {
+      await enable();
+      await loadPrivacy();
+      await refreshConversations();
+      setPasskey({ busy: false, trouble: '' });
+    } catch (error) {
+      setPasskey({ busy: false, trouble: PASSKEY_TROUBLE[error instanceof DeviceError ? error.code : 'refused'] ?? PASSKEY_TROUBLE.refused! });
+    }
+  }
+
+  async function turnOff() {
+    setPasskey({ busy: true, trouble: '' });
+    for (const k of privacy?.deviceKeys.filter((k) => !k.disabled) ?? []) {
+      await api.disableDeviceKey(k.id).catch(() => {});
+      forget(k.id);
+    }
+    await loadPrivacy();
+    await refreshConversations().catch(() => {});
+    setPasskey({ busy: false, trouble: '' });
+  }
   const conversations = conversationsOf(state, viewer);
   const filed = conversations.filter((c) => c.artifact?.state === 'submitted').length;
   // Counted by the service for every conversation, not only the ones opened in this tab.
@@ -46,7 +80,8 @@ export function YouPage() {
     <div className="page__in page page--narrow you">
       <Title className="title--l">what idk knows about you</Title>
       <p className="dek">
-        Everything here is yours. Nobody else can open your conversations, your files, your history, or your suggestions.
+        Everything here is yours. Your history and suggestions are for you alone, and your conversations and files are
+        encrypted. <a href="#privacy">Your privacy</a> says exactly who could ever open a conversation.
       </p>
 
       <section aria-labelledby="y-you">
@@ -238,6 +273,78 @@ export function YouPage() {
         </p>
       </section>
 
+      {canAsk && (
+        <section aria-labelledby="privacy">
+          <Title as="h2" className="title--m" id="privacy">
+            your privacy
+          </Title>
+          <p className="quiet">{PRIVACY.intro}</p>
+          <div className="settings">
+            <div className="setting">
+              <div className="switch__text">
+                <span className="switch__label">Standard protection</span>
+                <span className="switch__note">{PRIVACY.standard}</span>
+              </div>
+            </div>
+            <div className="setting">
+              <div className="switch__text">
+                <span className="switch__label">
+                  Device protection{' '}
+                  <span className="pill" data-tone={protectedOn ? 'good' : 'warn'}>
+                    {protectedOn ? 'On' : 'Off'}
+                  </span>
+                </span>
+                <span className="switch__note">
+                  {PRIVACY.device}
+                  {passkey.trouble && (
+                    <strong role="alert">
+                      {' '}
+                      {passkey.trouble}
+                    </strong>
+                  )}
+                </span>
+              </div>
+              {protectedOn ? (
+                <button className="btn btn--line btn--s" disabled={passkey.busy} onClick={() => setAsking('device-off')}>
+                  turn off
+                </button>
+              ) : (
+                <button
+                  className="btn btn--ink btn--s"
+                  disabled={passkey.busy || !deviceSupported() || privacy === null}
+                  onClick={() => setAsking('device-on')}
+                >
+                  {passkey.busy ? 'waiting for your passkey' : 'turn on'}
+                </button>
+              )}
+            </div>
+            <div className="setting">
+              <div className="switch__text">
+                <span className="switch__label">Where your words go</span>
+                <span className="switch__note">{PRIVACY.claude}</span>
+              </div>
+            </div>
+          </div>
+          <Title as="h3" className="title--s" id="access-log">
+            your access log
+          </Title>
+          {privacy && privacy.accessLog.length > 0 ? (
+            <ul className="rows access">
+              {privacy.accessLog.map((entry) => {
+                const conv = conversations.find((c) => c.id === entry.conversationId);
+                return (
+                  <li key={entry.id}>
+                    <span>{accessLine(entry, conv ? shownTitle(conv, state.locked[conv.id]) : null)}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="empty">{privacy ? PRIVACY.noLog : 'Your access log could not be read just now.'}</p>
+          )}
+        </section>
+      )}
+
       <section aria-labelledby="y-sent">
         <Title as="h2" className="title--m" id="y-sent">
           questions you sent to B3
@@ -344,6 +451,30 @@ export function YouPage() {
           onYes={() => actions.clearReading(viewer.id)}
         >
           <p>idk forgets which articles you opened and where you stopped. Your stars stay.</p>
+        </Confirm>
+      )}
+      {asking === 'device-on' && (
+        <Confirm
+          title="turn on device protection?"
+          yes="turn it on"
+          no="not now"
+          onClose={() => setAsking(null)}
+          onYes={() => void turnOn()}
+        >
+          {PRIVACY.turnOn.map((p) => (
+            <p key={p}>{p}</p>
+          ))}
+        </Confirm>
+      )}
+      {asking === 'device-off' && (
+        <Confirm
+          title="turn off device protection?"
+          yes="turn it off"
+          no="keep it on"
+          onClose={() => setAsking(null)}
+          onYes={() => void turnOff()}
+        >
+          <p>{PRIVACY.turnOff}</p>
         </Confirm>
       )}
       {asking === 'basecamp' && (

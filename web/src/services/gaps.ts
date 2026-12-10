@@ -40,12 +40,18 @@ export interface Choice {
   summary: string;
   /** Ids of the files the person ticked. Nothing is included unless it is here. */
   files: string[];
+  /**
+   * Device protection: the messages as this tab opened them. The service cannot read a
+   * device-protected conversation, so sending "the conversation" sends these, by the person's choice.
+   */
+  messages?: Pick<Message, 'from' | 'text'>[];
 }
 
 const body = (choice: Choice) => ({
   shared: choice.shared,
   ...(choice.shared === 'summary' ? { summary: choice.summary.trim() } : {}),
   attachmentIds: choice.files.map(serverIdOf),
+  ...(choice.shared === 'conversation' && choice.messages ? { messages: choice.messages } : {}),
 });
 
 /** What would be sent for this choice, as the service builds it. Stores nothing. */

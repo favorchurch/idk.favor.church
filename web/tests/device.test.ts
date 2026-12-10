@@ -1,0 +1,184 @@
+// Device protection in the browser, against a fake authenticator: real WebCrypto, a software
+// passkey whose PRF is HMAC-SHA-256 over the salt with a secret of its own (as authenticators do
+// with hmac-secret), and a fake service. No network and no real passkey.
+import { beforeEach, describe, expect, it } from 'vitest';
+import type { DeviceKey, Message } from '../src/data/types';
+import {
+  contextOf,
+  DeviceError,
+  enable,
+  forget,
+  fromB64url,
+  keyFor,
+  open,
+  openConversation,
+  PRF_SALT,
+  seal,
+  toB64url,
+  unlock,
+  type Env,
+} from '../src/services/device';
+
+const bytes = (n: number, fill: number) => new Uint8Array(new ArrayBuffer(n)).fill(fill);
+
+/** A passkey. `secret` is what syncs between a person's devices; the PRF is derived from it. */
+class FakeAuthenticator {
+  readonly credentialId: Uint8Array<ArrayBuffer>;
+  calls: { kind: 'create' | 'get'; options: unknown }[] = [];
+  constructor(readonly secret: Uint8Array<ArrayBuffer>, readonly prf = true, id = 1) {
+    this.credentialId = bytes(32, id);
+  }
+  async #prf(salt: BufferSource): Promise<ArrayBuffer> {
+    const key = await crypto.subtle.importKey('raw', this.secret, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    return crypto.subtle.sign('HMAC', key, salt);
+  }
+  credential(response: Record<string, ArrayBuffer>, prf: unknown) {
+    return { rawId: this.credentialId.buffer, response, getClientExtensionResults: () => (prf === undefined ? {} : { prf }) };
+  }
+  readonly container: Env['credentials'] = {
+    create: async (options) => {
+      this.calls.push({ kind: 'create', options });
+      const response = { clientDataJSON: bytes(8, 2).buffer, attestationObject: bytes(8, 3).buffer };
+      return this.credential(response, this.prf ? { enabled: true } : undefined) as unknown as Credential;
+    },
+    get: async (options) => {
+      this.calls.push({ kind: 'get', options });
+      const ext = (options?.publicKey?.extensions as { prf?: { evalByCredential?: Record<string, { first: BufferSource }> } }).prf;
+      const salt = ext?.evalByCredential?.[toB64url(this.credentialId)]?.first;
+      const response = { clientDataJSON: bytes(8, 4).buffer, authenticatorData: bytes(37, 5).buffer, signature: bytes(64, 6).buffer };
+      return this.credential(response, this.prf && salt ? { results: { first: await this.#prf(salt) } } : undefined) as unknown as Credential;
+    },
+  };
+}
+
+/** The service's side: it issues challenges and keeps credential ids. Records every body it is sent. */
+function fakeService() {
+  const keys: (DeviceKey & { raw: string })[] = [];
+  const sent: unknown[] = [];
+  const service: Env['api'] = {
+    deviceChallenge: async () => ({
+      challengeId: 'challenge-1',
+      challenge: toB64url(bytes(32, 9)),
+      rpId: 'idk.example.test',
+      user: { id: toB64url(bytes(32, 8)), name: 'idk · Ana', displayName: 'Ana Synthetic' },
+      credentials: keys.filter((k) => !k.disabled).map((k) => ({ id: k.credentialId, deviceKeyId: k.id })),
+    }),
+    registerDeviceKey: async (body) => {
+      sent.push(body);
+      const key = { id: `key-${keys.length + 1}`, credentialId: body.credentialId, createdAt: '2026-12-10T00:00:00Z', lastUsedAt: null, disabled: false, raw: body.credentialId };
+      keys.push(key);
+      return key;
+    },
+    assertDeviceKey: async (body) => {
+      sent.push(body);
+      const key = keys.find((k) => k.credentialId === body.credentialId);
+      if (!key) throw new Error('unknown');
+      return { deviceKeyId: key.id };
+    },
+  };
+  return { service, keys, sent };
+}
+
+const binding = (record: string) => ({ owner: 'person:synthetic-ana', conversation: 'c-1', record });
+
+beforeEach(() => forget());
+
+describe('device protection with a passkey PRF', () => {
+  it('turns on with a PRF passkey, derives a key that cannot be exported, and sends idk no secret', async () => {
+    const passkey = new FakeAuthenticator(bytes(32, 42));
+    const { service, sent } = fakeService();
+    const deviceKey = await enable({ credentials: passkey.container, api: service });
+    const create = passkey.calls[0]?.options as CredentialCreationOptions;
+    expect((create.publicKey?.extensions as { prf: unknown }).prf).toEqual({ eval: { first: PRF_SALT } });
+    expect(create.publicKey?.authenticatorSelection?.userVerification).toBe('required');
+    const key = keyFor(deviceKey.id);
+    expect(key).toBeDefined();
+    await expect(crypto.subtle.exportKey('raw', key!)).rejects.toThrow();
+    // What reached the service: ids and signed WebAuthn data. The PRF output never does.
+    const prf = new Uint8Array(await crypto.subtle.sign('HMAC',
+      await crypto.subtle.importKey('raw', passkey.secret, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']), PRF_SALT));
+    expect(JSON.stringify(sent)).not.toContain(toB64url(prf));
+    const sealed = await seal(key!, binding('m-1'), { text: 'Synthetic private words' });
+    expect(atob(sealed)).not.toContain('Synthetic');
+    expect(await open(key!, binding('m-1'), sealed)).toEqual({ text: 'Synthetic private words' });
+  });
+
+  it('opens on another device holding the same synced passkey, and never with another passkey', async () => {
+    const { service } = fakeService();
+    const first = new FakeAuthenticator(bytes(32, 42));
+    const deviceKey = await enable({ credentials: first.container, api: service });
+    const sealed = await seal(keyFor(deviceKey.id)!, binding('m-1'), { text: 'Synthetic words' });
+    // A new tab on another device: nothing is held, the passkey synced.
+    forget();
+    const synced = new FakeAuthenticator(bytes(32, 42));
+    expect(await unlock(deviceKey.id, { credentials: synced.container, api: service })).toBe(deviceKey.id);
+    expect(await open(keyFor(deviceKey.id)!, binding('m-1'), sealed)).toEqual({ text: 'Synthetic words' });
+    // The same credential id but a different secret is a different key: nothing opens.
+    forget();
+    const impostor = new FakeAuthenticator(bytes(32, 7));
+    await unlock(deviceKey.id, { credentials: impostor.container, api: service });
+    await expect(open(keyFor(deviceKey.id)!, binding('m-1'), sealed)).rejects.toThrow(DeviceError);
+  });
+
+  it('registers nothing when the passkey gives no PRF, and says when the prompt is closed', async () => {
+    const { service, keys } = fakeService();
+    await expect(enable({ credentials: new FakeAuthenticator(bytes(32, 1), false).container, api: service })).rejects.toMatchObject({ code: 'no_prf' });
+    expect(keys).toEqual([]);
+    const closed: Env['credentials'] = {
+      create: () => Promise.reject(Object.assign(new Error('closed'), { name: 'NotAllowedError' })),
+      get: () => Promise.resolve(null),
+    };
+    await expect(enable({ credentials: closed, api: service })).rejects.toMatchObject({ code: 'cancelled' });
+    // No key turned on: there is nothing to unlock.
+    await expect(unlock(undefined, { credentials: closed, api: service })).rejects.toMatchObject({ code: 'no_key' });
+  });
+
+  it('binds each value to its place: a sealed message moved to another record or conversation does not open', async () => {
+    const { service } = fakeService();
+    const deviceKey = await enable({ credentials: new FakeAuthenticator(bytes(32, 42)).container, api: service });
+    const key = keyFor(deviceKey.id)!;
+    const sealed = await seal(key, binding('m-1'), { text: 'x' });
+    await expect(open(key, binding('m-2'), sealed)).rejects.toThrow(DeviceError);
+    await expect(open(key, { ...binding('m-1'), conversation: 'c-2' }, sealed)).rejects.toThrow(DeviceError);
+    const tampered = fromB64url(sealed.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''));
+    tampered[tampered.length - 1] = (tampered[tampered.length - 1] ?? 0) ^ 1;
+    let s = '';
+    for (const b of tampered) s += String.fromCharCode(b);
+    await expect(open(key, binding('m-1'), btoa(s))).rejects.toThrow(DeviceError);
+  });
+
+  it('shows a conversation as locked without its key, and opens it with the key, leaving out what will not open', async () => {
+    const { service } = fakeService();
+    const deviceKey = await enable({ credentials: new FakeAuthenticator(bytes(32, 42)).container, api: service });
+    const key = keyFor(deviceKey.id)!;
+    const at = (record: string) => ({ owner: 'person:synthetic-ana', conversation: 'c-1', record });
+    const conversation = {
+      id: 'c-1', owner: 'person:synthetic-ana', startedAt: '', updatedAt: '', title: '', artifact: null, busy: false,
+      protection: 'device' as const, deviceKeyId: deviceKey.id, sealedTitle: await seal(key, at('title'), { title: 'Synthetic title' }),
+      messages: [
+        { id: 'm-1', from: 'you' as const, text: '', sealed: await seal(key, at('m-1'), { text: 'Synthetic question' }) },
+        { id: 'm-2', from: 'idk' as const, text: '', sealed: await seal(key, at('m-9'), { text: 'moved here' }) },
+        { id: 'm-3', from: 'idk' as const, text: 'Sent to B3.', gap: 'r-1' },
+      ],
+    };
+    const opened = await openConversation(conversation);
+    expect(opened.locked).toBe(false);
+    expect(opened.conversation.title).toBe('Synthetic title');
+    expect(opened.conversation.messages.map((m) => m.text)).toEqual(['Synthetic question', 'Sent to B3.']);
+    forget();
+    expect((await openConversation(conversation)).locked).toBe(true);
+  });
+
+  it('sends the model only words: never a withheld answer or a notice, and not too much', () => {
+    const messages: Message[] = [
+      { id: '1', from: 'you', text: 'first' },
+      { id: '2', from: 'idk', text: 'This answer came from an article you can no longer read.', withheld: true },
+      { id: '3', from: 'idk', text: 'Sent to B3.', gap: 'r' },
+      ...Array.from({ length: 30 }, (_, i) => ({ id: `x${i}`, from: 'you' as const, text: 'y'.repeat(2000) })),
+    ];
+    const context = contextOf(messages);
+    expect(context.length).toBeLessThanOrEqual(24);
+    expect(context.reduce((n, m) => n + m.text.length, 0)).toBeLessThanOrEqual(40_000);
+    expect(context.some((m) => m.text.includes('no longer read') || m.text === 'Sent to B3.')).toBe(false);
+  });
+});

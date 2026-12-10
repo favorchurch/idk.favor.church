@@ -63,7 +63,7 @@ export const MESSAGE_COLUMNS = `id, conversation_id, role, body_enc, sent_at, st
 export type DeviceMarker = 'gap-sent' | 'follow-up';
 export const DEVICE_MARKER_TEXT: Record<DeviceMarker, string> = {
   'gap-sent': 'Sent to B3.',
-  'follow-up': 'B3 came back about the question you sent. What it said is with the question, in your list of questions sent to B3.',
+  'follow-up': 'B3 came back about the question you sent. Your list of questions sent to B3 shows where it stands.',
 };
 
 /** The message opened, or null when it cannot be: it is then left out, never shown in part. */

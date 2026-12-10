@@ -80,6 +80,56 @@ dumps they could open.
 plaintext in any private column, from any role. Turning it off is an incident, done only by the
 migrator with a reason in the row.
 
+## Reading a person's conversation (the traced read)
+
+Founder decision 2026-12-10: Favor keeps the server key for standard conversations, and the
+internal policy is that **nobody at Favor reads a person's conversation unless it is necessary**.
+When it is, it is done one way only, and the person sees it.
+
+1. **Is it necessary?** A safeguarding concern, a legal obligation, or the person asking for help
+   with that conversation. Curiosity, debugging and "checking how idk answered" are not reasons:
+   use synthetic data. If unsure, ask Marco first. The internal policy document that defines
+   "necessary" is Marco's to write; until it exists, Marco's say-so in writing is the bar.
+2. **Who:** a person with `operate`, signed in as themselves. Never a shared login, never a script
+   with someone else's session.
+3. **Write the reason first, for the person.** 10 to 500 characters. It is shown to them word for
+   word ("Favor accessed “…” on Dec 10: <reason>"). Say why, never what is in the conversation, and
+   no other person's name.
+4. `POST /v1/admin/conversations/<owner person id>/<conversation id>/read` with
+   `{ "reason": "…" }` from the operator's own signed-in session. The service writes the person's
+   access log and the `privacy.admin-read` audit row (actor, target, reason) in the same transaction,
+   before the database will give the operator path any ciphertext, and decrypts only after that
+   commits. The answer is not cached; do not save it, paste it or forward it. Read only what the
+   reason needs.
+5. A device-protected conversation answers `409 device_protected`: idk holds nothing it can open,
+   and the attempt is still in the person's log. There is no way around this, by design.
+6. Limit: 20 traced reads per operator per 24 hours (`429`). Needing more is an incident: stop and
+   tell Marco.
+7. **Review:** `SELECT occurred_at, actor_id, target_id, detail->>'reason' FROM idk.audit_log WHERE
+   action = 'privacy.admin-read' ORDER BY occurred_at DESC;` Marco reviews this monthly.
+
+**Honest limit.** The trace binds the application. Someone who holds `IDK_DATA_KEYS` **and** has
+direct database access (the shared project's `postgres` login, a dump) can decrypt standard content
+without going through it, and nothing would appear in the person's log. That is why the key is a
+write-only Vercel Secret with an escrow only Marco holds, why database credentials are kept to the
+fewest people, and why device protection exists. Doing so outside the traced read is a breach of
+the internal policy and an incident.
+
+## Device protection (operations)
+
+Device-protected conversations are sealed in the browser with a key from the person's passkey
+(WebAuthn PRF). The service stores ciphertext it cannot open, the passkey's credential id and public
+key, and nothing else. Consequences for operators:
+
+- **No recovery.** A person who loses every device holding their passkey loses those conversations.
+  There is no escrow, no reset and no support path; do not promise one. They can turn the passkey
+  off under "your privacy" (it is disabled, never deleted), delete the locked conversations, and
+  carry on with standard protection.
+- **Backups and dumps** hold only ciphertext for these conversations; restoring them changes nothing.
+- **Key rotation** (`data.rewrap`) does not touch them; they carry no environment key.
+- A request started from a device-protected conversation, and a question sent from one to B3, are
+  standard-protected by the person's choice (the screen tells them at that moment).
+
 ## Deploy
 
 1. `pnpm install --frozen-lockfile && pnpm run check` and the `web/` check, locally. Paste output

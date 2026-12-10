@@ -70,6 +70,31 @@ Space, with a visible focus outline; search with ⌘K and open a hit with Enter;
 Basecamp", land on "keep editing", Tab stays inside the confirmation, Escape closes it and focus
 returns to "submit to Basecamp". All passed.
 
+## Privacy journeys (2026-12-10, privacy lane): 9 of 9 passed
+
+Desktop only, after the keyboard pass, on the same fresh service. Device protection uses Chrome's
+**virtual authenticator** (DevTools protocol `WebAuthn.addVirtualAuthenticator` with `hasPrf`, CTAP
+2.1, internal transport, user verification): it is a software passkey inside Chrome 158, not a
+real phone, Touch ID, Windows Hello, Safari or iCloud Keychain. If a Chrome offers no PRF
+authenticator, the device journeys are recorded as not run, never as passed.
+
+| Journey | 1440 |
+| --- | --- |
+| The composer says how a message is kept and that Claude may keep it up to 30 days | pass |
+| "your privacy": both modes, Claude's 30 days, an empty access log (axe: no violations) | pass |
+| The operator's traced read needs a reason (400 without), answers `no-store`, a non-operator gets 404; the person's log says "Favor accessed “…” on …: reason" | pass |
+| Turning device protection on says there is no recovery; a passkey with PRF turns it on | pass |
+| A new conversation is device-protected: the service returns only ciphertext (no title, no words), the page shows the words | pass |
+| A fresh load has no key: "locked on another device, or lost"; the passkey unlocks it (axe: no violations) | pass |
+| The operator's traced read of a device conversation gets 409 and nothing; the person's log shows the attempt | pass |
+| Turning protection off (a lost passkey) leaves the conversation locked with delete only; new conversations are standard | pass |
+| No errors thrown in the page | pass |
+
+Whole run with these: **58 of 58** passed. One earlier run under heavy machine load failed the five
+keyboard journeys (the page had not drawn before 60 Tab presses); a rerun passed them unchanged.
+Found by running it: the privacy line under the composer failed contrast on the home page's yellow
+(ink-2); it is ink now.
+
 ## Accessibility
 
 **Automated:** axe-core 4.14.1, WCAG 2.0, 2.1 and 2.2 A and AA rules, 24 scans of 12 screens at both

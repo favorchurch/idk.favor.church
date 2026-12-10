@@ -17,6 +17,13 @@ documents and issues mean the same thing by the same word.
   automated validation and a person's endorsement are separate claims.
 - **Knowledge gap**: an unanswered question a person voluntarily shares as
   reviewed text. Its submission receipt is not a request filing receipt.
+- **Protection**: how one Ask conversation is kept, fixed when it starts.
+  **Standard protection** is encrypted by idk's server; **device protection**
+  is sealed in the person's browser with a key from their passkey, which Favor
+  cannot open or recover.
+- **Traced read**: the one way someone at Favor opens a person's standard
+  conversation: an operator, a written reason, and an entry in the person's
+  **access log**, written before anything is decrypted.
 
 ## Language
 

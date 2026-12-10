@@ -15,6 +15,7 @@ import type {
   EscalationReason,
   Gap,
   Personal,
+  RequestOffer,
   Revision,
   Signal,
   Source,
@@ -152,6 +153,10 @@ export interface WireConversationItem {
   updatedAt: string;
   /** The state of its request, when it has one. The request itself is read with the conversation. */
   requestState?: Artifact['state'];
+  /** Device protection: no title in clear, the browser's sealed one, and the passkey it needs. */
+  protection?: 'device';
+  deviceKeyId?: string;
+  sealedTitle?: string | null;
 }
 
 export type WireArtifact = Artifact & { fingerprint: string };
@@ -161,6 +166,7 @@ export type WireTurnEvent =
   | { event: 'delta'; data: { replyId: string; text: string } }
   | { event: 'step'; data: { replyId: string; id: string; label: string; status: 'running' | 'done' | 'failed' } }
   | { event: 'artifact'; data: { replyId: string; artifact: WireArtifact } }
+  | { event: 'offer'; data: { replyId: string; offer: RequestOffer } }
   | { event: 'sources'; data: { replyId: string; sources: string[] } }
   | { event: 'done'; data: { replyId: string; status: 'complete' | 'stopped' | 'failed' | 'streaming'; uncertain?: boolean; replay?: boolean } }
   | { event: 'error'; data: { replyId: string; code: string; message: string; retryable: boolean } };
@@ -346,6 +352,7 @@ export const fromItem = (w: WireConversationItem, owner: string): ConversationIt
   updatedAt: w.updatedAt,
   artifact: null,
   ...(w.requestState ? { requestState: w.requestState } : {}),
+  ...(w.protection === 'device' ? { protection: 'device' as const, deviceKeyId: w.deviceKeyId, sealedTitle: w.sealedTitle ?? null } : {}),
 });
 
 /** One event of a turn, in the shape the page applies. An event of a kind not known here is dropped. */
@@ -356,6 +363,7 @@ export function fromTurnEvent(w: WireTurnEvent): TurnEvent | null {
     case 'delta':
     case 'sources':
     case 'artifact':
+    case 'offer':
       return w as TurnEvent;
     case 'step': {
       const { replyId, id, label, status } = w.data;

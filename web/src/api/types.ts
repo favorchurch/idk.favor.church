@@ -12,6 +12,7 @@ import type {
   Gap,
   Message,
   Personal,
+  RequestOffer,
   Revision,
   Signal,
   Step,
@@ -260,6 +261,7 @@ export type TurnEvent =
   | { event: 'delta'; data: { replyId: string; text: string } }
   | { event: 'step'; data: { replyId: string; step: Step; kind?: ActivityKind } }
   | { event: 'artifact'; data: { replyId: string; artifact: Artifact } }
+  | { event: 'offer'; data: { replyId: string; offer: RequestOffer } }
   | { event: 'sources'; data: { replyId: string; sources: string[]; help?: string[] } }
   | { event: 'done'; data: { replyId: string; status: 'complete' | 'stopped' | 'failed' | 'streaming'; uncertain?: boolean } }
   | { event: 'error'; data: { replyId?: string; error: string; message?: string } };
