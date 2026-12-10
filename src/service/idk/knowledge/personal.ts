@@ -3,14 +3,14 @@
 // Every function runs inside the person's own transaction (app role), and touches an article only
 // after finding it readable for them. Something they may not read answers like something missing.
 import { randomUUID } from 'node:crypto';
-import type { Block, Personal, Visibility } from '../../../contract/idk.js';
-import { parseView, withinView } from '../../../domain/idk/access-v2.js';
+import type { Block, Personal } from '../../../contract/idk.js';
+import { parseView, withinView, type Campus, type Tier } from '../../../domain/idk/access-v2.js';
 import { checklistOf, withHeadingIds } from '../../../domain/idk/blocks.js';
 import type { Person } from '../../../ports/idk/access.js';
 import type { Queryable } from '../../../ports/idk/database.js';
 import { iso, SLUG } from './http.js';
 import { checkPublishable, publishInTx, revisionSources, validScope } from './publisher.js';
-import { findActive, loadRevision, readableArticles, summaryOf, type Reader } from './read.js';
+import { findActive, legacyVisibility, loadRevision, readableArticles, summaryOf, type Reader } from './read.js';
 import { AudienceSettings, CampusSettings } from './settings.js';
 import { B3, type ContributionView, type EscalationView, type MyKnowledge, type Preferences } from './types.js';
 
@@ -308,8 +308,8 @@ export async function contribute(tx: Queryable, reader: Reader, person: Person, 
   const when = new Date(at).toISOString();
   await tx.query(
     `INSERT INTO idk.revisions (article_id, id, title, schema_version, blocks, author_kind, author_id, created_at, version,
-       summary, change, note, base_revision_id, ai_authored)
-     VALUES ($1, $2, $3, 1, $4::jsonb, 'person', $5, $6::timestamptz, $7, $8, 'contribution', $9, $10, false)`,
+       summary, change, note, base_revision_id)
+     VALUES ($1, $2, $3, 1, $4::jsonb, 'person', $5, $6::timestamptz, $7, $8, 'contribution', $9, $10)`,
     [article.id, revisionId, title, JSON.stringify(normalized), person.id, when, base.version, summary ?? '', note ?? '', baseRevisionId]);
   await tx.query(
     `INSERT INTO idk.contributions (id, owner_id, article_id, revision_id, status, created_at, updated_at,
@@ -317,40 +317,6 @@ export async function contribute(tx: Queryable, reader: Reader, person: Person, 
      VALUES ($1, $2, $3, $4, 'checking', $5::timestamptz, $5::timestamptz, $6::jsonb, $7, $8)`,
     [id, person.id, article.id, revisionId, when, JSON.stringify(view), scoped ? scope.audiences : null, scoped ? scope.campuses : null]);
   return done({ id, articleId: article.id, slug: article.slug, title, status: 'checking', outcome: null, from: base.version, at: when });
-}
-
-// ------------------------------------------------------------------ stamps
-
-async function ownsArticle(tx: Queryable, articleId: string): Promise<boolean> {
-  return (await tx.query<{ owns: boolean }>('SELECT idk.owns_article($1) AS owns', [articleId])).rows[0]?.owns === true;
-}
-
-/**
- * Stamps the version the owner had on screen, which must be the current one. A stamp names its
- * version and is never carried forward, and is never a condition of publishing.
- */
-export async function endorse(tx: Queryable, reader: Reader, articleKey: string, body: Record<string, unknown>, at: number): Promise<Result<{ version: number }>> {
-  const article = await findActive(tx, articleKey);
-  if (article === null || article.published_revision_id === null) return fail('not_found');
-  if (!await ownsArticle(tx, article.id)) return fail('forbidden');
-  if (typeof body.revisionId !== 'string') return fail('bad_request', 'Send { revisionId } of the version you read.');
-  if (body.revisionId !== article.published_revision_id) return fail('stale', 'The article changed since you read it. Read it again first.');
-  await tx.query(
-    `INSERT INTO idk.endorsements (article_id, revision_id, person_id, endorsed_at) VALUES ($1, $2, $3, $4::timestamptz)
-     ON CONFLICT (article_id, revision_id, person_id) DO UPDATE SET endorsed_at = EXCLUDED.endorsed_at, withdrawn_at = NULL`,
-    [article.id, article.published_revision_id, reader.actorId, new Date(at).toISOString()]);
-  await audit(tx, reader.actorId, 'knowledge.stamp', article.id, { revisionId: article.published_revision_id }, at);
-  return done({ version: article.current_version });
-}
-
-export async function withdrawStamp(tx: Queryable, reader: Reader, articleKey: string, at: number): Promise<Result<null>> {
-  const article = await findActive(tx, articleKey);
-  if (article === null) return fail('not_found');
-  const updated = await tx.query(
-    `UPDATE idk.endorsements SET withdrawn_at = $3::timestamptz WHERE article_id = $1 AND person_id = $2 AND withdrawn_at IS NULL`,
-    [article.id, reader.actorId, new Date(at).toISOString()]);
-  if (updated.rowCount > 0) await audit(tx, reader.actorId, 'knowledge.stamp-withdrawn', article.id, {}, at);
-  return done(null);
 }
 
 async function audit(tx: Queryable, actorId: string, action: string, articleId: string, detail: object, at: number): Promise<void> {
@@ -363,16 +329,17 @@ async function audit(tx: Queryable, actorId: string, action: string, articleId: 
 // ------------------------------------------------------------------ escalations
 
 interface EscalationRow {
-  id: string; article_id: string; slug: string; node_id: string | null; audience: Visibility; raised_at: unknown;
+  id: string; article_id: string; slug: string; node_id: string | null; audiences: Tier[]; campuses: Campus[]; raised_at: unknown;
   reason: EscalationView['reason']; summary: string; why: string; evidence: unknown; proposal_revision_id: string | null;
   status: 'open' | 'decided'; published_revision_id: string | null; current_version: number;
 }
 
 const ESCALATION_SQL = `
-  SELECT e.id, e.article_id, a.slug, a.node_id, e.audience, e.raised_at, e.reason, e.summary, e.why, e.evidence,
+  SELECT e.id, e.article_id, a.slug, a.node_id, e.audiences, e.campuses, e.raised_at, e.reason, e.summary, e.why, e.evidence,
          e.proposal_revision_id, e.status, a.published_revision_id, a.current_version
   FROM idk.escalations e JOIN idk.articles a ON a.id = e.article_id
-  WHERE e.audience = ANY ($1::text[]) AND a.audience = ANY ($1::text[]) AND idk.owns_article(e.article_id)`;
+  WHERE a.state IN ('active','outdated') AND idk.can_view(e.campuses,e.audiences)
+    AND idk.can_view(a.campuses,a.audiences) AND idk.owns_article(e.article_id)`;
 
 async function viewOf(tx: Queryable, row: EscalationRow): Promise<EscalationView> {
   let proposal: EscalationView['proposal'] = null;
@@ -389,15 +356,16 @@ async function viewOf(tx: Queryable, row: EscalationRow): Promise<EscalationView
     }
   }
   return {
-    id: row.id, articleId: row.article_id, slug: row.slug, topic: row.node_id, visibility: row.audience, raisedAt: iso(row.raised_at),
+    id: row.id, articleId: row.article_id, slug: row.slug, topic: row.node_id, visibility: legacyVisibility(row.audiences),
+    audiences: row.audiences, campuses: row.campuses, raisedAt: iso(row.raised_at),
     reason: row.reason, summary: row.summary, why: row.why, evidence: Array.isArray(row.evidence) ? row.evidence : [],
     currentRevisionId: row.published_revision_id, currentVersion: row.current_version, proposal, status: row.status,
   };
 }
 
 /** Open escalations in sections this person owns, about articles they may read. Usually empty. */
-export async function escalations(tx: Queryable, reader: Reader): Promise<EscalationView[]> {
-  const rows = await tx.query<EscalationRow>(`${ESCALATION_SQL} AND e.status = 'open' ORDER BY e.raised_at`, [reader.audiences]);
+export async function escalations(tx: Queryable): Promise<EscalationView[]> {
+  const rows = await tx.query<EscalationRow>(`${ESCALATION_SQL} AND e.status = 'open' ORDER BY e.raised_at`);
   const out: EscalationView[] = [];
   for (const row of rows.rows) out.push(await viewOf(tx, row));
   return out;
@@ -413,7 +381,7 @@ export async function decideEscalation(tx: Queryable, reader: Reader, person: Pe
       (note !== undefined && (typeof note !== 'string' || note.length > 1000))) {
     return fail('bad_request', 'Send { choice: "publish" | "keep", sawRevisionId, note? }.');
   }
-  const row = (await tx.query<EscalationRow>(`${ESCALATION_SQL} AND e.id::text = $2 FOR UPDATE OF e`, [reader.audiences, id])).rows[0];
+  const row = (await tx.query<EscalationRow>(`${ESCALATION_SQL} AND e.id::text = $1 FOR UPDATE OF e`, [id])).rows[0];
   if (row === undefined) return fail('not_found');
   if (row.status !== 'open') return fail('already_decided', 'This was already decided.');
   if (row.published_revision_id !== sawRevisionId) {
@@ -422,8 +390,8 @@ export async function decideEscalation(tx: Queryable, reader: Reader, person: Pe
   let version = row.current_version;
   if (choice === 'publish') {
     if (row.proposal_revision_id === null) return fail('invalid', 'There is no proposal to publish.');
-    const proposal = (await tx.query<{ title: string; summary: string; blocks: unknown; author_kind: 'person' | 'worker'; author_id: string; ai_authored: boolean; note: string }>(
-      'SELECT title, summary, blocks, author_kind, author_id, ai_authored, note FROM idk.revisions WHERE article_id = $1 AND id = $2',
+    const proposal = (await tx.query<{ title: string; summary: string; blocks: unknown; author_kind: 'person' | 'worker'; author_id: string; authorship: string | null; note: string }>(
+      'SELECT title, summary, blocks, author_kind, author_id, authorship, note FROM idk.revisions WHERE article_id = $1 AND id = $2',
       [row.article_id, row.proposal_revision_id])).rows[0];
     if (proposal === undefined) return fail('not_found');
     const outcome = await publishInTx(tx, {
@@ -438,7 +406,7 @@ export async function decideEscalation(tx: Queryable, reader: Reader, person: Pe
       change: 'updated',
       note: typeof note === 'string' && note.trim() !== '' ? note : proposal.note,
       sources: await revisionSources(tx, row.article_id, row.proposal_revision_id),
-      writtenByAi: proposal.ai_authored || proposal.author_kind === 'worker',
+      writtenByAi: proposal.authorship === 'fully-ai' || proposal.authorship === 'partially-ai' || proposal.author_kind === 'worker',
     }, at, linkHosts);
     if (!outcome.ok) {
       const error = outcome.reason === 'stale' ? 'stale' : outcome.reason === 'switched-off' ? 'switched_off'

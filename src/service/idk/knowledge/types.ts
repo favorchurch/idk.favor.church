@@ -32,7 +32,7 @@ export interface Variant {
 
 export interface ArticleSummary extends Variant {
   readonly familyId: string;
-  readonly state: 'active' | 'outdated';
+  readonly state: 'active' | 'outdated' | 'proposed';
   readonly authorship: Authorship;
   readonly canEdit: boolean;
   readonly id: string;
@@ -53,7 +53,10 @@ export interface ArticleSummary extends Variant {
 }
 
 /** The contract's Article, plus what the API map adds. */
-export interface ArticleView extends Article, Omit<Variant, 'slug' | 'title'> {
+export interface ArticleView extends Article {
+  readonly kbNumber: number;
+  readonly audiences: readonly Tier[];
+  readonly campuses: readonly Campus[];
   readonly familyId: string;
   readonly variants: readonly Variant[];
   readonly authorship: Authorship;
@@ -67,7 +70,7 @@ export interface ArticleView extends Article, Omit<Variant, 'slug' | 'title'> {
   /** The published revision shown. Contributions and stamps name it. */
   readonly revisionId: string;
   readonly category?: string;
-  readonly state: 'active' | 'outdated';
+  readonly state: 'active' | 'outdated' | 'proposed';
   /** Blocks that failed the render-time check and were left out. The client says "could not be shown". */
   readonly unshown: number;
   /**
@@ -85,6 +88,7 @@ export interface ArticleView extends Article, Omit<Variant, 'slug' | 'title'> {
 
 export interface SearchHit {
   readonly article: ArticleSummary;
+  readonly revisionId: string;
   /** Plain text with `**` around matched words: the inline bold mark, nothing else. */
   readonly snippet: string;
   readonly variants: readonly Variant[];
@@ -141,6 +145,8 @@ export interface EscalationView {
   readonly slug: string;
   readonly topic: string | null;
   readonly visibility: Visibility;
+  readonly audiences: readonly Tier[];
+  readonly campuses: readonly Campus[];
   readonly raisedAt: string;
   readonly reason: 'policy' | 'conflict' | 'restricted-source';
   readonly summary: string;

@@ -11,8 +11,8 @@ import {
   badRequest, conflict, forbidden, invalid, noContent, notFound, ok, personRoute, personScope, readJson, SLUG,
 } from './http.js';
 import {
-  answerHelpfulness, clearReading, contribute, decideEscalation, endorse, escalations, myKnowledge, preferences,
-  recordReading, setTicks, star, unstar, updatePreferences, withdrawStamp, type Result,
+  answerHelpfulness, clearReading, contribute, decideEscalation, escalations, myKnowledge, preferences,
+  recordReading, setTicks, star, unstar, updatePreferences, type Result,
 } from './personal.js';
 import {
   campusOf, changes, findReadable, isKind, narrow, readableArticles, readableAsset, readArticle, readingPaths, resolveNode, resolveSection, search,
@@ -315,13 +315,8 @@ export function createKnowledgeRoutes(deps: KnowledgeRouteDeps): RouteDefinition
     {
       pattern: '/v1/knowledge/articles/:id/endorse',
       methods: {
-        POST: route(async (request, params, person) => {
-          if (!can(person, 'endorse')) return forbidden();
-          const body = await readJson(request, SMALL);
-          return answer(await inScope(person, (tx) => endorse(tx, readerOf(person), params.id ?? '', body, now())), (value) => ok(value));
-        }),
-        DELETE: route(async (_request, params, person) =>
-          answer(await inScope(person, (tx) => withdrawStamp(tx, readerOf(person), params.id ?? '', now())), () => noContent())),
+        POST: route(() => Promise.resolve(forbidden())),
+        DELETE: route(() => Promise.resolve(forbidden())),
       },
     },
     {
@@ -331,7 +326,7 @@ export function createKnowledgeRoutes(deps: KnowledgeRouteDeps): RouteDefinition
           // For anyone who does not decide escalations, the address does not exist.
           if (!can(person, 'decide-escalation')) return notFound();
           return ok(await inScope(person, async (tx) => {
-            const list = await escalations(tx, readerOf(person));
+            const list = await escalations(tx);
             // Names for the proposals' writers, only (never the asker of anything: escalations name none).
             return { escalations: list, people: await namesFor(tx, list.map((e) => e.proposal?.writtenBy)) };
           }));

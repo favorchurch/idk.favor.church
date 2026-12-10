@@ -9,7 +9,7 @@ import type { ModelGateway } from '../../model-gateway/gateway.js';
 import type { RouteDefinition } from '../router.js';
 import { createAskRoutes } from './ask/routes.js';
 import type { IdkAskTemplateCatalog } from './ask/dependencies.js';
-import type { KnowledgeHit, KnowledgeRetriever, SavedAnswerGate } from './ask/knowledge.js';
+import type { KnowledgeRetriever, SavedAnswerGate } from './ask/knowledge.js';
 import { createIdentity, type IdentityDependencies } from './identity/index.js';
 import { purgeExpiredSessions, SESSIONS_PURGE } from './identity/session-purge.js';
 import { namesDirectory } from './people.js';
@@ -100,27 +100,14 @@ export function knowledgeForAsk(db: Database): {
       async retrieve({ person, question, limit }) {
         return db.transaction(personScope(person), async (tx) => {
           const hits = await search(tx, question, {}, limit, false);
-          if (hits.length === 0) return [];
-          const ids = hits.map((h) => h.article.id);
-          const published = await tx.query<{ id: string; revision_id: string }>(
-            `SELECT id::text AS id, published_revision_id::text AS revision_id FROM idk.articles
-             WHERE id::text = ANY ($1::text[]) AND state IN ('active','outdated')
-               AND idk.can_view(campuses, audiences) AND published_revision_id IS NOT NULL`, [ids]);
-          const revisionOf = new Map(published.rows.map((r) => [r.id, r.revision_id]));
-          const out: KnowledgeHit[] = [];
-          for (const hit of hits) {
-            const revisionId = revisionOf.get(hit.article.id);
-            if (revisionId === undefined) continue;
-            out.push({
-              articleId: hit.article.id,
-              revisionId,
-              slug: hit.article.slug,
-              title: hit.article.title,
-              outdated: hit.article.state === 'outdated',
-              passage: `${hit.article.summary}\n${hit.snippet.replaceAll('**', '')}`.trim(),
-            });
-          }
-          return out;
+          return hits.map((hit) => ({
+            articleId: hit.article.id,
+            revisionId: hit.revisionId,
+            slug: hit.article.slug,
+            title: hit.article.title,
+            outdated: hit.article.state === 'outdated',
+            passage: `${hit.article.summary}\n${hit.snippet.replaceAll('**', '')}`.trim(),
+          }));
         });
       },
     },

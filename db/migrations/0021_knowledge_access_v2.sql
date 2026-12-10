@@ -150,15 +150,36 @@ CREATE FUNCTION idk.article_editable(a uuid) RETURNS boolean LANGUAGE sql STABLE
     AND idk.can_edit(campuses, audiences))
 $$;
 
+CREATE FUNCTION idk.revision_uses_asset(blocks jsonb, asset text) RETURNS boolean
+  LANGUAGE sql IMMUTABLE STRICT SET search_path = pg_catalog AS $$
+  SELECT blocks @> jsonb_build_array(jsonb_build_object('t','figure','asset',asset))
+    OR blocks @> jsonb_build_array(jsonb_build_object('t','gallery','items',jsonb_build_array(jsonb_build_object('asset',asset))))
+    OR blocks @> jsonb_build_array(jsonb_build_object('t','downloads','items',jsonb_build_array(jsonb_build_object('asset',asset))))
+    OR blocks @> jsonb_build_array(jsonb_build_object('t','steps','items',jsonb_build_array(
+      jsonb_build_object('figure',jsonb_build_object('asset',asset)))))
+$$;
 DROP POLICY readable ON idk.assets;
 CREATE POLICY readable ON idk.assets FOR SELECT TO idk_app USING (state = 'approved' AND article_id IS NOT NULL
-  AND EXISTS (SELECT 1 FROM idk.articles a WHERE a.id = assets.article_id AND a.state IN ('active','outdated')
-    AND a.published_revision_id IS NOT NULL AND idk.can_view(a.campuses, a.audiences)));
+  AND EXISTS (SELECT 1 FROM idk.articles a JOIN idk.revisions r ON r.article_id = a.id AND r.id = a.published_revision_id
+    WHERE a.id = assets.article_id AND a.state IN ('active','outdated')
+      AND idk.can_view(a.campuses, a.audiences) AND idk.can_view(r.campuses, r.audiences)
+      AND (idk.revision_uses_asset(r.blocks, assets.id) OR (idk.can_edit(a.campuses, a.audiences) AND EXISTS (
+        SELECT 1 FROM idk.revisions history WHERE history.article_id = a.id AND history.change <> 'contribution'
+          AND idk.can_view(history.campuses, history.audiences) AND idk.revision_uses_asset(history.blocks, assets.id)
+      )))));
+
+DROP POLICY live ON idk.activity_events;
+CREATE POLICY live ON idk.activity_events FOR SELECT TO idk_app USING (expires_at > now() AND EXISTS (
+  SELECT 1 FROM idk.articles a WHERE a.id = article_id AND a.state IN ('active','outdated')
+    AND idk.can_view(a.campuses, a.audiences)));
 
 -- Suggestions are private even when a section owner receives a separate escalation.
 DROP POLICY readable ON idk.revisions;
 CREATE POLICY readable ON idk.revisions FOR SELECT TO idk_app USING (idk.article_visible(article_id) AND (
   (change = 'contribution' AND author_kind = 'person' AND author_id = idk.actor()) OR
+  (change = 'contribution' AND author_kind = 'worker' AND idk.can_view(campuses, audiences) AND EXISTS (
+    SELECT 1 FROM idk.escalations e WHERE e.article_id = revisions.article_id AND e.proposal_revision_id = revisions.id
+  )) OR
   (change <> 'contribution' AND (idk.is_knowledge_bot()
     OR idk.can_view(campuses, audiences) OR EXISTS (SELECT 1 FROM idk.articles a WHERE a.id = article_id
       AND a.state = 'proposed' AND a.proposer_id = idk.actor())))));
@@ -166,7 +187,7 @@ CREATE FUNCTION idk.revision_visible(a uuid, r uuid) RETURNS boolean LANGUAGE sq
   SELECT EXISTS (SELECT 1 FROM idk.revisions WHERE article_id = a AND id = r)
 $$;
 DO $$ DECLARE t text; BEGIN
-  FOREACH t IN ARRAY ARRAY['revision_contributors','revision_sources','endorsements','article_checks','publication_audit'] LOOP
+  FOREACH t IN ARRAY ARRAY['revision_contributors','revision_sources','endorsements','article_checks','publication_audit','validation_receipts'] LOOP
     EXECUTE format('DROP POLICY readable ON idk.%I', t);
     EXECUTE format('CREATE POLICY readable ON idk.%I FOR SELECT TO idk_app USING (idk.revision_visible(article_id, revision_id))', t);
   END LOOP;
@@ -252,6 +273,8 @@ DO $$ DECLARE t text; BEGIN
     EXECUTE format('ALTER TABLE idk.%I FORCE ROW LEVEL SECURITY', t);
   END LOOP;
 END $$;
--- Scalar columns are retained temporarily for the application migration and removed after every
--- publisher, projection and fixture has switched; none is used to authorize a v2 read.
+ALTER TABLE idk.articles DROP COLUMN campus, DROP COLUMN audience, DROP COLUMN replacement_id;
+ALTER TABLE idk.revisions DROP COLUMN ai_authored;
+ALTER TABLE idk.assets DROP COLUMN audience;
+ALTER TABLE idk.escalations DROP COLUMN audience;
 COMMIT;

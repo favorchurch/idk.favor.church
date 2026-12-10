@@ -123,10 +123,10 @@ export async function seed(db: PgliteDatabase, nowMs: number, sealer: Sealer): P
   const longAgo = new Date(nowMs - 40 * 86_400_000).toISOString();
   const expiredAt = new Date(nowMs - 40 * 86_400_000 + 720 * 3_600_000).toISOString();
   await db.admin(`INSERT INTO idk.taxonomy_nodes (id, kind, name) VALUES ('tech', 'category', 'Tech')`);
-  await db.admin(`INSERT INTO idk.articles (id, slug, audience, category, section, node_id, audiences, campuses) VALUES
-    ($1, 'synthetic-open-guide', 'signed-in', 'tech', 'tech', 'tech', idk.expand_audience('signed-in'), ARRAY['MNL','BNE','SEL']),
-    ($2, 'synthetic-staff-guide', 'staff', 'tech', 'tech', 'tech', idk.expand_audience('staff'), ARRAY['MNL','BNE','SEL']),
-    ($3, 'synthetic-draft-guide', 'signed-in', 'tech', 'tech', 'tech', idk.expand_audience('signed-in'), ARRAY['MNL','BNE','SEL'])`, [OPEN_ARTICLE, STAFF_ARTICLE, DRAFT_ARTICLE]);
+  await db.admin(`INSERT INTO idk.articles (id, slug, category, section, node_id, audiences, campuses) VALUES
+    ($1, 'synthetic-open-guide', 'tech', 'tech', 'tech', idk.expand_audience('signed-in'), ARRAY['MNL','BNE','SEL']),
+    ($2, 'synthetic-staff-guide', 'tech', 'tech', 'tech', idk.expand_audience('staff'), ARRAY['MNL','BNE','SEL']),
+    ($3, 'synthetic-draft-guide', 'tech', 'tech', 'tech', idk.expand_audience('signed-in'), ARRAY['MNL','BNE','SEL'])`, [OPEN_ARTICLE, STAFF_ARTICLE, DRAFT_ARTICLE]);
   await db.admin(`INSERT INTO idk.revisions (article_id, id, title, schema_version, blocks, author_kind, author_id, created_at) VALUES
     ($1, $4, 'Synthetic open guide', 1, '[]', 'worker', 'worker:synthetic-bananabot', now()),
     ($2, $5, 'Synthetic staff-only guide title', 1, '[]', 'worker', 'worker:synthetic-bananabot', now()),

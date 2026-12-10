@@ -12,9 +12,9 @@ const admin: KnowledgeAccess = { ...staff, pairs: ['MNL:staff', 'BNE:admins'] };
 
 beforeAll(async () => {
   db = await PgliteDatabase.create();
-  await db.admin(`INSERT INTO idk.articles (id, family_id, slug, audience, category, section, audiences, campuses, state)
-    VALUES ($1, $3, 'visible-example', 'staff', 'synthetic', 'synthetic', '{staff}', '{MNL}', 'outdated'),
-           ($2, $3, 'hidden-example', 'staff', 'synthetic', 'synthetic', '{admins}', '{BNE}', 'active')`, [first, second, family]);
+  await db.admin(`INSERT INTO idk.articles (id, family_id, slug, category, section, audiences, campuses, state)
+    VALUES ($1, $3, 'visible-example', 'synthetic', 'synthetic', '{staff}', '{MNL}', 'outdated'),
+           ($2, $3, 'hidden-example', 'synthetic', 'synthetic', '{admins}', '{BNE}', 'active')`, [first, second, family]);
   await db.admin(`INSERT INTO idk.revisions
     (article_id, id, title, summary, change, schema_version, blocks, author_kind, author_id, version, created_at, audiences, campuses,
       search_text, search_document, agent_path, agent_commit)
@@ -28,8 +28,8 @@ beforeAll(async () => {
     FROM idk.articles WHERE family_id = $3`, [first, second, family]);
   await db.admin(`UPDATE idk.articles a SET published_revision_id = r.id, current_version = 1 FROM idk.revisions r WHERE r.article_id = a.id`);
   await db.admin(`INSERT INTO idk.assets
-    (id, kind, media_type, size_bytes, sha256, object_key, audience, created_by_kind, created_by_id, created_at, state, article_id)
-    VALUES ('synthetic-hidden-image','image','image/png',1,repeat('b',64),'hidden.png','staff','worker','worker:test',now(),'approved',$1)`, [second]);
+    (id, kind, media_type, size_bytes, sha256, object_key, created_by_kind, created_by_id, created_at, state, article_id)
+    VALUES ('synthetic-hidden-image','image','image/png',1,repeat('b',64),'hidden.png','worker','worker:test',now(),'approved',$1)`, [second]);
 }, 30_000);
 afterAll(() => db.close());
 

@@ -18,8 +18,8 @@ DO $$ BEGIN
     RAISE EXCEPTION 'v2 asset or escalation migration drifted'; END IF;
 END $$;
 -- Variants keep independent identities, revisions and scope even within one family.
-INSERT INTO idk.articles (id, slug, audience, category, section, family_id, audiences, campuses)
-SELECT '10000000-0000-0000-0000-000000000006', 'scope-admin', 'staff', category, section, family_id,
+INSERT INTO idk.articles (id, slug, category, section, family_id, audiences, campuses)
+SELECT '10000000-0000-0000-0000-000000000006', 'scope-admin', category, section, family_id,
   ARRAY['admins'], ARRAY['MNL'] FROM idk.articles WHERE slug = 'scope-mnl';
 DO $$ BEGIN
   IF (SELECT count(DISTINCT kb_number) FROM idk.articles WHERE family_id = '10000000-0000-0000-0000-000000000002') <> 2

@@ -1,3 +1,4 @@
+import { syntheticView } from '../src/testing/idk-view.js';
 // A person's own knowledge state, contributions, stamps, escalations and saved grounded answers,
 // against in-process Postgres with the real roles and row policies. Synthetic data only.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -33,7 +34,7 @@ describe('stars', () => {
     expect((await h.call('olu', '/v1/me/reading', { method: 'POST', body: { articleId: A.leaders, version: 1, section: null, progress: 0.5 } })).status).toBe(200);
     const before = await h.json<Record<string, unknown>>('olu', '/v1/me/knowledge');
     expect(JSON.stringify(before.body)).toMatch(/leader-notes/);
-    h.auth.overrides.set('olu', { ...people.olu, audiences: ['signed-in'] });
+    h.auth.overrides.set('olu', { ...people.olu, audiences: ['signed-in'], knowledge: syntheticView(['signed-in']) });
     const after = await h.json<Record<string, unknown>>('olu', '/v1/me/knowledge');
     h.auth.overrides.delete('olu');
     expect(JSON.stringify(after.body)).not.toMatch(/leader-notes|Leader notes|a004/);
@@ -138,25 +139,25 @@ describe('contributions', () => {
     expect((bad.body.detail as string[]).join(' ')).toMatch(/Block 1 \(p\) contains markup.*Block 2 \(figure\) names a picture by address/);
     const stale = await correction({ baseRevisionId: '00000000-0000-4000-8000-0000000000ee' });
     expect(stale.status).toBe(409);
-    expect((await h.json('nobody', '/v1/knowledge/contributions', { method: 'POST', body: {} })).status).toBe(403);
+    expect((await h.json('nobody', '/v1/knowledge/contributions', { method: 'POST', body: {} })).status).toBe(400);
   });
 
-  it('waits for B3, which publishes it written by the person and published by B3, with the AI line', async () => {
+  it('waits for B3, which publishes it written by the person and published by B3 and credited to the human writer', async () => {
     const sent = await correction();
     expect(sent.status).toBe(201);
     expect(sent.body).toMatchObject({ status: 'checking', from: 2 });
     // Unpublished words are the writer's own: another reader of the article cannot read them.
-    const others = await h.db.transaction({ role: 'app', actorId: people.ben.principal.id, audiences: ['signed-in', 'leaders', 'staff'] },
+    const others = await h.db.transaction({ role: 'app', actorId: people.ben.principal.id, audiences: ['signed-in', 'leaders', 'staff'], knowledge: syntheticView(['signed-in', 'leaders', 'staff']) },
       (tx) => tx.query(`SELECT id FROM idk.revisions WHERE change = 'contribution'`));
     expect(others.rows.length).toBe(0);
-    const own = await h.db.transaction({ role: 'app', actorId: people.ana.principal.id, audiences: ['signed-in'] },
+    const own = await h.db.transaction({ role: 'app', actorId: people.ana.principal.id, audiences: ['signed-in'], knowledge: syntheticView(['signed-in']) },
       (tx) => tx.query(`SELECT id FROM idk.revisions WHERE change = 'contribution'`));
     expect(own.rows.length).toBe(1);
     expect((await h.json<{ hits: unknown[] }>('ben', '/v1/knowledge/search?q=synthetic+writer')).body.hits).toEqual([]);
     const outcome = await h.publisher.publishContribution(steward, String(sent.body.id));
     expect(outcome).toMatchObject({ ok: true, version: 3 });
     const article = await h.json<Record<string, unknown>>('ben', '/v1/knowledge/articles/weekend-email');
-    expect(article.body).toMatchObject({ version: 3, writtenBy: 'person:synthetic-ana', publishedBy: 'b3', aiAuthored: true });
+    expect(article.body).toMatchObject({ version: 3, writtenBy: 'person:synthetic-ana', publishedBy: 'b3', authorship: 'human', aiAuthored: false });
     const mine = await h.json<{ contributions: { status: string; outcome: string }[] }>('ana', '/v1/me/knowledge');
     expect(mine.body.contributions[0]).toMatchObject({ status: 'published', outcome: 'Published as version 3.' });
     expect((await h.json<{ contributions: unknown[] }>('ben', '/v1/me/knowledge')).body.contributions).toEqual([]);
@@ -173,25 +174,12 @@ describe('contributions', () => {
   });
 });
 
-describe('stamps', () => {
-  it('only the owner of the section stamps, only the version they read, and may withdraw it', async () => {
+describe('endorsements', () => {
+  it('refuses a person’s endorsement even when they own the section', async () => {
     const current = await h.current(A.email);
-    expect((await h.json('ana', `/v1/knowledge/articles/${A.email}/endorse`, { method: 'POST', body: { revisionId: current } })).status).toBe(403);
-    h.auth.overrides.set('ben', { ...people.ben, capabilities: new Set([...people.ben.capabilities, 'endorse']) });
-    expect((await h.json('ben', `/v1/knowledge/articles/${A.email}/endorse`, { method: 'POST', body: { revisionId: current } })).status).toBe(403);
-    h.auth.overrides.delete('ben');
-    expect((await h.json('olu', `/v1/knowledge/articles/${A.email}/endorse`, { method: 'POST', body: { revisionId: A.email } })).status).toBe(409);
-    expect((await h.json('olu', `/v1/knowledge/articles/${A.staff}/endorse`, { method: 'POST', body: { revisionId: current } })).status).toBe(404);
-    expect(await h.json('olu', `/v1/knowledge/articles/${A.email}/endorse`, { method: 'POST', body: { revisionId: current } })).toEqual({ status: 200, body: { version: 4 } });
-    const stamped = await h.json<{ stamp: unknown; history: { action: string }[] }>('ana', '/v1/knowledge/articles/weekend-email');
-    expect(stamped.body.stamp).toMatchObject({ by: 'person:synthetic-olu', version: 4 });
-    // A stamp names its version and is not carried forward.
-    await h.publish(A.email, [paragraph('A later synthetic update.')], { title: 'The weekend email' });
-    expect((await h.json<{ version: number; stamp: { version: number } }>('ana', '/v1/knowledge/articles/weekend-email')).body).toMatchObject({ version: 5, stamp: { version: 4 } });
-    expect((await h.call('olu', `/v1/knowledge/articles/${A.email}/endorse`, { method: 'DELETE' })).status).toBe(204);
-    const after = await h.json<{ stamp: unknown; history: { action: string }[] }>('ana', '/v1/knowledge/articles/weekend-email');
-    expect(after.body.stamp).toBeNull();
-    expect(after.body.history.map((x) => x.action)).toEqual(expect.arrayContaining(['stamped', 'stamp-withdrawn']));
+    const route = `/v1/knowledge/articles/${A.email}/endorse`;
+    expect((await h.json('olu', route, { method: 'POST', body: { revisionId: current } })).status).toBe(403);
+    expect((await h.json('olu', route, { method: 'DELETE' })).status).toBe(403);
   });
 });
 
@@ -201,11 +189,11 @@ describe('escalations', () => {
 
   beforeAll(async () => {
     await h.db.admin(`INSERT INTO idk.revisions (article_id, id, title, schema_version, blocks, author_kind, author_id, created_at,
-        version, summary, change, note, base_revision_id, ai_authored)
-      VALUES ($1, $2, 'Leader notes', 1, $3::jsonb, 'worker', $4, now(), 1, 'For leaders.', 'contribution', 'Sources disagree.', $5, true)`,
+        version, summary, change, note, base_revision_id, authorship, campuses, audiences)
+      VALUES ($1, $2, 'Leader notes', 1, $3::jsonb, 'worker', $4, now(), 1, 'For leaders.', 'contribution', 'Sources disagree.', $5, 'partially-ai', '{MNL,BNE,SEL}', '{leaders,staff}')`,
     [A.leaders, PROPOSAL, JSON.stringify([paragraph('A proposal B3 would not publish alone.')]), steward.id, await h.current(A.leaders)]);
-    await h.db.admin(`INSERT INTO idk.escalations (id, article_id, node_id, audience, reason, summary, why, raised_at, proposal_revision_id)
-      VALUES ($1, $2, 'requests', 'leaders', 'conflict', 'Change the planning note.', 'Two synthetic sources disagree.', now(), $3)`,
+    await h.db.admin(`INSERT INTO idk.escalations (id, article_id, node_id, reason, summary, why, raised_at, proposal_revision_id, campuses, audiences)
+      VALUES ($1, $2, 'requests', 'conflict', 'Change the planning note.', 'Two synthetic sources disagree.', now(), $3, '{MNL,BNE,SEL}', '{leaders,staff}')`,
     [ESC, A.leaders, PROPOSAL]);
     await h.db.admin(`UPDATE idk.articles SET watch_state = 'escalated', watch_reason = 'A person is deciding.' WHERE id = $1`, [A.leaders]);
   });
@@ -220,10 +208,10 @@ describe('escalations', () => {
     expect((await h.json('ben', `/v1/knowledge/escalations/${ESC}/decide`, { method: 'POST', body: { choice: 'keep', sawRevisionId: await h.current(A.leaders) } })).status).toBe(404);
     h.auth.overrides.delete('ben');
     // The proposal's words are not readable by another reader of the article.
-    const others = await h.db.transaction({ role: 'app', actorId: people.ben.principal.id, audiences: ['signed-in', 'leaders', 'staff'] },
+    const others = await h.db.transaction({ role: 'app', actorId: people.ben.principal.id, audiences: ['signed-in', 'leaders', 'staff'], knowledge: syntheticView(['signed-in', 'leaders', 'staff']) },
       (tx) => tx.query('SELECT id FROM idk.revisions WHERE id = $1', [PROPOSAL]));
     expect(others.rows.length).toBe(0);
-    const owner = await h.db.transaction({ role: 'app', actorId: people.olu.principal.id, audiences: ['signed-in', 'leaders'] },
+    const owner = await h.db.transaction({ role: 'app', actorId: people.olu.principal.id, audiences: ['signed-in', 'leaders'], knowledge: syntheticView(['signed-in', 'leaders']) },
       (tx) => tx.query('SELECT id FROM idk.revisions WHERE id = $1', [PROPOSAL]));
     expect(owner.rows.length).toBe(1);
   });
@@ -247,7 +235,7 @@ describe('escalations', () => {
     const decided = await h.json('olu', `/v1/knowledge/escalations/${ESC}/decide`, { method: 'POST', body: { choice: 'publish', sawRevisionId: seen, note: 'Checked both.' } });
     expect(decided).toEqual({ status: 200, body: { decision: 'publish', version: 3 } });
     const article = await h.json<Record<string, unknown>>('olu', '/v1/knowledge/articles/leader-notes');
-    expect(article.body).toMatchObject({ version: 3, writtenBy: 'b3', publishedBy: 'person:synthetic-olu', aiAuthored: true, watch: null });
+    expect(article.body).toMatchObject({ version: 3, writtenBy: 'person:synthetic-olu', publishedBy: 'person:synthetic-olu', aiAuthored: true, watch: null });
     expect((await h.json('olu', `/v1/knowledge/escalations/${ESC}/decide`, { method: 'POST', body: { choice: 'keep', sawRevisionId: await h.current(A.leaders) } })).status).toBe(409);
   });
 });
@@ -278,7 +266,7 @@ describe('saved grounded answers', () => {
     expect([...now.displayable]).toEqual([M_ok]);
     expect([...now.withheld].sort()).toEqual([M_replaced, M_none].sort());
     // Permission revoked: the staff revision is no longer readable for this person.
-    const revoked = await savedAnswerVisibility(h.db, { ...people.ben, audiences: ['signed-in'] }, all);
+    const revoked = await savedAnswerVisibility(h.db, { ...people.ben, audiences: ['signed-in'], knowledge: syntheticView(['signed-in']) }, all);
     expect([...revoked.displayable]).toEqual([]);
     // Source replaced: a new version of the article withholds the answer grounded in the old one.
     await h.publish(A.email, [paragraph('A newer synthetic version.')], { title: 'The weekend email' });

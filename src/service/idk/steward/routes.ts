@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AgentVersionBody, SettingsBody, StateSetting } from '../knowledge/settings.js';
+import { AgentVersionBody, AudienceSettings, SettingsBody, StateSetting } from '../knowledge/settings.js';
 import { b3Kinds } from '../../../domain/idk/activity.js';
 import { gapResolutions, gapStatuses, gapTriages } from '../../../domain/idk/steward.js';
 import type { PublishOutcome } from '../../../ports/idk/publisher.js';
@@ -78,7 +78,7 @@ const Source = z.object({
   expectedVersion: text(120).nullable(),
   version: text(120),
   enabled: z.boolean(),
-  audienceKeys: z.array(audience).min(1).max(3),
+  audienceKeys: z.array(z.enum(['signed-in', 'leaders', 'staff', 'admins'])).min(1).max(4),
   campusKeys: z.array(slugId).max(50),
   coversCentral: z.boolean(),
   connectorKey: slugId,
@@ -88,7 +88,8 @@ const Asset = z.object({
   id: slugId,
   kind: z.enum(['image', 'file']),
   mediaType: z.enum(ASSET_MEDIA_TYPES),
-  audience,
+  audience: audience.optional(),
+  audiences: AudienceSettings.optional(),
   bytesBase64: z.string().regex(/^[A-Za-z0-9+/]+={0,2}$/).max(2_800_000),
   width: z.number().int().positive().max(20_000).optional(),
   height: z.number().int().positive().max(20_000).optional(),
@@ -250,6 +251,24 @@ export function stewardRoutes({ auth, plane }: { auth: RequestAuthenticator; pla
         POST: workerRoute(auth, S.knowledgePublish, async (worker, request) =>
           published(await plane.deprecate(worker, await body(request, Deprecate)))),
       },
+    },
+    {
+      pattern: '/v1/steward/age-articles',
+      methods: { POST: workerRoute(auth, S.knowledgePublish, async (worker) => jsonResponse(200, await plane.ageArticles(worker))) },
+    },
+    {
+      pattern: '/v1/steward/articles/:id/review',
+      methods: { POST: workerRoute(auth, S.knowledgePublish, async (worker, request, params) => {
+        const input = await body(request, z.object({ revisionId: uuid }).strict());
+        return jsonResponse(200, await plane.confirmReview(worker, uuidParam(params, 'id'), input.revisionId));
+      }) },
+    },
+    {
+      pattern: '/v1/steward/articles/:id/endorse',
+      methods: { POST: workerRoute(auth, S.knowledgePublish, async (worker, request, params) => {
+        const input = await body(request, z.object({ revisionId: uuid, withdraw: z.boolean().optional() }).strict());
+        return jsonResponse(200, await plane.endorse(worker, uuidParam(params, 'id'), input.revisionId, input.withdraw));
+      }) },
     },
     {
       pattern: '/v1/steward/suggestions',

@@ -166,8 +166,8 @@ export class AdminGaps {
   async answer(person: PersonContext, caseId: string, input: { body: string; links: readonly string[] }) {
     const { db, clock, config, sealer } = this.options;
     return db.transaction(operatorScope(person), async (tx) => {
-      const found = await tx.query<{ kept: boolean }>(
-        `SELECT cleared_at IS NULL AND (payload IS NOT NULL OR payload_enc IS NOT NULL) AS kept FROM idk.gap_cases
+      const found = await tx.query<{ kept: boolean; view_scope: unknown }>(
+        `SELECT cleared_at IS NULL AND (payload IS NOT NULL OR payload_enc IS NOT NULL) AS kept, view_scope FROM idk.gap_cases
          WHERE id = $1 FOR SHARE`, [caseId]);
       const kase = found.rows[0];
       if (kase === undefined) return fail(404, 'not_found');
@@ -179,10 +179,10 @@ export class AdminGaps {
       if (Number(recent.rows[0]?.n ?? 0) >= config.operatorAnswersPerDay) fail(429, 'too_many');
       const id = randomUUID();
       const at = new Date(now).toISOString();
-      await tx.query(`INSERT INTO idk.gap_answers (id, case_id, contributor_id, body_enc, key_id, links, created_at)
-        VALUES ($1, $2, $3, $4, $5, $6::text[], $7::timestamptz)`,
+      await tx.query(`INSERT INTO idk.gap_answers (id, case_id, contributor_id, body_enc, key_id, links, created_at, view_scope)
+        VALUES ($1, $2, $3, $4, $5, $6::text[], $7::timestamptz, $8::jsonb)`,
       [id, caseId, person.principal.id, await sealer.text(input.body, sealedAt.answerBody(person.principal.id, caseId, id)),
-        sealer.keyId, [...input.links], at]);
+        sealer.keyId, [...input.links], at, JSON.stringify(kase.view_scope ?? null)]);
       await tx.query('UPDATE idk.gap_cases SET updated_at = $2::timestamptz WHERE id = $1', [caseId, at]);
       await audit(tx, person, at, 'admin.gap.answer', caseId, { answer: id, links: input.links.length });
       return { id, caseId, createdAt: at };

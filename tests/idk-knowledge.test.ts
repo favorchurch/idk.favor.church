@@ -67,9 +67,9 @@ describe('the tree and the index', () => {
     expect(sops.body.articles.map((a) => a.slug)).toEqual(['weekend-email']);
     const central = await h.json<{ articles: { slug: string }[] }>('ana', '/v1/knowledge/index?campus=central');
     expect(central.body.articles.map((a) => a.slug)).toEqual(['weekend-email']);
-    const north = await h.json<{ articles: { slug: string }[] }>('ana', '/v1/knowledge/index?campus=synthetic-north');
+    const north = await h.json<{ articles: { slug: string }[] }>('ana', '/v1/knowledge/index?campus=MNL');
     expect(north.body.articles.map((a) => a.slug)).toEqual(['how-requests-work', 'weekend-email']);
-    expect((await h.json('ana', '/v1/knowledge/index?kind=bogus')).status).toBe(400);
+    expect((await h.json('ana', '/v1/knowledge/index?kind=custom')).body).toEqual({ articles: [] });
   });
 });
 
@@ -146,7 +146,10 @@ describe('reading an article', () => {
       WHERE article_id = $1 AND id = $2`, [A.leaders, revision]);
     const olu = await h.json<{ unshown: number }>('olu', '/v1/knowledge/articles/leader-notes');
     const ben = await h.json<{ unshown: number }>('ben', '/v1/knowledge/articles/leader-notes');
-    expect([olu.body.unshown, ben.body.unshown]).toEqual([1, 0]);
+    expect([olu.body.unshown, ben.body.unshown]).toEqual([1, 1]);
+    await h.publish(A.staff, [paragraph('Payroll closes on the twentieth. Zanzibar is the code word.'),
+      { t: 'figure', asset: 'synthetic-staff-picture', alt: 'A staff picture' }], { title: 'Payroll dates' });
+    expect((await h.json<{ unshown: number }>('ben', '/v1/knowledge/articles/payroll-dates')).body.unshown).toBe(0);
   });
 });
 
@@ -213,7 +216,7 @@ describe('the publisher', () => {
       sources: [{ sourceId: 'synthetic-staff-source', sourceVersion: '1', evidenceId: 'e' }],
     });
     expect(outcome).toMatchObject({ ok: false, reason: 'invalid' });
-    expect((outcome as { detail: readonly string[] }).detail.join(' ')).toMatch(/may not be republished/);
+    expect((outcome as { detail: readonly string[] }).detail.join(' ')).toMatch(/does not allow republishing/);
     const unknown = await h.publisher.publish({
       actor: steward, articleId: A.guide, baseRevisionId: await h.current(A.guide), title: 'X', summary: '',
       blocks: [paragraph('x')], change: 'updated', note: '', sources: [{ sourceId: 'nope', sourceVersion: '1', evidenceId: 'e' }],
@@ -259,11 +262,11 @@ describe('the publisher', () => {
     expect(body.blocks.some((b) => b.text === 'The weekend email goes out on Thursday. Bring the copy early.')).toBe(true);
     expect(body.history.filter((x) => x.action !== 'checked').map((x) => [x.version, x.action])).toEqual([[1, 'published'], [2, 'updated'], [3, 'rolled-back']]);
     expect(body.history.at(-1)?.note).toBe('The Friday change was wrong.');
-    const nothing = await h.publisher.rollback({ actor: steward, articleId: A.staff, expectedRevisionId: await h.current(A.staff), reason: 'x' });
+    const nothing = await h.publisher.rollback({ actor: steward, articleId: A.guide, expectedRevisionId: await h.current(A.guide), reason: 'x' });
     expect(nothing).toMatchObject({ ok: false, reason: 'invalid' });
   });
 
-  it('deprecates against the version read, and a retired article leaves the tree but its address says so', async () => {
+  it('keeps the related link when the replaced variant becomes Inactive', async () => {
     const stale = await h.publisher.deprecate({ worker: steward, articleId: A.guide, expectedRevisionId: A.email, replacementId: A.email, reason: 'x' });
     expect(stale).toMatchObject({ ok: false, reason: 'stale' });
     const done = await h.publisher.deprecate({ worker: steward, articleId: A.guide, expectedRevisionId: await h.current(A.guide), replacementId: A.email, reason: 'Merged.' });
@@ -271,12 +274,14 @@ describe('the publisher', () => {
     const index = await h.json<{ articles: { slug: string }[] }>('ana', '/v1/knowledge/index');
     expect(index.body.articles.map((a) => a.slug)).toEqual(['weekend-email']);
     const old = await h.json<{ state: string; replacedBy: string }>('ana', '/v1/knowledge/articles/how-requests-work');
-    expect(old.body).toMatchObject({ state: 'superseded', replacedBy: 'weekend-email' });
+    expect(old).toEqual({ status: 404, body: { error: 'not_found' } });
+    expect(await h.db.admin('SELECT related_id FROM idk.article_related WHERE article_id = $1', [A.guide])).toEqual([{ related_id: A.email }]);
     const again = await h.publisher.publish({
       actor: steward, articleId: A.guide, baseRevisionId: await h.current(A.guide), title: 'X', summary: '',
       blocks: [paragraph('x')], change: 'updated', note: '', sources: [],
     });
-    expect(again).toMatchObject({ ok: false, reason: 'invalid' });
+    expect(again).toMatchObject({ ok: true });
+    expect((await h.json('ana', '/v1/knowledge/articles/how-requests-work')).status).toBe(404);
   });
 });
 

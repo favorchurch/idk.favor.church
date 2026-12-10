@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { AgentVersionBody, SettingsBody, StateSetting } from '../knowledge/settings.js';
 import { b3Kinds } from '../../../domain/idk/activity.js';
 import type { WorkerScope } from '../../../domain/idk/authorization.js';
 import { gapResolutions, gapStatuses, gapTriages } from '../../../domain/idk/steward.js';
@@ -39,7 +40,6 @@ const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-
 const text = (max: number) => z.string().min(1).max(max);
 const key = z.string().regex(/^[A-Za-z0-9:._-]{1,128}$/).describe('Your idempotency key: the same key returns the first result');
 const slug = z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/).max(120);
-const audience = z.enum(['signed-in', 'leaders', 'staff']);
 const instant = z.string().datetime({ offset: true });
 
 const pick = (args: Record<string, unknown>, ...names: string[]): Record<string, unknown> =>
@@ -65,7 +65,7 @@ export const TOOLS: readonly ToolDefinition[] = [
     scopes: ['knowledge:read'], readOnly: true,
     input: z.object({
       q: z.string().max(200).optional(),
-      state: z.enum(['active', 'deprecated', 'superseded', 'all']).optional(),
+      state: StateSetting.or(z.literal('all')).optional(),
       limit: z.number().int().min(1).max(100).optional(),
       offset: z.number().int().min(0).max(10_000).optional(),
     }).strict(),
@@ -100,6 +100,9 @@ export const TOOLS: readonly ToolDefinition[] = [
     input: z.object({
       articleId: uuid,
       baseRevisionId: uuid.nullable(),
+      gapCaseId: uuid.optional(),
+      settings: SettingsBody.extend({ agentVersion: AgentVersionBody.nullable().optional() }).optional(),
+      create: z.object({ slug, familyOf: uuid.optional(), nodeId: slug.optional(), proposerId: text(150).optional() }).strict().optional(),
       title: text(200),
       summary: z.string().max(600),
       blocks: z.array(z.unknown()).max(400),
@@ -130,6 +133,42 @@ export const TOOLS: readonly ToolDefinition[] = [
     request: (args) => ({ params: {}, body: args }),
   },
   {
+    name: 'knowledge_age_articles', title: 'Mark old variants Outdated',
+    description: 'Mark Active variants Outdated after six months without a new version or confirmed review.',
+    scopes: ['knowledge:publish'], readOnly: false, idempotent: true, input: empty,
+    route: { method: 'POST', pattern: '/v1/steward/age-articles' }, request: () => ({ params: {}, body: {} }),
+  },
+  {
+    name: 'knowledge_review', title: 'Confirm review of a variant',
+    description: 'Confirm review of the named current revision and set it Active.',
+    scopes: ['knowledge:publish'], readOnly: false,
+    input: z.object({ articleId: uuid, revisionId: uuid }).strict(),
+    route: { method: 'POST', pattern: '/v1/steward/articles/:id/review' },
+    request: (args) => ({ params: { id: String(args['articleId']) }, body: pick(args, 'articleId') }),
+  },
+  {
+    name: 'knowledge_endorse', title: 'Endorse a variant',
+    description: 'Endorse the named revision as Bananabot, or withdraw your endorsement.',
+    scopes: ['knowledge:publish'], readOnly: false, idempotent: true,
+    input: z.object({ articleId: uuid, revisionId: uuid, withdraw: z.boolean().optional() }).strict(),
+    route: { method: 'POST', pattern: '/v1/steward/articles/:id/endorse' },
+    request: (args) => ({ params: { id: String(args['articleId']) }, body: pick(args, 'articleId') }),
+  },
+  {
+    name: 'knowledge_suggestions', title: 'List private suggestions',
+    description: 'Read suggestions waiting for Bananabot, including the proposer’s View scope.' + DATA,
+    scopes: ['knowledge:read'], readOnly: true, input: empty,
+    route: { method: 'GET', pattern: '/v1/steward/suggestions' }, request: () => ({ params: {} }),
+  },
+  {
+    name: 'knowledge_review_suggestion', title: 'Decide on a suggestion',
+    description: 'Publish a suggestion, or send the proposer a private rejection or follow-up.',
+    scopes: ['knowledge:publish'], readOnly: false,
+    input: z.object({ id: uuid, action: z.enum(['publish', 'reject', 'follow-up']), note: text(600).optional() }).strict(),
+    route: { method: 'POST', pattern: '/v1/steward/suggestions/:id' },
+    request: (args) => ({ params: { id: String(args['id']) }, body: pick(args, 'id') }),
+  },
+  {
     name: 'sources_list',
     title: 'List sources',
     description: 'The source registry: what may be cited, for which audiences, and whether it is enabled.' + DATA,
@@ -148,7 +187,7 @@ export const TOOLS: readonly ToolDefinition[] = [
       expectedVersion: text(120).nullable(),
       version: text(120),
       enabled: z.boolean(),
-      audienceKeys: z.array(audience).min(1).max(3),
+      audienceKeys: z.array(z.enum(['signed-in', 'leaders', 'staff', 'admins'])).min(1).max(4),
       campusKeys: z.array(slug).max(50),
       coversCentral: z.boolean(),
       connectorKey: slug,

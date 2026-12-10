@@ -50,7 +50,7 @@ const conversationOf = async (h: Harness, id: string, person = 'ana') =>
   (await json(await h.call(person, 'GET', `/v1/conversations/${id}`))).conversation;
 
 async function seedArticle(h: Harness) {
-  await h.db.admin(`INSERT INTO idk.articles (id, slug, audience, category, section) VALUES ($1, 'sunday-setup', 'signed-in', 'ops', 'ops')`, [ARTICLE]);
+  await h.db.admin(`INSERT INTO idk.articles (id, slug, category, section, audiences, campuses) VALUES ($1, 'sunday-setup', 'ops', 'ops', idk.expand_audience('signed-in'), ARRAY['MNL','BNE','SEL'])`, [ARTICLE]);
   await h.db.admin(`INSERT INTO idk.revisions (article_id, id, title, schema_version, blocks, author_kind, author_id, created_at)
     VALUES ($1, $2, 'Weekend guide', 1, '[]', 'worker', 'worker:synthetic', now())`, [ARTICLE, REVISION]);
   h.knowledge.hits = [{ articleId: ARTICLE, revisionId: REVISION, slug: 'sunday-setup', title: 'Weekend guide', passage: 'Setup starts at seven.' }];

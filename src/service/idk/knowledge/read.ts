@@ -19,14 +19,18 @@ export interface Reader {
 
 export const isKind = (value: string): value is ArticleKind => /^[a-z][a-z0-9 -]{0,63}$/.test(value);
 
+const campusNames: Readonly<Record<Campus, string>> = { MNL: 'Manila', BNE: 'Brisbane', SEL: 'Seoul' };
+export const legacyVisibility = (audiences: readonly Tier[]): Visibility =>
+  audiences.includes('signed-in') ? 'signed-in' : audiences.includes('leaders') ? 'leaders' : 'staff';
+
 const by = (kind: unknown, id: unknown): string => (kind === 'worker' ? B3 : String(id));
 
 interface SummaryRow {
   id: string; slug: string; family_id: string; kb_number: number; kind: ArticleKind;
-  campuses: Campus[]; audiences: Tier[]; state: 'active' | 'outdated'; authorship: ArticleSummary['authorship'];
-  can_edit: boolean; campus: string | null; audience: Visibility;
+  campuses: Campus[]; audiences: Tier[]; state: 'active' | 'outdated' | 'proposed'; authorship: ArticleSummary['authorship'];
+  can_edit: boolean;
   current_version: number; first_published_at: unknown; revision_id: string; title: string; summary: string;
-  created_at: unknown; author_kind: string; ai_authored: boolean; publisher_kind: string | null;
+  created_at: unknown;
   node_id: string | null; node_kind: string | null; node_parent: string | null; node_grandparent: string | null;
 }
 
@@ -40,17 +44,15 @@ export interface Placed extends ArticleSummary {
 const SUMMARY_SQL = `
   SELECT a.id, a.slug, a.family_id, a.kb_number, a.kind, a.campuses, a.audiences, a.state,
          idk.can_edit(a.campuses, a.audiences) AS can_edit, r.authorship,
-         a.campus, a.audience, a.current_version, a.first_published_at,
-         r.id AS revision_id, r.title, r.summary, r.created_at, r.author_kind, r.ai_authored,
-         (SELECT pa.actor_kind FROM idk.publication_audit pa
-           WHERE pa.article_id = a.id AND pa.revision_id = r.id ORDER BY pa.generation DESC LIMIT 1) AS publisher_kind,
+         a.current_version, a.first_published_at,
+         r.id AS revision_id, r.title, r.summary, r.created_at,
          n.id AS node_id, n.kind AS node_kind, n.parent_id AS node_parent, p.parent_id AS node_grandparent
   FROM idk.articles a
   JOIN idk.revisions r ON r.article_id = a.id AND r.id = a.published_revision_id
   LEFT JOIN idk.taxonomy_nodes n ON n.id = a.node_id AND n.retired_at IS NULL
   LEFT JOIN idk.taxonomy_nodes p ON p.id = n.parent_id AND p.retired_at IS NULL
-  WHERE a.state IN ('active','outdated') AND idk.can_view(a.campuses, a.audiences)
-    AND idk.can_view(r.campuses, r.audiences) AND r.change <> 'contribution'`;
+  WHERE r.change <> 'contribution' AND ((a.state IN ('active','outdated') AND idk.can_view(a.campuses, a.audiences)
+     AND idk.can_view(r.campuses, r.audiences)) OR (a.state = 'proposed' AND idk.article_view(a.campuses, a.audiences, a.state, a.proposer_id)))`;
 
 function place(row: SummaryRow): Placed {
   let category: string | undefined;
@@ -83,15 +85,15 @@ function place(row: SummaryRow): Placed {
     title: row.title,
     summary: row.summary,
     kind: row.kind,
-    ...(row.campus === null ? {} : { campus: row.campus }),
-    visibility: row.audience,
+    ...(row.campuses[0] !== undefined && row.campuses.length === 1 ? { campus: campusNames[row.campuses[0]] } : {}),
+    visibility: legacyVisibility(row.audiences),
     ...(category === undefined ? {} : { category }),
     ...(topic === undefined ? {} : { topic }),
     ...(sub === undefined ? {} : { sub }),
     version: row.current_version,
     updatedAt: iso(row.created_at),
     firstPublishedAt: isoOrNull(row.first_published_at),
-    aiAuthored: row.ai_authored || row.author_kind === 'worker' || row.publisher_kind === 'worker',
+    aiAuthored: row.authorship === 'fully-ai' || row.authorship === 'partially-ai',
     revisionId: row.revision_id,
     nodeId: row.node_id,
     path,
@@ -100,7 +102,7 @@ function place(row: SummaryRow): Placed {
 
 /** Readable, active, published articles, for this reader only. */
 export async function readableArticles(tx: Queryable): Promise<Placed[]> {
-  const rows = await tx.query<SummaryRow>(`${SUMMARY_SQL} ORDER BY lower(r.title), a.slug`);
+  const rows = await tx.query<SummaryRow>(`${SUMMARY_SQL} AND a.state <> 'proposed' ORDER BY lower(r.title), a.slug`);
   return rows.rows.map(place);
 }
 
@@ -187,8 +189,9 @@ export async function search(tx: Queryable, query: string, f: Narrow, limit: num
   const readable = await readableArticles(tx);
   const allowed = narrow(readable, f);
   if (allowed.length === 0) return [];
-  const byRevision = new Map(allowed.map((a) => [a.revisionId, a]));
-  const rows = await tx.query<{ revision_id: string; snippet: string }>(
+  const keyOf = (articleId: string, revisionId: string) => `${articleId}:${revisionId}`;
+  const byRevision = new Map(allowed.map((a) => [keyOf(a.id, a.revisionId), a]));
+  const rows = await tx.query<{ article_id: string; revision_id: string; snippet: string }>(
     `WITH readable AS (
        SELECT a.id AS article_id, a.family_id, a.published_revision_id AS revision_id
        FROM idk.articles a
@@ -202,7 +205,7 @@ export async function search(tx: Queryable, query: string, f: Narrow, limit: num
        FROM readable JOIN idk.revisions r ON r.article_id = readable.article_id AND r.id = readable.revision_id
        WHERE r.change <> 'contribution' AND idk.can_view(r.campuses, r.audiences)
      ), q AS (SELECT websearch_to_tsquery('english', $3) AS q), ranked AS (
-     SELECT r.id AS revision_id, r.family_id, r.title,
+     SELECT r.article_id, r.id AS revision_id, r.family_id, r.title,
             ts_headline('english', r.summary || ' ' || r.view_text, q.q,
               'StartSel=**, StopSel=**, MaxWords=28, MinWords=10, ShortWord=2, MaxFragments=1, FragmentDelimiter=" … "') AS snippet,
             ts_rank(r.view_document, q.q) AS rank
@@ -211,13 +214,18 @@ export async function search(tx: Queryable, query: string, f: Narrow, limit: num
        SELECT *, row_number() OVER (PARTITION BY family_id ORDER BY rank DESC, title, revision_id) AS family_rank
        FROM ranked
      )
-     SELECT revision_id, snippet FROM numbered WHERE NOT $5::boolean OR family_rank = 1
+     SELECT article_id, revision_id, snippet FROM numbered WHERE NOT $5::boolean OR family_rank = 1
      ORDER BY rank DESC, title, revision_id LIMIT $4`,
     [allowed.map((a) => a.id), allowed.map((a) => a.revisionId), query, limit, groupFamilies]);
   const hits: SearchHit[] = [];
   for (const row of rows.rows) {
-    const article = byRevision.get(row.revision_id);
-    if (article !== undefined) hits.push({ article: summaryOf(article), variants: groupFamilies ? readable.filter((p) => p.familyId === article.familyId).map(variantOf) : [], snippet: row.snippet.replace(/\s+/g, ' ').trim() });
+    const article = byRevision.get(keyOf(row.article_id, row.revision_id));
+    if (article !== undefined) hits.push({
+      article: summaryOf(article),
+      revisionId: row.revision_id,
+      variants: groupFamilies ? readable.filter((p) => p.familyId === article.familyId).map(variantOf) : [],
+      snippet: row.snippet.replace(/\s+/g, ' ').trim(),
+    });
   }
   return hits;
 }
@@ -225,23 +233,24 @@ export async function search(tx: Queryable, query: string, f: Narrow, limit: num
 // ------------------------------------------------------------------ one article
 
 interface ArticleRow {
-  id: string; slug: string; audience: Visibility; campus: string | null; kind: ArticleKind;
-  family_id: string; kb_number: number; audiences: Tier[]; campuses: Campus[]; state: 'active' | 'outdated';
+  id: string; slug: string; kind: ArticleKind;
+  family_id: string; kb_number: number; audiences: Tier[]; campuses: Campus[]; state: 'active' | 'outdated' | 'proposed';
   published_revision_id: string | null; current_version: number;
   watch_state: Watch['state'] | null; watch_reason: string | null;
 }
 
 /** An id, slug or old slug, to the article row, if this reader may read it and it is published. */
-export async function findReadable(tx: Queryable, key: string): Promise<ArticleRow | null> {
+export async function findReadable(tx: Queryable, key: string, includeProposed = false): Promise<ArticleRow | null> {
   const kb = /^kb-([1-9][0-9]{0,9})$/i.exec(key);
   const where = UUID.test(key) ? 'a.id = $1::uuid' : kb ? 'a.kb_number::text = $1' :
     `(a.slug = $1 OR a.id IN (SELECT article_id FROM idk.article_slug_aliases WHERE slug = $1))`;
   const rows = await tx.query<ArticleRow>(
-    `SELECT a.id, a.slug, a.audience, a.campus, a.kind, a.state, a.family_id, a.kb_number, a.audiences, a.campuses,
+    `SELECT a.id, a.slug, a.kind, a.state, a.family_id, a.kb_number, a.audiences, a.campuses,
             a.published_revision_id, a.current_version, a.watch_state, a.watch_reason
      FROM idk.articles a JOIN idk.revisions r ON r.article_id = a.id AND r.id = a.published_revision_id
-     WHERE ${where} AND a.state IN ('active','outdated') AND idk.can_view(a.campuses, a.audiences)
-       AND idk.can_view(r.campuses, r.audiences) LIMIT 1`, [kb?.[1] ?? key]);
+     WHERE ${where} AND ((a.state IN ('active','outdated') AND idk.can_view(a.campuses, a.audiences)
+       AND idk.can_view(r.campuses, r.audiences)) OR ($2::boolean AND a.state = 'proposed'
+       AND idk.article_view(a.campuses, a.audiences, a.state, a.proposer_id))) LIMIT 1`, [kb?.[1] ?? key, includeProposed]);
   return rows.rows[0] ?? null;
 }
 
@@ -253,12 +262,12 @@ export async function findActive(tx: Queryable, key: string): Promise<ArticleRow
 
 interface RevisionRow {
   id: string; title: string; summary: string; blocks: unknown; author_kind: string; author_id: string;
-  created_at: unknown; version: number; ai_authored: boolean; change: string; agent_path: string | null; agent_commit: string | null;
+  created_at: unknown; version: number; change: string; agent_path: string | null; agent_commit: string | null;
 }
 
 export async function loadRevision(tx: Queryable, articleId: string, revisionId: string): Promise<RevisionRow | null> {
   const rows = await tx.query<RevisionRow>(
-    `SELECT id, title, summary, blocks, author_kind, author_id, created_at, version, ai_authored, change, agent_path, agent_commit
+    `SELECT id, title, summary, blocks, author_kind, author_id, created_at, version, change, agent_path, agent_commit
      FROM idk.revisions WHERE article_id = $1 AND id = $2`, [articleId, revisionId]);
   return rows.rows[0] ?? null;
 }
@@ -320,7 +329,7 @@ async function historyOf(tx: Queryable, articleId: string): Promise<HistoryLine[
 
 /** Everything a reader needs to render an article, or null when it does not exist for them. */
 export async function readArticle(tx: Queryable, reader: Reader, key: string, linkHosts: readonly string[]): Promise<ArticleView | null> {
-  const row = await findReadable(tx, key);
+  const row = await findReadable(tx, key, true);
   if (row === null || row.published_revision_id === null) return null;
   const revision = await loadRevision(tx, row.id, row.published_revision_id);
   if (revision === null || revision.change === 'contribution') return null;
@@ -381,8 +390,8 @@ export async function readArticle(tx: Queryable, reader: Reader, key: string, li
     ...(summary.sub === undefined ? {} : { sub: summary.sub }),
     ...(summary.category === undefined ? {} : { category: summary.category }),
     kind: row.kind,
-    ...(row.campus === null ? {} : { campus: row.campus }),
-    visibility: row.audience,
+    ...(row.campuses[0] !== undefined && row.campuses.length === 1 ? { campus: campusNames[row.campuses[0]] } : {}),
+    visibility: legacyVisibility(row.audiences),
     blocks,
     sources,
     writtenBy,
@@ -406,7 +415,7 @@ export async function readArticle(tx: Queryable, reader: Reader, key: string, li
     campuses: summary.campuses,
     audiences: summary.audiences,
     authorship: summary.authorship,
-    canEdit: summary.canEdit,
+    canEdit: row.state !== 'proposed' && summary.canEdit,
     variants: family.rows.map((r) => variantOf(place(r))),
     ...(revision.agent_path === null || revision.agent_commit === null ? {} : {
       agentVersion: { repo: 'favorchurch/favor-skills', path: revision.agent_path, commit: revision.agent_commit },
@@ -503,7 +512,8 @@ export async function readableAsset(tx: Queryable, id: string): Promise<{ object
     `SELECT x.object_key, x.media_type FROM idk.assets x JOIN idk.articles a ON a.id = x.article_id
      JOIN idk.revisions r ON r.article_id = a.id AND r.id = a.published_revision_id
      WHERE x.id = $1 AND x.state = 'approved' AND a.state IN ('active','outdated')
-       AND idk.can_view(a.campuses, a.audiences) AND idk.can_view(r.campuses, r.audiences)`, [id]);
+       AND idk.can_view(a.campuses, a.audiences) AND idk.can_view(r.campuses, r.audiences)
+       AND idk.revision_uses_asset(r.blocks, x.id)`, [id]);
   const row = rows.rows[0];
   return row === undefined ? null : { objectKey: row.object_key, mediaType: row.media_type };
 }

@@ -1,7 +1,7 @@
 BEGIN;
-INSERT INTO idk.articles (id, slug, audience, category, section, audiences, campuses) VALUES
-  ('00000000-0000-0000-0000-000000000001', 'synthetic-one', 'signed-in', 'test', 'test', '{signed-in}', '{MNL}'),
-  ('00000000-0000-0000-0000-000000000002', 'synthetic-two', 'signed-in', 'test', 'test', '{signed-in}', '{MNL}');
+INSERT INTO idk.articles (id, slug, category, section, audiences, campuses) VALUES
+  ('00000000-0000-0000-0000-000000000001', 'synthetic-one', 'test', 'test', '{signed-in}', '{MNL}'),
+  ('00000000-0000-0000-0000-000000000002', 'synthetic-two', 'test', 'test', '{signed-in}', '{MNL}');
 INSERT INTO idk.revisions (article_id, id, title, schema_version, blocks, author_kind, author_id, created_at)
   VALUES ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000003',
     'Synthetic title', 1, '[]', 'worker', 'synthetic-agent', now());

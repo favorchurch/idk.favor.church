@@ -186,7 +186,6 @@ export async function publishInTx(tx: Queryable, input: CoreInput, now: number, 
   const authorship = settings.authorship === undefined
     ? (input.rollbackOf === undefined ? (input.writtenByAi ? 'fully-ai' : 'human') : previous?.authorship ?? null)
     : settings.authorship;
-  const aiAuthored = authorship === 'fully-ai' || authorship === 'partially-ai';
   const agentPath = settings.agentVersion === undefined ? previous?.agent_path ?? null : settings.agentVersion?.path ?? null;
   const agentCommit = settings.agentVersion === undefined ? previous?.agent_commit ?? null : settings.agentVersion?.commit ?? null;
   if (bindAssets) {
@@ -197,13 +196,13 @@ export async function publishInTx(tx: Queryable, input: CoreInput, now: number, 
 
   await tx.query(
     `INSERT INTO idk.revisions (article_id, id, title, schema_version, blocks, author_kind, author_id, created_at, version,
-       summary, change, note, base_revision_id, rollback_of_revision_id, ai_authored, search_text, search_document,
+       summary, change, note, base_revision_id, rollback_of_revision_id, search_text, search_document,
        audiences, campuses, article_kind, article_state, authorship, agent_path, agent_commit)
-     VALUES ($1, $2, $3, 1, $4::jsonb, $5, $6, $7::timestamptz, $8, $9, $10, $11, $12, $13, $14, $15,
+     VALUES ($1, $2, $3, 1, $4::jsonb, $5, $6, $7::timestamptz, $8, $9, $10, $11, $12, $13, $14,
        setweight(to_tsvector('english', $3), 'A') || setweight(to_tsvector('english', $9), 'B') ||
-       setweight(to_tsvector('english', $15), 'C'), $16, $17, $18, $19, $20, $21, $22)`,
+       setweight(to_tsvector('english', $14), 'C'), $15, $16, $17, $18, $19, $20, $21)`,
     [input.articleId, revisionId, input.title, JSON.stringify(blocks), input.author.kind, input.author.id, at, version,
-      input.summary, input.change, input.note, input.baseRevisionId, input.rollbackOf ?? null, aiAuthored, searchText,
+      input.summary, input.change, input.note, input.baseRevisionId, input.rollbackOf ?? null, searchText,
       settings.audiences, settings.campuses, settings.kind, settings.state, authorship, agentPath, agentCommit]);
   for (const [position, s] of input.sources.entries()) {
     await tx.query(
@@ -254,7 +253,7 @@ async function keepSectionLinks(tx: Queryable, articleId: string, previousRevisi
 
 interface RevisionText {
   id: string; title: string; summary: string; blocks: unknown; author_kind: 'person' | 'worker'; author_id: string;
-  ai_authored: boolean; audiences: Tier[]; campuses: Campus[]; article_kind: string | null; article_state: ArticleState | null;
+  audiences: Tier[]; campuses: Campus[]; article_kind: string | null; article_state: ArticleState | null;
   authorship: Authorship | null; agent_path: string | null; agent_commit: string | null; version: number; base_revision_id: string | null; note: string;
 }
 
@@ -288,7 +287,7 @@ export async function rollbackInTx(tx: Queryable, input: {
     return refuse('stale', 'The article changed since the rollback was decided. Nothing was rolled back.');
   }
   const target = (await tx.query<RevisionText>(
-    `SELECT id, title, summary, blocks, author_kind, author_id, ai_authored, version, base_revision_id, note, audiences, campuses, article_kind, article_state, authorship,
+    `SELECT id, title, summary, blocks, author_kind, author_id, version, base_revision_id, note, audiences, campuses, article_kind, article_state, authorship,
        agent_path, agent_commit
      FROM idk.revisions WHERE article_id = $1 AND change <> 'contribution' AND version < $2
      ORDER BY version DESC LIMIT 1`, [input.articleId, current.current_version])).rows[0];
@@ -305,7 +304,7 @@ export async function rollbackInTx(tx: Queryable, input: {
     note: input.reason,
     sources: await revisionSources(tx, input.articleId, target.id),
     rollbackOf: target.id,
-    writtenByAi: target.ai_authored,
+    writtenByAi: target.authorship === 'fully-ai' || target.authorship === 'partially-ai',
     ...(input.access === undefined ? {} : { access: input.access }),
     ...(target.article_kind === null || target.article_state === null ? {} : {
       settings: { campuses: target.campuses, audiences: target.audiences, kind: target.article_kind,
@@ -348,11 +347,11 @@ export class PostgresKnowledgePublisher implements KnowledgePublisher {
           'SELECT family_id, node_id FROM idk.articles WHERE id = $1', [input.create.familyOf])).rows[0];
         if (input.create.familyOf !== undefined && family === undefined) return refuse('not-found', 'There is no such article family.');
         const inserted = await tx.query(
-          `INSERT INTO idk.articles (id, slug, family_id, node_id, audience, category, section, audiences, campuses, kind, state, proposer_id)
-           VALUES ($1, $2, coalesce($3::uuid, $1), $4, $5, '', '', $6, $7, $8, $9, $10)
+          `INSERT INTO idk.articles (id, slug, family_id, node_id, category, section, audiences, campuses, kind, state, proposer_id)
+           VALUES ($1, $2, coalesce($3::uuid, $1), $4, '', '', $5, $6, $7, $8, $9)
            ON CONFLICT DO NOTHING RETURNING id`,
           [input.articleId, input.create.slug, family?.family_id ?? null, input.create.nodeId ?? family?.node_id ?? null,
-            input.settings.audiences.find((tier) => tier !== 'admins') ?? 'staff', input.settings.audiences, input.settings.campuses, input.settings.kind, input.settings.state,
+            input.settings.audiences, input.settings.campuses, input.settings.kind, input.settings.state,
             input.create.proposerId ?? null]);
         if (inserted.rows.length === 0) return refuse('stale', 'That variant already exists.');
       }
@@ -422,7 +421,7 @@ export class PostgresKnowledgePublisher implements KnowledgePublisher {
         view_scope: unknown; proposed_audiences: Tier[] | null; proposed_campuses: Campus[] | null;
         current_kind: string; current_state: ArticleState }>(
         `SELECT c.article_id, c.owner_id, c.status, r.id, r.title, r.summary, r.blocks, r.author_kind, r.author_id,
-                r.ai_authored, r.version, r.base_revision_id, r.note, c.view_scope, c.proposed_audiences, c.proposed_campuses,
+                r.version, r.base_revision_id, r.note, c.view_scope, c.proposed_audiences, c.proposed_campuses,
                 a.kind AS current_kind, a.state AS current_state
          FROM idk.contributions c JOIN idk.articles a ON a.id = c.article_id JOIN idk.revisions r ON r.article_id = c.article_id AND r.id = c.revision_id
          WHERE c.id = $1 FOR UPDATE OF c`, [contributionId])).rows[0];
