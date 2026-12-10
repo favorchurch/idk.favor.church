@@ -10,7 +10,7 @@ export function migrationFiles(): string[] {
   return readdirSync(MIGRATIONS).filter((name) => /^\d{4}_.+\.sql$/.test(name)).sort();
 }
 
-const ROLE: Record<ActorScope['role'], string | null> = { app: 'idk_app', worker: 'idk_worker', system: null };
+const ROLE: Record<ActorScope['role'], string | null> = { app: 'idk_app', worker: 'idk_worker', system: 'idk_system' };
 
 /**
  * In-process PostgreSQL for tests and local runs: the real migrations, the real roles and row
