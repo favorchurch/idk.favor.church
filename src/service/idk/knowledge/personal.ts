@@ -235,7 +235,8 @@ export async function myKnowledge(tx: Queryable, reader: Reader): Promise<MyKnow
     if (s !== null) personal.useful[s] = { value: row.value, version: row.version, at: iso(row.answered_at) };
   }
   for (const row of ticks.rows) {
-    if (slug(row.article_id) !== null) (personal.ticks[row.checklist_id] ??= []).push(row.item);
+    const s = slug(row.article_id);
+    if (s !== null) ((personal.ticks[s] ??= {})[row.checklist_id] ??= []).push(row.item);
   }
   const articles: MyKnowledge['articles'] = {};
   for (const id of used) {

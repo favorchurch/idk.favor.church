@@ -108,7 +108,8 @@ describe('reading an article', () => {
       topic: 'requests', sub: 'email-requests', visibility: 'signed-in', writtenBy: 'b3', publishedBy: 'b3', version: 1,
       aiAuthored: true, stamp: null, watch: null, unshown: 0, answer: 'Send the brief by Tuesday noon.',
       sources: [{ title: 'The synthetic request SOP', kind: 'Decision record' }],
-      check: { result: 'unreachable' },
+      // No check on record yet: null, never a match.
+      check: null,
       mine: { starred: false, useful: null, ticks: {} },
     });
     expect(body.anchors).toEqual([

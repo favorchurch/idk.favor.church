@@ -1,15 +1,18 @@
 // One function per route in docs/architecture/idk-api.md that the web client uses. Nothing here
 // decides access: the service does, before it reads anything. A 401 anywhere signs the page out.
-import type { Artifact, Contribution, Conversation, Escalation, Gap } from '@contract/idk';
+// Every answer passes through ./wire.ts on its way in, so pages only ever see ./types.ts shapes.
+import type { Artifact, Contribution, Conversation, Gap } from '@contract/idk';
 import { ApiError, api, doFetch, errorFrom, init, noteSignedOut, seg } from './http';
 import { readSse } from './sse';
 import type {
   ActivityResponse,
+  AdminAnswer,
+  AdminGap,
   ArticleResponse,
   BasecampConnection,
   ChangesResponse,
   Confirmation,
-  ConversationsResponse,
+  ConversationItem,
   DecideBody,
   DeleteConversationResponse,
   FilingResult,
@@ -17,14 +20,51 @@ import type {
   IndexResponse,
   MeResponse,
   MyKnowledgeResponse,
+  OwnAgent,
   PathsResponse,
   Preferences,
   Reservation,
   SearchResponse,
+  StewardEscalation,
   TreeResponse,
   TurnEvent,
   Uploaded,
 } from './types';
+import {
+  fromActivity,
+  fromArticle,
+  fromChanges,
+  fromConfirmation,
+  fromConnection,
+  fromContribution,
+  fromEscalation,
+  fromFiling,
+  fromGapPreview,
+  fromItem,
+  fromMyKnowledge,
+  fromPaths,
+  fromSearch,
+  fromSummary,
+  fromTree,
+  fromTurnEvent,
+  type WireActivity,
+  type WireArticle,
+  type WireArtifact,
+  type WireChanges,
+  type WireConfirmation,
+  type WireConnection,
+  type WireContribution,
+  type WireConversationItem,
+  type WireEscalation,
+  type WireFiling,
+  type WireGapPreview,
+  type WireMyKnowledge,
+  type WirePaths,
+  type WireSearch,
+  type WireSummary,
+  type WireTree,
+  type WireTurnEvent,
+} from './wire';
 
 const q = (params: Record<string, string | number | undefined | null>) => {
   const s = new URLSearchParams();
@@ -33,24 +73,32 @@ const q = (params: Record<string, string | number | undefined | null>) => {
   return out ? `?${out}` : '';
 };
 
+/** A same-origin path, or `/`. Never another host. */
+const samePath = (path: string) => (path.startsWith('/') && !path.startsWith('//') ? path : '/');
+
 // ----- Session -----
 
 export const me = () => api<MeResponse>('/v1/me');
 /** Sign-in is a full-page navigation to Rock Auth0. The return path is same-origin only. */
-export const signInUrl = (returnTo: string) => `/auth/sign-in${q({ return: returnTo.startsWith('/') && !returnTo.startsWith('//') ? returnTo : '/' })}`;
-export const signOut = () => api<void>('/auth/sign-out', { method: 'POST' });
+export const signInUrl = (returnTo: string) => `/auth/sign-in${q({ return: samePath(returnTo) })}`;
+export const signOut = () => api<unknown>('/auth/sign-out', { method: 'POST' });
 
 // ----- Knowledge -----
 
-export const tree = () => api<TreeResponse>('/v1/knowledge/tree');
-export const index = () => api<IndexResponse>('/v1/knowledge/index');
-export const search = (text: string, limit = 20, signal?: AbortSignal) =>
-  api<SearchResponse>(`/v1/knowledge/search${q({ q: text, limit })}`, { signal });
-export const article = (slug: string) => api<ArticleResponse>(`/v1/knowledge/articles/${seg(slug)}`);
+export const tree = async (): Promise<TreeResponse> => fromTree(await api<WireTree>('/v1/knowledge/tree'));
+export const index = async (): Promise<IndexResponse> => ({
+  articles: (await api<{ articles: WireSummary[] }>('/v1/knowledge/index')).articles.map(fromSummary),
+});
+/** The service answers at most 25 hits. */
+export const search = async (text: string, limit = 20, signal?: AbortSignal): Promise<SearchResponse> =>
+  fromSearch(await api<WireSearch>(`/v1/knowledge/search${q({ q: text, limit: Math.min(Math.max(limit, 1), 25) })}`, { signal }));
+export const article = async (slug: string): Promise<ArticleResponse> =>
+  fromArticle(await api<WireArticle>(`/v1/knowledge/articles/${seg(slug)}`));
 export const sectionAnchor = (slug: string, anchor: string) =>
   api<{ canonicalSlug: string; anchor: string }>(`/v1/knowledge/articles/${seg(slug)}/sections/${seg(anchor)}`);
-export const paths = () => api<PathsResponse>('/v1/knowledge/paths');
-export const changes = (before?: string) => api<ChangesResponse>(`/v1/knowledge/changes${q({ before })}`);
+export const paths = async (): Promise<PathsResponse> => fromPaths(await api<WirePaths>('/v1/knowledge/paths'));
+export const changes = async (before?: string): Promise<ChangesResponse> =>
+  fromChanges(await api<WireChanges>(`/v1/knowledge/changes${q({ before })}`));
 /** An approved asset's bytes, same-origin. Used as an <img> or a download link, never fetched into script. */
 export const assetUrl = (id: string) => `/v1/knowledge/assets/${seg(id)}`;
 
@@ -58,33 +106,48 @@ export const star = (articleId: string, on: boolean) => api<void>(`/v1/me/stars/
 export const helpfulness = (articleId: string, body: { version: number; value: 'useful' | 'not' | null; note?: string }) =>
   api<void>(`/v1/me/helpfulness/${seg(articleId)}`, { method: 'PUT', body });
 export const ticks = (articleId: string, checklistId: string, items: number[]) =>
-  api<void>(`/v1/me/ticks/${seg(articleId)}/${seg(checklistId)}`, { method: 'PUT', body: { items } });
+  api<unknown>(`/v1/me/ticks/${seg(articleId)}/${seg(checklistId)}`, { method: 'PUT', body: { items } });
 export const reading = (body: { articleId: string; version: number; section: string | null; progress: number }) =>
-  api<void>('/v1/me/reading', { method: 'POST', body });
+  api<unknown>('/v1/me/reading', { method: 'POST', body });
 export const clearReading = () => api<void>('/v1/me/reading', { method: 'DELETE' });
-export const myKnowledge = () => api<MyKnowledgeResponse>('/v1/me/knowledge');
+/** `by` is the viewer: the service lists only their own contributions. */
+export const myKnowledge = async (by: string): Promise<MyKnowledgeResponse> =>
+  fromMyKnowledge(await api<WireMyKnowledge>('/v1/me/knowledge'), by);
 export const preferences = () => api<Preferences>('/v1/me/preferences');
 export const patchPreferences = (patch: Partial<Preferences>) => api<Preferences>('/v1/me/preferences', { method: 'PATCH', body: patch });
 
-export const contribute = (body: Omit<Contribution, 'id' | 'by' | 'at' | 'status' | 'outcome'> & { baseRevisionId: number | null }) =>
-  api<Contribution>('/v1/knowledge/contributions', { method: 'POST', body });
-export const endorse = (articleId: string, on: boolean, version: number) =>
-  api<void>(`/v1/knowledge/articles/${seg(articleId)}/endorse`, { method: on ? 'POST' : 'DELETE', body: on ? { version } : undefined });
-export const escalations = () => api<{ escalations: Escalation[] }>('/v1/knowledge/escalations');
+/**
+ * A correction to an article, against the revision the writer had open. New articles are not
+ * taken by the service yet; the writer is told so rather than shown a send that fails.
+ */
+export const contribute = async (
+  body: { articleId: string; baseRevisionId: string; title: string; summary: string; blocks: Contribution['blocks']; note: string },
+  by: string,
+): Promise<Contribution> => fromContribution(await api<WireContribution>('/v1/knowledge/contributions', { method: 'POST', body }), by);
+/** A stamp names the published revision the owner read. Withdrawing names none. */
+export const endorse = (articleId: string, on: boolean, revisionId?: string) =>
+  api<unknown>(`/v1/knowledge/articles/${seg(articleId)}/endorse`, { method: on ? 'POST' : 'DELETE', body: on ? { revisionId } : undefined });
+export const escalations = async (): Promise<{ escalations: StewardEscalation[] }> => ({
+  escalations: (await api<{ escalations: WireEscalation[] }>('/v1/knowledge/escalations')).escalations.map(fromEscalation),
+});
 export const decide = (id: string, body: DecideBody) =>
-  api<{ escalation: Escalation }>(`/v1/knowledge/escalations/${seg(id)}/decide`, { method: 'POST', body });
+  api<{ decision: 'publish' | 'keep'; version: number }>(`/v1/knowledge/escalations/${seg(id)}/decide`, { method: 'POST', body });
 
 // ----- Conversations -----
 
-export const conversations = (text?: string, signal?: AbortSignal) =>
-  api<ConversationsResponse>(`/v1/conversations${q({ q: text })}`, { signal });
-export const startConversation = (title: string) => api<Conversation>('/v1/conversations', { method: 'POST', body: { title } });
-export const conversation = (id: string) => api<Conversation>(`/v1/conversations/${seg(id)}`);
-export const deleteConversation = (id: string) =>
-  api<DeleteConversationResponse | undefined>(`/v1/conversations/${seg(id)}`, { method: 'DELETE' });
-/** Renaming is not in the route map; assumed as PATCH on the conversation. */
+/** `owner` is the viewer: the service lists only their own. */
+export const conversations = async (owner: string, text?: string, signal?: AbortSignal): Promise<{ conversations: ConversationItem[] }> => ({
+  conversations: (await api<{ conversations: WireConversationItem[] }>(`/v1/conversations${q({ q: text })}`, { signal })).conversations.map((c) =>
+    fromItem(c, owner),
+  ),
+});
+export const startConversation = async (title: string): Promise<Conversation> =>
+  (await api<{ conversation: Conversation }>('/v1/conversations', { method: 'POST', body: { title } })).conversation;
+export const conversation = async (id: string): Promise<Conversation> =>
+  (await api<{ conversation: Conversation }>(`/v1/conversations/${seg(id)}`)).conversation;
+export const deleteConversation = (id: string) => api<DeleteConversationResponse>(`/v1/conversations/${seg(id)}`, { method: 'DELETE' });
 export const renameConversation = (id: string, title: string) =>
-  api<Conversation>(`/v1/conversations/${seg(id)}`, { method: 'PATCH', body: { title } });
+  api<{ id: string; title: string; updatedAt: string }>(`/v1/conversations/${seg(id)}`, { method: 'PATCH', body: { title } });
 
 /**
  * Opens a turn and reads its event stream to the end. Each event is handed over parsed, with the
@@ -111,7 +174,9 @@ export async function streamTurn(path: string, body: unknown, onEvent: (e: TurnE
     } catch {
       return;
     }
-    if (parsed && typeof parsed === 'object') onEvent({ event, data: parsed } as TurnEvent);
+    if (!parsed || typeof parsed !== 'object') return;
+    const e = fromTurnEvent({ event, data: parsed } as WireTurnEvent);
+    if (e) onEvent(e);
   });
 }
 
@@ -120,43 +185,66 @@ export const turn = (id: string, body: { clientKey: string; text: string; attach
 export const retryTurn = (id: string, replyId: string, onEvent: (e: TurnEvent) => void, signal?: AbortSignal) =>
   streamTurn(`/v1/conversations/${seg(id)}/turns/${seg(replyId)}/retry`, {}, onEvent, signal);
 export const stopTurn = (id: string, replyId: string) =>
-  api<void>(`/v1/conversations/${seg(id)}/turns/${seg(replyId)}/stop`, { method: 'POST' });
+  api<unknown>(`/v1/conversations/${seg(id)}/turns/${seg(replyId)}/stop`, { method: 'POST' });
 
 // ----- The request -----
 
-export const editRequest = (id: string, revision: number, fields: Record<string, string>, detach?: string[]) =>
-  api<Artifact>(`/v1/conversations/${seg(id)}/request`, { method: 'PATCH', body: { revision, fields, ...(detach ? { detach } : {}) } });
-export const confirmRequest = (id: string, revision: number, fingerprint: string) =>
-  api<Confirmation>(`/v1/conversations/${seg(id)}/request/confirm`, { method: 'POST', body: { revision, fingerprint } });
-export const submitRequest = (id: string, body: { revision: number; fingerprint: string; idempotencyKey: string }) =>
-  api<FilingResult>(`/v1/conversations/${seg(id)}/request/submit`, { method: 'POST', body });
-export const requestStatus = (id: string) => api<FilingResult>(`/v1/conversations/${seg(id)}/request/status`);
+export const editRequest = async (id: string, revision: number, fields: Record<string, string>): Promise<Artifact> =>
+  (await api<{ artifact: WireArtifact }>(`/v1/conversations/${seg(id)}/request`, { method: 'PATCH', body: { revision, fields } })).artifact;
+export const confirmRequest = async (id: string, revision: number, fingerprint: string): Promise<Confirmation> =>
+  fromConfirmation(
+    await api<WireConfirmation>(`/v1/conversations/${seg(id)}/request/confirm`, { method: 'POST', body: { revision, fingerprint } }),
+    { revision, fingerprint },
+  );
+export const submitRequest = async (id: string, body: { revision: number; fingerprint: string; idempotencyKey: string }, had: Artifact): Promise<FilingResult> =>
+  fromFiling(await api<WireFiling>(`/v1/conversations/${seg(id)}/request/submit`, { method: 'POST', body }), had);
+export const requestStatus = async (id: string, had: Artifact): Promise<FilingResult> =>
+  fromFiling(await api<WireFiling>(`/v1/conversations/${seg(id)}/request/status`), had);
 
-export const basecamp = () => api<BasecampConnection>('/v1/connections/basecamp');
-export const connectBasecamp = () => api<{ redirect: string }>('/v1/connections/basecamp/start', { method: 'POST' });
-export const disconnectBasecamp = () => api<void>('/v1/connections/basecamp', { method: 'DELETE' });
+export const basecamp = async (): Promise<BasecampConnection> => fromConnection(await api<WireConnection>('/v1/connections/basecamp'));
+/** Basecamp's own consent screen, which comes back to `returnTo` on this site. */
+export const connectBasecamp = async (returnTo: string): Promise<{ redirect: string }> => ({
+  redirect: (await api<{ authorizeUrl: string }>('/v1/connections/basecamp/start', { method: 'POST', body: { return: samePath(returnTo) } })).authorizeUrl,
+});
+export const disconnectBasecamp = () => api<unknown>('/v1/connections/basecamp', { method: 'DELETE' });
 
 // ----- Attachments -----
 
 export const reserve = (body: { conversationId: string; name: string; type: string; size: number }) =>
   api<Reservation>('/v1/attachments', { method: 'POST', body });
+/** The service scans the bytes before it answers. A refusal throws, with the service's reason as its code. */
 export async function upload(r: Reservation, file: Blob, signal?: AbortSignal): Promise<Uploaded> {
   const sameOrigin = r.uploadUrl.startsWith('/') && !r.uploadUrl.startsWith('//');
   const path = sameOrigin ? r.uploadUrl : `/v1/attachments/${seg(r.id)}/content`;
-  return api<Uploaded>(path, { method: 'PUT', raw: file, signal, headers: { 'Content-Type': file.type || 'application/octet-stream' } });
+  const done = await api<{ status: 'ready' }>(path, { method: 'PUT', raw: file, signal, headers: { 'Content-Type': file.type || 'application/octet-stream' } });
+  return { id: r.id, status: done.status, keptUntil: r.keptUntil };
 }
 export const attachmentUrl = (id: string) => `/v1/attachments/${seg(id)}`;
-export const removeAttachment = (id: string) => api<void>(`/v1/attachments/${seg(id)}`, { method: 'DELETE' });
+export const removeAttachment = (id: string) => api<unknown>(`/v1/attachments/${seg(id)}`, { method: 'DELETE' });
 
 // ----- Questions sent to B3 -----
 
-export const previewGap = (id: string, body: { shared: Gap['shared']; summary?: string; attachmentIds: string[] }, signal?: AbortSignal) =>
-  api<GapPreview>(`/v1/conversations/${seg(id)}/gaps/preview`, { method: 'POST', body, signal });
-export const sendGap = (id: string, body: { digest: string; shared: Gap['shared']; summary?: string; attachmentIds: string[] }) =>
-  api<Gap>(`/v1/conversations/${seg(id)}/gaps`, { method: 'POST', body });
+export const previewGap = async (id: string, body: { shared: Gap['shared']; summary?: string; attachmentIds: string[] }, signal?: AbortSignal): Promise<GapPreview> =>
+  fromGapPreview(await api<WireGapPreview>(`/v1/conversations/${seg(id)}/gaps/preview`, { method: 'POST', body, signal }));
+export const sendGap = async (id: string, body: { digest: string; shared: Gap['shared']; summary?: string; attachmentIds: string[] }): Promise<Gap> =>
+  (await api<{ receipt: Gap }>(`/v1/conversations/${seg(id)}/gaps`, { method: 'POST', body })).receipt;
 export const myGaps = () => api<{ gaps: Gap[] }>('/v1/me/gaps');
-export const withdrawGap = (id: string) => api<Gap>(`/v1/me/gaps/${seg(id)}/withdraw`, { method: 'POST' });
+export const withdrawGap = async (id: string): Promise<Gap> =>
+  (await api<{ receipt: Gap }>(`/v1/me/gaps/${seg(id)}/withdraw`, { method: 'POST' })).receipt;
+
+// ----- Bring your own AI -----
+
+/** The copy prompt for the person's own AI, for the templates they may use. Needs `request`. */
+export const ownAgent = () => api<OwnAgent>('/v1/own-agent');
+
+// ----- The operator's view of questions sent to B3 (`operate` only; 404 for anyone else) -----
+
+export const adminGaps = (before?: string) => api<{ gaps: AdminGap[]; next: string | null }>(`/v1/admin/gaps${q({ before })}`);
+export const adminGap = (id: string) => api<{ gap: AdminGap; answers: AdminAnswer[] }>(`/v1/admin/gaps/${seg(id)}`);
+export const adminAnswer = (id: string, body: { body: string; links: string[] }) =>
+  api<{ id: string; caseId: string; createdAt: string }>(`/v1/admin/gaps/${seg(id)}/answers`, { method: 'POST', body });
 
 // ----- B3 -----
 
-export const activity = (after?: string, signal?: AbortSignal) => api<ActivityResponse>(`/v1/b3/activity${q({ after })}`, { signal });
+export const activity = async (after?: string, signal?: AbortSignal): Promise<ActivityResponse> =>
+  fromActivity(await api<WireActivity>(`/v1/b3/activity${q({ after })}`, { signal }));

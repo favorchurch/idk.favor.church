@@ -3,8 +3,9 @@
 // main.tsx imports it only behind `import.meta.env.DEV`, and scripts/check-bundle.mjs fails the
 // build if any of it appears in dist/.
 //
-// It is faithful to the contract, not to a real backend's internals: it decides access the way the
-// route map says (404 for anything not yours or not readable, 401 signed out), and it plays the
+// It answers in the service's real wire shapes (src/api/wire.ts), so the client's translation is
+// exercised by every test. It decides access the way the route map says (404 for anything not
+// yours or not readable, 401 signed out), and it plays the
 // prototype's scripted replies and B3's simulated work so the client's states can be seen. NO MODEL
 // IS CALLED and nothing leaves the page. Every person, article and reply here is synthetic.
 import type {
@@ -26,19 +27,23 @@ import type {
   Step,
   Visibility,
 } from '../data/types';
+import type { ArticleSummary, GapPreview, MeResponse, PersonRef, Preferences } from '../api/types';
 import type {
-  ArticleResponse,
-  ArticleSummary,
-  ChangeEntry,
-  Confirmation,
-  ConversationItem,
-  GapPreview,
-  MeResponse,
-  MyKnowledgeResponse,
-  PersonRef,
-  Preferences,
-  TreeResponse,
-} from '../api/types';
+  WireActivity,
+  WireArticle,
+  WireChanges,
+  WireConfirmation,
+  WireContribution,
+  WireConversationItem,
+  WireEscalation,
+  WireFiling,
+  WireGapPreview,
+  WireMyKnowledge,
+  WirePaths,
+  WireSummary,
+  WireTree,
+  WireTreeNode,
+} from '../api/wire';
 import { validateArticle } from '../services/content';
 import { SEED_CONTRIBUTIONS, SEED_ESCALATIONS } from './seed/articles';
 import { ARTICLES } from './seed/catalog';
@@ -341,10 +346,41 @@ export function createFakeApi(opts: FakeOptions = {}) {
     [...new Set(ids.filter((x): x is string => Boolean(x)))].map(ref).filter((r): r is PersonRef => r !== null);
 
   function summary(a: Article): ArticleSummary {
-    const { blocks: _b, sources: _s, history, previous: _p, keywords: _k, answer: _a, related: _r, startsRequest: _sr, ...rest } = a;
+    const { blocks: _b, sources: _s, history, previous: _p, keywords: _k, answer: _a, related: _r, startsRequest: _sr, revisionId: _rv, ...rest } = a;
     const first = history.find((h) => h.action === 'published')?.at;
     return { ...rest, id: articleId(a.slug), ...(first ? { firstPublishedAt: first } : {}) };
   }
+
+  // ----- The service's wire shapes. Sections are named by node id on the wire. -----
+  const sectionId = (name: string) => CATEGORIES.flatMap((c) => c.sections).find((x) => x.name === name)?.slug ?? name;
+  const revisionOf = (a: Pick<Article, 'slug' | 'version'>) => `rev-${a.slug}-${a.version}`;
+  function wireSummary(a: Article): WireSummary {
+    const first = a.history.find((h) => h.action === 'published')?.at ?? null;
+    return {
+      id: articleId(a.slug), slug: a.slug, title: a.title, summary: a.summary, kind: a.kind,
+      ...(a.campus ? { campus: a.campus } : {}), visibility: a.visibility, topic: sectionId(a.topic),
+      ...(a.sub ? { sub: a.sub } : {}), version: a.version, updatedAt: a.updatedAt, firstPublishedAt: first,
+      aiAuthored: a.aiAuthored,
+    };
+  }
+  const wireContribution = (c: Contribution): WireContribution => ({
+    id: c.id, articleId: articleId(c.slug), slug: c.slug, title: c.title, status: c.status,
+    outcome: c.outcome ?? null, from: c.from ?? null, at: c.at,
+  });
+  function wireEscalation(e: Escalation): WireEscalation {
+    const current = db.articles[e.slug];
+    return {
+      id: e.id, articleId: articleId(e.slug), slug: e.slug, topic: sectionId(e.topic), visibility: e.visibility, raisedAt: e.raisedAt,
+      reason: e.reason, summary: e.summary, why: e.why, evidence: e.evidence,
+      currentRevisionId: current ? revisionOf(current) : null, currentVersion: current?.version ?? 0,
+      proposal: e.proposal ? {
+        revisionId: `proposal-${e.id}`, title: e.proposal.title, summary: e.proposal.summary, blocks: e.proposal.blocks,
+        writtenBy: e.proposal.writtenBy, from: e.proposal.from ?? null,
+      } : null,
+      status: e.status,
+    };
+  }
+  const wireArtifact = (a: Artifact) => withFingerprint(a) as Artifact & { fingerprint: string };
 
   function historyFor(a: Article, p: Person) {
     const owner = owns(p, a);
@@ -440,11 +476,12 @@ export function createFakeApi(opts: FakeOptions = {}) {
     const step = async (label: string, kind: ActivityKind, ms: number) => {
       const s: Step = { id: uid('step'), label, status: 'running' };
       patchReply((m) => ({ ...m, steps: [...(m.steps ?? []), s] }));
-      send('step', { replyId, step: s, kind });
+      void kind;
+      send('step', { replyId, ...s });
       await pause(ms);
       const done = { ...s, status: 'done' as const };
       patchReply((m) => ({ ...m, steps: m.steps?.map((x) => (x.id === s.id ? done : x)) }));
-      send('step', { replyId, step: done, kind });
+      send('step', { replyId, ...done });
     };
     const say = async (words: string, extra: Partial<Message> = {}) => {
       const parts = words.split(/(\s+)/);
@@ -464,7 +501,7 @@ export function createFakeApi(opts: FakeOptions = {}) {
     };
 
     void (async () => {
-      send('message', { youId: again ? (c.messages.findLast((m) => m.from === 'you')?.id ?? youId) : youId, replyId, ...(sent.length ? { attachments: sent } : {}) });
+      send('message', { messageId: again ? (c.messages.findLast((m) => m.from === 'you')?.id ?? youId) : youId, replyId });
       const added = sent.length ? ` I added ${names(sent)} to the request, so Tech sees what you saw.` : '';
       try {
         const artifact = c.artifact;
@@ -557,13 +594,12 @@ export function createFakeApi(opts: FakeOptions = {}) {
           await opening(t);
         }
         const final = c.messages.find((m) => m.id === replyId)!;
-        send('done', { replyId, message: { ...final, streaming: false }, ...(c.artifact ? { artifact: withFingerprint(c.artifact) } : {}) });
+        send('done', { replyId, status: 'complete', ...(final.uncertain ? { uncertain: true } : {}) });
       } catch (error) {
         const stopped = error instanceof Stopped;
         patchReply((m) => ({ ...m, streaming: false, stopped, failed: !stopped, steps: m.steps?.filter((s) => s.status !== 'running') }));
-        const final = c.messages.find((m) => m.id === replyId)!;
-        if (stopped) send('done', { replyId, message: final });
-        else send('error', { replyId, error: 'failed', message: 'The reply stopped before it finished.' });
+        if (stopped) send('done', { replyId, status: 'stopped' });
+        else send('error', { replyId, code: 'failed', message: 'The reply stopped before it finished.', retryable: true });
       } finally {
         turns.delete(replyId);
         c.updatedAt = new Date().toISOString();
@@ -606,6 +642,17 @@ export function createFakeApi(opts: FakeOptions = {}) {
     };
     return { ...payload, digest: digestOf(payload) };
   }
+
+  /** The service's preview: the payload as it would go, with its digest. */
+  const wirePreview = (g: GapPreview): WireGapPreview => ({
+    digest: g.digest,
+    payload: {
+      version: 1, from: g.from, shared: g.shared, summary: g.summary ?? '', messages: g.messages ?? [],
+      files: g.files.map((f) => ({ ...f, kind: 'file' as const })),
+    },
+    sharedDescription: g.shared === 'summary' ? 'A summary you approved.' : `The conversation as it stood, ${g.messages?.length ?? 0} messages.`,
+    expiredFiles: [],
+  });
 
   async function workOnGap(id: string) {
     const open = () => {
@@ -695,47 +742,51 @@ export function createFakeApi(opts: FakeOptions = {}) {
       if (p.canWrite) caps.push('contribute');
       if (p.owns.length) caps.push('endorse', 'decide-escalation');
       const audiences = (['signed-in', 'leaders', 'staff'] as const).filter((v) => canSee(p, v));
-      return json({ person: { id: p.id, name: p.name, first: p.first, role: p.role }, capabilities: caps, audiences, owns: p.owns } satisfies MeResponse);
+      return json({ person: { id: p.id, name: p.name, first: p.first, role: p.role }, capabilities: caps, audiences } satisfies MeResponse);
     }
 
     // ----- Knowledge -----
     if (area === 'knowledge') {
       if (x === 'tree' && method === 'GET') {
         const list = visible(p);
-        const tree: TreeResponse = {
-          campuses: [...CAMPUSES],
-          categories: CATEGORIES.map((c) => ({
-            ...c,
-            sections: c.sections
-              .map((s) => ({
-                ...s,
-                count: list.filter((a) => a.topic === s.name).length,
-                owners: PEOPLE.filter((o) => o.owns.includes(s.name)).map((o) => ({ id: o.id, name: o.name })),
-                subs: s.subs.filter((sub) => list.some((a) => a.topic === s.name && a.sub === sub.id)),
-              }))
-              .filter((s) => s.count > 0),
-          })).filter((c) => c.sections.length > 0),
-        };
-        return json(tree);
+        void CAMPUSES;
+        const node = (id: string, kind: WireTreeNode['kind'], name: string, summary: string, count: number, children: WireTreeNode[], owned = false): WireTreeNode =>
+          ({ id, kind, name, summary, count, ...(owned ? { owned: true as const } : {}), children });
+        const categories = CATEGORIES.map((c) => {
+          const sections = c.sections
+            .map((x) => {
+              const count = list.filter((a) => a.topic === x.name).length;
+              const subs = x.subs
+                .map((sub) => node(sub.id, 'subtopic', sub.name, '', list.filter((a) => a.topic === x.name && a.sub === sub.id).length, []))
+                .filter((sub) => sub.count > 0);
+              return node(x.slug, 'section', x.name, x.blurb, count, subs, p.owns.includes(x.name));
+            })
+            .filter((x) => x.count > 0);
+          return node(c.id, 'category', c.name, c.blurb, sections.reduce((n, x) => n + x.count, 0), sections);
+        }).filter((c) => c.children.length > 0);
+        return json({ categories, total: list.length } satisfies WireTree);
       }
       if (x === 'index' && method === 'GET') {
-        const list = visible(p).map(summary);
-        return json({ articles: list, people: refs(list.flatMap((a) => [a.writtenBy, a.publishedBy, a.stamp?.by])) });
+        return json({ articles: visible(p).map(wireSummary) });
       }
       if (x === 'search' && method === 'GET') {
-        const limit = Math.min(Number(url.searchParams.get('limit') ?? 20) || 20, 50);
-        return json({ hits: searchFor(p, url.searchParams.get('q') ?? '').slice(0, limit).map(summary) });
+        const limit = Math.min(Number(url.searchParams.get('limit') ?? 10) || 10, 25);
+        return json({ hits: searchFor(p, url.searchParams.get('q') ?? '').slice(0, limit).map((a) => ({ article: wireSummary(a), snippet: a.summary })) });
       }
       if (x === 'paths' && method === 'GET' && !y) {
-        return json({ paths: COLLECTIONS.map((c) => ({ ...c, slugs: c.slugs.filter((s) => readable(p, s)) })).filter((c) => c.slugs.length > 1) });
+        const paths: WirePaths['paths'] = COLLECTIONS.map((c) => ({
+          id: c.id, title: c.name, summary: c.blurb, articles: c.slugs.flatMap((x) => { const a = readable(p, x); return a ? [wireSummary(a)] : []; }),
+        })).filter((c) => c.articles.length > 1);
+        return json({ paths });
       }
       if (x === 'changes' && method === 'GET') {
-        const changes: ChangeEntry[] = visible(p).flatMap((a) =>
+        const entries: WireChanges['entries'] = visible(p).flatMap((a) =>
           historyFor(a, p)
             .filter((h) => MAINTAINED.includes(h.action))
-            .map((h) => ({ slug: a.slug, entry: { ...h, by: h.by || null } })),
+            .map((h) => ({ article: { id: articleId(a.slug), slug: a.slug, title: a.title }, version: h.version, at: h.at, by: h.by, action: h.action, note: h.note })),
         );
-        return json({ changes, people: refs(changes.map((c) => c.entry.by)) });
+        // Names, which the service does not send yet; the page shows "Someone" without them.
+        return json({ entries, next: null, people: refs(entries.map((e) => e.by)) } satisfies WireChanges);
       }
       if (x === 'assets' && y && method === 'GET') {
         const svg = opts.drawAsset?.(y);
@@ -746,12 +797,20 @@ export function createFakeApi(opts: FakeOptions = {}) {
       if (x === 'articles' && y && !z && method === 'GET') {
         const a = readable(p, y);
         if (!a) return NOT_FOUND();
-        const out: ArticleResponse = {
+        const me = mine(p);
+        const out: WireArticle & { people: PersonRef[] } = {
           ...structuredClone(a),
+          topic: sectionId(a.topic),
           history: historyFor(a, p),
           related: a.related.filter((s) => readable(p, s)),
           id: articleId(a.slug),
+          revisionId: revisionOf(a),
           canonicalSlug: a.slug,
+          anchors: [],
+          state: 'active',
+          unshown: 0,
+          mine: { starred: me.stars.includes(a.slug), useful: me.useful[a.slug]?.value ?? null, ticks: me.ticks[a.slug] ?? {} },
+          // Names, which the service does not send yet; the page shows "Someone" without them.
           people: refs([a.writtenBy, a.publishedBy, a.stamp?.by, ...a.history.map((h) => h.by)]),
         };
         return json(out);
@@ -768,16 +827,23 @@ export function createFakeApi(opts: FakeOptions = {}) {
         } else if (method === 'DELETE' && a.stamp?.by === p.id) {
           a.stamp = null;
           a.history.push({ version: a.version, at: today(), by: p.id, action: 'stamp-withdrawn', note: 'Stamp withdrawn.' });
+          return json(undefined);
         }
-        return json(undefined);
+        return method === 'POST' ? json({ version: a.version }) : json(undefined);
       }
       if (x === 'contributions' && method === 'POST') {
         if (!p.canWrite) return NOT_FOUND();
-        const c = b as unknown as Contribution & { baseRevisionId: number | null };
-        const current = db.articles[c.slug];
-        if (current && !canSee(p, current.visibility)) return NOT_FOUND();
-        const out: Contribution = { ...c, id: uid('contrib'), by: p.id, at: today(), status: 'published' };
-        if (current && c.baseRevisionId !== null && current.version !== c.baseRevisionId) {
+        // The service's body: a correction to an article that exists, against the revision the writer had open.
+        const body = b as { articleId?: string; baseRevisionId?: string; title?: string; summary?: string; blocks?: Article['blocks']; note?: string };
+        const current = db.articles[slugFromId(body.articleId ?? '')];
+        if (!current || !canSee(p, current.visibility)) return NOT_FOUND();
+        const c: Contribution = {
+          id: uid('contrib'), slug: current.slug, by: p.id, at: today(), note: body.note ?? '', title: body.title ?? current.title,
+          summary: body.summary ?? '', blocks: body.blocks ?? [], sources: current.sources, visibility: current.visibility, topic: current.topic,
+          from: current.version, status: 'published',
+        };
+        const out: Contribution = c;
+        if (body.baseRevisionId !== revisionOf(current)) {
           out.status = 'returned';
           out.outcome = `Not published. The article moved on to version ${current.version} while this was being written, and publishing this would undo that change. Read the new version, bring your correction across, and send it again.`;
         } else {
@@ -792,10 +858,10 @@ export function createFakeApi(opts: FakeOptions = {}) {
           }
         }
         db.contributions = [out, ...db.contributions];
-        return json(out);
+        return json(wireContribution(out), 201);
       }
       if (x === 'escalations' && !y && method === 'GET') {
-        return json({ escalations: db.escalations.filter((e) => owns(p, e)) });
+        return json({ escalations: db.escalations.filter((e) => owns(p, e) && e.status === 'open').map(wireEscalation) });
       }
       if (x === 'escalations' && y && z === 'decide' && method === 'POST') {
         const e = db.escalations.find((v) => v.id === y);
@@ -804,7 +870,7 @@ export function createFakeApi(opts: FakeOptions = {}) {
         const note = typeof b.note === 'string' ? b.note : '';
         const current = db.articles[e.slug];
         if (choice === 'publish' && e.proposal) {
-          if (current && b.seenVersion !== current.version) return err(409, 'stale', ['The article moved on while you were reading. Look again.']);
+          if (current && b.sawRevisionId !== revisionOf(current)) return err(409, 'stale', ['The article has moved on since you looked. Look again before you decide.']);
           if (!publishVersion(e.slug, e.proposal, { writtenBy: e.proposal.writtenBy, publishedBy: p.id, action: 'decided', note: note || 'Decided by the section owner.' }, { topic: e.topic, visibility: e.visibility })) {
             return err(422, 'invalid', ['The proposal does not pass the article check.']);
           }
@@ -812,13 +878,8 @@ export function createFakeApi(opts: FakeOptions = {}) {
           current.watch = null;
           current.history.push({ version: current.version, at: today(), by: p.id, action: 'decided', note: note || 'Kept this version.' });
         }
-        const a = db.articles[e.slug];
-        if (b.stamp === true && a) {
-          a.stamp = { by: p.id, at: today(), version: a.version };
-          a.history.push({ version: a.version, at: today(), by: p.id, action: 'stamped', note: 'Read against its sources.' });
-        }
         Object.assign(e, { status: 'decided', decision: { by: p.id, at: today(), choice, note } });
-        return json({ escalation: e });
+        return json({ decision: choice, version: db.articles[e.slug]?.version ?? 0 });
       }
       return NOT_FOUND();
     }
@@ -841,9 +902,11 @@ export function createFakeApi(opts: FakeOptions = {}) {
         return json(undefined);
       }
       if (x === 'ticks' && y && z && method === 'PUT') {
-        if (!bySlug(y)) return NOT_FOUND();
-        me.ticks = { ...me.ticks, [z]: Array.isArray(b.items) ? b.items.filter((n): n is number => Number.isInteger(n)) : [] };
-        return json(undefined);
+        const a = bySlug(y);
+        if (!a) return NOT_FOUND();
+        const items = Array.isArray(b.items) ? b.items.filter((n): n is number => Number.isInteger(n)) : [];
+        me.ticks = { ...me.ticks, [a.slug]: { ...me.ticks[a.slug], [z]: items } };
+        return json({ items });
       }
       if (x === 'reading' && method === 'POST') {
         const a = typeof b.articleId === 'string' ? bySlug(b.articleId) : null;
@@ -856,15 +919,14 @@ export function createFakeApi(opts: FakeOptions = {}) {
         return json(undefined);
       }
       if (x === 'knowledge' && method === 'GET') {
+        // The service keys the corner by canonical slug, and leaves out what the person can no longer read.
         const keep = (slug: string) => Boolean(readable(p, slug));
-        const ids = <T,>(r: Record<string, T>) => Object.fromEntries(Object.entries(r).filter(([s]) => keep(s)).map(([s, v]) => [articleId(s), v]));
-        const out: MyKnowledgeResponse = {
-          stars: me.stars.filter(keep).map(articleId),
-          reading: ids(me.reading),
-          useful: ids(me.useful),
-          ticks: me.ticks,
-          contributions: p.canWrite ? db.contributions.filter((c) => c.by === p.id) : [],
-          gaps: db.gaps.filter((g) => g.owner === p.id),
+        const kept = <T,>(r: Record<string, T>) => Object.fromEntries(Object.entries(r).filter(([x]) => keep(x)));
+        const out: WireMyKnowledge = {
+          personal: { ...me, stars: me.stars.filter(keep), reading: kept(me.reading), useful: kept(me.useful), ticks: kept(me.ticks) },
+          articles: {},
+          contributions: p.canWrite ? db.contributions.filter((c) => c.by === p.id).map(wireContribution) : [],
+          // The design's proposed signals. The service sends none; the client shows none then.
           signals: SIGNALS[p.id] ?? [],
         };
         return json(out);
@@ -882,8 +944,12 @@ export function createFakeApi(opts: FakeOptions = {}) {
       if (x === 'gaps' && y && z === 'withdraw' && method === 'POST') {
         const g = db.gaps.find((v) => v.id === y && v.owner === p.id);
         if (!g) return NOT_FOUND();
-        if (g.status !== 'answered' && g.status !== 'closed') Object.assign(g, { status: 'withdrawn', question: '', summary: '', files: [], messages: 0, updatedAt: new Date().toISOString() });
-        return json(g);
+        if (g.status === 'withdrawn' || g.status === 'closed') return err(409, 'not_open');
+        Object.assign(g, {
+          status: 'withdrawn', updatedAt: new Date().toISOString(),
+          retention: { kept: false, note: 'You took this back. What you shared has been deleted from B3’s side.' },
+        });
+        return json({ receipt: g });
       }
       return NOT_FOUND();
     }
@@ -896,31 +962,32 @@ export function createFakeApi(opts: FakeOptions = {}) {
           .filter((c) => c.owner === p.id && (c.messages.length > 0 || c.artifact))
           .filter((c) => !q.length || q.some((t) => c.title.toLowerCase().includes(t)))
           .sort((a, b2) => b2.updatedAt.localeCompare(a.updatedAt))
-          .map((c): ConversationItem => {
-            const files = c.messages.flatMap((m) => m.attachments ?? []);
-            const expired = files.filter((a) => a.status === 'expired' || (a.keptUntil && a.keptUntil < today())).length;
-            const { messages: _m, busy: _b, ...rest } = c;
-            return { ...rest, artifact: c.artifact ? withFingerprint(c.artifact) : null, files: { kept: files.length - expired, expired } };
-          });
+          .map((c): WireConversationItem => ({ id: c.id, title: c.title, startedAt: c.startedAt, updatedAt: c.updatedAt, ...(c.artifact ? { requestState: c.artifact.state } : {}) }));
         return json({ conversations: list });
       }
       if (!x && method === 'POST') {
         const now = new Date().toISOString();
         const c: Conversation = { id: uid('c'), owner: p.id, startedAt: now, updatedAt: now, title: typeof b.title === 'string' && b.title.trim() ? b.title.trim().slice(0, 64) : 'A new conversation', messages: [], artifact: null, busy: false };
         db.conversations.unshift(c);
-        return json(c);
+        return json({ conversation: c }, 201);
       }
       const c = x ? conversationOf(p, x) : null;
       if (!c) return NOT_FOUND();
-      if (!y && method === 'GET') return json(projectConversation(p, c));
+      if (!y && method === 'GET') return json({ conversation: projectConversation(p, c) });
       if (!y && method === 'PATCH') {
-        if (typeof b.title === 'string' && b.title.trim()) c.title = b.title.trim().slice(0, 120);
-        return json(projectConversation(p, c));
+        if (typeof b.title !== 'string' || !b.title.trim()) return err(400, 'invalid_request');
+        c.title = b.title.trim().slice(0, 120);
+        c.updatedAt = new Date().toISOString();
+        return json({ id: c.id, title: c.title, updatedAt: c.updatedAt });
       }
       if (!y && method === 'DELETE') {
         db.conversations = db.conversations.filter((v) => v !== c);
         for (const f of Object.values(db.files)) if (f.conversationId === c.id) delete db.files[f.id];
-        return json({ gapsKept: db.gaps.filter((g) => g.conversationId === c.id).length });
+        return json({
+          deleted: true,
+          sentQuestions: db.gaps.filter((g) => g.conversationId === c.id).length,
+          note: 'Questions you already sent to B3 are not taken back by deleting this conversation. You can withdraw them from your list of sent questions.',
+        });
       }
       if (y === 'turns' && !z && method === 'POST') {
         if (turns.size && c.messages.some((m) => turns.has(m.id))) return err(409, 'busy');
@@ -930,8 +997,9 @@ export function createFakeApi(opts: FakeOptions = {}) {
       }
       if (y === 'turns' && z && w === 'stop' && method === 'POST') {
         const t = turns.get(z);
-        if (t) t.stopped = true;
-        return json(undefined);
+        if (!t) return err(409, 'not_streaming');
+        t.stopped = true;
+        return json({ replyId: z, status: 'stopped' });
       }
       if (y === 'turns' && z && w === 'retry' && method === 'POST') {
         const reply = c.messages.find((m) => m.id === z && m.from === 'idk');
@@ -946,23 +1014,23 @@ export function createFakeApi(opts: FakeOptions = {}) {
           if (locked(a)) return err(409, 'locked', ['This request is filed, so it cannot be changed here.']);
           if (b.revision !== a.revision) return err(409, 'stale', ['The request changed. Read it again.']);
           const fields = (b.fields ?? {}) as Record<string, string>;
-          const detach = Array.isArray(b.detach) ? (b.detach as string[]) : [];
           c.artifact = settle({
             ...a,
             fields: a.fields.map((f) => (f.key in fields && f.editable ? { ...f, value: String(fields[f.key]).slice(0, 4000), provenance: fields[f.key] ? 'requester-stated' : null } : f)),
-            attachments: a.attachments.filter((f) => !detach.includes(f.id)),
           });
-          return json(withFingerprint(c.artifact));
+          return json({ artifact: wireArtifact(c.artifact) });
         }
         const fp = (withFingerprint(a) as Artifact & { fingerprint: string }).fingerprint;
         if (z === 'confirm' && method === 'POST') {
           if (a.state !== 'ready_for_review' || b.revision !== a.revision || b.fingerprint !== fp) return err(409, 'stale', ['The request changed. Read it again before you file it.']);
-          const out: Confirmation = { revision: a.revision, fingerprint: fp, destination: a.destination, actingAs: a.actingAs, files: a.attachments.map(({ id, name, size, kind }) => ({ id, name, size, kind })) };
+          if (!db.basecamp) return err(409, 'not_connected', ['Connect your Basecamp account so the request is filed as you.']);
+          const { provider, project, list } = a.destination;
+          const out: WireConfirmation = { destination: { provider, project, list }, actingAs: a.actingAs, files: a.attachments.map(({ id, name, size, kind }) => ({ id, name, size, kind })), artifact: wireArtifact(a) };
           return json(out);
         }
         if (z === 'submit' && method === 'POST') {
           const key = typeof b.idempotencyKey === 'string' ? b.idempotencyKey : '';
-          if (db.filings[key]) return json({ outcome: 'filed', artifact: db.filings[key] });
+          if (db.filings[key]) return json({ filing: 'filed', artifact: wireArtifact(db.filings[key]) } satisfies WireFiling);
           if (a.state !== 'ready_for_review' || b.revision !== a.revision || b.fingerprint !== fp) return err(409, 'stale', ['The request changed. Read it again before you file it.']);
           // Files are checked at the moment of filing, whatever the browser believes.
           if (a.attachments.some((f) => (db.files[f.id]?.keptUntil ?? '9999') < today())) {
@@ -971,19 +1039,19 @@ export function createFakeApi(opts: FakeOptions = {}) {
           }
           if (!db.basecamp) {
             c.artifact = { ...a, state: 'action_required', problem: { message: 'Basecamp is not connected, so this was not filed.', action: 'reconnect' } };
-            return json({ outcome: 'refused', artifact: c.artifact });
+            return err(409, 'not_connected', ['Connect your Basecamp account so the request is filed as you.']);
           }
           c.artifact = { ...a, state: 'submitting' };
           await wait(1500);
           c.artifact = { ...a, state: 'submitted', problem: null, receipt: { reference: 'SYNTHETIC-0042', filedAt: new Date().toISOString() } };
           db.filings[key] = c.artifact;
-          return json({ outcome: 'filed', artifact: c.artifact });
+          return json({ filing: 'filed', artifact: wireArtifact(c.artifact) } satisfies WireFiling);
         }
-        if (z === 'status' && method === 'GET') return json({ outcome: a.state === 'submitted' ? 'filed' : 'refused', artifact: a });
+        if (z === 'status' && method === 'GET') return json({ filing: a.state === 'submitted' ? 'filed' : null, artifact: wireArtifact(a) } satisfies WireFiling);
       }
       if (y === 'gaps' && z === 'preview' && method === 'POST') {
         const out = gapPayload(p, c, b);
-        return out ? json(out) : err(400, 'invalid');
+        return out ? json(wirePreview(out)) : err(400, 'invalid');
       }
       if (y === 'gaps' && !z && method === 'POST') {
         const out = gapPayload(p, c, b);
@@ -1002,12 +1070,13 @@ export function createFakeApi(opts: FakeOptions = {}) {
           files: out.files.map((f) => f.name),
           status: 'received',
           triage: null,
+          retention: { kept: true, note: 'B3 keeps what you shared until you take it back. Deleting the conversation does not take it back; only taking it back here does. Files you shared are kept only as long as the file itself.' },
           updatedAt: new Date().toISOString(),
         };
         db.gaps.unshift(gap);
         c.messages.push({ id: uid('m'), from: 'idk', text: 'Sent to B3.', gap: gap.id });
         void workOnGap(gap.id);
-        return json(gap);
+        return json({ receipt: gap }, 201);
       }
       return NOT_FOUND();
     }
@@ -1015,14 +1084,14 @@ export function createFakeApi(opts: FakeOptions = {}) {
     // ----- Basecamp -----
     if (area === 'connections' && x === 'basecamp') {
       if (!p.idkRock) return NOT_FOUND();
-      if (!y && method === 'GET') return json({ connected: db.basecamp });
+      if (!y && method === 'GET') return json(db.basecamp ? { status: 'connected', account: `${p.name} (synthetic Basecamp)` } : { status: 'not_connected' });
       if (y === 'start' && method === 'POST') {
         db.basecamp = true;
-        return json({ redirect: '/you#basecamp' });
+        return json({ authorizeUrl: '/you#basecamp' });
       }
       if (!y && method === 'DELETE') {
         db.basecamp = false;
-        return json(undefined);
+        return json({ status: 'not_connected' });
       }
       return NOT_FOUND();
     }
@@ -1046,12 +1115,14 @@ export function createFakeApi(opts: FakeOptions = {}) {
         const okType = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'application/pdf', 'text/plain', 'text/csv'].includes(f.type) || f.type.startsWith('application/vnd.openxmlformats');
         f.uploaded = true;
         f.status = !okType ? 'error' : (raw?.size ?? f.size) > 10 * 1024 * 1024 ? 'error' : 'ready';
-        return json({ id: f.id, status: f.status, keptUntil: f.keptUntil, ...(f.status === 'error' ? { error: okType ? 'Too big. The limit is 10 MB.' : 'idk can’t read this kind of file.' } : {}) });
+        // The service answers a refusal with its reason as the error code.
+        if (f.status === 'error') return err(422, okType ? 'size_mismatch' : 'rejected');
+        return json({ status: 'ready' });
       }
       if (!y && method === 'GET') return f.keptUntil && f.keptUntil < today() ? NOT_FOUND() : new Response(new Blob([new Uint8Array(f.size).fill(32)], { type: f.type }));
       if (!y && method === 'DELETE') {
         delete db.files[f.id];
-        return json(undefined);
+        return json({ removed: true });
       }
       return NOT_FOUND();
     }
@@ -1065,7 +1136,21 @@ export function createFakeApi(opts: FakeOptions = {}) {
         if (e.sequence <= after || e.expiresAt <= now || !readable(p, e.slug)) continue;
         latest.set(e.articleId, e);
       }
-      return json({ cursor: String(db.sequence), events: [...latest.values()].map(({ articleId: id, slug, sequence, kind, expiresAt }) => ({ articleId: id, slug, sequence, kind, expiresAt })) });
+      const items = [...latest.values()].map(({ articleId: id, kind, expiresAt }) => ({ articleId: id, kind, expiresAt }));
+      return json({ items, idle: items.length === 0, cursor: db.sequence } satisfies WireActivity);
+    }
+
+    // ----- Bring your own AI. A synthetic prompt; the real one is the service's (GET /v1/own-agent). -----
+    if (area === 'own-agent' && !x && method === 'GET') {
+      if (!p.idkRock) return err(403, 'forbidden');
+      return json({
+        version: '2026-12-10.1',
+        prompt: 'Help me file a request to Favor’s Tech team in Basecamp. (A synthetic prompt from the development stand-in.)',
+        sha256: '0'.repeat(64),
+        instructionsSha256: '0'.repeat(64),
+        templates: [],
+        notice: 'Your request goes to your own AI provider, under your own account and its terms. Favor does not see that conversation, and idk cannot check what your AI files. Nothing is filed until you say yes.',
+      });
     }
 
     return NOT_FOUND();

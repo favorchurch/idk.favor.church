@@ -13,6 +13,8 @@ export interface TreeNode {
   readonly summary: string;
   /** Readable, published, active articles at or under this node. Never zero: empty nodes are absent. */
   readonly count: number;
+  /** Present, and true, only when the reader owns this node. */
+  readonly owned?: true;
   readonly children: TreeNode[];
 }
 
@@ -41,6 +43,8 @@ export interface ArticleView extends Article {
   readonly anchors: Anchor[];
   /** B3 wrote or published this version. The frame shows the AI line; content cannot remove it. */
   readonly aiAuthored: boolean;
+  /** The published revision shown. Contributions and stamps name it. */
+  readonly revisionId: string;
   readonly category?: string;
   readonly state: 'active' | 'deprecated' | 'superseded';
   /** The replacement's slug, when superseded and the reader may read it. */
@@ -100,7 +104,7 @@ export interface Preferences {
 }
 
 export interface MyKnowledge {
-  /** Keys are canonical slugs, except `ticks`, which is keyed by checklist id as in the prototype. */
+  /** Keys are canonical slugs; `ticks` is by slug, then by checklist id. */
   readonly personal: Personal;
   readonly articles: Record<string, ArticleSummary>;
   readonly contributions: ContributionView[];

@@ -54,9 +54,10 @@ route decides access on the server before it reads, searches, ranks, counts or r
 
 | Method and path | What |
 |---|---|
-| `GET /v1/conversations?q=` | The person's own conversations, newest first. `q` matches titles only |
+| `GET /v1/conversations?q=` | The person's own conversations, newest first: id, title, dates, and `requestState` when one has a request. `q` matches titles only |
 | `POST /v1/conversations` | Start one |
 | `GET /v1/conversations/:id` | Messages, the request artifact if any, receipts. Saved knowledge answers are reauthorized against their exact revisions before they are returned |
+| `PATCH /v1/conversations/:id` | `{ title }`: renames the person's own conversation |
 | `DELETE /v1/conversations/:id` | Deletes it, its messages and its files (questions already sent are not taken back; the response says so) |
 | `POST /v1/conversations/:id/turns` | `{ clientKey, text, attachmentIds }`. Streams `text/event-stream`: `message` (ids for the person's message and the reply), `delta`, `step`, `artifact`, `sources`, `done`, `error` |
 | `POST /v1/conversations/:id/turns/:replyId/stop` | Stops a streaming reply; what arrived is kept and marked stopped |
@@ -71,6 +72,7 @@ route decides access on the server before it reads, searches, ranks, counts or r
 | `GET /v1/attachments/:id` | Download, only while unexpired and owned |
 | `DELETE /v1/attachments/:id` | Remove it now |
 | `GET /v1/usage` | Ask spend this period, for operators only |
+| `GET /v1/own-agent` | Bring your own AI: the versioned copy prompt for the person's permitted templates, and its notice. Needs `request` |
 
 ## Questions sent to Bananabot (steward lane, person side)
 
@@ -80,6 +82,7 @@ route decides access on the server before it reads, searches, ranks, counts or r
 | `POST /v1/conversations/:id/gaps` | `{ digest, shared, summary?, attachmentIds }`. Sends only if the digest matches the preview rebuilt now. Returns the receipt |
 | `GET /v1/me/gaps` | The person's receipts |
 | `POST /v1/me/gaps/:id/withdraw` | Takes it back: Bananabot's record is emptied, the receipt stays as "withdrawn" |
+| `GET /v1/admin/gaps`, `GET /:id`, `POST /:id/answers` | The operator's view (`operate`): what each asker confirmed sending, never who; an answer for B3. 404 for anyone else |
 
 ## B3 (steward lane)
 
@@ -107,3 +110,17 @@ route decides access on the server before it reads, searches, ranks, counts or r
 `POST /internal/jobs/run?kind=` with the cron secret header runs one bounded batch of a job kind
 (retention purge, outbox, follow-ups, freshness). Never reachable with a person or worker
 credential.
+
+`vercel.json` schedules `gap.follow-up` (every 5 minutes), `steward.outbox` (every 15 minutes) and
+`attachments.purge` (daily). Vercel Cron calls with `GET` and `Authorization: Bearer <CRON_SECRET>`,
+so the project's `CRON_SECRET` must equal `IDK_CRON_SECRET`; unset, every call answers
+`503 not_configured`. `attachments.purge` is not registered as a batch yet and answers 404 until it
+is. Vercel runs crons on production deployments only, so on this preview-only project they do not
+run at all.
+
+## Serving
+
+`vercel.json` builds `web/` and serves `web/dist` for every address except `/v1/*`, `/auth/*`,
+`/internal/*` and `/health`, which reach the function. The client's router answers any other
+address; static responses may not be framed (`frame-ancestors 'none'`, to change together with
+`IDK_EMBED_ORIGINS` when Rock embedding is enabled).

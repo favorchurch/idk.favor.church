@@ -422,6 +422,7 @@ export function Menu({
   className = 'iconbtn',
   side = 'below',
   head,
+  named = false,
 }: {
   label: string;
   items: MenuItem[];
@@ -429,6 +430,8 @@ export function Menu({
   className?: string;
   side?: 'below' | 'above';
   head?: ReactNode;
+  /** The button shows its own words, so they are its name (WCAG 2.5.3); `label` names only the menu. */
+  named?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
@@ -481,7 +484,7 @@ export function Menu({
         className={className}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={label}
+        aria-label={named ? undefined : label}
         onClick={() => setOpen(!open)}
       >
         {children}

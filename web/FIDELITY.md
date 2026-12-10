@@ -53,6 +53,22 @@ working on an article (`flow-*` captures). They match the prototype apart from t
 The captures themselves are not committed (they hold synthetic data only, but are large); the
 scripts that made them live outside the repository and are described here so they can be re-run.
 
+### Re-checked after reconciling with the real API (second pass, 2026-12-10)
+
+The same ten screens, both sizes, captured the same way from the dev fake (which now answers in the
+service's wire shapes), compared with the captures above from before this pass. Every screen is
+**0.00%** different (the record: 0.00% / 0.01%, relative dates) except the home page, **8.58%** at
+1440×900 and **2.26%** at 390×844: the new "or file it with your own AI" line under the request
+starters moves the question links down one row. Against the prototype the figures are the table's
+own, within 0.1%, plus that line.
+
+New UI, all from existing components and classes, nothing restyled: the own-AI sheet is the `ask`
+dialog (as "send this to B3?") with a `why` disclosure and the article code block for the prompt;
+its entry points are an `asklink` under the starters and a `textbtn` inside an article's request
+block. Receipt lines are `gap__line`/`gap__what`. The operator view is the escalations layout
+(`rows`, `ledger`, `crumbs`, `form`). The no-access page is the `Unavailable` page's pattern. The only
+CSS added is two rules in `styles/runtime.css` so the prompt wraps.
+
 ## Impeccable
 
 Vendored skill, `.claude/skills/impeccable/scripts/impeccable --version` → `4.13.2`.
@@ -118,59 +134,55 @@ Changed, and why:
 | `--mock-h: 0px` in `styles/runtime.css`, `img.drawing` sizing, `.loading` | The only CSS added; the prototype's files are untouched |
 | Removed: persona switch, controls, mockline, design stage (`/design`), sample files, scripted starters, simulated labels and receipts, `?as ?frame ?bare ?slow ?settled ?typing ?panel ?confirm` | Prototype controls, not product. `?embed=rock` stays |
 
-## API assumptions the backend lanes must match
+## The API, reconciled (2026-12-10)
 
-All are in `src/api/types.ts`, built from contract types. Anything settled moves into
-`src/contract/idk.ts` and out of that file.
+The client was built against the in-memory fake before the backend lanes landed. It now talks to the
+composed service (`src/service/idk/compose.ts`), and was run end to end against it (web/E2E.md).
+Every answer passes through `src/api/wire.ts`, which holds the service's real shapes and turns each
+into what the pages read (`src/api/types.ts`); the dev fake answers in those same wire shapes, so
+every web test exercises the translation (`tests/wire.test.ts` covers it directly).
 
-- **`GET /v1/me`** returns `owns: string[]` (sections the person owns) as well as `person`,
-  `capabilities`, `audiences`. Tier is read from `audiences`; `request` → may file, `contribute` →
-  may write, `endorse`/`decide-escalation` → `owns` applies.
-- **Article ids.** Summaries and articles carry an opaque `id`. `/v1/me/knowledge` keys stars,
-  reading and useful answers by that id; `/v1/me/stars/:articleId` etc. take it. B3's person id is
-  `b3` (the AI line keys on it).
-- **People.** Lists and articles carry `people: { id, name, role?, isBot?, account? }[]` for every
-  id they name (writer, publisher, stamper, history). An id not named shows as "Someone".
-- **`/v1/knowledge/index`** → `{ articles: ArticleSummary[] }`, where a summary is an Article
-  without `blocks`, `sources`, `history`, `previous`, `keywords`, `answer`, `related`,
-  `startsRequest`, plus `id` and `firstPublishedAt`.
-- **`/v1/knowledge/tree`** → `{ categories, campuses }`; sections carry `slug`, `blurb`, `subs`,
-  and `owners`. **`/paths`** → `{ paths: { id, name, blurb, slugs }[] }`.
-  **`/changes`** → `{ changes: { slug, entry }[], people }`, `entry.by` null when hidden.
-  **`/search`** → `{ hits: ArticleSummary[] }`.
-- **Articles** include `history` already redacted for flags, and `related` filtered.
-- **`/v1/me/knowledge`** → `{ stars, reading, ticks, useful, contributions, gaps, signals? }`.
-  **`/v1/me/preferences`** also takes and returns `dismissed` and `signalsOff`.
-- **Conversations.** `GET /v1/conversations` → `{ conversations: ConversationItem[] }` (a
-  Conversation without `messages`/`busy`, plus `files: { kept, expired }`), hiding empty ones.
-  `POST` takes `{ title }` and returns the Conversation. Renaming is assumed as `PATCH
-  /v1/conversations/:id { title }` (not in the route map).
-- **Turn stream events** (JSON in `data`): `message {youId, replyId, attachments?}`,
-  `delta {replyId, text}` (appended), `step {replyId, step, kind?}` (a step replaces one with the
-  same id), `artifact {replyId, artifact}`, `sources {replyId, sources, help?}`,
-  `done {replyId, message, artifact?}` (the final message replaces the reply),
-  `error {replyId?, error, message?}`. A stopped reply ends with `done` and `message.stopped`.
-  Retry streams the same events into the same `replyId`.
-- **The request.** The Artifact carries a `fingerprint`, sent back on confirm and submit. `PATCH
-  …/request` takes `{ revision, fields, detach? }` and returns the Artifact; 409 when stale.
-  Confirm returns `{ revision, fingerprint, destination, actingAs, files }`. Submit and status
-  return `{ outcome: 'filed' | 'uncertain' | 'refused', artifact }`; a refusal for a lost
-  connection uses `error: 'basecamp_disconnected'`.
-- **Basecamp.** `GET /v1/connections/basecamp` → `{ connected }`; `POST …/start` → `{ redirect }`.
-- **Attachments.** Reserve returns `{ id, uploadUrl, keptUntil }`; a same-origin `uploadUrl` is
-  PUT to directly, anything else falls back to `/v1/attachments/:id/content`. The PUT answers
-  `{ id, status, keptUntil?, error? }` after scanning. `keptUntil` may be a date or an instant.
-- **Gaps.** Preview → `{ digest, from, shared, summary?, messages?, files }`; send → the Gap, and
-  the receipt message appears in the conversation; withdraw → the Gap.
-- **B3 activity.** `GET /v1/b3/activity?after=cursor` → `{ cursor, events: { articleId, slug?,
-  sequence, kind, expiresAt }[] }`.
-- **Escalations.** `GET` → `{ escalations }`; decide takes `{ choice, note, stamp, seenVersion }`
-  and returns `{ escalation }`; 409 when the article moved on. Endorse takes `{ version }`.
+| Where the client assumed | What the service does | Resolved by |
+| --- | --- | --- |
+| `/v1/me` carries `owns` | It does not | The tree marks the reader's own sections (`owned`, additive); `owns` is their names. Without `endorse` or `decide-escalation` it is empty |
+| `/v1/me` other than 401 is "unavailable" | `403 no_access`: not an active Rock person | A "can't let you in yet" page with sign out (`States.tsx`) |
+| Tree is categories → sections → subs with blurbs, owners and campuses | `TreeNode` with `children`, `summary`, `count`, no campuses | Adapter; campuses come from the readable articles |
+| Summaries carry writer, check, stamp, watch | They carry `aiAuthored` only | Adapter fills honest blanks (`check: null`); the article fills the rest when opened |
+| `Article.topic` is the section name | It is the section's node id | Named from the tree in the store and in search |
+| Search returns summaries | `{ hits: [{ article, snippet }] }`, at most 25 | Adapter; limit capped |
+| Paths `{ name, blurb, slugs }`; changes `{ slug, entry }` and `people` | `{ title, summary, articles }`; `{ entries, next }`, no names | Adapters; names show "Someone" (below) |
+| `/v1/me/knowledge` keyed by id, with sent questions and signals | Keyed by slug, `{ personal, articles, contributions }`, no questions, no signals | Adapter; questions from `/v1/me/gaps`; no signals shown |
+| Ticks by checklist id | Per article, then checklist (contract change) | Checklist reads ticks under its article |
+| Headings get ids from their words in the client | The service gives each heading a stable `id` | `headingId()` prefers it; reading history records the anchor, not the words |
+| A contribution names a version; endorse `{ version }`; decide `{ seenVersion, stamp }` | `{ articleId, baseRevisionId, … }`; `{ revisionId }`; `{ choice, sawRevisionId, note? }`; no new articles | Article carries `revisionId` (additive); a new-article draft is kept and says it cannot be sent yet; a stamp after a decision is a separate endorse |
+| Conversation list carries artifacts and file counts | Ids, titles and dates | List names the request's state (`requestState`, additive); the rest is read with the conversation |
+| `POST`/`GET` a conversation return it; delete `{ gapsKept }` | `{ conversation }`; delete `{ deleted, sentQuestions, note }` | Unwrapped |
+| Rename `PATCH /v1/conversations/:id` | Did not exist | Added (`ask/rename.ts`) |
+| Turn events `message {youId}`, `step {step}`, `done {message}`, `error {error}` | `message {messageId}`, `step {id,label,status}`, `done {status, uncertain?}`, `error {code,message,retryable}` | Adapter; on `done` the conversation is read back so the saved reply (sources, card, decline) replaces what streamed |
+| `PATCH …/request` takes `detach` | It does not | The "take off the request" button is gone; a file is removed from the conversation instead |
+| Confirm returns revision and fingerprint | Returns destination, acting-as, files and the artifact; `409 not_connected` without Basecamp | Taken from the artifact; not connected offers "connect Basecamp" |
+| Submit/status `{ outcome }` | `{ filing, artifact }`; `503 filing_disabled` while filing is off | Adapter; filing off says so in words and changes nothing |
+| Basecamp `{ connected }`; start `{ redirect }` with no body | `{ status, account? }`; start takes `{ return }` and answers `{ authorizeUrl }` | Adapter |
+| Upload answers `{ id, status, error }` | `{ status: 'ready' }`, or 422 with a code | Codes become words; the composer accepts only the service's types (png, jpeg, webp, pdf, plain text) |
+| Gap preview flat; send and withdraw return the Gap | Preview `{ digest, payload, sharedDescription, expiredFiles }`; `{ receipt }` | Adapter; receipts show resolution, expected date and the retention note |
+| Activity `{ cursor, events [{ sequence }] }` | `{ items, idle, cursor: number }` | The cursor is each event's sequence |
 
-## Remaining gaps
+## Remaining gaps after reconciliation
 
-- No end-to-end run against the real service: the backend lanes had committed nothing when this
-  was built. Every route above is exercised only against the fake.
+- **Names.** The service has no directory of names, so anyone but the viewer and B3 shows as
+  "Someone" (bylines, stamps, the record). Needs a names projection from the identity lane.
+- **The request list.** The home page's "not filed yet" line only knows requests whose conversation
+  has been opened in this tab; the list carries the state, not the title.
+- **Detaching a file from a request** is not in the API.
+- **New articles** cannot be contributed by a person (the knowledge lane's documented limit).
+- **Uploads with no storage bound** are refused as `rejected`, the same code as a bad file, so the
+  composer cannot say storage is the reason; it says both.
+- **Escalation evidence** arrives untyped; anything not `{ source, kind, says }` shows as "A source".
+- The section owners' names, and anyone else's ownership, are never sent (only the reader's own).
+
+## Remaining gaps (from the first pass)
+
+- ~~No end-to-end run against the real service.~~ Done: web/E2E.md.
 - Readers cannot see that someone else flagged an article (no route lists it), so the "a reader
   said this may be out of date" callout shows only through `watch`.
 - Upload progress is coarse (reserve, then done): `fetch` has no upload progress.
@@ -181,5 +193,5 @@ All are in `src/api/types.ts`, built from contract types. Anything settled moves
 - `app.css` still holds the (now unused) `.mockline` and `.proto` rules; the file is unchanged on
   purpose.
 - The web package has no ESLint of its own; root ESLint ignores `web/` as it does `prototype/`.
-- Sign-in, Basecamp connection and session expiry depend on the identity lane's routes, which are
-  not built.
+- Sign-in and the Basecamp connection run end to end locally through stand-ins for Auth0 and
+  Basecamp's consent screen (scripts/dev/); session expiry was not exercised.

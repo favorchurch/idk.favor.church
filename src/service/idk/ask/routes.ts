@@ -19,6 +19,7 @@ import {
 } from './conversations.js';
 import type { AskDependencies } from './dependencies.js';
 import { NATIVE_ASK_SETTINGS } from './native-settings.js';
+import { RenameBodySchema, renameConversation } from './rename.js';
 import { ConfirmBodySchema, EditBodySchema, RequestService, SubmitBodySchema, type RequestOutcome } from './requests.js';
 import { sseResponse, TurnBodySchema, TurnEngine } from './turns.js';
 
@@ -109,6 +110,7 @@ export function createAskRoutes(deps: AskDependencies, options: AskRouteOptions 
           return jsonResponse(200, {
             conversations: rows.map((row) => ({
               id: row.id, title: row.title, startedAt: new Date(row.started_at).toISOString(), updatedAt: new Date(row.updated_at).toISOString(),
+              ...(row.request_state === null || row.request_state === undefined ? {} : { requestState: row.request_state }),
             })),
           });
         }),
@@ -143,6 +145,13 @@ export function createAskRoutes(deps: AskDependencies, options: AskRouteOptions 
             return jsonResponse(409, { error: 'filing_unresolved', detail: ['A request from this conversation may still be reaching Basecamp. Check its status first.'] });
           }
           return jsonResponse(200, { deleted: true, sentQuestions: result.sentQuestions, note: SENT_QUESTIONS_NOTE });
+        }),
+        PATCH: person('ask', async (request, params, who) => {
+          const input = await body(request, RenameBodySchema);
+          const renamed = await renameConversation(deps.db, deps.sealer, who, id(params, 'id'), input.title, now());
+          return renamed.kind === 'not_found'
+            ? jsonResponse(404, { error: 'not_found' })
+            : jsonResponse(200, { id: renamed.id, title: renamed.title, updatedAt: renamed.updatedAt });
         }),
       },
     },

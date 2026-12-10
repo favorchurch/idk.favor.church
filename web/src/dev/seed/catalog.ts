@@ -150,7 +150,7 @@ const LINES: Line[] = [
   ['rock-page-addresses', 'Rock page addresses', 'How a Rock address is built, and which parts are safe to share.', 'technical reference', null, 'reference', 'staff', 28],
 ];
 
-const STUBS: Article[] = LINES.map(([slug, title, summary, topic, sub, kind, visibility, ago, extra]) => {
+const STUBS: Omit<Article, 'id' | 'aiAuthored'>[] = LINES.map(([slug, title, summary, topic, sub, kind, visibility, ago, extra]) => {
   const version = extra?.version ?? 1;
   const first = ago + 14 * version;
   return {
@@ -184,4 +184,9 @@ const STUBS: Article[] = LINES.map(([slug, title, summary, topic, sub, kind, vis
   };
 });
 
-export const ARTICLES: Article[] = [...CORE.map((a) => ({ ...a, ...CORE_META[a.slug]! })), ...FEATURED, ...STUBS];
+/** Every synthetic article, with the id and AI line the service gives each. */
+export const ARTICLES: Article[] = [...CORE.map((a) => ({ ...a, ...CORE_META[a.slug]! })), ...FEATURED, ...STUBS].map((a) => ({
+  ...a,
+  id: `art-${a.slug}`,
+  aiAuthored: a.writtenBy === 'b3' || a.publishedBy === 'b3',
+}));

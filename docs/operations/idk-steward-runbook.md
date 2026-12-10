@@ -9,11 +9,14 @@ Vercel Cron calls `GET /internal/jobs/run?kind=<kind>` with `Authorization: Bear
 set the project's `CRON_SECRET` to the same value as `IDK_CRON_SECRET`. Proposed schedule
 (Vercel Hobby allows daily only; Pro allows minutes):
 
-| Kind | Every | Bounded to |
+| Kind | Every (as in `vercel.json`) | Bounded to |
 |---|---|---|
-| `gap.follow-up` | 1 minute | 10 jobs |
-| `steward.outbox` | 5 minutes | 10 items |
-| `steward.freshness-scan` | 1 day | 50 articles |
+| `gap.follow-up` | 5 minutes | 10 jobs |
+| `steward.outbox` | 15 minutes | 10 items |
+| `attachments.purge` | 1 day | not registered as a batch yet: answers 404 |
+| `steward.freshness-scan` | 1 day (not in `vercel.json`) | 50 articles |
+
+Vercel runs crons on production deployments only.
 
 A call answers `{ kind, result }` with counts only. `503 not_configured` means the secret is unset.
 

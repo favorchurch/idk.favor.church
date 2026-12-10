@@ -115,6 +115,11 @@ export interface Cold {
   onLoad: (fn: () => void) => void;
   /** Runs the first time the reader scrolls, touches, presses a key or a pointer. */
   onInput: (fn: () => void) => void;
+  /**
+   * Runs whenever a font finishes loading. With a real service the article arrives after the page
+   * has painted, and its fonts load only then, after `fontsReady` has already settled.
+   */
+  onFonts?: (fn: () => void) => void;
 }
 
 /**
@@ -133,4 +138,5 @@ export function coldLanding(opened: string, c: Cold) {
   c.frame(() => c.settle(opened));
   void c.fontsReady?.then(() => c.frame(again));
   c.onLoad(() => c.frame(again));
+  c.onFonts?.(() => c.frame(again));
 }

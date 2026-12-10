@@ -5,17 +5,50 @@ import { describe, expect, it } from 'vitest';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const read = (path: string): string => readFileSync(`${root}${path}`, 'utf8');
 
+interface VercelConfig {
+  outputDirectory?: string;
+  buildCommand?: string;
+  rewrites?: { source: string; destination: string }[];
+  headers?: { source: string; headers: { key: string; value: string }[] }[];
+  crons?: { path: string; schedule: string }[];
+}
+const config = (): VercelConfig => JSON.parse(read('vercel.json')) as VercelConfig;
+
 describe('what a deployment can serve', () => {
-  it('serves static files only from public/, never from the repository root', () => {
-    const config = JSON.parse(read('vercel.json')) as { outputDirectory?: string };
-    // Without an output directory the host serves the repository root, which
-    // would publish staff-only documents and source at the deployment URL.
-    expect(config.outputDirectory).toBe('public');
+  it('serves static files only from the built web client, never from the repository root', () => {
+    // Without an output directory the host serves the repository root, which would publish
+    // staff-only documents and source at the deployment URL. web/dist holds only the build.
+    expect(config().outputDirectory).toBe('web/dist');
+    expect(config().buildCommand).toBe('pnpm --dir web run build');
   });
 
-  it('keeps public/ to a robots file that asks crawlers to stay out', () => {
-    expect(readdirSync(`${root}public`)).toEqual(['robots.txt']);
-    expect(read('public/robots.txt')).toContain('Disallow: /');
+  it('keeps the web client’s static files to the B3 component, its fonts and a robots file that asks crawlers to stay out', () => {
+    expect(readdirSync(`${root}web/public`).sort()).toEqual(['b3', 'fonts', 'robots.txt']);
+    expect(read('web/public/robots.txt')).toContain('Disallow: /');
+  });
+
+  it('sends the API, sign-in, health and cron paths to the function, and every other address to the app', () => {
+    const rewrites = config().rewrites ?? [];
+    for (const source of ['/v1/:path*', '/auth/:path*', '/internal/:path*', '/health']) {
+      expect(rewrites).toContainEqual({ source, destination: '/api' });
+    }
+    const spa = rewrites.at(-1);
+    expect(spa?.destination).toBe('/index.html');
+    const toApp = new RegExp(`^${spa?.source ?? '$^'}$`);
+    for (const path of ['/', '/basecamp-101', '/knowledge/explore', '/ask/abc']) expect(toApp.test(path)).toBe(true);
+    for (const path of ['/v1/me', '/auth/sign-in', '/internal/jobs/run', '/health', '/api']) expect(toApp.test(path)).toBe(false);
+  });
+
+  it('never frames the app, and leaves the function’s own headers alone', () => {
+    const rule = config().headers?.[0];
+    expect(rule?.headers).toContainEqual({ key: 'content-security-policy', value: "frame-ancestors 'none'" });
+    expect(new RegExp(`^${rule?.source ?? ''}$`).test('/v1/me')).toBe(false);
+  });
+
+  it('schedules the steward batches through the cron route', () => {
+    const paths = (config().crons ?? []).map((cron) => cron.path);
+    expect(paths).toContain('/internal/jobs/run?kind=gap.follow-up');
+    expect(paths).toContain('/internal/jobs/run?kind=steward.outbox');
   });
 
   it('does not upload documents, fixtures, tests or tooling to the host', () => {
@@ -23,11 +56,12 @@ describe('what a deployment can serve', () => {
       .split('\n')
       .map((line) => line.trim())
       .filter((line) => line !== '' && !line.startsWith('#'));
-    for (const path of ['/docs', '/deploy', '/examples', '/tests', '/scripts', '/.github', '/*.md']) {
+    for (const path of ['/docs', '/deploy', '/examples', '/tests', '/scripts', '/.github', '/*.md', '/web/tests', '/web/e2e', '/web/*.md']) {
       expect(ignored).toContain(path);
     }
-    // The function imports from src/, so it must be uploaded.
+    // The function imports from src/, and the build needs web/, so both must be uploaded.
     expect(ignored).not.toContain('/src');
     expect(ignored).not.toContain('/api');
+    expect(ignored).not.toContain('/web');
   });
 });

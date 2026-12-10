@@ -3,7 +3,8 @@ import { Shell } from '../components/Shell';
 import { ConversationPage, HomePage } from '../pages/Ask';
 import { CategoryPage, CollectionPage, CollectionsPage, ExplorePage, IndexPage, RecordPage, SentPage } from '../pages/Explore';
 import { ArticlePage, MyKnowledgePage } from '../pages/Knowledge';
-import { SignIn, Unavailable } from '../pages/States';
+import { NoAccess, SignIn, Unavailable } from '../pages/States';
+import { QuestionPage, QuestionsPage } from '../pages/Questions';
 import { EditorPage, EscalationPage, EscalationsPage, YoursPage } from '../pages/Stewardship';
 import { YouPage } from '../pages/You';
 import { releaseAll } from '../services/attachments';
@@ -48,6 +49,10 @@ function page(route: Route) {
       return <EscalationsPage />;
     case 'escalation':
       return <EscalationPage id={route.id!} />;
+    case 'questions':
+      return <QuestionsPage />;
+    case 'question':
+      return <QuestionPage id={route.id!} />;
     case 'you':
       return <YouPage />;
   }
@@ -82,7 +87,7 @@ export function App() {
   return (
     <Shell>
       <div key={`${viewer.id}:${route.path}:${route.query.get('about') ?? ''}:${route.query.get('start') ?? ''}`} className="view" data-route={route.name}>
-        {phase === 'signed-out' ? <SignIn /> : phase === 'unavailable' ? <Unavailable /> : page(route)}
+        {phase === 'signed-out' ? <SignIn /> : phase === 'unavailable' ? <Unavailable /> : phase === 'no-access' ? <NoAccess /> : page(route)}
       </div>
     </Shell>
   );

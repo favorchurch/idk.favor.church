@@ -15,7 +15,7 @@ import type { Confirmation } from '../api/types';
 import { Link } from '../app/router';
 import type { ArtifactField, ArtifactState, Conversation } from '../data/types';
 import { fmtSize } from '../services/attachments';
-import { checkStatus, confirm, detach, editField, recover, submit } from '../services/request';
+import { checkStatus, confirm, editField, recover, submit } from '../services/request';
 import { readable } from '../store/access';
 import { actions, getState, useStore, useViewer } from '../store/store';
 import { BasecampMark, Dots, Icon } from './ui';
@@ -139,12 +139,13 @@ function Field({
             <Icon name="book" size={14} /> {help.title}
           </Link>
         )}
+        {/* Inside the dd: a dl group holds only dt and dd (axe definition-list). Still positioned against .field. */}
+        {!editing && f.editable && !locked && (
+          <button className="iconbtn field__pencil" onClick={open} aria-label={`Edit ${f.label}`}>
+            <Icon name="edit" size={16} />
+          </button>
+        )}
       </dd>
-      {!editing && f.editable && !locked && (
-        <button className="iconbtn field__pencil" onClick={open} aria-label={`Edit ${f.label}`}>
-          <Icon name="edit" size={16} />
-        </button>
-      )}
     </div>
   );
 }
@@ -302,11 +303,6 @@ export function RequestPanel({ conv, confirming, setConfirming, open, onClose }:
                       <Icon name={file.kind === 'image' ? 'image' : 'doc'} size={16} />
                       <span>{file.name}</span>
                       <small>{fmtSize(file.size)}</small>
-                      {!locked && (
-                        <button className="iconbtn" onClick={() => detach(conv.id, file.id)} aria-label={`Take ${file.name} off the request`}>
-                          <Icon name="x" size={14} />
-                        </button>
-                      )}
                     </li>
                   ))}
                 </ul>

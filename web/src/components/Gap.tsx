@@ -45,7 +45,15 @@ const STATUS: Record<GapStatus, { label: string; tone: 'good' | 'warn' | undefin
   withdrawn: { label: 'You took it back', tone: undefined },
 };
 
-const open = (g: Gap) => g.status === 'received' || g.status === 'researching' || g.status === 'working';
+/** The service's own rule: a question can be taken back until it is withdrawn, or closed and deleted. */
+const open = (g: Gap) => g.status !== 'withdrawn' && !(g.status === 'closed' && g.resolution !== 'insufficient-evidence');
+
+/** Its label: "not enough evidence yet" is a closing that keeps the question, so it says so. */
+const statusOf = (g: Gap) =>
+  g.status === 'closed' && g.resolution === 'insufficient-evidence' ? { label: 'Not enough to go on yet', tone: undefined } : STATUS[g.status];
+
+/** What deleting the conversation does to a sent question: nothing. Every receipt says so. */
+const KEPT_NOTE = 'Deleting the conversation does not take this back. Only “take it back” does.';
 
 /** What went, in words. Never more than what was really shared. */
 export function sharedWords(g: Gap): string {
@@ -198,6 +206,7 @@ export function GapSheet({ conv, onClose }: { conv: Conversation; onClose: () =>
               <span className="nb">bananabot@favor.church</span>. It never files a request as you.
             </li>
             <li>You can take this back from your knowledge page, and B3 deletes what you shared.</li>
+            <li>Marco, who looks after idk, can read what you send here and add to B3’s answer. He never sees your other conversations.</li>
           </ul>
           {refused && (
             <p className="quiet" role="alert">
@@ -253,6 +262,23 @@ function Outcome({ gap }: { gap: Gap }) {
   return (
     <>
       {gap.outcome && <p className="gap__outcome">{gap.outcome}</p>}
+      {gap.resolution === 'insufficient-evidence' && gap.status === 'closed' && (
+        <p className="gap__line">
+          <Icon name="info" size={18} />
+          <span>
+            <Stripe>B3</Stripe> could not find enough evidence to write an answer yet, so it wrote nothing. Your question
+            stays with B3 until you take it back.
+          </span>
+        </p>
+      )}
+      {gap.expectedBy && open(gap) && (
+        <p className="gap__line">
+          <Icon name="clock" size={18} />
+          <span>
+            <Stripe>B3</Stripe> expects to come back to you by <span className="nb">{fmtDate(gap.expectedBy)}</span>.
+          </span>
+        </p>
+      )}
       {article && (
         <p className="gap__line">
           <Icon name="book" size={18} />
@@ -311,12 +337,13 @@ export function GapReceipt({ id }: { id: string }) {
     <div className="gap" role="status" aria-label="Your question to B3">
       <div className="gap__head">
         <Stripe live={gap.status === 'received' || gap.status === 'researching'}>Sent to B3</Stripe>
-        <span className="pill" data-tone={STATUS[gap.status].tone}>
-          {STATUS[gap.status].label}
+        <span className="pill" data-tone={statusOf(gap).tone}>
+          {statusOf(gap).label}
         </span>
       </div>
       <p className="gap__what">{sharedWords(gap)}</p>
       <Outcome gap={gap} />
+      {open(gap) && <p className="gap__what">{gap.retention?.kept ? gap.retention.note : KEPT_NOTE}</p>}
       <div className="gap__foot">
         <Shared gap={gap} />
         <TakeBack gap={gap} />
@@ -340,8 +367,8 @@ export function GapRow({ gap, full }: { gap: Gap; full?: boolean }) {
           <span>{gap.outcome ?? 'B3 has it, and has not started yet.'}</span>
         </span>
         <span className="row__meta">
-          <span className="pill" data-tone={STATUS[gap.status].tone}>
-            {STATUS[gap.status].label}
+          <span className="pill" data-tone={statusOf(gap).tone}>
+            {statusOf(gap).label}
           </span>
           <span>sent {ago(gap.sentAt)}</span>
         </span>
@@ -350,6 +377,7 @@ export function GapRow({ gap, full }: { gap: Gap; full?: boolean }) {
         <div className="gaprow__more">
           <p className="gap__what">{sharedWords(gap)}</p>
           <Outcome gap={{ ...gap, outcome: undefined }} />
+          {open(gap) && <p className="gap__what">{gap.retention?.kept ? gap.retention.note : KEPT_NOTE}</p>}
           <div className="gap__foot">
             <Shared gap={gap} />
             <TakeBack gap={gap} />

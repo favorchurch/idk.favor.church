@@ -15,6 +15,8 @@ import { ago, Byline, Confirm, fmtDate, Icon, Seal, Stripe } from './ui';
 
 export function checkWords(a: Pick<Article, 'check' | 'sources' | 'updatedAt' | 'version'>): string {
   const n = a.sources.length;
+  // No check on record yet. Never said to match.
+  if (!a.check) return 'not checked yet';
   // Right after B3 rewrote it, "still" would be wrong: it matches because it was just changed.
   if (a.check.result === 'match' && a.version > 1 && a.check.at === a.updatedAt) {
     return n === 1 ? 'it matches its source' : n === 2 ? 'it matches both sources' : `it matches all ${n} sources`;
@@ -58,7 +60,15 @@ export function Provenance({ article, newer }: { article: Article; newer?: Newer
             {writer.isBot ? <Stripe>B3</Stripe> : <strong>{writer.name}</strong>} wrote it
           </span>
           <span>
-            <Stripe>B3</Stripe> checked it {ago(article.check.at)}
+            {article.check ? (
+              <>
+                <Stripe>B3</Stripe> checked it {ago(article.check.at)}
+              </>
+            ) : (
+              <>
+                <Stripe>B3</Stripe> has not checked it yet
+              </>
+            )}
           </span>
           <span>{stampedBy ? <><strong>{stampedBy}</strong> stamped it</> : 'no person stamped it'}</span>
         </span>
@@ -84,25 +94,32 @@ export function Provenance({ article, newer }: { article: Article; newer?: Newer
       </div>
       <div className="ledger__row">
         <dt>Checked</dt>
-        <dd role="status">
-          {newer ? (
-            <span>
-              <Stripe>B3</Stripe> published version {newer.version} just now.{' '}
-              <button className="textbtn" onClick={newer.show}>
-                show the new version
-              </button>
-            </span>
-          ) : checking ? (
-            <span>
-              <Stripe live>{doing || 'B3 is checking this article'}</Stripe>{' '}
-              You are reading the published version.
-            </span>
-          ) : (
-            <span>
-              <Stripe>B3</Stripe> checked it automatically <span className="nb">{ago(article.check.at)}:</span>{' '}
-              {checkWords(article)}.
-            </span>
-          )}
+        <dd>
+          {/* The live region sits inside the dd, so the list keeps its dt/dd structure. */}
+          <div role="status">
+            {newer ? (
+              <span>
+                <Stripe>B3</Stripe> published version {newer.version} just now.{' '}
+                <button className="textbtn" onClick={newer.show}>
+                  show the new version
+                </button>
+              </span>
+            ) : checking ? (
+              <span>
+                <Stripe live>{doing || 'B3 is checking this article'}</Stripe>{' '}
+                You are reading the published version.
+              </span>
+            ) : article.check ? (
+              <span>
+                <Stripe>B3</Stripe> checked it automatically <span className="nb">{ago(article.check.at)}:</span>{' '}
+                {checkWords(article)}.
+              </span>
+            ) : (
+              <span>
+                <Stripe>B3</Stripe> has not checked it against its sources yet.
+              </span>
+            )}
+          </div>
         </dd>
       </div>
       <div className="ledger__row" data-stamp={stamp}>

@@ -101,18 +101,24 @@ export const summaryOf = (p: Placed): ArticleSummary => ({
 
 // ------------------------------------------------------------------ tree
 
-interface NodeRow { id: string; kind: TreeNode['kind']; parent_id: string | null; name: string; summary: string; position: number }
+interface NodeRow { id: string; kind: TreeNode['kind']; parent_id: string | null; name: string; summary: string; position: number; owned: boolean }
 
 /** The tree, counted after filtering. A node with nothing readable under it is absent. */
 export async function tree(tx: Queryable, reader: Reader): Promise<{ categories: TreeNode[]; total: number }> {
   const articles = await readableArticles(tx, reader);
   const nodes = await tx.query<NodeRow>(
-    'SELECT id, kind, parent_id, name, summary, position FROM idk.taxonomy_nodes WHERE retired_at IS NULL ORDER BY position, name, id');
+    `SELECT id, kind, parent_id, name, summary, position, coalesce(owner_person_id = $1, false) AS owned
+     FROM idk.taxonomy_nodes WHERE retired_at IS NULL ORDER BY position, name, id`, [reader.actorId]);
   const counts = new Map<string, number>();
   for (const article of articles) for (const id of article.path) counts.set(id, (counts.get(id) ?? 0) + 1);
   const build = (parent: string | null): TreeNode[] => nodes.rows
     .filter((n) => n.parent_id === parent && (counts.get(n.id) ?? 0) > 0)
-    .map((n) => ({ id: n.id, kind: n.kind, name: n.name, summary: n.summary, count: counts.get(n.id) ?? 0, children: build(n.id) }));
+    .map((n) => ({
+      id: n.id, kind: n.kind, name: n.name, summary: n.summary, count: counts.get(n.id) ?? 0,
+      // Only ever about the reader: whether they own this node. Nobody else's ownership is said.
+      ...(n.owned ? { owned: true } : {}),
+      children: build(n.id),
+    }));
   return { categories: build(null).filter((n) => n.kind === 'category'), total: articles.length };
 }
 
@@ -308,9 +314,8 @@ export async function readArticle(tx: Queryable, reader: Reader, key: string, li
 
   const stamp: Stamp | null = stampRow === undefined ? null
     : { by: stampRow.person_id, at: iso(stampRow.endorsed_at), version: stampRow.version };
-  // No automatic check on record yet: say it could not be confirmed, never that it matched.
-  const check: Check = checkRow === undefined ? { at: iso(revision.created_at), result: 'unreachable' }
-    : { at: iso(checkRow.checked_at), result: checkRow.result };
+  // No automatic check on record yet: null, never a match and never a made-up failure.
+  const check: Check | null = checkRow === undefined ? null : { at: iso(checkRow.checked_at), result: checkRow.result };
   const answer = blocks.find((b): b is Extract<Block, { t: 'answer' }> => b.t === 'answer');
   const request = blocks.find((b): b is Extract<Block, { t: 'request' }> => b.t === 'request');
 
@@ -342,6 +347,7 @@ export async function readArticle(tx: Queryable, reader: Reader, key: string, li
     ...(request === undefined ? {} : { startsRequest: request.kind }),
     anchors: anchorsOf(stored),
     aiAuthored: summary.aiAuthored,
+    revisionId: revision.id,
     state: row.state,
     ...(replacedBy === undefined ? {} : { replacedBy }),
     unshown: stored.length - blocks.length,

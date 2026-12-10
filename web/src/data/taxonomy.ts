@@ -46,6 +46,12 @@ export let SECTION_NAMES: string[] = [];
 export let CAMPUSES: readonly string[] = [];
 export let COLLECTIONS: Collection[] = [];
 
+/** Section node id to its name. Articles name their section by id on the wire; pages show the name. */
+let SECTION_BY_ID = new Map<string, string>();
+
+/** The section's name for a node id, or the id itself when this viewer's tree does not have it. */
+export const topicName = (id: string): string => SECTION_BY_ID.get(id) ?? id;
+
 export function setTree(tree: TreeResponse) {
   CATEGORIES = tree.categories.map((c) => ({
     id: c.id,
@@ -60,6 +66,7 @@ export function setTree(tree: TreeResponse) {
     })),
   }));
   SECTIONS = CATEGORIES.flatMap((c) => c.sections);
+  SECTION_BY_ID = new Map(SECTIONS.map((s) => [s.slug, s.name]));
   SECTION_NAMES = SECTIONS.map((s) => s.name);
   CAMPUSES = [...tree.campuses];
 }
@@ -69,6 +76,7 @@ export function setPaths(paths: PathsResponse) {
 }
 
 export function forgetTree() {
+  SECTION_BY_ID = new Map();
   CATEGORIES = [];
   SECTIONS = [];
   SECTION_NAMES = [];

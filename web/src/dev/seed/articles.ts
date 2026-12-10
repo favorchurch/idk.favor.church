@@ -23,7 +23,7 @@ const rev = (version: number, ago: number, by: string, action: Revision['action'
 });
 
 /** The first eleven articles. data/catalog.ts gives each its kind and subtopic, and adds the rest. */
-export const CORE: Omit<Article, 'kind'>[] = [
+export const CORE: Omit<Article, 'kind' | 'id' | 'aiAuthored'>[] = [
   {
     slug: 'basecamp-101',
     title: 'Basecamp 101',

@@ -11,10 +11,13 @@ import { fmtSize } from '../services/attachments';
 import { blockProblem, safeHref } from '../services/content';
 import { actions, usePersonal, useViewer } from '../store/store';
 import { BasecampMark, Icon, Inline } from './ui';
+import { OwnAIButton } from './OwnAI';
 
 export { diffLines, fromText, plainLines, toText } from '../services/content';
 
 export const anchor = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+/** A heading's section anchor: the id the service gave it when it was published, kept when reworded. */
+export const headingId = (b: { text: string; id?: string }) => b.id ?? anchor(b.text);
 
 interface Props {
   blocks: Block[];
@@ -24,6 +27,8 @@ interface Props {
    * address to share: the article, at that section, for anyone who may read it.
    */
   share?: (sectionId: string) => string;
+  /** The article's slug, which the reader's ticks on its checklists are kept under. */
+  article?: string;
   /** A preview, not the published article: checklists and request buttons do nothing. */
   inert?: boolean;
 }
@@ -121,9 +126,9 @@ function Fig({ figure, compact }: { figure: Figure; compact?: boolean }) {
   );
 }
 
-function Checklist({ id, title, items, inert }: { id: string; title?: string; items: string[]; inert?: boolean }) {
+function Checklist({ id, article, title, items, inert }: { id: string; article?: string; title?: string; items: string[]; inert?: boolean }) {
   const viewer = useViewer();
-  const ticks = usePersonal().ticks[id] ?? [];
+  const ticks = (article ? usePersonal().ticks[article]?.[id] : undefined) ?? [];
   const done = items.filter((_, i) => ticks.includes(i)).length;
   return (
     <div className="ab-check" role="group" aria-label={title ?? 'Checklist'}>
@@ -137,7 +142,7 @@ function Checklist({ id, title, items, inert }: { id: string; title?: string; it
         {items.map((item, i) => (
           <li key={i}>
             <label>
-              <input type="checkbox" checked={ticks.includes(i)} disabled={inert} onChange={() => actions.tick(viewer.id, id, i)} />
+              <input type="checkbox" checked={ticks.includes(i)} disabled={inert} onChange={() => article && actions.tick(viewer.id, article, id, i)} />
               <span>
                 <T text={item} />
               </span>
@@ -168,6 +173,12 @@ function RequestBlock({ kind, text, inert }: { kind: RequestKind; text: string; 
       </span>
       <p>
         <T text={viewer.idkRock ? text : 'Requests to Tech are filed in Basecamp by people on staff. Ask your team leader to file this one.'} />
+        {viewer.idkRock && !inert && (
+          <>
+            {' '}
+            <OwnAIButton label="Or use your own AI." />
+          </>
+        )}
       </p>
       {viewer.idkRock && (
         <button className="btn btn--ink" disabled={inert} onClick={() => navigate(`/?start=${kind}`)} title={REQUEST_OPENER[kind].text}>
@@ -295,7 +306,7 @@ function CopyLink({ to, section }: { to: string; section: string }) {
   );
 }
 
-export function ArticleBody({ blocks, sources = [], share, inert }: Props) {
+export function ArticleBody({ blocks, sources = [], share, article, inert }: Props) {
   const ctx = { sources };
   return (
     <>
@@ -306,16 +317,16 @@ export function ArticleBody({ blocks, sources = [], share, inert }: Props) {
         switch (b.t) {
           case 'h2':
             return (
-              <h2 key={i} id={anchor(b.text)} data-section={b.text}>
+              <h2 key={i} id={headingId(b)} data-section={b.text} data-anchor={headingId(b)}>
                 <span>{/[.?!]$/.test(b.text) ? b.text : `${b.text}.`}</span>
-                {share && <CopyLink to={share(anchor(b.text))} section={b.text} />}
+                {share && <CopyLink to={share(headingId(b))} section={b.text} />}
               </h2>
             );
           case 'h3':
             return (
-              <h3 key={i} id={anchor(b.text)} data-sub={b.text}>
+              <h3 key={i} id={headingId(b)} data-sub={b.text}>
                 <span>{b.text}</span>
-                {share && <CopyLink to={share(anchor(b.text))} section={b.text} />}
+                {share && <CopyLink to={share(headingId(b))} section={b.text} />}
               </h3>
             );
           case 'h4':
@@ -409,7 +420,7 @@ export function ArticleBody({ blocks, sources = [], share, inert }: Props) {
               </ol>
             );
           case 'checklist':
-            return <Checklist key={i} id={b.id} title={b.title} items={b.items} inert={inert} />;
+            return <Checklist key={i} id={b.id} article={article} title={b.title} items={b.items} inert={inert} />;
           case 'trouble':
             return (
               <div key={i} className="ab-trouble">
@@ -640,12 +651,12 @@ export function ArticleBody({ blocks, sources = [], share, inert }: Props) {
 }
 
 /** The outline of an article: its sections, and the headings inside each. For "On this page". */
-export function outline(blocks: Block[]): { text: string; subs: string[] }[] {
-  const out: { text: string; subs: string[] }[] = [];
+export function outline(blocks: Block[]): { text: string; id: string; subs: { text: string; id: string }[] }[] {
+  const out: { text: string; id: string; subs: { text: string; id: string }[] }[] = [];
   for (const b of blocks) {
-    if (b.t === 'h2') out.push({ text: b.text, subs: [] });
-    else if (b.t === 'h3' && out.length) out.at(-1)!.subs.push(b.text);
-    else if (b.t === 'trouble' && out.length) out.at(-1)!.subs.push(...b.items.map((x) => x.symptom));
+    if (b.t === 'h2') out.push({ text: b.text, id: headingId(b), subs: [] });
+    else if (b.t === 'h3' && out.length) out.at(-1)!.subs.push({ text: b.text, id: headingId(b) });
+    else if (b.t === 'trouble' && out.length) out.at(-1)!.subs.push(...b.items.map((x) => ({ text: x.symptom, id: anchor(x.symptom) })));
   }
   return out;
 }

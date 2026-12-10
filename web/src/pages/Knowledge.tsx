@@ -578,7 +578,8 @@ function ArticleView({ slug }: { slug: string }) {
       );
       const section = passed.at(-1)?.dataset.section ?? null;
       setHere(section);
-      actions.recordReading(viewer.id, slug, progress, section, shownVersion.current);
+      // The service keeps the section's anchor, never its words.
+      actions.recordReading(viewer.id, slug, progress, passed.at(-1)?.dataset.anchor ?? null, shownVersion.current);
     };
     const scrolled = () => {
       clearTimeout(timer);
@@ -700,7 +701,8 @@ function ArticleView({ slug }: { slug: string }) {
           <p className="callout" role="note">
             <Icon name="clock" size={18} />
             <span>
-              You stopped at “{resume.section}”, {ago(resume.at)}. <a href={`#${anchor(resume.section!)}`}>Jump back in</a>
+              You stopped at “{sections.find((s) => s.id === resume.section || s.text === resume.section)?.text ?? resume.section}”,{' '}
+              {ago(resume.at)}. <a href={`#${anchor(resume.section!)}`}>Jump back in</a>
             </span>
             <button className="iconbtn" aria-label="Dismiss" onClick={() => setDismissed(true)}>
               <Icon name="x" size={16} />
@@ -717,6 +719,7 @@ function ArticleView({ slug }: { slug: string }) {
             <ArticleBody
               blocks={article.blocks}
               sources={article.sources}
+              article={slug}
               share={(id) => sectionLink(location.origin, slug, id)}
             />
           </div>
@@ -729,7 +732,7 @@ function ArticleView({ slug }: { slug: string }) {
               {sections.map((b) => (
                 <li key={b.text} data-here={here === b.text || undefined}>
                   <span className="toc__line">
-                    <a href={`#${anchor(b.text)}`} aria-current={here === b.text ? 'location' : undefined}>
+                    <a href={`#${b.id}`} aria-current={here === b.text ? 'location' : undefined}>
                       {b.text}
                     </a>
                   </span>
@@ -737,8 +740,8 @@ function ArticleView({ slug }: { slug: string }) {
                   {b.subs.length > 0 && (here === b.text || sections.length <= 4) && (
                     <ol className="toc__subs">
                       {b.subs.map((t) => (
-                        <li key={t}>
-                          <a href={`#${anchor(t)}`}>{t}</a>
+                        <li key={t.id}>
+                          <a href={`#${t.id}`}>{t.text}</a>
                         </li>
                       ))}
                     </ol>
@@ -771,8 +774,14 @@ function ArticleView({ slug }: { slug: string }) {
             ))}
           </ol>
           <p className="quiet">
-            B3 checked this article against {article.sources.length === 1 ? 'this source' : 'these sources'}{' '}
-            {ago(article.check.at)}: {checkWords(article)}.
+            {article.check ? (
+              <>
+                B3 checked this article against {article.sources.length === 1 ? 'this source' : 'these sources'}{' '}
+                {ago(article.check.at)}: {checkWords(article)}.
+              </>
+            ) : (
+              <>B3 has not checked this article against {article.sources.length === 1 ? 'this source' : 'these sources'} yet.</>
+            )}
           </p>
         </section>
 

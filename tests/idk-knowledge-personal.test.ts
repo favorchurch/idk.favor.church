@@ -78,8 +78,10 @@ describe('ticks, reading history and preferences', () => {
     expect((await h.json('ana', `/v1/me/ticks/${A.email}/email-brief`, { method: 'PUT', body: { items: [3] } })).status).toBe(400);
     expect((await h.json('ana', `/v1/me/ticks/${A.email}/no-such-list`, { method: 'PUT', body: { items: [0] } })).status).toBe(404);
     expect((await h.json('ana', `/v1/me/ticks/${A.staff}/email-brief`, { method: 'PUT', body: { items: [0] } })).status).toBe(404);
-    expect((await h.json<{ personal: { ticks: Record<string, number[]> } }>('ana', '/v1/me/knowledge')).body.personal.ticks).toEqual({ 'email-brief': [0, 2] });
-    expect((await h.json<{ personal: { ticks: Record<string, number[]> } }>('ben', '/v1/me/knowledge')).body.personal.ticks).toEqual({});
+    // Keyed by article, then checklist: two articles may share a checklist id.
+    expect((await h.json<{ personal: { ticks: Record<string, Record<string, number[]>> } }>('ana', '/v1/me/knowledge')).body.personal.ticks)
+      .toEqual({ 'weekend-email': { 'email-brief': [0, 2] } });
+    expect((await h.json<{ personal: { ticks: Record<string, Record<string, number[]>> } }>('ben', '/v1/me/knowledge')).body.personal.ticks).toEqual({});
   });
 
   it('remembers where the person stopped, records nothing while history is paused, and clears', async () => {

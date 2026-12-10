@@ -93,6 +93,8 @@ export interface ConversationRow {
   readonly title: string;
   readonly started_at: Date;
   readonly updated_at: Date;
+  /** The request's state only, for the list's one-word label. Present in lists. */
+  readonly request_state?: string | null;
 }
 
 interface StoredConversation {
@@ -100,6 +102,7 @@ interface StoredConversation {
   readonly title_enc: Uint8Array | null;
   readonly started_at: Date;
   readonly updated_at: Date;
+  readonly request_state?: string | null;
 }
 
 async function openConversation(sealer: Sealer, ownerId: string, row: StoredConversation): Promise<ConversationRow | null> {
@@ -108,6 +111,7 @@ async function openConversation(sealer: Sealer, ownerId: string, row: StoredConv
     title: await sealer.openText(row.title_enc, at.conversationTitle(ownerId, row.id)),
     started_at: row.started_at,
     updated_at: row.updated_at,
+    ...(row.request_state === undefined ? {} : { request_state: row.request_state }),
   }));
 }
 
@@ -132,8 +136,12 @@ const LIST_LIMIT = 200;
 export async function listConversations(tx: Queryable, sealer: Sealer, ownerId: string, query: string): Promise<ConversationRow[]> {
   const q = query.trim().toLowerCase();
   const rows = await tx.query<StoredConversation>(
-    `SELECT id, title_enc, started_at, updated_at FROM idk.conversations
-     WHERE owner_id = $1 AND deleted_at IS NULL ORDER BY updated_at DESC, id LIMIT $2`,
+    `SELECT c.id, c.title_enc, c.started_at, c.updated_at,
+       -- The request's state only, for the list's one-word label; the same draft currentDraft() reads.
+       (SELECT d.state FROM idk.request_drafts d WHERE d.owner_id = c.owner_id AND d.conversation_id = c.id
+         ORDER BY (d.state = 'submitted'), d.updated_at DESC LIMIT 1) AS request_state
+     FROM idk.conversations c
+     WHERE c.owner_id = $1 AND c.deleted_at IS NULL ORDER BY c.updated_at DESC, c.id LIMIT $2`,
     [ownerId, q === '' ? LIST_LIMIT : TITLE_SEARCH_SCAN]);
   const out: ConversationRow[] = [];
   for (const row of rows.rows) {

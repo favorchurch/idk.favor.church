@@ -112,6 +112,7 @@ describe('a section link opened cold', () => {
     let input = () => {};
     let load = () => {};
     let fonts!: () => void;
+    let late = () => {};
     let href = opened;
     coldLanding(opened, {
       settle: (t) => settled.push(t),
@@ -120,11 +121,12 @@ describe('a section link opened cold', () => {
       fontsReady: new Promise<void>((r) => (fonts = r)),
       onLoad: (fn) => (load = fn),
       onInput: (fn) => (input = fn),
+      onFonts: (fn) => (late = fn),
     });
     const flush = () => {
       while (frames.length) frames.shift()!();
     };
-    return { settled, flush, fonts: () => fonts(), load: () => load(), move: () => input(), go: (to: string) => (href = to) };
+    return { settled, flush, fonts: () => fonts(), load: () => load(), late: () => late(), move: () => input(), go: (to: string) => (href = to) };
   }
 
   it('lands after the first paint, and again when late fonts and pictures move the heading', async () => {
@@ -139,6 +141,18 @@ describe('a section link opened cold', () => {
     h.load();
     h.flush();
     expect(h.settled).toHaveLength(3);
+  });
+
+  it('lands again when a font arrives after the article does, as it does with a real service', () => {
+    const h = harness();
+    h.flush();
+    h.late();
+    h.flush();
+    expect(h.settled).toHaveLength(2);
+    h.move();
+    h.late();
+    h.flush();
+    expect(h.settled).toHaveLength(2);
   });
 
   it('stops landing once the reader moves, so their own scrolling wins', async () => {
