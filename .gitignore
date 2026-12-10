@@ -36,6 +36,8 @@ captures/
 .vscode/
 .claude/*
 !.claude/skills/
+# Impeccable's reviewer agents ship with the skill and are pinned with it.
+!.claude/agents/
 *.swp
 
 # Linked worktrees and local office/frontier receipts

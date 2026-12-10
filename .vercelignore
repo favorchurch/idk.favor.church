@@ -16,3 +16,5 @@
 # The design prototype deploys as its own Vercel project, never with the service.
 /prototype
 /.impeccable
+# Agent tooling (the vendored Impeccable design skill) is never part of a deployment.
+/.claude
