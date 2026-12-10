@@ -56,6 +56,9 @@ describe('what a deployment can serve', () => {
     if (parsed === undefined) throw new Error('Cannot read function tsconfig');
     expect(parsed.errors).toEqual([]);
     expect(parsed.options.strict).toBe(true);
+    // Vercel's function builder sets strict=false if module is absent in this file,
+    // before TypeScript resolves inherited options.
+    expect(JSON.parse(read('api/tsconfig.json')).compilerOptions.module).toBe('NodeNext');
     expect(JSON.parse(read('tsconfig.json')).compilerOptions.lib).toEqual(['ES2023']);
     const host: ts.LanguageServiceHost = {
       getScriptFileNames: () => parsed.fileNames,
