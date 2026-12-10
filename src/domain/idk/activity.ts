@@ -31,3 +31,11 @@ export function liveSignal(signal: ActivitySignal, now: number) {
     Number.isSafeInteger(signal.issuedAt) && Number.isSafeInteger(signal.expiresAt) &&
     signal.issuedAt <= now && now < signal.expiresAt && signal.expiresAt <= signal.issuedAt + maxAge;
 }
+
+/** Longest an event may stay live: 5 seconds once published, 30 seconds otherwise (0009 reconciles 0004). */
+export function maxActivityTtlMs(kind: B3Kind): number {
+  return kind === 'published' ? 5_000 : 30_000;
+}
+
+/** Clock skew tolerated on an event's issue time before it is refused as from the future. */
+export const activityFutureSkewMs = 5_000;

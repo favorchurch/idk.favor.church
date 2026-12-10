@@ -1,12 +1,14 @@
 # The idk Postgres schema
 
-Five migrations, applied in order, once each. 0001 to 0003 are Sol's foundations; 0004 reconciles
-them with the gold-stamped design; 0005 adds the runtime roles and row policies. See
+Migrations, applied in order, once each. 0001 to 0003 are Sol's foundations; 0004 reconciles
+them with the gold-stamped design; 0005 adds the runtime roles and row policies; 0009 adds what the
+stewardship runtime needs (cancelled jobs, the asker cancelling their own jobs, the outbox's state,
+the receipt's shared counts, the 30 s / 5 s activity cap). See
 [ADR 0019](../docs/adr/0019-idk-application-runtime.md).
 
 ## Where they run
 
-- **Tests:** every `pnpm run test` applies all five to an in-process PGlite database
+- **Tests:** every `pnpm run test` applies all of them to an in-process PGlite database
   (`src/adapters/postgres/pglite-database.ts`) and checks the policies under the real roles. No
   network. PGlite is a newer Postgres than Supabase's 17, so migrations use nothing newer than 17.
 - **Optional local cluster:** `sh db/check-local.sh` with PostgreSQL 17 tools installed runs the

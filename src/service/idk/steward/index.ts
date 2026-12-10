@@ -1,0 +1,71 @@
+import type { ActorScope, Database } from '../../../ports/idk/database.js';
+import type { KnowledgePublisher } from '../../../ports/idk/publisher.js';
+import type { RequestAuthenticator } from '../../../ports/idk/request-context.js';
+import type { PersonAccessDirectory, StewardNoticeChannel, StewardWorkItemChannel } from '../../../ports/idk/steward-runtime.js';
+import type { RouteDefinition } from '../../router.js';
+import { b3ActivityRoutes } from '../activity/feed.js';
+import { FOLLOW_UP_KIND, followUpHandler } from '../gaps/follow-up.js';
+import { GapIntake } from '../gaps/intake.js';
+import { gapRoutes } from '../gaps/routes.js';
+import { cronRoutes } from '../jobs/cron-route.js';
+import { JobQueue } from '../jobs/queue.js';
+import { JobRunner, type Batch } from '../jobs/runner.js';
+import type { StewardConfig } from './config.js';
+import { StewardControlPlane } from './control-plane.js';
+import { scanFreshness } from './freshness.js';
+import { StewardOutbox } from './outbox.js';
+import { stewardRoutes } from './routes.js';
+
+/**
+ * Wires the steward lane: the person's gap routes, B3 activity, Bananabot's control plane and the
+ * internal cron route. The composition root (api/) passes the adapters; this file imports none.
+ * Delivery channels are passed only when delivery is enabled and configured; otherwise the
+ * outbox holds every item as pending, with its reason.
+ */
+export interface StewardDependencies {
+  readonly db: Database;
+  readonly auth: RequestAuthenticator;
+  /** Implemented by the knowledge lane. The only way Bananabot's text reaches readers. */
+  readonly publisher: KnowledgePublisher;
+  /** Implemented by the identity lane: a person's current audiences, for jobs that act as them. */
+  readonly people: PersonAccessDirectory;
+  readonly config: StewardConfig;
+  readonly cronSecret: string | undefined;
+  readonly clock?: () => number;
+  readonly notices?: StewardNoticeChannel;
+  readonly workItems?: StewardWorkItemChannel;
+}
+
+export const SCHEDULED_KINDS = {
+  followUps: FOLLOW_UP_KIND,
+  outbox: 'steward.outbox',
+  freshness: 'steward.freshness-scan',
+} as const;
+
+export function createSteward(deps: StewardDependencies) {
+  const clock = deps.clock ?? Date.now;
+  const queue = new JobQueue({ clock });
+  const runnerScope: ActorScope = { role: 'worker', actorId: deps.config.runnerActor, audiences: [] };
+  const intake = new GapIntake({ db: deps.db, queue, clock, config: deps.config });
+  const plane = new StewardControlPlane({ db: deps.db, queue, publisher: deps.publisher, clock, config: deps.config });
+  const runner = new JobRunner({ db: deps.db, queue, scope: runnerScope })
+    .register(FOLLOW_UP_KIND, followUpHandler({ db: deps.db, people: deps.people, clock }));
+  const outbox = new StewardOutbox({
+    db: deps.db, clock, scope: runnerScope, deliveryEnabled: deps.config.deliveryEnabled,
+    notices: deps.config.deliveryEnabled ? deps.notices : undefined,
+    workItems: deps.config.deliveryEnabled ? deps.workItems : undefined,
+  });
+  const batches: Record<string, Batch> = {
+    ...runner.batches(),
+    [SCHEDULED_KINDS.outbox]: async () => ({ ...(await outbox.drain()) }),
+    [SCHEDULED_KINDS.freshness]: () =>
+      scanFreshness({ db: deps.db, queue, scope: runnerScope, stewardSubject: deps.config.stewardSubject }),
+  };
+  const routes: RouteDefinition[] = [
+    ...gapRoutes({ auth: deps.auth, intake, serviceOrigin: deps.config.serviceOrigin }),
+    ...b3ActivityRoutes({ db: deps.db, auth: deps.auth, clock }),
+    ...stewardRoutes({ auth: deps.auth, plane }),
+    ...cronRoutes({ secret: deps.cronSecret, batches }),
+  ];
+  return { routes, queue, intake, plane, runner, outbox, batches };
+}
