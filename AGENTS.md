@@ -22,7 +22,8 @@ create a repository with it. The Vercel project, the `RI_*` variables and the
   deploys nothing there, and every one of its deployments is behind Vercel sign-in. It has no
   environment variables and must never get the service's.
 - **idk application project:** `idk-favor-church` in Favor's Vercel team (created 2026-12-10,
-  issue #60), **not** connected to Git, nothing deployed yet. Preview variables only (names in
+  issue #60), **not** connected to Git. The preview is deployed and `idk-preview.favor.church`
+  points to a protected preview deployment. Preview variables only (names in
   `.env.example`; database URLs, `IDK_DATA_KEYS`, `IDK_CRON_SECRET` and the Rock key are write-only).
   Every deployment is behind Vercel sign-in (`ssoProtection: all`, set after a three-minute public
   window on 2026-12-10, see the evidence matrix). Its production slot holds one inert deployment with
