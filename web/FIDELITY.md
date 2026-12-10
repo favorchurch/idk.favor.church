@@ -150,7 +150,7 @@ every web test exercises the translation (`tests/wire.test.ts` covers it directl
 | Summaries carry writer, check, stamp, watch | They carry `aiAuthored` only | Adapter fills honest blanks (`check: null`); the article fills the rest when opened |
 | `Article.topic` is the section name | It is the section's node id | Named from the tree in the store and in search |
 | Search returns summaries | `{ hits: [{ article, snippet }] }`, at most 25 | Adapter; limit capped |
-| Paths `{ name, blurb, slugs }`; changes `{ slug, entry }` and `people` | `{ title, summary, articles }`; `{ entries, next }`, no names | Adapters; names show "Someone" (below) |
+| Paths `{ name, blurb, slugs }`; changes `{ slug, entry }` and `people` | `{ title, summary, articles }`; `{ entries, next, people }` | Adapters; `people` (from the names directory, migration 0017) also comes with an article and the escalations list |
 | `/v1/me/knowledge` keyed by id, with sent questions and signals | Keyed by slug, `{ personal, articles, contributions }`, no questions, no signals | Adapter; questions from `/v1/me/gaps`; no signals shown |
 | Ticks by checklist id | Per article, then checklist (contract change) | Checklist reads ticks under its article |
 | Headings get ids from their words in the client | The service gives each heading a stable `id` | `headingId()` prefers it; reading history records the anchor, not the words |
@@ -169,8 +169,8 @@ every web test exercises the translation (`tests/wire.test.ts` covers it directl
 
 ## Remaining gaps after reconciliation
 
-- **Names.** The service has no directory of names, so anyone but the viewer and B3 shows as
-  "Someone" (bylines, stamps, the record). Needs a names projection from the identity lane.
+- **Names.** The service names people from its directory (`idk.people`, filled when each person
+  signs in). Someone who has not signed in to idk since it was added still shows as "Someone".
 - **The request list.** The home page's "not filed yet" line only knows requests whose conversation
   has been opened in this tab; the list carries the state, not the title.
 - **Detaching a file from a request** is not in the API.
