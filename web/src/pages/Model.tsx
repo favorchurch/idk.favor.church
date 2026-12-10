@@ -38,10 +38,13 @@ export function ModelPage() {
   const viewer = useViewer();
   const [got, setGot] = useState<{ settings: ModelSettings | null; failed: boolean }>({ settings: null, failed: false });
   const [hasInput, setHasInput] = useState(false);
+  const [hasAdminInput, setHasAdminInput] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
   const [asking, setAsking] = useState<Asking>(null);
   const field = useRef<HTMLInputElement>(null);
+  const adminField = useRef<HTMLInputElement>(null);
+  const adminId = useId();
   const keyId = useId();
   const helpId = useId();
 
@@ -84,6 +87,20 @@ export function ModelPage() {
       return;
     }
     void run(() => api.saveModelKey(typed), 'Saved. idk keeps it sealed and will not show it again.');
+  }
+
+  function saveAdmin() {
+    const input = adminField.current;
+    if (!input || !input.value) return;
+    const typed = input.value;
+    input.value = '';
+    setHasAdminInput(false);
+    if (!/^sk-ant-admin[\x21-\x7e]{1,500}$/.test(typed)) {
+      setNote('That does not look like an Anthropic Admin API key.');
+      input.focus();
+      return;
+    }
+    void run(() => api.saveAdminKey(typed), 'Admin key saved. idk will not show it again.');
   }
 
   const who = (by: string | null) => (by === null ? '' : by === viewer.id ? 'you' : 'another operator');
@@ -191,6 +208,19 @@ export function ModelPage() {
                     clear the key
                   </button>
                 )}
+              </div>
+            </form>
+          </section>
+
+          <section aria-labelledby="model-admin-key">
+            <Title as="h2" className="title--m" id="model-admin-key">organisation usage key</Title>
+            <form className="form" autoComplete="off" onSubmit={(event) => { event.preventDefault(); if (!busy) saveAdmin(); }}>
+              <p className="quiet">{s.adminCredential.set ? 'An admin key is saved. idk cannot show it again.' : 'No admin key is saved yet.'}</p>
+              <label htmlFor={adminId}>Anthropic Admin API key</label>
+              <input id={adminId} ref={adminField} type="password" disabled={busy} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} data-1p-ignore="true" data-lpignore="true" className="mono" onChange={(event) => setHasAdminInput(event.target.value !== '')} />
+              <div className="acts">
+                <button className="btn btn--ink" disabled={busy || !hasAdminInput}>save admin key</button>
+                {s.adminCredential.set && <button type="button" className="btn btn--line" disabled={busy} onClick={() => void run(() => api.clearAdminKey(), 'The admin key is cleared.')}>clear admin key</button>}
               </div>
             </form>
           </section>

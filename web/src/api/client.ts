@@ -287,6 +287,8 @@ export const adminAnswer = (id: string, body: { body: string; links: string[] })
 export const adminModel = () => api<ModelSettings>('/v1/admin/model');
 export const saveModelKey = (apiKey: string) => api<ModelSettings>('/v1/admin/model/credential', { method: 'PUT', body: { apiKey } });
 export const clearModelKey = () => api<ModelSettings>('/v1/admin/model/credential', { method: 'DELETE' });
+export const saveAdminKey = (apiKey: string) => api<ModelSettings>('/v1/admin/model/admin-credential', { method: 'PUT', body: { apiKey } });
+export const clearAdminKey = () => api<ModelSettings>('/v1/admin/model/admin-credential', { method: 'DELETE' });
 export const setModelLive = (on: boolean) => api<ModelSettings>('/v1/admin/model/live', { method: 'POST', body: { on } });
 
 // ----- B3 -----
