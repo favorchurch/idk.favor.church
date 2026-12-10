@@ -1,5 +1,7 @@
 # Connecting Bananabot's dot to idk
 
+> **Current status:** See the [v1 handover](../docs/handovers/2026-12-10-idk-v1-handover-to-bananabot.md) before using this historical checklist. Operator mapping, migrations, access and deployment facts below may be stale; the bridge remains optional.
+
 For Marco (operator and workspace admin) and Bananabot (`bananabot@favor.church`). The bridge is
 built and tested on synthetic data only; nobody has connected it yet. Engineering detail:
 [docs/architecture/idk-dots-bridge.md](../docs/architecture/idk-dots-bridge.md). Tools:
