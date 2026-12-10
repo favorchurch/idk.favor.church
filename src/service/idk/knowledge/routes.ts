@@ -167,7 +167,7 @@ export function createKnowledgeRoutes(deps: KnowledgeRouteDeps): RouteDefinition
           const asset = await inScope(person, (tx) => readableAsset(tx, readerOf(person), id));
           const bytes = asset === null ? null : await deps.objects.read(asset.objectKey);
           if (asset === null || bytes === null) return notFound();
-          return new Response(bytes, {
+          return new Response(new Uint8Array(bytes), {
             status: 200,
             headers: {
               'content-type': asset.mediaType,

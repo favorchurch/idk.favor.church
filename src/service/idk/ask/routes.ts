@@ -348,7 +348,7 @@ export function createAskRoutes(deps: AskDependencies, options: AskRouteOptions 
         GET: person('ask', async (_request, params, who) => {
           const file = await files.download(who, id(params, 'id'));
           if (file === null) return jsonResponse(404, { error: 'not_found' });
-          return new Response(file.bytes, {
+          return new Response(new Uint8Array(file.bytes), {
             status: 200,
             headers: {
               'content-type': file.type,
