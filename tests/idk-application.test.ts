@@ -6,6 +6,7 @@ import { createModelGateway } from '../src/model-gateway/gateway.js';
 import { stewardConfigFromEnv } from '../src/service/idk/steward/config.js';
 import { createService, type RouteDefinition } from '../src/service/router.js';
 import { A, knowledgeHarness, LINK_HOSTS, paragraph, people, type Harness } from './idk-knowledge-fixture.js';
+import { freshKey, testCipher } from './idk-sealing-support.js';
 
 // The composed application, over the real migrations and roles. Synthetic data only.
 const ORIGIN = 'https://idk-preview.example.test';
@@ -17,6 +18,7 @@ beforeAll(async () => {
   h = await knowledgeHarness();
   const app = createIdkApplication({
     db: h.db,
+    cipher: testCipher(),
     serviceOrigin: ORIGIN,
     identity: {
       environment: 'preview',
@@ -111,6 +113,37 @@ describe('mounting in a deployment', () => {
     expect(createIdkFromEnv({ IDK_DATABASE_APP_URL: 'postgres://synthetic.example.test/idk' }, 'deployed-preview', 'mock',
       new InMemoryStateStore(), (m) => said.push(m))).toBeUndefined();
     expect(said.join(' ')).toMatch(/IDK_SERVICE_ORIGIN.*IDK_ROCK_API_URL.*AUTH0/);
+  });
+
+  it('refuses to mount without its key for private content, and never echoes key material', async () => {
+    const { createIdkFromEnv } = await import('../api/idk.js');
+    // Everything else idk needs is present (synthetic values; nothing connects until a request).
+    const provisioned = {
+      IDK_DATABASE_APP_URL: 'postgres://synthetic.example.test/idk',
+      IDK_SERVICE_ORIGIN: ORIGIN,
+      IDK_ROCK_API_URL: 'https://rock.example.test/api',
+      IDK_ROCK_API_KEY: 'synthetic-rock-key',
+      AUTH0_DOMAIN: 'tenant.example.test', AUTH0_AUDIENCE: 'https://rock.example.test', AUTH0_CLIENT_ID: 'synthetic-client',
+      AUTH0_CLIENT_SECRET: 'synthetic-client-secret',
+    };
+    const said: string[] = [];
+    expect(createIdkFromEnv(provisioned, 'deployed-preview', 'mock', new InMemoryStateStore(), (m) => said.push(m))).toBeUndefined();
+    expect(said).toEqual(['idk is not mounted: missing IDK_DATA_KEYS.']);
+
+    const material = Buffer.from(freshKey()).toString('base64');
+    const short = Buffer.from(freshKey().subarray(0, 16)).toString('base64');
+    said.length = 0;
+    expect(createIdkFromEnv({ ...provisioned, IDK_DATA_KEYS: JSON.stringify({ activeKeyId: 'preview-2026a', keys: { 'preview-2026a': short } }) },
+      'deployed-preview', 'mock', new InMemoryStateStore(), (m) => said.push(m))).toBeUndefined();
+    expect(said.join(' ')).toMatch(/IDK_DATA_KEYS is invalid/);
+    expect(said.join(' ')).not.toContain(short);
+
+    said.length = 0;
+    const mounted = createIdkFromEnv({ ...provisioned, IDK_DATA_KEYS: JSON.stringify({ activeKeyId: 'preview-2026a', keys: { 'preview-2026a': material } }) },
+      'deployed-preview', 'mock', new InMemoryStateStore(), (m) => said.push(m));
+    // Mounted: the only remark is about Bananabot's credentials, which are optional here.
+    expect(said.filter((m) => /not mounted|IDK_DATA_KEYS/.test(m))).toEqual([]);
+    expect(mounted?.routes.map((r) => r.pattern)).toContain('/v1/conversations');
   });
 
   it('refuses to mount with live model calls until the activation wiring is reviewed', async () => {

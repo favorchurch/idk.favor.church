@@ -22,6 +22,9 @@ import { ANSWER_PURPOSE } from '../src/service/idk/ask/prompts.js';
 import { createAskRoutes } from '../src/service/idk/ask/routes.js';
 import { createService, type ServiceHandler } from '../src/service/router.js';
 import { syntheticIssueTemplate } from '../src/testing/ask-rock-doubles.js';
+import type { AesGcmEnvelopeCipher } from '../src/adapters/crypto/aes-gcm-envelope.js';
+import { Sealer } from '../src/service/idk/sealing.js';
+import { testCipher } from './idk-sealing-support.js';
 
 export const ORIGIN = 'https://idk.example.test';
 export const START = Date.parse('2026-12-10T08:00:00.000Z');
@@ -237,11 +240,18 @@ export interface Harness {
   readonly clock: { t: number };
   readonly knowledge: { hits: KnowledgeHit[]; readable: Set<string> };
   readonly deps: AskDependencies;
+  /** This run's environment key (random) and the service's sealer over it. */
+  readonly cipher: AesGcmEnvelopeCipher;
+  readonly sealer: Sealer;
   call(person: string | null, method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<Response>;
 }
 
-export async function harness(options: { filing?: 'enabled' | 'disabled'; db?: PgliteDatabase; noGate?: boolean } = {}): Promise<Harness> {
+export async function harness(
+  options: { filing?: 'enabled' | 'disabled'; db?: PgliteDatabase; noGate?: boolean; cipher?: AesGcmEnvelopeCipher } = {},
+): Promise<Harness> {
   const db = options.db ?? await PgliteDatabase.create();
+  const cipher = options.cipher ?? testCipher();
+  const sealer = new Sealer(cipher);
   const model = defaultModel();
   const objects = new MemoryObjectStore();
   const secrets = new MemorySecrets();
@@ -257,6 +267,7 @@ export async function harness(options: { filing?: 'enabled' | 'disabled'; db?: P
     templates: { list: () => Promise.resolve([issueTemplate()]) },
     objects,
     scanner: { scan: () => Promise.resolve('clean') },
+    sealer,
     secrets,
     filing: options.filing === 'disabled' ? { mode: 'disabled' } : { mode: 'enabled', provider: filing, reconcileWindowMs: 60 * 60 * 1000 },
     connections: { authorizer: fakeAuthorizer, redirectUri: `${ORIGIN}/v1/connections/basecamp/callback` },
@@ -271,7 +282,7 @@ export async function harness(options: { filing?: 'enabled' | 'disabled'; db?: P
   };
   const service = createService({ environment: 'test', modelMode: 'mock', routes: createAskRoutes(deps) });
   return {
-    db, service, model, objects, secrets, filing, clock, knowledge, deps,
+    db, service, model, objects, secrets, filing, clock, knowledge, deps, cipher, sealer,
     call(person, method, path, body, headers = {}) {
       const init: RequestInit & { headers: Record<string, string> } = { method, headers: { ...headers } };
       if (person !== null) init.headers['x-synthetic-person'] = person;

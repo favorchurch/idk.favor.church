@@ -1,7 +1,10 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { PgliteDatabase } from '../src/adapters/postgres/pglite-database.js';
 import { DRAFT_PURPOSE, SCOPE_PURPOSE } from '../src/service/ask-rock/prompts.js';
 import { ANSWER_PURPOSE, UNKNOWN_TEXT } from '../src/service/idk/ask/prompts.js';
+import { at } from '../src/service/idk/sealing.js';
+import { sealedMessage } from './idk-sealing-support.js';
 import {
   clientKey,
   emptyDatabase,
@@ -105,15 +108,18 @@ describe('conversations are durable and belong to one person', () => {
     h = await harness();
     const id = await newConversation(h);
     await turn(h, id, 'The check-in page is broken');
-    await h.db.admin(`INSERT INTO idk.gap_receipts (id, owner_id, conversation_id, sent_at, shared, shared_description, question, digest, updated_at)
-      VALUES (gen_random_uuid(), 'person:synthetic-ana', $1, now(), 'summary', 'You shared a summary.', 'synthetic question', repeat('d', 64), now())`, [id]);
+    const receipt = randomUUID();
+    await h.db.admin(`INSERT INTO idk.gap_receipts (id, owner_id, conversation_id, sent_at, shared, shared_description, question_enc, key_id,
+        digest, updated_at)
+      VALUES ($2, 'person:synthetic-ana', $1, now(), 'summary', 'You shared a summary.', $3, $4, repeat('d', 64), now())`,
+    [id, receipt, await h.sealer.text('synthetic question', at.receipt('question', 'person:synthetic-ana', receipt)), h.sealer.keyId]);
     const deleted = await json(await h.call('ana', 'DELETE', `/v1/conversations/${id}`));
     expect(deleted).toMatchObject({ deleted: true, sentQuestions: 1 });
     expect(deleted.note).toMatch(/not taken back/);
     expect((await h.call('ana', 'GET', `/v1/conversations/${id}`)).status).toBe(404);
     expect(await h.db.admin('SELECT id FROM idk.messages WHERE conversation_id = $1', [id])).toEqual([]);
     expect(await h.db.admin('SELECT id FROM idk.request_drafts WHERE conversation_id = $1', [id])).toEqual([]);
-    expect(await h.db.admin('SELECT question FROM idk.gap_receipts WHERE conversation_id = $1', [id])).toHaveLength(1);
+    expect(await h.db.admin('SELECT question_enc FROM idk.gap_receipts WHERE conversation_id = $1', [id])).toHaveLength(1);
   });
 });
 
@@ -153,8 +159,8 @@ describe('the turn engine', () => {
     const first = await readUntil(response, (e) => e.event === 'step');
     const replyId = first.seen[0]?.data['replyId'] as string;
     // B3 comes back about an earlier question while this reply is being written.
-    await h.db.admin(`INSERT INTO idk.messages (owner_id, conversation_id, id, role, body, sent_at, status, detail)
-      VALUES ('person:synthetic-ana', $1, '00000000-0000-4000-8000-0000000000f1', 'assistant', 'B3 here: synthetic follow-up.', now(), 'complete', '{"followUp":"g1"}')`, [id]);
+    await sealedMessage(h.db, h.sealer, { owner: 'person:synthetic-ana', conversation: id, id: '00000000-0000-4000-8000-0000000000f1',
+      role: 'assistant', body: 'B3 here: synthetic follow-up.', sentAt: new Date().toISOString(), detail: { followUp: 'g1' } });
     release();
     await first.rest();
     const messages = (await conversationOf(id)).messages as { id: string; text: string; followUp?: string }[];

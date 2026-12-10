@@ -4,7 +4,7 @@ import { evaluateSubmission } from '../../../domain/request-draft.js';
 import { formatRequestTitle } from '../../../domain/template-catalog.js';
 import type { FilingFile } from '../../../ports/idk/filing.js';
 import type { PersonContext } from '../../../ports/idk/request-context.js';
-import { attachmentUsable, dropFromOpenDrafts, type AttachmentRow } from '../attachments/index.js';
+import { attachmentUsable, dropFromOpenDrafts, readAttachmentBytes, type AttachmentRow } from '../attachments/index.js';
 import { artifactFor, grantName, ownedConversation, scopeOf } from './conversations.js';
 import type { AskDependencies, IdkAskTemplate } from './dependencies.js';
 import {
@@ -13,6 +13,7 @@ import {
   draftAttachments,
   draftFingerprint,
   preparedState,
+  sealDraft,
   toRequestDraft,
   type ArtifactView,
   type AttemptRow,
@@ -67,8 +68,8 @@ export class RequestService {
     const owner = person.principal.id;
     const templates = await this.#templates();
     return this.deps.db.transaction(scopeOf(person), async (tx) => {
-      if ((await ownedConversation(tx, owner, conversationId)) === null) return problem(404, 'not_found');
-      const draft = await currentDraft(tx, owner, conversationId, true);
+      if ((await ownedConversation(tx, this.deps.sealer, owner, conversationId)) === null) return problem(404, 'not_found');
+      const draft = await currentDraft(tx, this.deps.sealer, owner, conversationId, true);
       if (draft === null) return problem(404, 'not_found');
       if (draft.state === 'submitting' || draft.state === 'submitted' || (await this.#liveAttempt(tx, draft.id)) !== null) {
         return problem(409, 'locked', { artifact: await artifactFor(tx, this.deps, owner, conversationId, this.now()) });
@@ -90,14 +91,15 @@ export class RequestService {
         return held === undefined || held.value === '' ? [] : [held];
       });
       const next: DraftRow = { ...draft, fields, unknowns: draft.unknowns.filter((unknown) => !keys.includes(unknown.key)), problem: null };
-      const attachments = await draftAttachments(tx, next);
+      const attachments = await draftAttachments(tx, this.deps.sealer, next);
+      const title = fields.find((field) => field.key === template.titleFieldKey)?.value.slice(0, 240) ?? '';
+      const [titleEnc, fieldsEnc, unknownsEnc] = await sealDraft(this.deps.sealer, owner, draft.id, { title, fields, unknowns: next.unknowns });
       // Any edit bumps the revision and voids a confirmation.
       await tx.query(
-        `UPDATE idk.request_drafts SET fields = $2, unknowns = $3, revision = revision + 1, state = $4, title = $5,
+        `UPDATE idk.request_drafts SET fields_enc = $2, unknowns_enc = $3, revision = revision + 1, state = $4, title_enc = $5,
            confirmed_revision = NULL, confirmed_fingerprint = NULL, confirmed_at = NULL, problem = NULL, updated_at = $6
          WHERE id = $1`,
-        [draft.id, JSON.stringify(fields), JSON.stringify(next.unknowns), preparedState(next, template, attachments),
-          fields.find((field) => field.key === template.titleFieldKey)?.value.slice(0, 240) ?? '', new Date(this.now()).toISOString()]);
+        [draft.id, fieldsEnc, unknownsEnc, preparedState(next, template, attachments), titleEnc, new Date(this.now()).toISOString()]);
       return ok({ artifact: await artifactFor(tx, this.deps, owner, conversationId, this.now()) });
     });
   }
@@ -110,22 +112,22 @@ export class RequestService {
     const owner = person.principal.id;
     const templates = await this.#templates();
     return this.deps.db.transaction(scopeOf(person), async (tx) => {
-      if ((await ownedConversation(tx, owner, conversationId)) === null) return problem(404, 'not_found');
-      let draft = await currentDraft(tx, owner, conversationId, true);
+      if ((await ownedConversation(tx, this.deps.sealer, owner, conversationId)) === null) return problem(404, 'not_found');
+      let draft = await currentDraft(tx, this.deps.sealer, owner, conversationId, true);
       if (draft === null) return problem(404, 'not_found');
       const current = async () => artifactFor(tx, this.deps, owner, conversationId, this.now());
       if (draft.state === 'submitting' || draft.state === 'submitted' || (await this.#liveAttempt(tx, draft.id)) !== null) {
         return problem(409, 'locked', { artifact: await current() });
       }
       // A file past its 30 days comes off the draft now, which changes it: the confirmation is refused.
-      const expired = (await draftAttachments(tx, draft)).filter((file) => !attachmentUsable(file, this.now())).map((file) => file.id);
+      const expired = (await draftAttachments(tx, this.deps.sealer, draft)).filter((file) => !attachmentUsable(file, this.now())).map((file) => file.id);
       if (expired.length > 0) {
         await dropFromOpenDrafts(tx, expired, 'expired');
         return problem(409, 'stale', { artifact: await current() });
       }
       const template = templates.find((entry) => entry.id === draft?.template_id);
       if (template === undefined) return problem(422, 'template_gone');
-      const attachments = await draftAttachments(tx, draft);
+      const attachments = await draftAttachments(tx, this.deps.sealer, draft);
       if (draft.revision !== body.revision || draftFingerprint(draft, attachments) !== body.fingerprint) {
         return problem(409, 'stale', { artifact: await current() });
       }
@@ -165,8 +167,8 @@ export class RequestService {
     };
     const prepared: Prepared = await this.deps.db.transaction(scopeOf(person), async (tx) => {
       const answer = (outcome: RequestOutcome) => ({ kind: 'answer' as const, outcome });
-      if ((await ownedConversation(tx, owner, conversationId)) === null) return answer(problem(404, 'not_found'));
-      const draft = await currentDraft(tx, owner, conversationId, true);
+      if ((await ownedConversation(tx, this.deps.sealer, owner, conversationId)) === null) return answer(problem(404, 'not_found'));
+      const draft = await currentDraft(tx, this.deps.sealer, owner, conversationId, true);
       if (draft === null) return answer(problem(404, 'not_found'));
       const current = async () => artifactFor(tx, this.deps, owner, conversationId, this.now());
 
@@ -185,7 +187,7 @@ export class RequestService {
 
       // Expiry is checked here, on the server, at the moment of filing, whatever the browser believes.
       // An expired file is not sent: it comes off the draft, the draft says so, and the confirmation is void.
-      const files = await draftAttachments(tx, draft);
+      const files = await draftAttachments(tx, this.deps.sealer, draft);
       const expired = files.filter((file) => !attachmentUsable(file, this.now())).map((file) => file.id);
       if (expired.length > 0) {
         await dropFromOpenDrafts(tx, expired, 'expired');
@@ -247,7 +249,7 @@ export class RequestService {
     let unsendable: string | null = token === null ? 'unauthorized' : null;
     for (const file of attachments) {
       if (unsendable !== null) break;
-      const bytes = attachmentUsable(file, this.now()) ? await this.deps.objects.get(file.object_key) : null;
+      const bytes = attachmentUsable(file, this.now()) ? await readAttachmentBytes(this.deps.sealer, this.deps.objects, file) : null;
       if (bytes === null || !attachmentUsable(file, this.now())) unsendable = 'attachment_expired';
       else files.push({ name: file.name, mediaType: file.media_type, bytes });
     }
@@ -277,8 +279,8 @@ export class RequestService {
   async status(person: PersonContext, conversationId: string): Promise<RequestOutcome> {
     const owner = person.principal.id;
     const found = await this.deps.db.transaction(scopeOf(person), async (tx) => {
-      if ((await ownedConversation(tx, owner, conversationId)) === null) return null;
-      const draft = await currentDraft(tx, owner, conversationId);
+      if ((await ownedConversation(tx, this.deps.sealer, owner, conversationId)) === null) return null;
+      const draft = await currentDraft(tx, this.deps.sealer, owner, conversationId);
       if (draft === null) return null;
       const attempt = await tx.query<AttemptRow>(
         `SELECT ${ATTEMPT_COLUMNS} FROM idk.filing_attempts WHERE draft_id = $1 ORDER BY started_at DESC LIMIT 1`, [draft.id]);
@@ -316,7 +318,7 @@ export class RequestService {
     const owner = person.principal.id;
     return this.deps.db.transaction(scopeOf(person), async (tx) => {
       const artifact: ArtifactView | null = await artifactFor(tx, this.deps, owner, conversationId, this.now());
-      const draft = await currentDraft(tx, owner, conversationId);
+      const draft = await currentDraft(tx, this.deps.sealer, owner, conversationId);
       const attempt = draft === null ? null : await tx.query<{ state: string }>(
         `SELECT state FROM idk.filing_attempts WHERE draft_id = $1 ORDER BY started_at DESC LIMIT 1`, [draft.id]);
       return {

@@ -157,23 +157,27 @@ describe('envelope encryption of private fields (privacy audit, option B)', () =
     expect(await refusal(cipher.open({ header: otherHeader, body: sealed.body }, alicesMessage))).toBe('unauthentic');
   });
 
-  it('reads keys from the environment by name and refuses malformed ones without echoing them', () => {
+  it('reads IDK_DATA_KEYS by name and refuses malformed ones without echoing them', () => {
     const material = Buffer.from(key()).toString('base64');
-    const ring = keyringFromEnvironment(
-      { IDK_ENCRYPTION_KEYS: `k-2026a:${material}`, IDK_ENCRYPTION_ACTIVE_KEY: 'k-2026a' },
-      'preview',
-    );
+    const keys = (value: unknown) => ({ IDK_DATA_KEYS: JSON.stringify(value) });
+    const ring = keyringFromEnvironment(keys({ activeKeyId: 'k-2026a', keys: { 'k-2026a': material } }), 'preview');
     expect(ring.environment).toBe('preview');
+    expect(ring.activeKeyId).toBe('k-2026a');
     expect([...ring.keys.keys()]).toEqual(['k-2026a']);
 
     const short = Buffer.from(randomBytes(16)).toString('base64');
     for (const env of [
       {},
-      { IDK_ENCRYPTION_KEYS: `k1:${material}` },
-      { IDK_ENCRYPTION_KEYS: `k1:${short}`, IDK_ENCRYPTION_ACTIVE_KEY: 'k1' },
-      { IDK_ENCRYPTION_KEYS: `k1:${material},k1:${material}`, IDK_ENCRYPTION_ACTIVE_KEY: 'k1' },
-      { IDK_ENCRYPTION_KEYS: `k1:${material}`, IDK_ENCRYPTION_ACTIVE_KEY: 'k2' },
-      { IDK_ENCRYPTION_KEYS: `Bad Id:${material}`, IDK_ENCRYPTION_ACTIVE_KEY: 'Bad Id' },
+      { IDK_DATA_KEYS: '' },
+      { IDK_DATA_KEYS: `k1:${material}` },
+      keys([material]),
+      keys({ keys: { k1: material } }),
+      keys({ activeKeyId: 'k1' }),
+      keys({ activeKeyId: 'k1', keys: { k1: short } }),
+      keys({ activeKeyId: 'k1', keys: { k1: `${material}!` } }),
+      keys({ activeKeyId: 'k2', keys: { k1: material } }),
+      keys({ activeKeyId: 'Bad Id', keys: { 'Bad Id': material } }),
+      keys({ activeKeyId: 'k1', keys: { k1: material, 'Bad Id': material } }),
     ]) {
       let message = '';
       try {

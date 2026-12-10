@@ -1,11 +1,12 @@
 // Builds the idk application from the environment (ADR 0019). Part of the composition root, so it
 // may import adapters. Returns undefined, and idk stays unmounted, unless the deployment has been
-// given idk's database, sign-in, Rock key and origin. Nothing here enables live model calls,
+// given idk's database, sign-in, Rock key, origin and its key for private content. Nothing here enables live model calls,
 // filing, delivery or storage: those stay refused until their gates are opened in code review.
 import { PgDatabase } from '../src/adapters/postgres/index.js';
 import { PostgresCapabilityGrants } from '../src/adapters/postgres/identity-grants.js';
 import { createIdkSignInFromEnv } from '../src/adapters/auth0/idk.js';
 import { createIdkRockReaders } from '../src/adapters/rock/idk.js';
+import { AesGcmEnvelopeCipher, keyringFromEnvironment } from '../src/adapters/crypto/aes-gcm-envelope.js';
 import type { DeployedEnvironment } from '../src/config/environment.js';
 import { createModelGateway } from '../src/model-gateway/gateway.js';
 import type { StateStore } from '../src/ports/state-store.js';
@@ -51,6 +52,18 @@ export function createIdkFromEnv(
     return undefined;
   }
   const grantEnvironment = environment === 'deployed-production' ? 'production' : 'preview';
+  // Private content is sealed with this environment's own key (privacy audit option B). Missing or
+  // invalid: idk is not mounted at all, so nothing private is ever written in clear. The message
+  // names the problem, never key material.
+  let cipher: AesGcmEnvelopeCipher | undefined;
+  if ((env['IDK_DATA_KEYS']?.trim() ?? '') !== '') {
+    try {
+      cipher = new AesGcmEnvelopeCipher(keyringFromEnvironment(env, grantEnvironment));
+    } catch (error) {
+      log(`idk is not mounted: IDK_DATA_KEYS is invalid (${error instanceof Error ? error.message : 'unreadable'}).`);
+      return undefined;
+    }
+  }
   const serviceOrigin = env['IDK_SERVICE_ORIGIN']?.trim() ?? '';
   const rockUrl = env['IDK_ROCK_API_URL']?.trim() ?? '';
   const rockKey = env['IDK_ROCK_API_KEY']?.trim() ?? '';
@@ -60,8 +73,9 @@ export function createIdkFromEnv(
     rockUrl === '' || rockKey === '' ? 'IDK_ROCK_API_URL/IDK_ROCK_API_KEY' : null,
     signIn === undefined ? 'AUTH0_*' : null,
     sessions === undefined ? 'a session store' : null,
+    cipher === undefined ? 'IDK_DATA_KEYS' : null,
   ].filter((name) => name !== null);
-  if (missing.length > 0 || signIn === undefined || sessions === undefined) {
+  if (missing.length > 0 || signIn === undefined || sessions === undefined || cipher === undefined) {
     log(`idk is not mounted: missing ${missing.join(', ')}.`);
     return undefined;
   }
@@ -78,7 +92,9 @@ export function createIdkFromEnv(
   }
 
   const worker = env['IDK_DATABASE_WORKER_URL']?.trim();
-  const db = new PgDatabase({ urls: { app: appUrl, ...(worker ? { worker } : {}) } });
+  // The scheduled maintenance login (retention purge, key rotation). Absent: those batches fail and say so.
+  const system = env['IDK_DATABASE_SYSTEM_URL']?.trim();
+  const db = new PgDatabase({ urls: { app: appUrl, ...(worker ? { worker } : {}), ...(system ? { system } : {}) } });
   const now = Date.now;
   // One least-privilege key for every Rock read idk makes: person standing, Ask Rock's internal-Rock
   // rule (ask, request) and the tier memberships. Never Ask Rock's ROCK_API_KEY, never an admin key.
@@ -86,6 +102,7 @@ export function createIdkFromEnv(
 
   return createIdkApplication({
     db,
+    cipher,
     serviceOrigin,
     identity: {
       environment: grantEnvironment,

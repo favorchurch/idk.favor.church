@@ -6,14 +6,16 @@ import { AttachmentService } from '../attachments/index.js';
 import { ConnectionService, safeReturnPath } from './connections.js';
 import {
   deleteConversation,
+  insertConversation,
+  listConversations,
   MESSAGE_COLUMNS,
   NEW_TITLE,
   ownedConversation,
   projectMessage,
   readConversation,
   scopeOf,
+  selectMessages,
   SENT_QUESTIONS_NOTE,
-  type MessageRow,
 } from './conversations.js';
 import type { AskDependencies } from './dependencies.js';
 import { NATIVE_ASK_SETTINGS } from './native-settings.js';
@@ -70,7 +72,7 @@ export function createAskRoutes(deps: AskDependencies, options: AskRouteOptions 
   const newId = deps.newId ?? (() => crypto.randomUUID());
   const turns = new TurnEngine(deps, now, newId);
   const requests = new RequestService(deps, now, newId);
-  const files = new AttachmentService(deps.db, deps.objects, deps.scanner, now, newId);
+  const files = new AttachmentService(deps.db, deps.objects, deps.scanner, deps.sealer, now, newId);
   const connections = new ConnectionService(deps, now);
 
   const person = (capability: Capability, handle: (request: Request, params: RouteParams, who: PersonContext) => Promise<Response>): RouteHandler =>
@@ -102,13 +104,10 @@ export function createAskRoutes(deps: AskDependencies, options: AskRouteOptions 
       methods: {
         GET: person('ask', async (request, _params, who) => {
           const q = (new URL(request.url).searchParams.get('q') ?? '').trim().toLowerCase().slice(0, 120);
-          const pattern = `%${q.replace(/[\\%_]/g, (match) => `\\${match}`)}%`;
-          const rows = await deps.db.transaction(scopeOf(who), (tx) => tx.query<{ id: string; title: string; started_at: Date; updated_at: Date }>(
-            `SELECT id, title, started_at, updated_at FROM idk.conversations
-             WHERE owner_id = $1 AND deleted_at IS NULL AND ($2 = '' OR lower(title) LIKE $3)
-             ORDER BY updated_at DESC, id LIMIT 200`, [who.principal.id, q, pattern]));
+          // Titles are sealed: the owner's own are opened and matched in the application.
+          const rows = await deps.db.transaction(scopeOf(who), (tx) => listConversations(tx, deps.sealer, who.principal.id, q));
           return jsonResponse(200, {
-            conversations: rows.rows.map((row) => ({
+            conversations: rows.map((row) => ({
               id: row.id, title: row.title, startedAt: new Date(row.started_at).toISOString(), updatedAt: new Date(row.updated_at).toISOString(),
             })),
           });
@@ -118,10 +117,9 @@ export function createAskRoutes(deps: AskDependencies, options: AskRouteOptions 
           const conversationId = newId();
           const at = new Date(now()).toISOString();
           const created = await deps.db.transaction(scopeOf(who), async (tx) => {
-            await tx.query(
-              `INSERT INTO idk.conversations (owner_id, id, title, started_at, updated_at) VALUES ($1, $2, $3, $4, $4)`,
-              [who.principal.id, conversationId, input.title === undefined || input.title === '' ? NEW_TITLE : input.title, at]);
-            const row = await ownedConversation(tx, who.principal.id, conversationId);
+            await insertConversation(tx, deps.sealer, who.principal.id, conversationId,
+              input.title === undefined || input.title === '' ? NEW_TITLE : input.title, at);
+            const row = await ownedConversation(tx, deps.sealer, who.principal.id, conversationId);
             return row === null ? null : readConversation(tx, deps, who, row, now());
           });
           return jsonResponse(201, { conversation: created });
@@ -133,7 +131,7 @@ export function createAskRoutes(deps: AskDependencies, options: AskRouteOptions 
       methods: {
         GET: person('ask', async (_request, params, who) => {
           const conversation = await deps.db.transaction(scopeOf(who), async (tx) => {
-            const row = await ownedConversation(tx, who.principal.id, id(params, 'id'));
+            const row = await ownedConversation(tx, deps.sealer, who.principal.id, id(params, 'id'));
             return row === null ? null : readConversation(tx, deps, who, row, now());
           });
           return conversation === null ? jsonResponse(404, { error: 'not_found' }) : jsonResponse(200, { conversation });
@@ -162,9 +160,9 @@ export function createAskRoutes(deps: AskDependencies, options: AskRouteOptions 
             return sseResponse(async (emit) => {
               emit('message', { messageId: started.messageId, replyId: reply.id });
               const message = await deps.db.transaction(scopeOf(who), async (tx) => {
-                const fresh = await tx.query<MessageRow>(`SELECT ${MESSAGE_COLUMNS} FROM idk.messages WHERE owner_id = $1 AND id = $2`,
-                  [who.principal.id, reply.id]);
-                return fresh.rows[0] === undefined ? null : projectMessage(tx, deps, who, fresh.rows[0], new Map(), now());
+                const fresh = await selectMessages(tx, deps.sealer, who.principal.id,
+                  `SELECT ${MESSAGE_COLUMNS} FROM idk.messages WHERE owner_id = $1 AND id = $2`, [who.principal.id, reply.id]);
+                return fresh[0] === undefined ? null : projectMessage(tx, deps, who, fresh[0], new Map(), now());
               });
               if (message !== null && message.text !== '') emit('delta', { replyId: reply.id, text: message.text });
               emit('done', { replyId: reply.id, status: message?.streaming === true ? 'streaming' : message?.stopped === true ? 'stopped' : message?.failed === true ? 'failed' : 'complete', replay: true });

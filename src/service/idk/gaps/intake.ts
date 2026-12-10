@@ -4,7 +4,9 @@ import {
 } from '../../../domain/idk/steward.js';
 import type { Database, Queryable } from '../../../ports/idk/database.js';
 import type { PersonContext } from '../../../ports/idk/request-context.js';
+import { MESSAGE_COLUMNS, selectMessages } from '../ask/conversations.js';
 import type { JobQueue } from '../jobs/queue.js';
+import { at as sealedAt, unlessWithheld, type Sealer } from '../sealing.js';
 import type { StewardConfig } from '../steward/config.js';
 import { fail, iso, personScope } from '../steward/http.js';
 
@@ -18,6 +20,10 @@ import { fail, iso, personScope } from '../steward/http.js';
  * asker withdraws it (or B3 closes it as not covered, which deletes it at once). Deleting the
  * conversation it came from is a separate act and does not withdraw it; every receipt says so.
  * Bananabot finds new questions by listing them through its control plane; nothing is queued.
+ *
+ * What the person sent, their own copy of the question and the names of the files are sealed
+ * (migration 0013). The service opens the payload for Bananabot and the operator; the database and
+ * its administrators hold ciphertext only.
  */
 
 export interface GapChoice {
@@ -91,11 +97,17 @@ export interface GapIntakeOptions {
   readonly queue: JobQueue;
   readonly clock: () => number;
   readonly config: Pick<StewardConfig, 'gapSendsPerDay' | 'gapMaxPayloadBytes'>;
+  readonly sealer: Sealer;
 }
 
 const at = (ms: number) => new Date(ms).toISOString();
 const digestOf = (payload: GapPayload) => createHash('sha256').update(canonicalJson(payload), 'utf8').digest('hex');
 const shorten = (text: string, max: number) => (text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`);
+
+interface StoredReceipt extends Omit<ReceiptRow, 'question' | 'shared_files'> {
+  question_enc: Uint8Array | null;
+  shared_files_enc: Uint8Array | null;
+}
 
 interface ReceiptRow {
   id: string;
@@ -118,10 +130,32 @@ interface ReceiptRow {
   updated_at: string | Date;
 }
 
-const RECEIPT_SELECT = `SELECT r.id, r.owner_id, r.conversation_id, r.sent_at, r.shared, r.shared_description, r.question,
+const RECEIPT_SELECT = `SELECT r.id, r.owner_id, r.conversation_id, r.sent_at, r.shared, r.shared_description, r.question_enc,
     r.status, r.resolution, r.expected_by, r.outcome, a.slug, r.work_item_reference, r.work_item_title, r.told_founder, r.shared_messages,
-    r.shared_files, r.updated_at
+    r.shared_files_enc, r.updated_at
   FROM idk.gap_receipts r LEFT JOIN idk.articles a ON a.id = r.article_id AND a.published_revision_id IS NOT NULL`;
+
+/** The receipt opened, or null when its sealed parts will not open: then it is withheld. */
+async function openReceipt(sealer: Sealer, row: StoredReceipt): Promise<ReceiptRow | null> {
+  return unlessWithheld(async () => {
+    const { question_enc: question, shared_files_enc: files, ...rest } = row;
+    return {
+      ...rest,
+      question: await sealer.openText(question, sealedAt.receipt('question', row.owner_id, row.id)),
+      shared_files: await sealer.openJson<string[]>(files, sealedAt.receipt('shared_files', row.owner_id, row.id)),
+    };
+  });
+}
+
+async function selectReceipts(tx: Queryable, sealer: Sealer, sql: string, params: readonly unknown[]): Promise<ReceiptRow[]> {
+  const rows = await tx.query<StoredReceipt>(sql, params);
+  const opened: ReceiptRow[] = [];
+  for (const row of rows.rows) {
+    const receipt = await openReceipt(sealer, row);
+    if (receipt !== null) opened.push(receipt);
+  }
+  return opened;
+}
 
 function retention(row: ReceiptRow): GapReceiptView['retention'] {
   if (row.status === 'withdrawn') return { kept: false, note: RETENTION_NOTE.withdrawn };
@@ -173,11 +207,14 @@ export class GapIntake {
   async send(person: PersonContext, conversationId: string, choice: GapChoice & { readonly digest: string }):
     Promise<{ receipt: GapReceiptView; created: boolean }> {
     this.#mayAsk(person);
-    const { db, clock, config } = this.options;
+    const { db, clock, config, sealer } = this.options;
     return db.transaction(personScope(person), async (tx) => {
       const owner = person.principal.id;
-      const existing = await tx.query<ReceiptRow>(`${RECEIPT_SELECT} WHERE r.owner_id = $1 AND r.digest = $2`, [owner, choice.digest]);
-      const before = existing.rows[0];
+      const existing = await tx.query<StoredReceipt>(`${RECEIPT_SELECT} WHERE r.owner_id = $1 AND r.digest = $2`, [owner, choice.digest]);
+      const stored = existing.rows[0];
+      const before = stored === undefined ? undefined : await openReceipt(sealer, stored);
+      // Sent before, but its sealed copy will not open: it is not shown, and not sent twice.
+      if (before === null) fail(409, 'already_sent');
       if (before !== undefined) {
         if (gapIsFinal(before.status, before.resolution)) fail(409, 'already_sent', ['Change the summary to send it again.']);
         return { receipt: view(before), created: false };
@@ -199,27 +236,30 @@ export class GapIntake {
         : shorten([...payload.messages].reverse().find((m) => m.from === 'you')?.text ?? '', SUMMARY_MAX);
 
       await tx.query(
-        `INSERT INTO idk.messages (owner_id, conversation_id, id, role, body, sent_at, status, detail, updated_at)
-         VALUES ($1, $2, $3, 'assistant', $4, $5::timestamptz, 'complete', $6::jsonb, $5::timestamptz)`,
-        [owner, conversationId, messageId, SENT_TEXT, at(now), JSON.stringify({ gap: receiptId })]);
+        `INSERT INTO idk.messages (owner_id, conversation_id, id, role, body_enc, sent_at, status, detail_enc, key_id, updated_at)
+         VALUES ($1, $2, $3, 'assistant', $4, $5::timestamptz, 'complete', $6, $7, $5::timestamptz)`,
+        [owner, conversationId, messageId, await sealer.text(SENT_TEXT, sealedAt.messageBody(owner, conversationId, messageId)),
+          at(now), await sealer.json({ gap: receiptId }, sealedAt.messageDetail(owner, conversationId, messageId)), sealer.keyId]);
       await tx.query(
         `INSERT INTO idk.gap_receipts (id, owner_id, conversation_id, message_id, sent_at, shared, shared_description,
-           question, digest, updated_at, shared_messages, shared_files)
-         VALUES ($1, $2, $3, $4, $5::timestamptz, $6, $7, $8, $9, $5::timestamptz, $10, $11::text[])`,
-        [receiptId, owner, conversationId, messageId, at(now), payload.shared, built.sharedDescription, question,
-          built.digest, payload.messages.length, payload.files.map((f) => f.name)]);
+           question_enc, digest, updated_at, shared_messages, shared_files_enc, key_id)
+         VALUES ($1, $2, $3, $4, $5::timestamptz, $6, $7, $8, $9, $5::timestamptz, $10, $11, $12)`,
+        [receiptId, owner, conversationId, messageId, at(now), payload.shared, built.sharedDescription,
+          await sealer.text(question, sealedAt.receipt('question', owner, receiptId)), built.digest, payload.messages.length,
+          await sealer.json(payload.files.map((f) => f.name), sealedAt.receipt('shared_files', owner, receiptId)), sealer.keyId]);
       await tx.query(
-        `INSERT INTO idk.gap_cases (id, receipt_id, payload, attachment_ids, created_at, updated_at)
-         VALUES ($1, $2, $3::jsonb, $4::uuid[], $5::timestamptz, $5::timestamptz)`,
-        [caseId, receiptId, JSON.stringify(payload), payload.files.map((f) => f.id), at(now)]);
+        `INSERT INTO idk.gap_cases (id, receipt_id, payload_enc, key_id, attachment_ids, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5::uuid[], $6::timestamptz, $6::timestamptz)`,
+        [caseId, receiptId, await sealer.json(payload, sealedAt.casePayload(owner, caseId)), sealer.keyId,
+          payload.files.map((f) => f.id), at(now)]);
       await tx.query(`UPDATE idk.conversations SET updated_at = $3::timestamptz WHERE owner_id = $1 AND id = $2`,
         [owner, conversationId, at(now)]);
       await tx.query(
         `INSERT INTO idk.audit_log (occurred_at, actor_kind, actor_id, action, target_kind, target_id, detail)
          VALUES ($1::timestamptz, 'person', $2, 'gap.send', 'gap_receipt', $3, $4::jsonb)`,
         [at(now), owner, receiptId, JSON.stringify({ shared: payload.shared, files: payload.files.length })]);
-      const saved = await tx.query<ReceiptRow>(`${RECEIPT_SELECT} WHERE r.id = $1`, [receiptId]);
-      const row = saved.rows[0];
+      const saved = await selectReceipts(tx, sealer, `${RECEIPT_SELECT} WHERE r.id = $1`, [receiptId]);
+      const row = saved[0];
       if (row === undefined) throw new Error('The receipt was not stored.');
       return { receipt: view(row), created: true };
     });
@@ -228,9 +268,9 @@ export class GapIntake {
   /** The person's own receipts, newest first. Nobody else can list them. */
   async list(person: PersonContext): Promise<GapReceiptView[]> {
     return this.options.db.transaction(personScope(person), async (tx) => {
-      const rows = await tx.query<ReceiptRow>(`${RECEIPT_SELECT} WHERE r.owner_id = $1 ORDER BY r.sent_at DESC, r.id`,
+      const rows = await selectReceipts(tx, this.options.sealer, `${RECEIPT_SELECT} WHERE r.owner_id = $1 ORDER BY r.sent_at DESC, r.id`,
         [person.principal.id]);
-      return rows.rows.map(view);
+      return rows.map(view);
     });
   }
 
@@ -251,7 +291,7 @@ export class GapIntake {
         if (!gapIsWithdrawable(row.status, row.resolution)) fail(409, 'not_open');
         const now = at(clock());
         if (row.case_id !== null) {
-          await tx.query(`UPDATE idk.gap_cases SET payload = NULL, attachment_ids = '{}', cleared_at = $2::timestamptz,
+          await tx.query(`UPDATE idk.gap_cases SET payload = NULL, payload_enc = NULL, attachment_ids = '{}', cleared_at = $2::timestamptz,
             status = 'withdrawn', updated_at = $2::timestamptz WHERE id = $1`, [row.case_id, now]);
           await queue.cancelForCase(tx, row.case_id);
         }
@@ -261,8 +301,8 @@ export class GapIntake {
           `INSERT INTO idk.audit_log (occurred_at, actor_kind, actor_id, action, target_kind, target_id)
            VALUES ($1::timestamptz, 'person', $2, 'gap.withdraw', 'gap_receipt', $3)`, [now, owner, receiptId]);
       }
-      const saved = await tx.query<ReceiptRow>(`${RECEIPT_SELECT} WHERE r.id = $1`, [receiptId]);
-      const result = saved.rows[0];
+      const saved = await selectReceipts(tx, this.options.sealer, `${RECEIPT_SELECT} WHERE r.id = $1`, [receiptId]);
+      const result = saved[0];
       if (result === undefined) return fail(404, 'not_found');
       return view(result);
     });
@@ -279,10 +319,16 @@ export class GapIntake {
       [owner, conversationId]);
     if (conversation.rows.length === 0) fail(404, 'not_found');
 
-    const files = await tx.query<{ id: string; name: string; size_bytes: number | string; kind: 'image' | 'file';
-      state: string; expires_at: string | Date }>(
-      `SELECT id, name, size_bytes, kind, state, expires_at FROM idk.attachments
+    type FileRow = { id: string; name: string; size_bytes: number | string; kind: 'image' | 'file'; state: string; expires_at: string | Date };
+    const storedFiles = await tx.query<Omit<FileRow, 'name'> & { name_enc: Uint8Array | null }>(
+      `SELECT id, name_enc, size_bytes, kind, state, expires_at FROM idk.attachments
        WHERE owner_id = $1 AND conversation_id = $2 ORDER BY created_at, id`, [owner, conversationId]);
+    // A file whose name will not open is withheld: it cannot be chosen, listed or sent.
+    const files = { rows: [] as FileRow[] };
+    for (const { name_enc: sealed, ...row } of storedFiles.rows) {
+      const name = await unlessWithheld(() => this.options.sealer.openText(sealed, sealedAt.attachmentName(owner, row.id)));
+      if (name !== null) files.rows.push({ ...row, name });
+    }
     const live = (row: { state: string; expires_at: string | Date }) =>
       row.state === 'ready' && new Date(row.expires_at).getTime() > now;
     const ticked = new Set(choice.attachmentIds.map((id) => id.toLowerCase()));
@@ -297,12 +343,15 @@ export class GapIntake {
       if (summary === '') fail(400, 'summary_required');
       if (summary.length > SUMMARY_MAX) fail(400, 'summary_too_long');
     } else {
-      const rows = await tx.query<{ role: 'person' | 'assistant'; body: string }>(
-        `SELECT role, body FROM idk.messages
-         WHERE owner_id = $1 AND conversation_id = $2 AND status IN ('complete', 'stopped') AND body <> ''
-           AND detail->>'gap' IS NULL AND detail->>'followUp' IS NULL
+      // Bodies and details are sealed: opened here, and the same rules applied as before. A message
+      // that will not open is left out, never sent unverified.
+      const rows = await selectMessages(tx, this.options.sealer, owner,
+        `SELECT ${MESSAGE_COLUMNS} FROM idk.messages
+         WHERE owner_id = $1 AND conversation_id = $2 AND status IN ('complete', 'stopped')
          ORDER BY sent_at, id`, [owner, conversationId]);
-      messages = rows.rows.map((row) => ({ from: row.role === 'person' ? 'you' as const : 'idk' as const, text: row.body }));
+      messages = rows
+        .filter((row) => row.body !== '' && row.detail.gap === undefined && row.detail.followUp === undefined)
+        .map((row) => ({ from: row.role === 'person' ? 'you' as const : 'idk' as const, text: row.body }));
       if (!messages.some((m) => m.from === 'you')) fail(400, 'nothing_to_send');
       const chars = messages.reduce((sum, m) => sum + m.text.length, 0);
       if (messages.length > CONVERSATION_MAX_MESSAGES || chars > CONVERSATION_MAX_CHARS) {

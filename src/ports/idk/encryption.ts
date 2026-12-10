@@ -1,7 +1,8 @@
 /**
  * Application-level encryption of private fields and attachment bytes (privacy audit,
- * docs/architecture/idk-privacy-audit.md, option B). A proof only: nothing in the service uses it
- * yet, and no column is encrypted until a migration and the founder's storage decision say so.
+ * docs/architecture/idk-privacy-audit.md, option B). The service seals every private column
+ * through this port (`src/service/idk/sealing.ts`, migration 0013); the database holds ciphertext
+ * only. The environment key comes from `IDK_DATA_KEYS`, never from the database.
  *
  * Every value is sealed under its own random data key. The data key is wrapped by an environment
  * key (a key-encryption key) that lives outside the database, named by a key id so it can rotate.
@@ -35,6 +36,8 @@ export interface Envelope {
 export interface FieldCipher {
   /** The environment this cipher's keys belong to. Values sealed elsewhere are refused. */
   readonly environment: string;
+  /** The key id new values are wrapped with. Rotation rewraps everything else to it. */
+  readonly activeKeyId: string;
   /** Seal under a fresh data key wrapped by the active environment key. */
   seal(plaintext: Uint8Array, binding: FieldBinding): Promise<Envelope>;
   /** The plaintext, or an {@link EncryptionRefusedError}. Never a partial or unauthenticated result. */

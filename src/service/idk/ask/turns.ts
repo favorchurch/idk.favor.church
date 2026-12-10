@@ -14,7 +14,8 @@ import {
   SCOPE_PURPOSE,
   SCOPE_SYSTEM,
 } from '../../ask-rock/prompts.js';
-import { ATTACHMENT_COLUMNS, attachmentUsable, type AttachmentRow } from '../attachments/index.js';
+import { ATTACHMENT_COLUMNS, attachmentUsable, readAttachmentBytes, selectAttachments, type AttachmentRow } from '../attachments/index.js';
+import { at, unlessWithheld } from '../sealing.js';
 import {
   artifactFor,
   MESSAGE_COLUMNS,
@@ -22,11 +23,13 @@ import {
   ownedConversation,
   savedAnswerReadable,
   scopeOf,
+  sealMessage,
+  selectMessages,
   type MessageDetail,
   type MessageRow,
 } from './conversations.js';
 import type { AskDependencies, IdkAskTemplate } from './dependencies.js';
-import { DRAFT_COLUMNS, draftAttachments, mergeSuggestions, preparedState, type DraftRow } from './drafts.js';
+import { DRAFT_COLUMNS, draftAttachments, mergeSuggestions, preparedState, sealDraft, selectDraft, type DraftRow } from './drafts.js';
 import type { KnowledgeHit } from './knowledge.js';
 import { ANSWER_MAX_OUTPUT_TOKENS, ANSWER_PURPOSE, ANSWER_SYSTEM, UNKNOWN_TEXT } from './prompts.js';
 
@@ -132,10 +135,15 @@ export function sseResponse(run: (emit: Emit) => Promise<void>): Response {
  * the conversation meanwhile is left alone. Stop is a status on the reply that any instance can set;
  * the turn notices at its next write and keeps what had arrived. A turn holds a claim on the open
  * draft, and a late turn, or one whose draft is being filed or was filed, writes nothing to it.
+ *
+ * Every message is sealed (migration 0013). Ciphertext cannot be appended to, so a streaming reply
+ * is held here as it grows and the whole reply is sealed again and rewritten at every flush.
  */
 export class TurnEngine {
   /** Turns running in this instance, so a stop that lands here aborts the model call at once. */
   readonly #running = new Map<string, AbortController>();
+  /** The text of each reply streaming in this instance, as last written. */
+  readonly #bodies = new Map<string, string>();
 
   constructor(private readonly deps: AskDependencies, private readonly now: () => number, private readonly newId: () => string) {}
 
@@ -146,17 +154,17 @@ export class TurnEngine {
     const sentAt = new Date(this.now());
     const nowIso = sentAt.toISOString();
     return this.deps.db.transaction(scopeOf(person), async (tx) => {
-      const conversation = await ownedConversation(tx, owner, conversationId);
+      const conversation = await ownedConversation(tx, this.deps.sealer, owner, conversationId);
       if (conversation === null) return { kind: 'error' as const, status: 404, error: 'not_found' };
       const again = await tx.query<{ id: string }>(
         `SELECT id FROM idk.messages WHERE owner_id = $1 AND conversation_id = $2 AND client_key = $3`, [owner, conversationId, body.clientKey]);
       const sent = again.rows[0];
       if (sent !== undefined) {
         // The same message sent twice is one turn: answer with what that turn has, never run it again.
-        const reply = await tx.query<MessageRow>(
+        const reply = await selectMessages(tx, this.deps.sealer, owner,
           `SELECT ${MESSAGE_COLUMNS} FROM idk.messages WHERE owner_id = $1 AND conversation_id = $2 AND turn_id = $3`,
           [owner, conversationId, sent.id]);
-        const row = reply.rows[0];
+        const row = reply[0];
         if (row === undefined) return { kind: 'error' as const, status: 409, error: 'busy' };
         return { kind: 'replay' as const, messageId: sent.id, reply: row };
       }
@@ -167,16 +175,19 @@ export class TurnEngine {
       }
       const personMessageId = this.newId();
       const replyId = this.newId();
+      const sealed = await sealMessage(this.deps.sealer, owner, conversationId, personMessageId,
+        { body: body.text, detail: { attachmentIds: body.attachmentIds } });
       await tx.query(
-        `INSERT INTO idk.messages (owner_id, conversation_id, id, role, body, sent_at, status, client_key, detail, updated_at)
-         VALUES ($1, $2, $3, 'person', $4, $5, 'complete', $6, $7, $5)`,
-        [owner, conversationId, personMessageId, body.text, nowIso, body.clientKey, JSON.stringify({ attachmentIds: body.attachmentIds })]);
+        `INSERT INTO idk.messages (owner_id, conversation_id, id, role, body_enc, sent_at, status, client_key, detail_enc, key_id, updated_at)
+         VALUES ($1, $2, $3, 'person', $4, $5, 'complete', $6, $7, $8, $5)`,
+        [owner, conversationId, personMessageId, sealed.body, nowIso, body.clientKey, sealed.detail, this.deps.sealer.keyId]);
       if (body.attachmentIds.length > 0) {
         await tx.query(`UPDATE idk.attachments SET message_id = $2 WHERE id = ANY($1::uuid[])`, [body.attachmentIds, personMessageId]);
       }
       await this.#openReply(tx, owner, conversationId, replyId, personMessageId, new Date(sentAt.getTime() + 1), {});
       const title = conversation.title === '' || conversation.title === NEW_TITLE ? body.text.replace(/\s+/g, ' ').slice(0, 80) : conversation.title;
-      await tx.query(`UPDATE idk.conversations SET title = $3, updated_at = $4 WHERE owner_id = $1 AND id = $2`, [owner, conversationId, title, nowIso]);
+      await tx.query(`UPDATE idk.conversations SET title_enc = $3, updated_at = $4 WHERE owner_id = $1 AND id = $2`,
+        [owner, conversationId, await this.deps.sealer.text(title, at.conversationTitle(owner, conversationId)), nowIso]);
       const { claim, claimedDraftId } = await this.#claim(tx, owner, conversationId);
       return {
         kind: 'run' as const,
@@ -191,21 +202,21 @@ export class TurnEngine {
   async retry(person: PersonContext, conversationId: string, replyId: string): Promise<StartOutcome> {
     const owner = person.principal.id;
     return this.deps.db.transaction(scopeOf(person), async (tx) => {
-      const conversation = await ownedConversation(tx, owner, conversationId);
+      const conversation = await ownedConversation(tx, this.deps.sealer, owner, conversationId);
       if (conversation === null || !/^[0-9a-f-]{36}$/i.test(replyId)) return { kind: 'error' as const, status: 404, error: 'not_found' };
-      const found = await tx.query<MessageRow>(
+      const found = await selectMessages(tx, this.deps.sealer, owner,
         `SELECT ${MESSAGE_COLUMNS} FROM idk.messages WHERE owner_id = $1 AND conversation_id = $2 AND id = $3 AND role = 'assistant'
          FOR UPDATE`, [owner, conversationId, replyId]);
-      const reply = found.rows[0];
+      const reply = found[0];
       if (reply?.turn_id == null) return { kind: 'error' as const, status: 404, error: 'not_found' };
       const stale = reply.status === 'streaming' && this.now() - new Date(reply.updated_at).getTime() > STALE_STREAM_MS;
       if (reply.status !== 'stopped' && reply.status !== 'failed' && !stale) {
         return { kind: 'error' as const, status: 409, error: 'not_interrupted' };
       }
-      const asked = await tx.query<MessageRow>(
+      const asked = await selectMessages(tx, this.deps.sealer, owner,
         `SELECT ${MESSAGE_COLUMNS} FROM idk.messages WHERE owner_id = $1 AND conversation_id = $2 AND id = $3`,
         [owner, conversationId, reply.turn_id]);
-      const question = asked.rows[0];
+      const question = asked[0];
       if (question === undefined) return { kind: 'error' as const, status: 404, error: 'not_found' };
       const later = await tx.query(
         `SELECT 1 FROM idk.messages WHERE owner_id = $1 AND conversation_id = $2 AND role = 'person' AND sent_at > $3`,
@@ -217,11 +228,12 @@ export class TurnEngine {
       // The same reply id, emptied. What B3 or anyone else added to the conversation meanwhile stays.
       await tx.query(`DELETE FROM idk.saved_reply_dependencies WHERE owner_id = $1 AND conversation_id = $2 AND message_id = $3`,
         [owner, conversationId, replyId]);
+      const emptied = await sealMessage(this.deps.sealer, owner, conversationId, replyId,
+        { body: '', detail: opened === null ? {} : { opened: opened.templateId, openingText: opened.text } });
       await tx.query(
-        `UPDATE idk.messages SET body = '', status = 'streaming', assistant_provenance = 'unclassified', detail = $4, updated_at = $5
+        `UPDATE idk.messages SET body_enc = $4, status = 'streaming', assistant_provenance = 'unclassified', detail_enc = $5, updated_at = $6
          WHERE owner_id = $1 AND conversation_id = $2 AND id = $3`,
-        [owner, conversationId, replyId, JSON.stringify(opened === null ? {} : { opened: opened.templateId, openingText: opened.text }),
-          new Date(this.now()).toISOString()]);
+        [owner, conversationId, replyId, emptied.body, emptied.detail, new Date(this.now()).toISOString()]);
       const { claim, claimedDraftId } = await this.#claim(tx, owner, conversationId);
       return {
         kind: 'run' as const,
@@ -237,7 +249,7 @@ export class TurnEngine {
   async stop(person: PersonContext, conversationId: string, replyId: string): Promise<'stopped' | 'not_found' | 'not_streaming'> {
     const owner = person.principal.id;
     const outcome = await this.deps.db.transaction(scopeOf(person), async (tx) => {
-      if ((await ownedConversation(tx, owner, conversationId)) === null || !/^[0-9a-f-]{36}$/i.test(replyId)) return 'not_found' as const;
+      if ((await ownedConversation(tx, this.deps.sealer, owner, conversationId)) === null || !/^[0-9a-f-]{36}$/i.test(replyId)) return 'not_found' as const;
       const stopped = await tx.query(
         `UPDATE idk.messages SET status = 'stopped', updated_at = $4
          WHERE owner_id = $1 AND conversation_id = $2 AND id = $3 AND role = 'assistant' AND status = 'streaming'`,
@@ -253,21 +265,30 @@ export class TurnEngine {
 
   async #busy(tx: Queryable, owner: string, conversationId: string, now: Date, except?: string): Promise<boolean> {
     // A reply left streaming by a request that died is marked failed, so the person can try again.
-    await tx.query(
-      `UPDATE idk.messages SET status = 'failed', detail = detail || '{"failure":{"code":"interrupted","message":"The reply stopped before it finished.","retryable":true}}'::jsonb
-       WHERE owner_id = $1 AND conversation_id = $2 AND status = 'streaming' AND updated_at < $3`,
+    // Its detail is sealed, so the failure is merged in here and the whole detail sealed again.
+    const stale = await tx.query<{ id: string; detail_enc: Uint8Array | null }>(
+      `SELECT id, detail_enc FROM idk.messages
+       WHERE owner_id = $1 AND conversation_id = $2 AND status = 'streaming' AND updated_at < $3 FOR UPDATE`,
       [owner, conversationId, new Date(now.getTime() - STALE_STREAM_MS).toISOString()]);
+    for (const row of stale.rows) {
+      const binding = at.messageDetail(owner, conversationId, row.id);
+      const before = await unlessWithheld(() => this.deps.sealer.openJson<MessageDetail>(row.detail_enc, binding));
+      const failure = { code: 'interrupted', message: 'The reply stopped before it finished.', retryable: true };
+      await tx.query(`UPDATE idk.messages SET status = 'failed', detail_enc = $4 WHERE owner_id = $1 AND conversation_id = $2 AND id = $3`,
+        [owner, conversationId, row.id, await this.deps.sealer.json({ ...(before ?? {}), failure }, binding)]);
+    }
     const streaming = await tx.query(
       `SELECT 1 FROM idk.messages WHERE owner_id = $1 AND conversation_id = $2 AND status = 'streaming' AND id IS DISTINCT FROM $3::uuid`,
       [owner, conversationId, except ?? null]);
     return streaming.rows.length > 0;
   }
 
-  async #openReply(tx: Queryable, owner: string, conversationId: string, replyId: string, turnId: string, at: Date, detail: MessageDetail) {
+  async #openReply(tx: Queryable, owner: string, conversationId: string, replyId: string, turnId: string, sentAt: Date, detail: MessageDetail) {
+    const sealed = await sealMessage(this.deps.sealer, owner, conversationId, replyId, { body: '', detail });
     await tx.query(
-      `INSERT INTO idk.messages (owner_id, conversation_id, id, role, body, sent_at, status, turn_id, detail, updated_at)
-       VALUES ($1, $2, $3, 'assistant', '', $4, 'streaming', $5, $6, $4)`,
-      [owner, conversationId, replyId, at.toISOString(), turnId, JSON.stringify(detail)]);
+      `INSERT INTO idk.messages (owner_id, conversation_id, id, role, body_enc, sent_at, status, turn_id, detail_enc, key_id, updated_at)
+       VALUES ($1, $2, $3, 'assistant', $4, $5, 'streaming', $6, $7, $8, $5)`,
+      [owner, conversationId, replyId, sealed.body, sentAt.toISOString(), turnId, sealed.detail, this.deps.sealer.keyId]);
   }
 
   /** Take the claim on the open draft for this turn. Any earlier turn's claim is now stale. */
@@ -281,10 +302,9 @@ export class TurnEngine {
 
   async #files(tx: Queryable, owner: string, conversationId: string, ids: readonly string[]): Promise<AttachmentRow[]> {
     if (ids.length === 0) return [];
-    const rows = await tx.query<AttachmentRow>(
+    return selectAttachments(tx, this.deps.sealer,
       `SELECT ${ATTACHMENT_COLUMNS} FROM idk.attachments WHERE owner_id = $1 AND conversation_id = $2 AND id = ANY($3::uuid[])`,
       [owner, conversationId, ids]);
-    return rows.rows;
   }
 
   // ------------------------------------------------------------------ running
@@ -293,6 +313,8 @@ export class TurnEngine {
   async run(plan: TurnPlan, emit: Emit): Promise<void> {
     const abort = new AbortController();
     this.#running.set(plan.replyId, abort);
+    // A new reply and a retried one both start empty.
+    this.#bodies.set(plan.replyId, '');
     const steps: Step[] = [];
     const detail: MessageDetail = plan.replayOpening === null ? {} : { opened: plan.replayOpening.templateId, openingText: plan.replayOpening.text };
     const step = (id: string, label: string, status: Step['status']) => {
@@ -318,6 +340,7 @@ export class TurnEngine {
       }
     } finally {
       this.#running.delete(plan.replyId);
+      this.#bodies.delete(plan.replyId);
       await this.deps.db.transaction(scopeOf(plan.person), (tx) => tx.query(
         `UPDATE idk.request_drafts SET turn_claim = NULL WHERE owner_id = $1 AND conversation_id = $2 AND turn_claim = $3`,
         [plan.person.principal.id, plan.conversationId, plan.claim])).catch(() => undefined);
@@ -480,7 +503,7 @@ export class TurnEngine {
     plan: TurnPlan, template: IdkAskTemplate, answer: z.infer<typeof DraftAnswerSchema>, files: readonly AttachmentRow[], detail: MessageDetail,
   ) {
     const owner = plan.person.principal.id;
-    const at = new Date(this.now()).toISOString();
+    const writtenAt = new Date(this.now()).toISOString();
     const templateKeys = new Set(template.fields.map((field) => field.key));
     const unknowns = answer.unknowns.filter((unknown) => templateKeys.has(unknown.key));
     return this.deps.db.transaction(scopeOf(plan.person), async (tx) => {
@@ -498,20 +521,22 @@ export class TurnEngine {
           destination: { ...(template.destination ?? {}) }, attachment_ids: files.map((file) => file.id),
           confirmed_revision: null, confirmed_fingerprint: null, turn_claim: plan.claim, problem: null,
         };
-        const attachments = await draftAttachments(tx, row);
+        const attachments = await draftAttachments(tx, this.deps.sealer, row);
         const state = preparedState(row, template, attachments);
+        const [titleEnc, fieldsEnc, unknownsEnc] = await sealDraft(this.deps.sealer, owner, id,
+          { title: titleOf(row, template), fields: row.fields, unknowns });
         await tx.query(
           `INSERT INTO idk.request_drafts (id, owner_id, conversation_id, revision, state, template_id, template_version,
-             template_source_fingerprint, title, fields, unknowns, destination, attachment_ids, turn_claim, created_at, updated_at)
-           VALUES ($1, $2, $3, 1, $4, $5, $6, $7, $8, $9, $10, $11, $12::uuid[], $13, $14, $14)`,
+             template_source_fingerprint, title_enc, fields_enc, unknowns_enc, key_id, destination, attachment_ids, turn_claim,
+             created_at, updated_at)
+           VALUES ($1, $2, $3, 1, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::uuid[], $14, $15, $15)`,
           [id, owner, plan.conversationId, state, template.id, template.version, template.currentSourceFingerprint,
-            titleOf(row, template), JSON.stringify(row.fields), JSON.stringify(unknowns), JSON.stringify(row.destination),
-            row.attachment_ids, plan.claim, at]);
+            titleEnc, fieldsEnc, unknownsEnc, this.deps.sealer.keyId, JSON.stringify(row.destination),
+            row.attachment_ids, plan.claim, writtenAt]);
         // Marked with the draft, in the same transaction: a stop from here on is a stopped opening.
         detail.opened = template.id;
         detail.openingText = answer.reply;
-        await tx.query(`UPDATE idk.messages SET detail = detail || $4::jsonb WHERE owner_id = $1 AND conversation_id = $2 AND id = $3`,
-          [owner, plan.conversationId, plan.replyId, JSON.stringify({ opened: template.id, openingText: answer.reply })]);
+        await this.#mergeDetail(tx, plan, { opened: template.id, openingText: answer.reply });
       } else {
         if (open.turn_claim !== plan.claim || open.state === 'submitting') return null;
         const live = await tx.query(`SELECT 1 FROM idk.filing_attempts WHERE draft_id = $1 AND state IN ('pending', 'uncertain', 'filed')`, [open.id]);
@@ -530,15 +555,17 @@ export class TurnEngine {
           destination: same ? open.destination : { ...(template.destination ?? {}) },
           problem: null,
         };
-        const attachments = await draftAttachments(tx, row);
+        const attachments = await draftAttachments(tx, this.deps.sealer, row);
+        const [titleEnc, fieldsEnc, unknownsEnc] = await sealDraft(this.deps.sealer, owner, open.id,
+          { title: titleOf(row, template), fields: row.fields, unknowns });
         const updated = await tx.query(
           `UPDATE idk.request_drafts SET revision = revision + 1, state = $3, template_id = $4, template_version = $5,
-             template_source_fingerprint = $6, title = $7, fields = $8, unknowns = $9, destination = $10, attachment_ids = $11::uuid[],
-             confirmed_revision = NULL, confirmed_fingerprint = NULL, confirmed_at = NULL, problem = NULL, updated_at = $12
+             template_source_fingerprint = $6, title_enc = $7, fields_enc = $8, unknowns_enc = $9, destination = $10,
+             attachment_ids = $11::uuid[], confirmed_revision = NULL, confirmed_fingerprint = NULL, confirmed_at = NULL,
+             problem = NULL, updated_at = $12
            WHERE id = $1 AND turn_claim = $2 AND state NOT IN ('submitting', 'submitted')`,
           [open.id, plan.claim, preparedState(row, template, attachments), row.template_id, row.template_version,
-            row.template_source_fingerprint, titleOf(row, template), JSON.stringify(row.fields), JSON.stringify(unknowns),
-            JSON.stringify(row.destination), ids, at]);
+            row.template_source_fingerprint, titleEnc, fieldsEnc, unknownsEnc, JSON.stringify(row.destination), ids, writtenAt]);
         if (updated.rowCount === 0) return null;
       }
       return artifactFor(tx, this.deps, owner, plan.conversationId, this.now());
@@ -546,10 +573,21 @@ export class TurnEngine {
   }
 
   async #openDraft(tx: Queryable, plan: TurnPlan, lock: boolean): Promise<DraftRow | null> {
-    const rows = await tx.query<DraftRow>(
+    return selectDraft(tx, this.deps.sealer,
       `SELECT ${DRAFT_COLUMNS} FROM idk.request_drafts WHERE owner_id = $1 AND conversation_id = $2 AND state <> 'submitted'
        ${lock ? 'FOR UPDATE' : ''}`, [plan.person.principal.id, plan.conversationId]);
-    return rows.rows[0] ?? null;
+  }
+
+  /** Add to the reply's sealed detail: opened, merged and sealed again in this transaction. */
+  async #mergeDetail(tx: Queryable, plan: TurnPlan, patch: MessageDetail): Promise<void> {
+    const owner = plan.person.principal.id;
+    const binding = at.messageDetail(owner, plan.conversationId, plan.replyId);
+    const found = await tx.query<{ detail_enc: Uint8Array | null }>(
+      `SELECT detail_enc FROM idk.messages WHERE owner_id = $1 AND conversation_id = $2 AND id = $3 FOR UPDATE`,
+      [owner, plan.conversationId, plan.replyId]);
+    const before = await unlessWithheld(() => this.deps.sealer.openJson<MessageDetail>(found.rows[0]?.detail_enc ?? null, binding));
+    await tx.query(`UPDATE idk.messages SET detail_enc = $4 WHERE owner_id = $1 AND conversation_id = $2 AND id = $3`,
+      [owner, plan.conversationId, plan.replyId, await this.deps.sealer.json({ ...(before ?? {}), ...patch }, binding)]);
   }
 
   async #stillStreaming(tx: Queryable, plan: TurnPlan): Promise<void> {
@@ -561,13 +599,15 @@ export class TurnEngine {
 
   /** Earlier messages, as they stood before this turn's question. Saved answers that may no longer be shown are left out. */
   async #history(tx: Queryable, plan: TurnPlan): Promise<ModelInputPart[]> {
-    const rows = await tx.query<MessageRow>(
+    // Bodies are sealed, so empty ones are dropped after opening; a few extra rows cover them.
+    const rows = await selectMessages(tx, this.deps.sealer, plan.person.principal.id,
       `SELECT ${MESSAGE_COLUMNS} FROM idk.messages WHERE owner_id = $1 AND conversation_id = $2 AND sent_at < $3
-         AND status IN ('complete', 'stopped') AND body <> ''
+         AND status IN ('complete', 'stopped')
        ORDER BY sent_at DESC, id DESC LIMIT $4`,
-      [plan.person.principal.id, plan.conversationId, plan.personSentAt.toISOString(), HISTORY_MESSAGES]);
+      [plan.person.principal.id, plan.conversationId, plan.personSentAt.toISOString(), HISTORY_MESSAGES * 2]);
+    const recent = rows.filter((row) => row.body !== '').slice(0, HISTORY_MESSAGES);
     const parts: ModelInputPart[] = [];
-    for (const row of rows.rows.reverse()) {
+    for (const row of recent.reverse()) {
       if (!(await savedAnswerReadable(tx, this.deps, plan.person, row))) continue;
       parts.push({ role: 'untrusted-record', text: `${row.role === 'person' ? 'Earlier, the staff member said' : 'Earlier, idk replied'}: ${row.body}` });
     }
@@ -578,7 +618,7 @@ export class TurnEngine {
     const parts: ModelInputPart[] = [];
     for (const file of files) {
       if (file.media_type === 'text/plain') {
-        const bytes = await this.deps.objects.get(file.object_key);
+        const bytes = await readAttachmentBytes(this.deps.sealer, this.deps.objects, file);
         // Checked once more after the read: nothing past its 30 days reaches the model.
         if (bytes === null || !attachmentUsable(file, this.now())) continue;
         const text = new TextDecoder().decode(bytes).slice(0, FILE_TEXT_LIMIT);
@@ -598,30 +638,39 @@ export class TurnEngine {
     }
   }
 
-  /** Append to this reply, by its id, while it is still streaming. Anything else means it was stopped. */
+  /**
+   * Append to this reply, by its id, while it is still streaming. Anything else means it was
+   * stopped. The reply so far is sealed whole and rewritten: there is no appending to ciphertext.
+   */
   async #append(plan: TurnPlan, text: string, emit: Emit): Promise<void> {
+    const owner = plan.person.principal.id;
+    const body = (this.#bodies.get(plan.replyId) ?? '') + text;
+    const sealed = await this.deps.sealer.text(body, at.messageBody(owner, plan.conversationId, plan.replyId));
     const appended = await this.deps.db.transaction(scopeOf(plan.person), (tx) => tx.query(
-      `UPDATE idk.messages SET body = body || $4, updated_at = $5
+      `UPDATE idk.messages SET body_enc = $4, updated_at = $5
        WHERE owner_id = $1 AND conversation_id = $2 AND id = $3 AND status = 'streaming'`,
-      [plan.person.principal.id, plan.conversationId, plan.replyId, text, new Date(this.now()).toISOString()]));
+      [owner, plan.conversationId, plan.replyId, sealed, new Date(this.now()).toISOString()]));
     if (appended.rowCount === 0) {
       this.#running.get(plan.replyId)?.abort();
       throw new Stopped();
     }
+    this.#bodies.set(plan.replyId, body);
     emit('delta', { replyId: plan.replyId, text });
   }
 
   async #finish(plan: TurnPlan, status: 'complete' | 'stopped' | 'failed', detail: MessageDetail): Promise<void> {
-    const at = new Date(this.now()).toISOString();
+    const finishedAt = new Date(this.now()).toISOString();
+    const owner = plan.person.principal.id;
+    const sealed = await this.deps.sealer.json(detail, at.messageDetail(owner, plan.conversationId, plan.replyId));
     await this.deps.db.transaction(scopeOf(plan.person), async (tx) => {
       // The status changes only from streaming: a stop recorded by another request stands.
       await tx.query(
-        `UPDATE idk.messages SET detail = $4, updated_at = $6,
+        `UPDATE idk.messages SET detail_enc = $4, updated_at = $6,
            status = CASE WHEN status = 'streaming' THEN $5 ELSE status END
          WHERE owner_id = $1 AND conversation_id = $2 AND id = $3`,
-        [plan.person.principal.id, plan.conversationId, plan.replyId, JSON.stringify(detail), status, at]);
+        [owner, plan.conversationId, plan.replyId, sealed, status, finishedAt]);
       await tx.query(`UPDATE idk.conversations SET updated_at = $3 WHERE owner_id = $1 AND id = $2`,
-        [plan.person.principal.id, plan.conversationId, at]);
+        [owner, plan.conversationId, finishedAt]);
     });
   }
 }

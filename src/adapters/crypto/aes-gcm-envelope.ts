@@ -7,8 +7,8 @@ import {
 } from '../../ports/idk/encryption.js';
 
 /**
- * AES-256-GCM envelope encryption with Node's `crypto` (privacy audit, option B). A proof: not
- * wired into any service.
+ * AES-256-GCM envelope encryption with Node's `crypto` (privacy audit, option B). Built once by
+ * the composition root (`api/idk.ts`) from `IDK_DATA_KEYS` and passed to the service as a port.
  *
  * Header: version (1) | environment length (1) | environment | key id length (1) | key id |
  *         wrap nonce (12) | wrap tag (16) | wrapped data key (32)
@@ -33,34 +33,51 @@ export interface EnvironmentKeyring {
   readonly keys: ReadonlyMap<string, Uint8Array>;
 }
 
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+
 /**
- * Reads `IDK_ENCRYPTION_KEYS` (`id:base64,id:base64`) and `IDK_ENCRYPTION_ACTIVE_KEY`. Errors name
- * the problem and never the key material.
+ * Reads `IDK_DATA_KEYS`, one JSON value per environment:
+ * `{ "activeKeyId": "preview-2026a", "keys": { "preview-2026a": "<base64 of 32 random bytes>" } }`.
+ * `activeKeyId` wraps every new value; every key listed can still open what it wrapped. Errors name
+ * the problem and never the key material, and the caller refuses to mount idk on any of them.
  */
 export function keyringFromEnvironment(
   env: Readonly<Record<string, string | undefined>>,
   environment: string,
 ): EnvironmentKeyring {
-  const listed = env.IDK_ENCRYPTION_KEYS?.trim() ?? '';
-  const activeKeyId = env.IDK_ENCRYPTION_ACTIVE_KEY?.trim() ?? '';
-  if (listed === '' || activeKeyId === '') {
-    throw new Error('IDK_ENCRYPTION_KEYS and IDK_ENCRYPTION_ACTIVE_KEY are both required.');
+  const raw = env.IDK_DATA_KEYS?.trim() ?? '';
+  if (raw === '') throw new Error('IDK_DATA_KEYS is required.');
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error('IDK_DATA_KEYS is not valid JSON.');
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new Error('IDK_DATA_KEYS must be an object with activeKeyId and keys.');
+  }
+  const { activeKeyId, keys: listed } = parsed as { activeKeyId?: unknown; keys?: unknown };
+  if (typeof activeKeyId !== 'string' || !NAME.test(activeKeyId)) {
+    throw new Error('IDK_DATA_KEYS.activeKeyId is missing or malformed.');
+  }
+  if (typeof listed !== 'object' || listed === null || Array.isArray(listed)) {
+    throw new Error('IDK_DATA_KEYS.keys must be an object of key id to base64 key.');
   }
   const keys = new Map<string, Uint8Array>();
-  for (const entry of listed.split(',')) {
-    const separator = entry.indexOf(':');
-    const id = separator < 0 ? '' : entry.slice(0, separator).trim();
+  for (const [id, value] of Object.entries(listed as Record<string, unknown>)) {
     if (!NAME.test(id)) throw new Error('An encryption key id is missing or malformed.');
-    if (keys.has(id)) throw new Error(`Encryption key id ${id} is listed twice.`);
-    const material = Buffer.from(entry.slice(separator + 1).trim(), 'base64');
+    if (typeof value !== 'string' || !BASE64.test(value.trim())) throw new Error(`Encryption key ${id} is not base64.`);
+    const material = Buffer.from(value.trim(), 'base64');
     if (material.length !== KEY_BYTES) throw new Error(`Encryption key ${id} is not 32 bytes.`);
     keys.set(id, new Uint8Array(material));
   }
+  if (!keys.has(activeKeyId)) throw new Error('IDK_DATA_KEYS.activeKeyId is not one of its keys.');
   return new AesGcmEnvelopeCipher({ environment, activeKeyId, keys }).keyring;
 }
 
 export class AesGcmEnvelopeCipher implements FieldCipher {
   readonly environment: string;
+  readonly activeKeyId: string;
   readonly keyring: EnvironmentKeyring;
 
   constructor(keyring: EnvironmentKeyring) {
@@ -73,6 +90,7 @@ export class AesGcmEnvelopeCipher implements FieldCipher {
       throw new Error('The active encryption key is not in the keyring.');
     }
     this.environment = keyring.environment;
+    this.activeKeyId = keyring.activeKeyId;
     this.keyring = keyring;
   }
 

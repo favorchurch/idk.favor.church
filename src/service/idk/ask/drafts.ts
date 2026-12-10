@@ -3,7 +3,8 @@ import { draftContentFingerprint, type RequestDraft } from '../../../domain/requ
 import type { Queryable } from '../../../ports/idk/database.js';
 import { presentDraft } from '../../ask-rock/present-draft.js';
 import type { AttachmentRow } from '../attachments/index.js';
-import { ATTACHMENT_COLUMNS, attachmentExpired } from '../attachments/index.js';
+import { ATTACHMENT_COLUMNS, attachmentExpired, selectAttachments } from '../attachments/index.js';
+import { at, unlessWithheld, type Sealer } from '../sealing.js';
 import type { IdkAskTemplate } from './dependencies.js';
 
 /** A row of `idk.request_drafts`, as read. */
@@ -27,9 +28,47 @@ export interface DraftRow {
   readonly problem: { message: string; action: NonNullable<Artifact['problem']>['action'] } | null;
 }
 
+/** A draft as stored: its title, fields and open questions are sealed (migration 0013). */
+type StoredDraft = Omit<DraftRow, 'title' | 'fields' | 'unknowns'> & {
+  readonly title_enc: Uint8Array | null;
+  readonly fields_enc: Uint8Array | null;
+  readonly unknowns_enc: Uint8Array | null;
+};
+
 export const DRAFT_COLUMNS = `id, owner_id, conversation_id, revision, state, template_id, template_version,
-  template_source_fingerprint, title, fields, unknowns, destination, attachment_ids, confirmed_revision,
+  template_source_fingerprint, title_enc, fields_enc, unknowns_enc, destination, attachment_ids, confirmed_revision,
   confirmed_fingerprint, turn_claim, problem`;
+
+/** The draft opened, or null when any of its sealed parts will not open: then there is no draft to show or file. */
+export async function openDraft(sealer: Sealer, row: StoredDraft): Promise<DraftRow | null> {
+  return unlessWithheld(async () => {
+    const { title_enc: title, fields_enc: fields, unknowns_enc: unknowns, ...rest } = row;
+    return {
+      ...rest,
+      title: await sealer.openText(title, at.draft('title', row.owner_id, row.id)),
+      fields: await sealer.openJson<DraftRow['fields']>(fields, at.draft('fields', row.owner_id, row.id)),
+      unknowns: await sealer.openJson<DraftRow['unknowns']>(unknowns, at.draft('unknowns', row.owner_id, row.id)),
+    };
+  });
+}
+
+/** Read drafts with `SELECT ${DRAFT_COLUMNS}`, opened; the first one that opens. */
+export async function selectDraft(tx: Queryable, sealer: Sealer, sql: string, params: readonly unknown[]): Promise<DraftRow | null> {
+  const rows = await tx.query<StoredDraft>(sql, params);
+  const row = rows.rows[0];
+  return row === undefined ? null : openDraft(sealer, row);
+}
+
+/** A draft's private parts, sealed for its row: `[title_enc, fields_enc, unknowns_enc]`. */
+export async function sealDraft(
+  sealer: Sealer, ownerId: string, id: string, content: Pick<DraftRow, 'title' | 'fields' | 'unknowns'>,
+): Promise<[Buffer, Buffer, Buffer]> {
+  return [
+    await sealer.text(content.title, at.draft('title', ownerId, id)),
+    await sealer.json(content.fields, at.draft('fields', ownerId, id)),
+    await sealer.json(content.unknowns, at.draft('unknowns', ownerId, id)),
+  ];
+}
 
 /** A filing attempt, as read. */
 export interface AttemptRow {
@@ -52,18 +91,19 @@ export const ATTEMPT_COLUMNS = `id, draft_id, revision, fingerprint, idempotency
   settled_at, receipt_reference, receipt_url, failure_code, reconcile_after`;
 
 /** The draft the person is working on in this conversation (anything not yet filed), or else the one filed last. */
-export async function currentDraft(tx: Queryable, ownerId: string, conversationId: string, lock = false): Promise<DraftRow | null> {
-  const rows = await tx.query<DraftRow>(
+export async function currentDraft(
+  tx: Queryable, sealer: Sealer, ownerId: string, conversationId: string, lock = false,
+): Promise<DraftRow | null> {
+  return selectDraft(tx, sealer,
     `SELECT ${DRAFT_COLUMNS} FROM idk.request_drafts WHERE owner_id = $1 AND conversation_id = $2
      ORDER BY (state = 'submitted'), updated_at DESC LIMIT 1${lock ? ' FOR UPDATE' : ''}`, [ownerId, conversationId]);
-  return rows.rows[0] ?? null;
 }
 
-export async function draftAttachments(tx: Queryable, draft: DraftRow): Promise<AttachmentRow[]> {
+/** The draft's files whose names open. One withheld is left off, which changes the fingerprint: it cannot be filed unseen. */
+export async function draftAttachments(tx: Queryable, sealer: Sealer, draft: DraftRow): Promise<AttachmentRow[]> {
   if (draft.attachment_ids.length === 0) return [];
-  const rows = await tx.query<AttachmentRow>(
+  return selectAttachments(tx, sealer,
     `SELECT ${ATTACHMENT_COLUMNS} FROM idk.attachments WHERE id = ANY($1::uuid[]) ORDER BY created_at, id`, [draft.attachment_ids]);
-  return rows.rows;
 }
 
 export async function latestAttempt(tx: Queryable, draftId: string): Promise<AttemptRow | null> {

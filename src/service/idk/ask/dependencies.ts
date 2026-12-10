@@ -5,6 +5,7 @@ import type { ObjectStore, UploadScanner } from '../../../ports/idk/object-store
 import type { RequestAuthenticator } from '../../../ports/idk/request-context.js';
 import type { ModelGateway } from '../../../model-gateway/gateway.js';
 import type { AskRockTemplate } from '../../ask-rock/dependencies.js';
+import type { Sealer } from '../sealing.js';
 import type { KnowledgeRetriever, SavedAnswerGate } from './knowledge.js';
 
 /**
@@ -71,6 +72,8 @@ export interface AskDependencies {
   readonly templates: IdkAskTemplateCatalog;
   readonly objects: ObjectStore;
   readonly scanner: UploadScanner;
+  /** Seals every private value before it reaches the database or the object store. Required. */
+  readonly sealer: Sealer;
   readonly secrets: SecretStore;
   readonly filing: FilingSettings;
   readonly connections?: ConnectionSettings;

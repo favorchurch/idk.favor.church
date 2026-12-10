@@ -10,6 +10,10 @@ const A1 = '00000000-0000-4000-8000-000000000001';
 const A2 = '00000000-0000-4000-8000-000000000002';
 const C1 = '00000000-0000-4000-8000-0000000000c1';
 const C2 = '00000000-0000-4000-8000-0000000000c2';
+// These cases test roles and row policies, which never open a value. Private columns hold an
+// opaque stand-in for ciphertext (migration 0013 refuses plaintext in them).
+const SEALED = `'\\x01'::bytea`;
+const KEY = `'test-2026a'`;
 
 let db: PgliteDatabase;
 
@@ -18,10 +22,10 @@ beforeAll(async () => {
   await db.admin(`INSERT INTO idk.taxonomy_nodes (id, kind, name) VALUES ('tech', 'category', 'Tech')`);
   await db.admin(`INSERT INTO idk.articles (id, slug, audience, category, section, node_id)
     VALUES ($1, 'open-guide', 'signed-in', 'tech', 'tech', 'tech'), ($2, 'staff-guide', 'staff', 'tech', 'tech', 'tech')`, [A1, A2]);
-  await db.admin(`INSERT INTO idk.conversations (owner_id, id, title, updated_at) VALUES
-    ('person:synthetic-ana', $1, 'Ana asks', now()), ('person:synthetic-ben', $2, 'Ben asks', now())`, [C1, C2]);
-  await db.admin(`INSERT INTO idk.messages (owner_id, conversation_id, id, role, body, sent_at)
-    VALUES ('person:synthetic-ana', $1, gen_random_uuid(), 'person', 'synthetic question', now())`, [C1]);
+  await db.admin(`INSERT INTO idk.conversations (owner_id, id, title_enc, key_id, updated_at) VALUES
+    ('person:synthetic-ana', $1, ${SEALED}, ${KEY}, now()), ('person:synthetic-ben', $2, ${SEALED}, ${KEY}, now())`, [C1, C2]);
+  await db.admin(`INSERT INTO idk.messages (owner_id, conversation_id, id, role, body_enc, detail_enc, key_id, sent_at)
+    VALUES ('person:synthetic-ana', $1, gen_random_uuid(), 'person', ${SEALED}, ${SEALED}, ${KEY}, now())`, [C1]);
   await db.admin(`INSERT INTO idk.helpfulness (owner_id, article_id, version, value, note, answered_at)
     VALUES ('person:synthetic-ana', $1, 1, 'not', 'synthetic note', now()), ('person:synthetic-ben', $1, 1, 'useful', null, now())`, [A1]);
 });
@@ -29,13 +33,14 @@ afterAll(async () => db.close());
 
 describe('the gold schema, under the runtime roles', () => {
   it('shows a person only their own conversations', async () => {
-    const rows = await db.transaction(ana, (tx) => tx.query<{ title: string }>('SELECT title FROM idk.conversations'));
-    expect(rows.rows.map((r) => r.title)).toEqual(['Ana asks']);
+    const rows = await db.transaction(ana, (tx) => tx.query<{ id: string }>('SELECT id FROM idk.conversations'));
+    expect(rows.rows.map((r) => r.id)).toEqual([C1]);
   });
 
   it('refuses to write a row as someone else', async () => {
     await expect(db.transaction(ana, (tx) => tx.query(
-      `INSERT INTO idk.conversations (owner_id, id, title, updated_at) VALUES ('person:synthetic-ben', gen_random_uuid(), 'x', now())`,
+      `INSERT INTO idk.conversations (owner_id, id, title_enc, key_id, updated_at)
+       VALUES ('person:synthetic-ben', gen_random_uuid(), ${SEALED}, ${KEY}, now())`,
     ))).rejects.toThrow(/row-level security/);
   });
 
@@ -52,8 +57,8 @@ describe('the gold schema, under the runtime roles', () => {
   });
 
   it('keeps Bananabot out of conversations and messages entirely', async () => {
-    await expect(db.transaction(bananabot, (tx) => tx.query('SELECT body FROM idk.messages'))).rejects.toThrow(/permission denied/);
-    await expect(db.transaction(bananabot, (tx) => tx.query('SELECT title FROM idk.conversations'))).rejects.toThrow(/permission denied/);
+    await expect(db.transaction(bananabot, (tx) => tx.query('SELECT body_enc FROM idk.messages'))).rejects.toThrow(/permission denied/);
+    await expect(db.transaction(bananabot, (tx) => tx.query('SELECT title_enc FROM idk.conversations'))).rejects.toThrow(/permission denied/);
   });
 
   it('gives Bananabot helpfulness counts and notes, never who', async () => {
@@ -69,7 +74,9 @@ describe('the gold schema, under the runtime roles', () => {
     const draft = '00000000-0000-4000-8000-0000000000d1';
     await db.transaction(ana, async (tx) => {
       await tx.query(`INSERT INTO idk.request_drafts (id, owner_id, conversation_id, state, template_id, template_version,
-        destination, created_at, updated_at) VALUES ($1, 'person:synthetic-ana', $2, 'submitting', 'issue', '1', '{}', now(), now())`, [draft, C1]);
+        title_enc, fields_enc, unknowns_enc, key_id, destination, created_at, updated_at)
+        VALUES ($1, 'person:synthetic-ana', $2, 'submitting', 'issue', '1', ${SEALED}, ${SEALED}, ${SEALED}, ${KEY}, '{}', now(), now())`,
+      [draft, C1]);
       await tx.query(`INSERT INTO idk.filing_attempts (id, draft_id, owner_id, revision, fingerprint, idempotency_key, state,
         destination, acting_as, started_at) VALUES (gen_random_uuid(), $1, 'person:synthetic-ana', 1, repeat('a', 64), 'k1', 'uncertain', '{}', 'Ana', now())`, [draft]);
     });
@@ -83,21 +90,40 @@ describe('the gold schema, under the runtime roles', () => {
     const kase = '00000000-0000-4000-8000-0000000000e2';
     await db.transaction(ana, async (tx) => {
       await tx.query(`INSERT INTO idk.gap_receipts (id, owner_id, conversation_id, sent_at, shared, shared_description,
-        question, digest, updated_at) VALUES ($1, 'person:synthetic-ana', $2, now(), 'summary',
-        'You shared a summary you approved, and no files.', 'synthetic question', repeat('c', 64), now())`, [receipt, C1]);
-      await tx.query(`INSERT INTO idk.gap_cases (id, receipt_id, payload, created_at, updated_at)
-        VALUES ($1, $2, '{"summary":"synthetic"}', now(), now())`, [kase, receipt]);
+        question_enc, shared_files_enc, key_id, digest, updated_at) VALUES ($1, 'person:synthetic-ana', $2, now(), 'summary',
+        'You shared a summary you approved, and no files.', ${SEALED}, ${SEALED}, ${KEY}, repeat('c', 64), now())`, [receipt, C1]);
+      await tx.query(`INSERT INTO idk.gap_cases (id, receipt_id, payload_enc, key_id, created_at, updated_at)
+        VALUES ($1, $2, ${SEALED}, ${KEY}, now(), now())`, [kase, receipt]);
     });
     await expect(db.transaction(ana, (tx) => tx.query(
       `UPDATE idk.gap_cases SET status = 'withdrawn' WHERE id = $1`, [kase]))).rejects.toThrow(/check constraint/);
     await db.transaction(ana, async (tx) => {
-      await tx.query(`UPDATE idk.gap_cases SET status = 'withdrawn', payload = NULL, cleared_at = now() WHERE id = $1`, [kase]);
+      await tx.query(`UPDATE idk.gap_cases SET status = 'withdrawn', payload_enc = NULL, cleared_at = now() WHERE id = $1`, [kase]);
       await tx.query(`UPDATE idk.gap_receipts SET status = 'withdrawn' WHERE id = $1`, [receipt]);
     });
     const seen = await db.transaction(bananabot, (tx) => tx.query('SELECT id FROM idk.gap_receipts WHERE id = $1', [receipt]));
     expect(seen.rowCount).toBe(0);
-    const mine = await db.transaction(ana, (tx) => tx.query<{ question: string }>('SELECT question FROM idk.gap_receipts WHERE id = $1', [receipt]));
-    expect(mine.rows[0]?.question).toBe('synthetic question');
+    const mine = await db.transaction(ana, (tx) => tx.query<{ question_enc: Uint8Array }>(
+      'SELECT question_enc FROM idk.gap_receipts WHERE id = $1', [receipt]));
+    expect(mine.rows[0]?.question_enc).toBeInstanceOf(Uint8Array);
+  });
+
+  it('refuses plaintext in every private column while sealing is required, from any role', async () => {
+    const plaintext: [string, string][] = [
+      [`UPDATE idk.conversations SET title = 'synthetic title' WHERE id = '${C1}'`, 'conversations.title'],
+      [`UPDATE idk.messages SET body = 'synthetic text' WHERE conversation_id = '${C1}'`, 'messages.body'],
+      [`UPDATE idk.messages SET detail = '{}' WHERE conversation_id = '${C1}'`, 'messages.detail'],
+    ];
+    for (const [sql, column] of plaintext) {
+      await expect(db.transaction(ana, (tx) => tx.query(sql))).rejects.toThrow(new RegExp(`${column.replace('.', '\\.')} must be sealed`));
+      // The table owner and a superuser are refused too: the guard is not a grant.
+      await expect(db.admin(sql)).rejects.toThrow(/must be sealed/);
+    }
+    // A row carrying ciphertext must say which key wrapped it.
+    await expect(db.admin(`UPDATE idk.conversations SET key_id = NULL WHERE id = '${C1}'`)).rejects.toThrow(/conversation_sealed_keyed/);
+    // The policy row is read by the guard as its owner; no runtime role can read or change it.
+    await expect(db.transaction(ana, (tx) => tx.query('UPDATE idk.sealing_policy SET required = false'))).rejects.toThrow(/permission denied/);
+    await expect(db.transaction(bananabot, (tx) => tx.query('SELECT * FROM idk.sealing_policy'))).rejects.toThrow(/permission denied/);
   });
 
   it('refuses an attachment whose expiry is not thirty days after it was stored', async () => {
@@ -109,9 +135,9 @@ describe('the gold schema, under the runtime roles', () => {
 
 describe('the PGlite binding', () => {
   it('counts rows a SELECT returned, so a hidden-row assertion cannot pass by accident', async () => {
-    const seen = await db.transaction(ana, (tx) => tx.query('SELECT title FROM idk.conversations'));
+    const seen = await db.transaction(ana, (tx) => tx.query('SELECT title_enc FROM idk.conversations'));
     expect(seen.rowCount).toBe(1);
-    const updated = await db.transaction(ana, (tx) => tx.query(`UPDATE idk.conversations SET title = title`));
+    const updated = await db.transaction(ana, (tx) => tx.query(`UPDATE idk.conversations SET title_enc = title_enc`));
     expect(updated.rowCount).toBe(1);
   });
 });

@@ -7,6 +7,7 @@ import {
   ANA, BOT, CRON_SECRET, DRAFT_ARTICLE, OPEN_ARTICLE, OPEN_REVISION, ORIGIN, STAFF_ARTICLE,
   asPerson, asWorker, json, sendSummary, sharedWorld, reset, configure, type World,
 } from './idk-steward-support.js';
+import { openedPayload } from './idk-sealing-support.js';
 
 describe('the control plane', () => {
   let w: World;
@@ -17,8 +18,11 @@ describe('the control plane', () => {
     { method: 'POST', headers: { authorization: `Bearer ${CRON_SECRET}` } }));
   const engage = () => w.db.admin(`INSERT INTO idk.kill_switches (name, engaged, reason, set_by, set_at)
     VALUES ('steward', true, 'synthetic drill', 'person:synthetic-operator', now())`);
-  const caseRow = async (id: string) => (await w.db.admin<{ payload: unknown; status: string; resolution: string | null;
-    cleared_at: Date | null }>('SELECT payload, status, resolution, cleared_at FROM idk.gap_cases WHERE id = $1', [id]))[0];
+  const caseRow = async (id: string) => {
+    const row = (await w.db.admin<{ status: string; resolution: string | null; cleared_at: Date | null }>(
+      'SELECT status, resolution, cleared_at FROM idk.gap_cases WHERE id = $1', [id]))[0];
+    return row === undefined ? undefined : { ...row, payload: await openedPayload(w.db, w.sealer, id) };
+  };
   const outcome = (caseId: string, body: unknown) => w.handler(asWorker('POST', `/v1/steward/gaps/${caseId}/outcome`, body));
   const myGaps = async () => (await json<{ gaps: Record<string, unknown>[] }>(await w.handler(asPerson(ANA, 'GET', '/v1/me/gaps')))).gaps;
 
