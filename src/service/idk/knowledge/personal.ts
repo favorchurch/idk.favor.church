@@ -21,7 +21,7 @@ const done = <T>(value: T): Result<T> => ({ ok: true, value });
 // ------------------------------------------------------------------ stars
 
 export async function star(tx: Queryable, reader: Reader, articleKey: string, at: number): Promise<Result<null>> {
-  const article = await findActive(tx, reader, articleKey);
+  const article = await findActive(tx, articleKey);
   if (article === null) return fail('not_found');
   await tx.query(
     `INSERT INTO idk.stars (owner_id, article_id, starred_at) VALUES ($1, $2, $3::timestamptz) ON CONFLICT DO NOTHING`,
@@ -51,7 +51,7 @@ export async function answerHelpfulness(tx: Queryable, reader: Reader, articleKe
   if (value !== 'not' && typeof note === 'string' && note.trim() !== '') {
     return fail('bad_request', 'A note goes only with "Not useful".');
   }
-  const article = await findActive(tx, reader, articleKey);
+  const article = await findActive(tx, articleKey);
   if (article === null) return fail('not_found');
   if (version !== article.current_version) return fail('stale', 'The article has changed. Read the current version first.');
   if (value === null) {
@@ -76,7 +76,7 @@ export async function setTicks(tx: Queryable, reader: Reader, articleKey: string
   if (!Array.isArray(items) || items.length > 200 || !items.every((n) => Number.isInteger(n) && (n as number) >= 0)) {
     return fail('bad_request', 'Send { items: number[] }.');
   }
-  const article = await findActive(tx, reader, articleKey);
+  const article = await findActive(tx, articleKey);
   if (article === null || article.published_revision_id === null) return fail('not_found');
   const revision = await loadRevision(tx, article.id, article.published_revision_id);
   const list = revision === null ? null : checklistOf(Array.isArray(revision.blocks) ? revision.blocks : [], checklistId);
@@ -105,7 +105,7 @@ export async function recordReading(tx: Queryable, reader: Reader, body: Record<
   }
   const prefs = await tx.query<{ history_paused: boolean }>('SELECT history_paused FROM idk.preferences WHERE owner_id = $1', [reader.actorId]);
   if (prefs.rows[0]?.history_paused === true) return done({ recorded: false });
-  const article = await findActive(tx, reader, articleId);
+  const article = await findActive(tx, articleId);
   if (article === null) return fail('not_found');
   if ((version as number) > article.current_version) return fail('bad_request', 'There is no such version.');
   await tx.query(
@@ -197,7 +197,7 @@ export async function updatePreferences(tx: Queryable, reader: Reader, body: Rec
  * read now: an article that stopped being theirs to read leaves without a trace.
  */
 export async function myKnowledge(tx: Queryable, reader: Reader): Promise<MyKnowledge> {
-  const readable = new Map((await readableArticles(tx, reader)).map((a) => [a.id, a]));
+  const readable = new Map((await readableArticles(tx)).map((a) => [a.id, a]));
   const prefs = await preferences(tx, reader);
   const stars = await tx.query<{ article_id: string }>(
     'SELECT article_id FROM idk.stars WHERE owner_id = $1 ORDER BY starred_at DESC', [reader.actorId]);
@@ -274,7 +274,7 @@ export async function contribute(tx: Queryable, reader: Reader, person: Person, 
       (note !== undefined && typeof note !== 'string')) {
     return fail('bad_request', 'Send { articleId, baseRevisionId, title, summary, blocks, note }. New articles are not taken here yet.');
   }
-  const article = await findActive(tx, reader, articleId);
+  const article = await findActive(tx, articleId);
   if (article === null || article.published_revision_id === null) return fail('not_found');
   if (article.published_revision_id !== baseRevisionId) {
     return fail('stale', 'The article changed since you opened it. Read the current version and write your correction again.');
@@ -316,7 +316,7 @@ async function ownsArticle(tx: Queryable, articleId: string): Promise<boolean> {
  * version and is never carried forward, and is never a condition of publishing.
  */
 export async function endorse(tx: Queryable, reader: Reader, articleKey: string, body: Record<string, unknown>, at: number): Promise<Result<{ version: number }>> {
-  const article = await findActive(tx, reader, articleKey);
+  const article = await findActive(tx, articleKey);
   if (article === null || article.published_revision_id === null) return fail('not_found');
   if (!await ownsArticle(tx, article.id)) return fail('forbidden');
   if (typeof body.revisionId !== 'string') return fail('bad_request', 'Send { revisionId } of the version you read.');
@@ -330,7 +330,7 @@ export async function endorse(tx: Queryable, reader: Reader, articleKey: string,
 }
 
 export async function withdrawStamp(tx: Queryable, reader: Reader, articleKey: string, at: number): Promise<Result<null>> {
-  const article = await findActive(tx, reader, articleKey);
+  const article = await findActive(tx, articleKey);
   if (article === null) return fail('not_found');
   const updated = await tx.query(
     `UPDATE idk.endorsements SET withdrawn_at = $3::timestamptz WHERE article_id = $1 AND person_id = $2 AND withdrawn_at IS NULL`,

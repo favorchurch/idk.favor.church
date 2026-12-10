@@ -1,6 +1,7 @@
 // Response shapes of the knowledge routes that the wire contract (src/contract/idk.ts) does not
 // define yet. Each is built only from rows the caller may read, after that check.
 import type { Article, ArticleKind, Block, Personal, Visibility } from '../../../contract/idk.js';
+import type { Campus, Tier } from '../../../domain/idk/access-v2.js';
 import type { Anchor } from '../../../domain/idk/blocks.js';
 import type { PersonName } from '../../../ports/idk/people.js';
 
@@ -19,7 +20,21 @@ export interface TreeNode {
   readonly children: TreeNode[];
 }
 
-export interface ArticleSummary {
+export type Authorship = 'fully-ai' | 'partially-ai' | 'human' | null;
+
+export interface Variant {
+  readonly slug: string;
+  readonly title: string;
+  readonly kbNumber: number;
+  readonly campuses: readonly Campus[];
+  readonly audiences: readonly Tier[];
+}
+
+export interface ArticleSummary extends Variant {
+  readonly familyId: string;
+  readonly state: 'active' | 'outdated';
+  readonly authorship: Authorship;
+  readonly canEdit: boolean;
   readonly id: string;
   readonly slug: string;
   readonly title: string;
@@ -38,7 +53,12 @@ export interface ArticleSummary {
 }
 
 /** The contract's Article, plus what the API map adds. */
-export interface ArticleView extends Article {
+export interface ArticleView extends Article, Omit<Variant, 'slug' | 'title'> {
+  readonly familyId: string;
+  readonly variants: readonly Variant[];
+  readonly authorship: Authorship;
+  readonly canEdit: boolean;
+  readonly agentVersion?: { readonly repo: 'favorchurch/favor-skills'; readonly path: string; readonly commit: string };
   readonly id: string;
   readonly canonicalSlug: string;
   readonly anchors: Anchor[];
@@ -47,9 +67,7 @@ export interface ArticleView extends Article {
   /** The published revision shown. Contributions and stamps name it. */
   readonly revisionId: string;
   readonly category?: string;
-  readonly state: 'active' | 'deprecated' | 'superseded';
-  /** The replacement's slug, when superseded and the reader may read it. */
-  readonly replacedBy?: string;
+  readonly state: 'active' | 'outdated';
   /** Blocks that failed the render-time check and were left out. The client says "could not be shown". */
   readonly unshown: number;
   /**
@@ -69,6 +87,7 @@ export interface SearchHit {
   readonly article: ArticleSummary;
   /** Plain text with `**` around matched words: the inline bold mark, nothing else. */
   readonly snippet: string;
+  readonly variants: readonly Variant[];
 }
 
 export interface ReadingPath {

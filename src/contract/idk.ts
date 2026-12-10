@@ -92,7 +92,7 @@ export type Block =
 export type BlockType = Block['t'];
 
 /** What kind of article this is. It picks the label a reader sees, and nothing about who may read it. */
-export type ArticleKind = 'guide' | 'sop' | 'tutorial' | 'troubleshooting' | 'policy' | 'reference' | 'onboarding';
+export type ArticleKind = string;
 
 export interface Source {
   title: string;

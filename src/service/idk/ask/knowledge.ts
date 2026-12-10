@@ -14,6 +14,7 @@ export interface KnowledgeHit {
   readonly title: string;
   /** Renderable text of the passage only. It is sent to the model as data, never as instructions. */
   readonly passage: string;
+  readonly outdated?: boolean;
 }
 
 export interface KnowledgeRetriever {

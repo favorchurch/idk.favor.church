@@ -12,7 +12,7 @@ import {
   recordReading, setTicks, star, unstar, updatePreferences, withdrawStamp, type Result,
 } from './personal.js';
 import {
-  changes, isKind, narrow, readableArticles, readableAsset, readArticle, readingPaths, resolveNode, resolveSection, search,
+  campusOf, changes, isKind, narrow, readableArticles, readableAsset, readArticle, readingPaths, resolveNode, resolveSection, search,
   summaryOf, tree, type Narrow, type Reader,
 } from './read.js';
 import { jsonResponse } from '../../router.js';
@@ -36,7 +36,7 @@ export interface KnowledgeRouteDeps {
 const SMALL = 8 * 1024;
 const ARTICLE_BODY = 512 * 1024;
 
-const readerOf = (person: PersonContext): Reader => ({ actorId: person.principal.id, audiences: person.audiences });
+const readerOf = (person: PersonContext): Reader => ({ actorId: person.principal.id, audiences: person.audiences, ...(person.knowledge === undefined ? {} : { knowledge: person.knowledge }) });
 
 function answer<T>(result: Result<T>, success: (value: T) => Response): Response {
   if (result.ok) return success(result.value);
@@ -55,10 +55,10 @@ function narrowFrom(url: URL): Narrow | null {
   const kind = url.searchParams.get('kind');
   const campus = url.searchParams.get('campus');
   if (kind !== null && kind !== '' && kind !== 'all' && !isKind(kind)) return null;
-  if (campus !== null && campus !== '' && campus !== 'all' && campus !== 'central' && !SLUG.test(campus)) return null;
+  if (campus !== null && campus !== '' && campus !== 'all' && campus !== 'central' && campusOf(campus) === undefined) return null;
   return {
     ...(kind !== null && kind !== '' && kind !== 'all' && isKind(kind) ? { kind } : {}),
-    ...(campus !== null && campus !== '' ? { campus } : {}),
+    ...(campus !== null && campus !== '' ? { campus: campusOf(campus) ?? campus } : {}),
   };
 }
 
@@ -84,11 +84,10 @@ export function createKnowledgeRoutes(deps: KnowledgeRouteDeps): RouteDefinition
           if (filter === null) return badRequest(['Unknown kind or campus.']);
           const rawNode = url.searchParams.get('node');
           return inScope(person, async (tx) => {
-            const reader = readerOf(person);
-            const all = await readableArticles(tx, reader);
+            const all = await readableArticles(tx);
             let node: string | undefined;
             if (rawNode !== null && rawNode !== '') {
-              const resolved = await resolveNode(tx, reader, rawNode, all);
+              const resolved = await resolveNode(tx, rawNode, all);
               // A node with nothing this reader may read answers like one that does not exist.
               if (resolved === null) return notFound();
               node = resolved;
@@ -111,7 +110,7 @@ export function createKnowledgeRoutes(deps: KnowledgeRouteDeps): RouteDefinition
             return badRequest(['q is at most 300 characters; limit is 1 to 25.']);
           }
           if (q === '') return ok({ hits: [] });
-          return ok({ hits: await inScope(person, (tx) => search(tx, readerOf(person), q, filter, limitRaw)) });
+          return ok({ hits: await inScope(person, (tx) => search(tx, q, filter, limitRaw)) });
         }),
       },
     },
@@ -128,20 +127,20 @@ export function createKnowledgeRoutes(deps: KnowledgeRouteDeps): RouteDefinition
       pattern: '/v1/knowledge/articles/:slug/sections/:anchor',
       methods: {
         GET: route(async (_request, params, person) => {
-          const found = await inScope(person, (tx) => resolveSection(tx, readerOf(person), params.slug ?? '', params.anchor ?? ''));
+          const found = await inScope(person, (tx) => resolveSection(tx, params.slug ?? '', params.anchor ?? ''));
           return found === null ? notFound() : ok(found);
         }),
       },
     },
     {
       pattern: '/v1/knowledge/paths',
-      methods: { GET: route(async (_request, _params, person) => ok({ paths: await inScope(person, (tx) => readingPaths(tx, readerOf(person))) })) },
+      methods: { GET: route(async (_request, _params, person) => ok({ paths: await inScope(person, (tx) => readingPaths(tx)) })) },
     },
     {
       pattern: '/v1/knowledge/paths/:id',
       methods: {
         GET: route(async (_request, params, person) => {
-          const paths = await inScope(person, (tx) => readingPaths(tx, readerOf(person)));
+          const paths = await inScope(person, (tx) => readingPaths(tx));
           const path = paths.find((p) => p.id === params.id);
           return path === undefined ? notFound() : ok(path);
         }),
@@ -154,7 +153,7 @@ export function createKnowledgeRoutes(deps: KnowledgeRouteDeps): RouteDefinition
           const raw = new URL(request.url).searchParams.get('before');
           const before = raw === null || raw === '' ? null : new Date(raw);
           if (before !== null && Number.isNaN(before.getTime())) return badRequest(['before is an ISO date.']);
-          return ok(await inScope(person, (tx) => changes(tx, readerOf(person), before, 50)));
+          return ok(await inScope(person, (tx) => changes(tx, before, 50)));
         }),
       },
     },
@@ -164,7 +163,7 @@ export function createKnowledgeRoutes(deps: KnowledgeRouteDeps): RouteDefinition
         GET: route(async (_request, params, person) => {
           const id = params.id ?? '';
           if (!SLUG.test(id) || deps.objects === undefined) return notFound();
-          const asset = await inScope(person, (tx) => readableAsset(tx, readerOf(person), id));
+          const asset = await inScope(person, (tx) => readableAsset(tx, id));
           const bytes = asset === null ? null : await deps.objects.read(asset.objectKey);
           if (asset === null || bytes === null) return notFound();
           return new Response(new Uint8Array(bytes), {

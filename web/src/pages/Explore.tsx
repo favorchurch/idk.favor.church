@@ -4,7 +4,7 @@
 // you may read is not shown empty: it is not shown.
 import { useEffect, useState } from 'react';
 import { Link, navigate, useRoute } from '../app/router';
-import { CAMPUSES, CATEGORIES, category, COLLECTIONS, KIND, sectionIn, type Category, type Section } from '../data/taxonomy';
+import { CAMPUSES, CATEGORIES, category, COLLECTIONS, kindDetails, sectionIn, type Category, type Section } from '../data/taxonomy';
 import type { Article, ArticleKind, Revision } from '../data/types';
 import { anchor } from '../components/ArticleBody';
 import { GapRow } from '../components/Gap';
@@ -15,7 +15,6 @@ import { setCorner } from '../store/layout';
 import { actions, loadChanges, personalOf, useStore, useViewer } from '../store/store';
 import { NotFound } from './States';
 
-const KINDS = Object.keys(KIND) as ArticleKind[];
 const useCorner = (context: string) => useEffect(() => setCorner({ context, slot: null, inset: 0, pose: null }), [context]);
 /** The record of what changed is read when a page that shows it opens. */
 const useChanges = () => useEffect(() => void loadChanges().catch(() => {}), []);
@@ -58,7 +57,7 @@ function Finder({ kinds, campus = true, label, field = true }: { kinds: ArticleK
           </button>
           {kinds.map((k) => (
             <button key={k} className="btn btn--line btn--s" aria-pressed={f.kind === k} onClick={() => f.set({ kind: k })}>
-              {KIND[k].plural.toLowerCase()}
+              {kindDetails(k).plural.toLowerCase()}
             </button>
           ))}
         </div>
@@ -120,7 +119,7 @@ export function ExplorePage() {
   useChanges();
 
   const found = narrow(f.q ? search(state, viewer, f.q) : all, f);
-  const kinds = KINDS.filter((k) => all.some((a) => a.kind === k));
+  const kinds = [...new Set(all.map((a) => a.kind))].sort();
   const paths = COLLECTIONS.map((c) => ({ c, n: c.slugs.filter((s) => readable(state, viewer, s)).length })).filter((x) => x.n > 1);
   const campus = mine.campus;
   const local = campus ? all.filter((a) => a.campus === campus) : [];
@@ -366,7 +365,7 @@ export function CategoryPage({ id, section: sectionSlug }: { id: string; section
   const sections = c.sections.filter((s) => mineHere.some((a) => a.topic === s.name));
   const others = CATEGORIES.filter((x) => x.id !== c.id && inCat(x).length > 0);
   const scope = only ? mineHere.filter((a) => a.topic === only.name) : mineHere;
-  const kinds = KINDS.filter((k) => scope.some((a) => a.kind === k));
+  const kinds = [...new Set(scope.map((a) => a.kind))].sort();
   const shown = narrow(scope, f).filter((a) => !f.q || `${a.title} ${a.summary}`.toLowerCase().includes(f.q.toLowerCase()));
 
   return (
@@ -451,7 +450,7 @@ export function IndexPage() {
   const f = useFilters();
   useCorner('index');
   const all = visibleArticles(state, viewer);
-  const kinds = KINDS.filter((k) => all.some((a) => a.kind === k));
+  const kinds = [...new Set(all.map((a) => a.kind))].sort();
   const key = (a: Article) => a.title.replace(/^(the|a|an)\s+/i, '');
   const shown = narrow(all, f)
     .filter((a) => !f.q || `${a.title} ${a.summary} ${a.topic}`.toLowerCase().includes(f.q.toLowerCase()))
@@ -498,7 +497,7 @@ export function IndexPage() {
                     note={a.summary}
                     meta={
                       <>
-                        <span>{KIND[a.kind].name}</span>
+                        <span>{kindDetails(a.kind).name}</span>
                         <span>{a.topic}</span>
                       </>
                     }
@@ -599,7 +598,7 @@ export function CollectionPage({ id }: { id: string }) {
                   <span>{a.summary}</span>
                 </span>
                 <span className="row__meta">
-                  <span>{KIND[a.kind].name}</span>
+                  <span>{kindDetails(a.kind).name}</span>
                   <span>{done ? `read ${ago(r!.at)}` : r?.section ? `you stopped at “${r.section}”` : 'not read yet'}</span>
                 </span>
               </Link>

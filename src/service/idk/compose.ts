@@ -99,13 +99,13 @@ export function knowledgeForAsk(db: Database): {
     retriever: {
       async retrieve({ person, question, limit }) {
         return db.transaction(personScope(person), async (tx) => {
-          const reader = { actorId: person.principal.id, audiences: person.audiences };
-          const hits = await search(tx, reader, question, {}, limit);
+          const hits = await search(tx, question, {}, limit, false);
           if (hits.length === 0) return [];
           const ids = hits.map((h) => h.article.id);
           const published = await tx.query<{ id: string; revision_id: string }>(
             `SELECT id::text AS id, published_revision_id::text AS revision_id FROM idk.articles
-             WHERE id::text = ANY ($1::text[]) AND state = 'active' AND published_revision_id IS NOT NULL`, [ids]);
+             WHERE id::text = ANY ($1::text[]) AND state IN ('active','outdated')
+               AND idk.can_view(campuses, audiences) AND published_revision_id IS NOT NULL`, [ids]);
           const revisionOf = new Map(published.rows.map((r) => [r.id, r.revision_id]));
           const out: KnowledgeHit[] = [];
           for (const hit of hits) {
@@ -116,6 +116,7 @@ export function knowledgeForAsk(db: Database): {
               revisionId,
               slug: hit.article.slug,
               title: hit.article.title,
+              outdated: hit.article.state === 'outdated',
               passage: `${hit.article.summary}\n${hit.snippet.replaceAll('**', '')}`.trim(),
             });
           }
@@ -133,7 +134,10 @@ export function knowledgeForAsk(db: Database): {
           const rows = await q.query<{ n: number }>(
             `SELECT count(*)::int AS n FROM unnest($1::text[], $2::text[]) AS d(article_id, revision_id)
              JOIN idk.articles a ON a.id::text = d.article_id
-             WHERE a.state = 'active' AND a.published_revision_id::text = d.revision_id`,
+             JOIN idk.revisions r ON r.article_id = a.id AND r.id = a.published_revision_id
+             WHERE a.state IN ('active','outdated') AND a.published_revision_id::text = d.revision_id
+               AND idk.can_view(a.campuses, a.audiences) AND idk.can_view(r.campuses, r.audiences)
+               AND r.change <> 'contribution'`,
             [dependencies.map((d) => d.articleId), dependencies.map((d) => d.revisionId)]);
           return rows.rows[0]?.n === dependencies.length;
         };

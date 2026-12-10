@@ -7,7 +7,7 @@ import { useMedia } from '../app/media';
 import { sectionLink } from '../app/fragment';
 import { Link, navigate } from '../app/router';
 import { isB3, SIGNAL_KIND } from '../data/people';
-import { CAMPUSES, CATEGORIES, KIND, subName } from '../data/taxonomy';
+import { CAMPUSES, CATEGORIES, kindDetails, subName } from '../data/taxonomy';
 import type { Article } from '../data/types';
 import { ArticleBody, anchor, outline } from '../components/ArticleBody';
 import { GapRow } from '../components/Gap';
@@ -45,7 +45,7 @@ function SuggestionRow({ s }: { s: Suggestion }) {
           <span>{s.article.summary}</span>
         </span>
         <span className="row__meta">
-          <span>{KIND[s.article.kind].name}</span>
+          <span>{kindDetails(s.article.kind).name}</span>
           <span>{s.article.topic}</span>
         </span>
       </Link>
@@ -618,7 +618,7 @@ function ArticleView({ slug }: { slug: string }) {
         <Title className="title--l">{article.title}</Title>
         <p className="dek">{article.summary}</p>
         <p className="art__tags">
-          <span className="tag tag--ink">{KIND[article.kind].name}</span>
+          <span className="tag tag--ink">{kindDetails(article.kind).name}</span>
           {sub && <span className="tag">{sub}</span>}
           {article.campus ? (
             <span className="tag">
