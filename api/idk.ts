@@ -10,6 +10,8 @@ import type { DeployedEnvironment } from '../src/config/environment.js';
 import { createModelGateway } from '../src/model-gateway/gateway.js';
 import type { StateStore } from '../src/ports/state-store.js';
 import { createIdkApplication } from '../src/service/idk/compose.js';
+import { createTemplateCatalog, filingTargetsFromEnv, TemplateCatalogError } from '../src/service/idk/ask/template-catalog.js';
+import { NATIVE_ASK_SETTINGS } from '../src/service/idk/ask/native-settings.js';
 import { createWorkerTokenVerifier, type WorkerTokenVerifier } from '../src/service/idk/identity/worker-credentials.js';
 import { stewardConfigFromEnv } from '../src/service/idk/steward/config.js';
 
@@ -64,6 +66,17 @@ export function createIdkFromEnv(
     return undefined;
   }
 
+  // The template catalog is reviewed in git (proposed per #19). Filing targets come only from
+  // configuration; a template without one can be drafted but never filed.
+  let templates;
+  try {
+    templates = createTemplateCatalog({ filingTargets: filingTargetsFromEnv(env) });
+  } catch (error) {
+    if (!(error instanceof TemplateCatalogError)) throw error;
+    log(`idk is not mounted: the request template catalog is invalid (${error.message}).`);
+    return undefined;
+  }
+
   const worker = env['IDK_DATABASE_WORKER_URL']?.trim();
   const db = new PgDatabase({ urls: { app: appUrl, ...(worker ? { worker } : {}) } });
   const now = Date.now;
@@ -83,10 +96,9 @@ export function createIdkFromEnv(
       now,
     },
     gateway: createModelGateway({ env }),
-    model: env['RI_MODEL_ALLOWLIST']?.split(',')[0]?.trim() || 'mock',
+    model: NATIVE_ASK_SETTINGS.model,
     linkHosts: list(env['IDK_LINK_HOSTS']),
-    // No production template catalog exists yet (decision #19); requests cannot start until it does.
-    templates: { list: () => Promise.resolve([]) },
+    templates,
     steward: stewardConfigFromEnv(env),
     cronSecret: env['IDK_CRON_SECRET']?.trim() || undefined,
     now,

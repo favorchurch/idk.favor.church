@@ -16,6 +16,7 @@ import { PostgresKnowledgePublisher } from './knowledge/publisher.js';
 import { search } from './knowledge/read.js';
 import { createKnowledgeRoutes } from './knowledge/routes.js';
 import { createSteward } from './steward/index.js';
+import { createOwnAgentRoutes } from './own-agent/index.js';
 import type { StewardConfig } from './steward/config.js';
 
 export const CONTRIBUTION_JOB = 'knowledge.contribution';
@@ -168,6 +169,8 @@ export function createIdkApplication(deps: IdkApplicationDependencies): IdkAppli
       now,
     }),
     ...steward.routes,
+    // Bring your own AI: the original Request Intelligence workflow, for a person's own agent.
+    ...createOwnAgentRoutes({ authenticate: auth, templates: deps.templates }),
   ];
   return { routes, headers: identity.policy.headers };
 }

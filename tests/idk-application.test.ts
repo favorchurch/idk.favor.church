@@ -48,7 +48,7 @@ describe('the composed idk application', () => {
   it('mounts every lane', () => {
     const patterns = routes.map((r) => r.pattern);
     for (const expected of ['/v1/me', '/v1/knowledge/tree', '/v1/conversations', '/v1/me/gaps', '/v1/b3/activity',
-      '/v1/steward/work', '/internal/jobs/run']) {
+      '/v1/steward/work', '/internal/jobs/run', '/v1/own-agent']) {
       expect(patterns).toContain(expected);
     }
   });

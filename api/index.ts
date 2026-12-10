@@ -9,6 +9,7 @@ import { createUpstashStateStoreFromEnv, UpstashStateStore } from '../src/adapte
 import { resolveRedisKeyPrefix } from '../src/config/key-prefix.js';
 import type { StateStore } from '../src/ports/state-store.js';
 import { startOrRefuse } from '../src/service/index.js';
+import { createAskRockFromEnv } from './ask-rock.js';
 import { createIdkFromEnv } from './idk.js';
 
 let sessionStore: StateStore | undefined;
@@ -17,8 +18,17 @@ const handler = startOrRefuse(
   process.env,
   {
     // idk mounts only when provisioned; otherwise this deployment stays health-only.
-    createApplication: (environment, modelMode) =>
-      createIdkFromEnv(process.env, environment, modelMode, sessionStore, (message) => console.error(message)),
+    // Ask Rock (PR 43) mounts beside it when configured; paths and cookies do not collide.
+    createApplication: (environment, modelMode) => {
+      const log = (message: string) => console.error(message);
+      const idk = createIdkFromEnv(process.env, environment, modelMode, sessionStore, log);
+      const askRock = createAskRockFromEnv(process.env, environment, modelMode, sessionStore, log);
+      if (idk === undefined && askRock === undefined) return undefined;
+      return {
+        routes: [...(idk?.routes ?? []), ...(askRock?.routes ?? [])],
+        headers: idk?.headers ?? {},
+      };
+    },
     createStore: (environment) => {
       // REDIS_KEY_PREFIX, Favor's namespace on the shared Redis, or `ri:preview:` / `ri:prod:`.
       // Either way preview and production never share a key.
