@@ -3,8 +3,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   fromActivity,
+  fromChanges,
   fromConfirmation,
   fromConnection,
+  fromEscalations,
   fromFiling,
   fromGapPreview,
   fromSummary,
@@ -64,6 +66,14 @@ describe('knowledge', () => {
   it('never claims a check or a stamp a list did not carry', () => {
     const s = fromSummary({ id: 'a1', slug: 'x', title: 'X', summary: 'S', kind: 'guide', visibility: 'signed-in', topic: 'requests', version: 2, updatedAt: '2026-12-01T00:00:00Z', firstPublishedAt: null, aiAuthored: true });
     expect(s).toMatchObject({ check: null, stamp: null, writtenBy: 'b3', topic: 'requests' });
+  });
+  it('keeps the names the service sends beside the record and escalations, and nothing when it sends none', () => {
+    const people = [{ id: 'person:preview:1', name: 'Ana Synthetic' }];
+    const changes = fromChanges({ entries: [{ article: { id: 'a1', slug: 'x', title: 'X' }, version: 2, at: '2026-12-01T00:00:00Z',
+      by: 'person:preview:1', action: 'stamped', note: '' }], next: null, people });
+    expect(changes.people).toEqual(people);
+    expect(fromEscalations({ escalations: [], people }).people).toEqual(people);
+    expect(fromEscalations({ escalations: [] })).toEqual({ escalations: [] });
   });
 });
 

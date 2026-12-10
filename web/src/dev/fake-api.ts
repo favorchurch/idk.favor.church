@@ -785,7 +785,7 @@ export function createFakeApi(opts: FakeOptions = {}) {
             .filter((h) => MAINTAINED.includes(h.action))
             .map((h) => ({ article: { id: articleId(a.slug), slug: a.slug, title: a.title }, version: h.version, at: h.at, by: h.by, action: h.action, note: h.note })),
         );
-        // Names, which the service does not send yet; the page shows "Someone" without them.
+        // Names, as the service sends them (migration 0017's directory); "Someone" without one.
         return json({ entries, next: null, people: refs(entries.map((e) => e.by)) } satisfies WireChanges);
       }
       if (x === 'assets' && y && method === 'GET') {
@@ -810,7 +810,7 @@ export function createFakeApi(opts: FakeOptions = {}) {
           state: 'active',
           unshown: 0,
           mine: { starred: me.stars.includes(a.slug), useful: me.useful[a.slug]?.value ?? null, ticks: me.ticks[a.slug] ?? {} },
-          // Names, which the service does not send yet; the page shows "Someone" without them.
+          // Names, as the service sends them (migration 0017's directory); "Someone" without one.
           people: refs([a.writtenBy, a.publishedBy, a.stamp?.by, ...a.history.map((h) => h.by)]),
         };
         return json(out);
@@ -861,7 +861,8 @@ export function createFakeApi(opts: FakeOptions = {}) {
         return json(wireContribution(out), 201);
       }
       if (x === 'escalations' && !y && method === 'GET') {
-        return json({ escalations: db.escalations.filter((e) => owns(p, e) && e.status === 'open').map(wireEscalation) });
+        const open = db.escalations.filter((e) => owns(p, e) && e.status === 'open').map(wireEscalation);
+        return json({ escalations: open, people: refs(open.map((e) => e.proposal?.writtenBy)) });
       }
       if (x === 'escalations' && y && z === 'decide' && method === 'POST') {
         const e = db.escalations.find((v) => v.id === y);

@@ -85,6 +85,8 @@ export type WireArticle = Article & {
   replacedBy?: string;
   unshown: number;
   mine: { starred: boolean; useful: 'useful' | 'not' | null; ticks: Record<string, number[]> };
+  /** Names for the people this article names (writer, publisher, stamp, history). Never B3, never a reader. */
+  people?: PersonRef[];
 };
 
 /** GET /v1/knowledge/search */
@@ -101,7 +103,7 @@ export interface WirePaths {
 export interface WireChanges {
   entries: { article: { id: string; slug: string; title: string }; version: number; at: string; by: string; action: Revision['action']; note: string }[];
   next: string | null;
-  /** Not sent by the service yet: it has no directory of names. Without it, people show as "Someone". */
+  /** Names for the people this page names. Someone the service has no name for shows as "Someone". */
   people?: PersonRef[];
 }
 
@@ -141,6 +143,12 @@ export interface WireEscalation {
   currentVersion: number;
   proposal: { revisionId: string; title: string; summary: string; blocks: Block[]; writtenBy: string; from: number | null } | null;
   status: 'open' | 'decided';
+}
+
+/** GET /v1/knowledge/escalations: the open escalations, and names for the proposals' writers. */
+export interface WireEscalations {
+  escalations: WireEscalation[];
+  people?: PersonRef[];
 }
 
 // ----- Ask -----
@@ -337,6 +345,11 @@ export function fromEscalation(w: WireEscalation): StewardEscalation {
   };
   return { ...escalation, articleId: w.articleId, currentRevisionId: w.currentRevisionId, currentVersion: w.currentVersion };
 }
+
+export const fromEscalations = (w: WireEscalations): { escalations: StewardEscalation[]; people?: PersonRef[] } => ({
+  escalations: w.escalations.map(fromEscalation),
+  ...(w.people ? { people: w.people } : {}),
+});
 
 export const fromItem = (w: WireConversationItem, owner: string): ConversationItem => ({
   id: w.id,
