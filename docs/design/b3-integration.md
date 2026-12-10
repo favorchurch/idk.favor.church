@@ -1,6 +1,6 @@
 # B3: integration and motion specification
 
-Status: **design pass 3, 2026-12-10, waiting for the founder's gold stamp.** It describes what
+Status: **design pass 3, 2026-12-10, gold-stamped by the founder on 2026-12-10.** It describes what
 the prototype in `prototype/` does today and what the real application should do. Where the two
 differ, it says so. Section 10 is what is still open.
 

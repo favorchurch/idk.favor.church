@@ -148,7 +148,7 @@ issues.
 ## 7. Suggested order
 
 1. Marco approves the design direction. Done for the initial design on 2026-12-09; the gold stamp
-   is not issued.
+   was granted on 2026-12-10 for design pass 3 (PR 52).
 2. Merge or close PR 43's open documents, so the rename does not fight it.
 3. Rename the repository. One click, by an owner.
 4. Same day: update `package.json`, `.github/`, `AGENTS.md`, the issue map and the decision-record

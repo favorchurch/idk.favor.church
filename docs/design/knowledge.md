@@ -1,6 +1,6 @@
 # Knowledge: what is yours, and the whole knowledge base
 
-Status: **design pass 3, 2026-12-10, a proposal for the founder's gold stamp.** Everything in the
+Status: **design pass 3, 2026-12-10, gold-stamped by the founder on 2026-12-10.** Everything in the
 prototype is synthetic. The real tree, the real articles and the real campus list are Bananabot's
 and the founder's to settle. "Library" is retired as a product word. The word is **Knowledge**.
 

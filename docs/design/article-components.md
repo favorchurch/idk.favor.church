@@ -1,6 +1,6 @@
 # Article components: B3's publishing canvas
 
-Status: **design pass 3, 2026-12-10, a proposal for the founder's gold stamp.** The gold stamp is
+Status: **design pass 3, 2026-12-10, gold-stamped by the founder on 2026-12-10.** The gold stamp is
 for this design language and component set, which Bananabot and writers then build every article
 from. All of it is live on one page of the prototype: `/article-components`. The type is in
 `prototype/src/data/types.ts` (`Block`), the renderer in `prototype/src/components/ArticleBody.tsx`,
