@@ -23,6 +23,7 @@ const BEN = (() => {
 })();
 
 const DEPLOYED = {
+  VERCEL: '1', VERCEL_ENV: 'preview', VERCEL_REGION: 'sin1',
   RI_ENVIRONMENT: 'deployed-preview',
   RI_MODEL_CALLS: 'enabled',
   RI_MODEL_ALLOWLIST: 'claude-sonnet-5-5',
@@ -62,7 +63,11 @@ function fakeApi() {
 beforeEach(() => {
   vi.stubGlobal('fetch', () => { throw new Error('A test tried to use the real network.'); });
 });
-afterEach(() => { vi.unstubAllGlobals(); });
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
 
 describe('nothing outside a live deployment can build the live provider', () => {
   for (const environment of ['local', 'test', 'ci']) {
@@ -77,6 +82,19 @@ describe('nothing outside a live deployment can build the live provider', () => 
       expect(fetch).not.toHaveBeenCalled();
     });
   }
+
+  it.each([
+    { VERCEL_REGION: undefined }, { VERCEL_ENV: 'development' }, { VERCEL_ENV: 'production' }, { NODE_ENV: 'test' },
+  ])('rejects copied deployment configuration outside hosted Preview (%j)', (override) => {
+    const source = { read: vi.fn() };
+    const spendReservations = vi.fn();
+    const { fetch } = fakeApi();
+    expect(() => createStoredCredentialGateway({ env: { ...DEPLOYED, ...override }, source, fetch, spendReservations }))
+      .toThrow(/hosted Vercel Preview runtime/);
+    expect(source.read).not.toHaveBeenCalled();
+    expect(spendReservations).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+  });
 
   it('production is refused too, as the gateway refuses it until a decision record says otherwise', () => {
     expect(() => createStoredCredentialGateway({
@@ -218,9 +236,7 @@ describe('answering with the stored key', () => {
     await settings.setCredential(BEN, KEY);
     await settings.setLive(BEN, true);
     await db.admin(`UPDATE idk.kill_switches SET engaged = true, reason = 'x'`);
-    // Off to the mock for the gateway (it only reads "on"), and the turn itself is refused by the latch
-    // read in turns.ts; here, at least, no paid request is made.
-    await gateway.complete(request);
+    await expect(gateway.complete(request)).rejects.toBeInstanceOf(ModelAccessError);
     expect(api.fetch).not.toHaveBeenCalled();
   });
 
@@ -236,8 +252,13 @@ describe('answering with the stored key', () => {
     expect(api.fetch).not.toHaveBeenCalled();
   });
 
-  it('hides the key from every failure message', async () => {
-    const failing = vi.fn((): Promise<Response> => Promise.resolve(new Response(JSON.stringify({ type: 'error', error: { type: 'authentication_error', message: `invalid x-api-key` } }), { status: 401, headers: { 'content-type': 'application/json' } })));
+  it('hides even a vendor echo of the key from errors and SDK debug logs, without retrying the HTTP attempt', async () => {
+    vi.stubEnv('ANTHROPIC_LOG', 'debug');
+    const logs = (['debug', 'info', 'warn', 'error'] as const).map((level) =>
+      vi.spyOn(console, level).mockImplementation(() => undefined));
+    const failing = vi.fn((): Promise<Response> => Promise.resolve(new Response(JSON.stringify({
+      type: 'error', error: { type: 'api_error', message: `synthetic echo: ${KEY}` },
+    }), { status: 500, headers: { 'content-type': 'application/json' } })));
     const { gateway, settings } = live({ fetch: failing });
     await settings.setCredential(BEN, KEY);
     await settings.setLive(BEN, true);
@@ -246,6 +267,8 @@ describe('answering with the stored key', () => {
     expect(JSON.stringify(error)).not.toContain(KEY);
     expect((error as Error).message).not.toContain(KEY);
     expect(String((error as Error).stack)).not.toContain(KEY);
+    expect(failing).toHaveBeenCalledTimes(1);
+    for (const log of logs) expect(log).not.toHaveBeenCalled();
   });
 });
 

@@ -160,6 +160,7 @@ describe('mounting in a deployment', () => {
       IDK_DATA_KEYS: JSON.stringify({ activeKeyId: 'preview-2026a', keys: { 'preview-2026a': Buffer.from(freshKey()).toString('base64') } }),
     });
     const decided = {
+      VERCEL: '1', VERCEL_ENV: 'preview', VERCEL_REGION: 'sin1',
       RI_ENVIRONMENT: 'deployed-preview', RI_MODEL_CALLS: 'enabled', RI_MODEL_ALLOWLIST: 'claude-sonnet-5-5',
       RI_MODEL_EFFORT: 'medium', RI_MODEL_MONTHLY_LIMIT_USD: '120', RI_MODEL_BILLING_RESET_DAY: '23',
     };
@@ -191,6 +192,17 @@ describe('mounting in a deployment', () => {
         const said: string[] = [];
         expect(createIdkFromEnv({ ...provisioned(), ...decided, RI_ENVIRONMENT }, 'deployed-preview', 'live', (m) => said.push(m))).toBeUndefined();
         expect(said.join(' ')).toMatch(/idk is not mounted:/);
+      }
+    });
+
+    it('rejects other credential/header sources on startup, without logging their values', async () => {
+      const { createIdkFromEnv } = await import('../api/idk.js');
+      for (const name of ['ANTHROPIC_API_KEY', 'ANTHROPIC_CUSTOM_HEADERS']) {
+        const said: string[] = [];
+        expect(createIdkFromEnv({ ...provisioned(), ...decided, [name]: 'synthetic-value' },
+          'deployed-preview', 'live', (m) => said.push(m))).toBeUndefined();
+        expect(said.join(' ')).toContain(name);
+        expect(said.join(' ')).not.toContain('synthetic-value');
       }
     });
 

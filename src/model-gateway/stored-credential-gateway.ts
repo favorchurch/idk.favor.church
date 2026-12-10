@@ -1,5 +1,5 @@
 import type { EnvSource } from '../config/environment.js';
-import { createStoredKeyProviderFactory, parseEffort, type ClaudeClientDependencies } from './claude-client.js';
+import { assertStoredKeyConfiguration, createStoredKeyProviderFactory, parseEffort, type ClaudeClientDependencies } from './claude-client.js';
 import { ModelAccessError } from './errors.js';
 import { createModelGateway, decideModelAccess, type ModelGateway, type ModelGatewayOptions } from './gateway.js';
 import { parseSpendLimitConfig, SPEND_ENV, type SpendLimitConfig } from './spend-guard.js';
@@ -8,7 +8,7 @@ import type { ModelRequest, ModelResult, ModelStreamOptions } from './types.js';
 
 /**
  * What the operator has decided, read fresh for each model call: whether live answers are on, and,
- * only when they are, the key to use. `apiKey` is null whenever live answers are not on. The
+ * only when they are, the key to use. A latched or unreadable store rejects instead of answering. The
  * implementation (`src/service/idk/model/`) reads the sealed key as the service's own scope, opens
  * it in memory, and holds on to nothing.
  */
@@ -52,17 +52,26 @@ export function createStoredCredentialGateway(options: StoredCredentialGatewayOp
   // The usage ledger's arming marker belongs to the Redis-backed ledger. Here "armed" is the shared
   // `model-calls` switch row, which the reservation reads before every call, so the marker is not
   // asked of the deployment: it is named for what arms this ledger instead.
-  const env: EnvSource = { ...options.env, [SPEND_ENV.armed]: options.env[SPEND_ENV.armed] ?? 'postgres-model-calls-switch' };
-  const access = decideModelAccess(env);
+  const access = decideModelAccess(options.env);
   if (access.mode !== 'live') {
     throw new ModelAccessError('Stored model credentials are used only where live model calls are enabled.');
   }
+  // A copied set of RI_* variables is not sufficient, and Vercel CLI dev uses "development".
+  if (options.env['VERCEL'] !== '1' || options.env['VERCEL_ENV'] !== 'preview' ||
+      !options.env['VERCEL_REGION'] || options.env['NODE_ENV'] === 'test') {
+    throw new ModelAccessError('Stored model credentials require the hosted Vercel Preview runtime.');
+  }
   // Fail at start, not at the first question: the settings every live call will need.
+  assertStoredKeyConfiguration(options.env);
+  const env: EnvSource = { ...options.env, [SPEND_ENV.armed]: 'postgres-model-calls-switch' };
   parseEffort(env);
   const spend = parseSpendLimitConfig(env);
-  const unpriced = access.allowedModels.filter((model) => spend.prices[model] === undefined);
-  if (unpriced.length > 0) {
-    throw new ModelAccessError(`Every model on the allowlist needs a price. Unpriced: ${unpriced.join(', ')}.`);
+  const unpriced = access.allowedModels.some((model) => {
+    const price = spend.prices[model];
+    return price === undefined || Object.values(price).some((value) => !Number.isFinite(value) || value <= 0);
+  });
+  if (unpriced) {
+    throw new ModelAccessError(`Every model on the allowlist needs positive prices and a positive unknown-call charge (${SPEND_ENV.prices}).`);
   }
 
   const reservations = options.spendReservations(spend);

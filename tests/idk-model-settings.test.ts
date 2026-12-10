@@ -80,6 +80,9 @@ describe('who may reach it', () => {
     expect((await call('ben', 'PUT', '/v1/admin/model/credential', `{"apiKey":"${KEY}"}`, { 'content-type': 'text/plain' })).status).toBe(400);
     expect((await call('ben', 'PUT', '/v1/admin/model/credential', { apiKey: KEY, extra: 1 })).status).toBe(400);
     expect((await call('ben', 'POST', '/v1/admin/model/live', { on: 'yes' })).status).toBe(400);
+    expect((await call('ben', 'PUT', '/v1/admin/model/credential', { apiKey: KEY }, { 'content-type': 'application/jsonp' })).status).toBe(400);
+    const oversized = await call('ben', 'PUT', '/v1/admin/model/credential', `{"apiKey":"${KEY}"}${' '.repeat(4096)}`);
+    expect(await json(oversized)).toEqual({ error: 'invalid_request' });
     expect((await settings.status(OPERATOR)).credential.set).toBe(false);
   });
 });
@@ -129,7 +132,7 @@ describe('the key', () => {
   it('is replaced by a second key, one row, and each set is audited', async () => {
     const { call, settings, clock, sealer } = setup();
     await call('ben', 'PUT', '/v1/admin/model/credential', { apiKey: KEY });
-    clock.t += 3_600_000;
+    // Both saves have the same timestamp. A replacement is still audited separately.
     await call('ben', 'PUT', '/v1/admin/model/credential', { apiKey: OTHER_KEY });
     const rows = await db.admin<{ api_key_enc: Uint8Array; set_at: Date }>('SELECT api_key_enc, set_at FROM idk.model_credential');
     expect(rows).toHaveLength(1);
@@ -166,6 +169,15 @@ describe('live answers', () => {
     expect(await json(out)).toEqual({ error: 'live_not_available' });
     expect(await db.admin('SELECT 1 FROM idk.kill_switches')).toEqual([]);
     expect((await json(await mockOnly.call('ben', 'GET', '/v1/admin/model'))).available).toBe(false);
+  });
+
+  it('reports live as off and never opens the key in a mock-only deployment, even if the switch is armed', async () => {
+    const { settings } = setup();
+    await settings.setCredential(OPERATOR, KEY);
+    await settings.setLive(OPERATOR, true);
+    const mock = setup({ available: false }).settings;
+    await expect(mock.status(OPERATOR)).resolves.toMatchObject({ live: false, available: false });
+    await expect(mock.runtime.read()).resolves.toEqual({ on: false });
   });
 
   it('turns on and off through the shared model-calls switch, each audited with who', async () => {
@@ -219,6 +231,18 @@ describe('live answers', () => {
 });
 
 describe('who can read the key, in the database itself', () => {
+  it('rejects direct service calls from people without operate before writing any state', async () => {
+    const { settings } = setup();
+    for (const change of [
+      () => settings.status(person('ana')),
+      () => settings.setCredential(person('ana'), KEY),
+      () => settings.clearCredential(person('ana')),
+      () => settings.setLive(person('ana'), true),
+    ]) await expect(change()).rejects.toBeInstanceOf(ModelAccessError);
+    expect(await db.admin('SELECT 1 FROM idk.model_credential')).toEqual([]);
+    expect(await audit()).toEqual([]);
+  });
+
   async function stored() {
     const s = setup();
     await s.call('ben', 'PUT', '/v1/admin/model/credential', { apiKey: KEY });
@@ -272,15 +296,18 @@ describe('what answers a turn reads', () => {
     expect(await settings.runtime.read()).toEqual({ on: false });
   });
 
-  it('is off while idk has stopped itself, and fails loudly when the stored key will not open', async () => {
+  it('fails closed while stopped or when the stored key will not open, without reflecting a raw latch reason', async () => {
     const { call, settings } = setup();
     await call('ben', 'PUT', '/v1/admin/model/credential', { apiKey: KEY });
     await call('ben', 'POST', '/v1/admin/model/live', { on: true });
     // Another environment's key: the same ciphertext does not open here.
     const elsewhere = new ModelSettings({ db, sealer: new Sealer(testCipher({ keys: { 'other-2026a': freshKey() } })), environment: 'preview', available: true });
     await expect(elsewhere.runtime.read()).rejects.toBeInstanceOf(ModelAccessError);
-    await db.admin(`UPDATE idk.kill_switches SET engaged = true, reason = 'x'`);
-    expect(await settings.runtime.read()).toEqual({ on: false });
+    await db.admin('UPDATE idk.kill_switches SET engaged = true, reason = $1', [KEY]);
+    await expect(settings.runtime.read()).rejects.toBeInstanceOf(ModelAccessError);
+    const status = await settings.status(OPERATOR);
+    expect(status.stopped?.reason).toBe('the shared model switch was stopped');
+    expect(JSON.stringify(await audit())).not.toContain(KEY);
   });
 
   it('reads only its own environment', async () => {

@@ -205,6 +205,15 @@ export function createClaudeProviderFactory(deps: ClaudeClientDependencies = {})
   };
 }
 
+/** Also checked at startup, before asking the database for a credential. */
+export function assertStoredKeyConfiguration(env: EnvSource): void {
+  refuseIfPresent(
+    env,
+    [CLAUDE_ENV.credential, CLAUDE_ENV.apiKey, CLAUDE_ENV.authToken, CLAUDE_ENV.profile, ...FEDERATION_NAMES, 'ANTHROPIC_CUSTOM_HEADERS'],
+    "idk uses only its stored model credential and does not accept SDK header overrides",
+  );
+}
+
 /**
  * The live provider factory for a key the operator typed into idk's settings screen
  * (`src/service/idk/model/`). The key is handed in per call, held only in this closure and the SDK
@@ -223,17 +232,23 @@ export function createStoredKeyProviderFactory(
         'A live model provider can only be built for a live decision issued by the model gateway.',
       );
     }
-    refuseIfPresent(
-      env,
-      [CLAUDE_ENV.credential, CLAUDE_ENV.apiKey, CLAUDE_ENV.authToken, CLAUDE_ENV.profile, ...FEDERATION_NAMES],
-      "idk's model credential is the one stored in its settings, so no other credential may be configured",
-    );
+    assertStoredKeyConfiguration(env);
     if (apiKey === '') {
       throw new ModelAccessError('No stored model credential was supplied.');
     }
     const effort = parseEffort(env);
     return new ClaudeModelProvider(
-      new Anthropic({ baseURL: CLAUDE_API_BASE_URL, fetch: deps.fetch, apiKey }),
+      new Anthropic({
+        baseURL: CLAUDE_API_BASE_URL,
+        fetch: deps.fetch,
+        apiKey,
+        // Do not let ambient SDK settings log or trace request headers, content or vendor errors.
+        logLevel: 'off',
+        openTelemetry: false,
+        // The ledger has one reservation per HTTP attempt, not per SDK retry sequence.
+        maxRetries: 0,
+        fetchOptions: { redirect: 'error' },
+      }),
       { effort },
     );
   };

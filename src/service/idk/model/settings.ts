@@ -54,6 +54,18 @@ export interface ModelSettingsOptions {
 
 const iso = (value: Date | string) => (value instanceof Date ? value : new Date(value)).toISOString();
 
+// Emergency SQL can put arbitrary text in reason. Only known, static reasons reach the API.
+function stoppedReason(reason: string): string {
+  switch (reason) {
+    case 'a model call could not be settled in the spend ledger':
+    case 'the spend ledger could not be read or written':
+    case 'the spend ledger is not armed':
+      return reason;
+    default:
+      return 'the shared model switch was stopped';
+  }
+}
+
 export class ModelSettings {
   readonly #db: Database;
   readonly #sealer: Sealer;
@@ -71,6 +83,7 @@ export class ModelSettings {
 
   /** The operator's scope: the worker role, with their own person id as actor (as the traced read does). */
   static #operator(operator: PersonContext): ActorScope {
+    if (!operator.capabilities.has('operate')) throw new ModelAccessError('Model settings require the operate capability.');
     return { role: 'worker', actorId: operator.principal.id, audiences: [] };
   }
 
@@ -96,8 +109,8 @@ export class ModelSettings {
       credential: read.credential === undefined
         ? { set: false, setAt: null, setBy: null }
         : { set: true, setAt: iso(read.credential.set_at), setBy: read.credential.set_by },
-      live: read.latch !== undefined && !read.latch.engaged && read.credential !== undefined,
-      stopped: read.latch?.engaged === true ? { reason: read.latch.reason, since: iso(read.latch.set_at) } : null,
+      live: this.#available && read.latch !== undefined && !read.latch.engaged && read.credential !== undefined,
+      stopped: read.latch?.engaged === true ? { reason: stoppedReason(read.latch.reason), since: iso(read.latch.set_at) } : null,
       available: this.#available,
       budget: {
         limitUsd: NATIVE_ASK_SETTINGS.monthlyLimitUsd,
@@ -111,9 +124,10 @@ export class ModelSettings {
 
   /** Seal and store the key, replacing any earlier one. Live answers keep their state. */
   async setCredential(operator: PersonContext, apiKey: string): Promise<void> {
+    const scope = ModelSettings.#operator(operator);
     const sealed = await this.#sealer.text(apiKey, at.modelCredential(this.#environment));
     const at_ = new Date(this.#now()).toISOString();
-    await this.#db.transaction(ModelSettings.#operator(operator), async (tx) => {
+    await this.#db.transaction(scope, async (tx) => {
       await ModelSettings.#lock(tx);
       const by = operator.principal.id;
       const updated = await tx.query(
@@ -157,12 +171,10 @@ export class ModelSettings {
       if (credential.rows.length === 0) return { kind: 'key_not_set' as const };
       const by = operator.principal.id;
       const at_ = new Date(this.#now()).toISOString();
-      const updated = await tx.query(
-        `UPDATE idk.kill_switches SET engaged = false, reason = '', set_by = $2, set_at = $3 WHERE name = $1`, [MODEL_CALLS, by, at_]);
-      if (updated.rowCount === 0) {
-        await tx.query(
-          `INSERT INTO idk.kill_switches (name, engaged, reason, set_by, set_at) VALUES ($1, false, '', $2, $3)`, [MODEL_CALLS, by, at_]);
-      }
+      await tx.query(
+        `INSERT INTO idk.kill_switches (name, engaged, reason, set_by, set_at) VALUES ($1, false, '', $2, $3)
+         ON CONFLICT (name) DO UPDATE SET engaged = false, reason = '', set_by = EXCLUDED.set_by, set_at = EXCLUDED.set_at
+         WHERE idk.kill_switches.engaged`, [MODEL_CALLS, by, at_]);
       return { kind: 'ok' as const, live: true };
     });
   }
@@ -174,14 +186,17 @@ export class ModelSettings {
    */
   readonly runtime: StoredCredentialSource = {
     read: async () => {
+      if (!this.#available) return { on: false } as const;
+      // Read both in one snapshot. An engaged latch must never fall through to a mock answer.
       const read = await this.#db.transaction(MODEL_CREDENTIAL_SCOPE, async (tx) => {
-        const latch = await tx.query<{ engaged: boolean }>(`SELECT engaged FROM idk.kill_switches WHERE name = $1`, [MODEL_CALLS]);
-        if (latch.rows[0] === undefined || latch.rows[0].engaged) return null;
-        const stored = await tx.query<{ api_key_enc: unknown }>(
-          `SELECT api_key_enc FROM idk.model_credential WHERE environment = $1`, [this.#environment]);
-        return stored.rows[0] ?? null;
+        const state = await tx.query<{ engaged: boolean; api_key_enc: unknown }>(
+          `SELECT s.engaged, c.api_key_enc FROM idk.kill_switches s
+           LEFT JOIN idk.model_credential c ON c.environment = $2 AND NOT s.engaged WHERE s.name = $1`,
+          [MODEL_CALLS, this.#environment]);
+        return state.rows[0];
       });
-      if (read === null) return { on: false } as const;
+      if (read?.engaged === true) throw new ModelAccessError('The shared spend latch is engaged. No model was called.');
+      if (read === undefined || read.api_key_enc === null) return { on: false } as const;
       const apiKey = await unlessWithheld(() => this.#sealer.openText(read.api_key_enc, at.modelCredential(this.#environment)));
       if (apiKey === null) throw new ModelAccessError("idk's stored model key could not be opened, so no model was called. Set the key again.");
       return { on: true, apiKey } as const;

@@ -79,7 +79,8 @@ export class PostgresSpendLedger implements SpendReservations {
       throw new ModelAccessError("The spend ledger could not be read, so this period's model spend is unknown. No model was called.");
     }
     if (outcome.kind === 'refused') {
-      if (outcome.reason === 'not armed') await this.trip('the spend ledger is not armed');
+      // A missing row also means an operator intentionally turned live off. A turn that read
+      // the key just before that must not turn an ordinary off into a spend-failure latch.
       throw new ModelAccessError(
         outcome.reason === 'latched'
           ? 'Model calls are switched off for every instance until an operator checks spend and re-arms the ledger. No model was called.'

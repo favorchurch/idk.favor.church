@@ -81,16 +81,17 @@ BEGIN
     VALUES (now(), kind, who, 'model.credential-cleared', 'model', OLD.environment, '{}');
     RETURN OLD;
   END IF;
-  -- A re-wrap onto a newer environment key changes the ciphertext, not the credential: not audited.
-  IF TG_OP = 'INSERT' OR NEW.set_at IS DISTINCT FROM OLD.set_at THEN
-    INSERT INTO idk.audit_log (occurred_at, actor_kind, actor_id, action, target_kind, target_id, detail)
-    VALUES (NEW.set_at, kind, who, 'model.credential-set', 'model', NEW.environment, '{}');
-  END IF;
+  INSERT INTO idk.audit_log (occurred_at, actor_kind, actor_id, action, target_kind, target_id, detail)
+  VALUES (now(), kind, who, 'model.credential-set', 'model', NEW.environment, '{}');
   RETURN NEW;
 END $$;
 REVOKE ALL ON FUNCTION idk.audit_model_credential() FROM PUBLIC;
-CREATE TRIGGER audited AFTER INSERT OR UPDATE OR DELETE ON idk.model_credential
+CREATE TRIGGER audited AFTER INSERT OR DELETE ON idk.model_credential
   FOR EACH ROW EXECUTE FUNCTION idk.audit_model_credential();
+-- A replacement can share a timestamp with the last save. Rewrap only touches the ciphertext
+-- and key id, so distinguish it by actor role, not timestamp or ciphertext equality.
+CREATE TRIGGER audited_replace AFTER UPDATE ON idk.model_credential
+  FOR EACH ROW WHEN (idk.actor() LIKE 'person:%') EXECUTE FUNCTION idk.audit_model_credential();
 
 CREATE FUNCTION idk.audit_model_switch() RETURNS trigger
   LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, idk AS $$
@@ -114,7 +115,7 @@ BEGIN
     ELSE
       RETURN NEW;
     END IF;
-    IF NEW.engaged THEN why := NEW.reason; END IF;
+    IF NEW.engaged THEN why := 'model switch engaged'; END IF;
   END IF;
   INSERT INTO idk.audit_log (occurred_at, actor_kind, actor_id, action, target_kind, target_id, detail)
   VALUES (now(), kind, who, what, 'model', 'model-calls', jsonb_build_object('reason', why));

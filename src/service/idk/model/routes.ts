@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { RequestAuthenticator, PersonContext } from '../../../ports/idk/request-context.js';
 import { jsonResponse, type RouteDefinition, type RouteHandler } from '../../router.js';
+import { BodyError, readJson } from '../knowledge/http.js';
 import { API_KEY_PATTERN, type ModelSettings } from './settings.js';
 
 /**
@@ -22,16 +23,8 @@ class BadBody extends Error {}
 
 async function body<T>(request: Request, schema: z.ZodType<T>): Promise<T> {
   const type = request.headers.get('content-type') ?? '';
-  if (!type.toLowerCase().startsWith('application/json')) throw new BadBody();
-  const text = await request.text();
-  if (text.length > BODY_LIMIT) throw new BadBody();
-  let raw: unknown;
-  try {
-    raw = JSON.parse(text);
-  } catch {
-    throw new BadBody();
-  }
-  const parsed = schema.safeParse(raw);
+  if (type.split(';')[0]?.trim().toLowerCase() !== 'application/json') throw new BadBody();
+  const parsed = schema.safeParse(await readJson(request, BODY_LIMIT));
   if (!parsed.success) throw new BadBody();
   return parsed.data;
 }
@@ -63,7 +56,7 @@ export function createModelRoutes(options: ModelRoutesOptions): RouteDefinition[
       try {
         return await handle(request, who);
       } catch (error) {
-        if (error instanceof BadBody) return jsonResponse(400, { error: 'invalid_request' }, NEVER);
+        if (error instanceof BadBody || error instanceof BodyError) return jsonResponse(400, { error: 'invalid_request' }, NEVER);
         return jsonResponse(500, { error: 'unavailable' }, NEVER);
       }
     };
