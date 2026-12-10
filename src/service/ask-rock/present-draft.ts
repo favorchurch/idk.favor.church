@@ -4,6 +4,7 @@ import {
   type RequestDraft,
   type SubmissionBlocker,
 } from '../../domain/request-draft.js';
+import { formatRequestTitle } from '../../domain/template-catalog.js';
 import type { AskRockArtifact } from './contract.js';
 
 /** What a registry version says about one field of a template. Proposed with the registry (ADR 0006). */
@@ -25,6 +26,8 @@ export interface TemplateView {
   readonly fields: readonly TemplateFieldView[];
   /** Which field's value is the request's title. */
   readonly titleFieldKey: string;
+  /** The registry's title format, e.g. `EMAIL | {title}`. Absent: the title field's value as it is. */
+  readonly titleFormat?: string;
 }
 
 export interface PresentDraftContext {
@@ -89,7 +92,7 @@ export function presentDraft(draft: RequestDraft, template: TemplateView, contex
     revision: context.revision,
     state,
     template: { id: template.id, label: template.label },
-    title: byKey.get(template.titleFieldKey)?.value.trim() ?? '',
+    title: formatRequestTitle(template.titleFormat, byKey.get(template.titleFieldKey)?.value ?? ''),
     destination: context.destination,
     actingAs: { displayName: context.actingDisplayName },
     fields: template.fields.map((field) => {

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { evaluateSubmission } from '../../../domain/request-draft.js';
+import { formatRequestTitle } from '../../../domain/template-catalog.js';
 import type { FilingFile } from '../../../ports/idk/filing.js';
 import type { PersonContext } from '../../../ports/idk/request-context.js';
 import { attachmentUsable, dropFromOpenDrafts, type AttachmentRow } from '../attachments/index.js';
@@ -263,7 +264,7 @@ export class RequestService {
     const outcome = await filing.provider.file({
       dedupeKey: dedupeKeyOf(draft.id, attempt.fingerprint),
       target,
-      title: view.fields.find((field) => field.key === template.titleFieldKey)?.value ?? template.label,
+      title: formatRequestTitle(template.titleFormat, view.fields.find((field) => field.key === template.titleFieldKey)?.value ?? '') || template.label,
       fields: view.fields.map((field) => ({ label: labels.get(field.key) ?? field.key, value: field.value })),
       files,
       accessToken: token,
