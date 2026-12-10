@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import ts from 'typescript';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const read = (path: string): string => readFileSync(`${root}${path}`, 'utf8');
@@ -39,10 +40,50 @@ describe('what a deployment can serve', () => {
     for (const path of ['/v1/me', '/auth/sign-in', '/internal/jobs/run', '/health', '/api']) expect(toApp.test(path)).toBe(false);
   });
 
-  it('never frames the app, and leaves the function’s own headers alone', () => {
+  it('allows only the two Rock origins to frame the app, and leaves the function’s own headers alone', () => {
     const rule = config().headers?.[0];
-    expect(rule?.headers).toContainEqual({ key: 'content-security-policy', value: "frame-ancestors 'none'" });
+    expect(rule?.headers).toContainEqual({
+      key: 'content-security-policy',
+      value: 'frame-ancestors https://rock-preview.favor.church https://rock.favor.church',
+    });
     expect(new RegExp(`^${rule?.source ?? ''}$`).test('/v1/me')).toBe(false);
+  });
+
+  it('resolves web request types in the function builder language service without changing the root typecheck', () => {
+    const file = `${root}api/tsconfig.json`;
+    const parsed = ts.getParsedCommandLineOfConfigFile(file, {}, { ...ts.sys, onUnRecoverableConfigFileDiagnostic: () => {} });
+    expect(parsed).toBeDefined();
+    if (parsed === undefined) throw new Error('Cannot read function tsconfig');
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.options.strict).toBe(true);
+    // Vercel's function builder sets strict=false if module is absent in this file,
+    // before TypeScript resolves inherited options.
+    expect(JSON.parse(read('api/tsconfig.json')).compilerOptions.module).toBe('NodeNext');
+    expect(JSON.parse(read('tsconfig.json')).compilerOptions.lib).toEqual(['ES2023']);
+    const host: ts.LanguageServiceHost = {
+      getScriptFileNames: () => parsed.fileNames,
+      getScriptVersion: () => '0',
+      getScriptSnapshot: (path) => {
+        const content = ts.sys.readFile(path);
+        return content === undefined ? undefined : ts.ScriptSnapshot.fromString(content);
+      },
+      getCurrentDirectory: () => root,
+      getCompilationSettings: () => parsed.options,
+      getDefaultLibFileName: (options) => ts.getDefaultLibFilePath(options),
+      fileExists: ts.sys.fileExists,
+      readFile: ts.sys.readFile,
+      readDirectory: ts.sys.readDirectory,
+      directoryExists: ts.sys.directoryExists,
+      getDirectories: ts.sys.getDirectories,
+    };
+    const service = ts.createLanguageService(host);
+    try {
+      for (const path of ['src/service/session.ts', 'src/service/idk/identity/sessions.ts']) {
+        expect(service.getSemanticDiagnostics(`${root}${path}`)).toEqual([]);
+      }
+    } finally {
+      service.dispose();
+    }
   });
 
   it('schedules the steward batches through the cron route', () => {
