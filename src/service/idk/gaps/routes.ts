@@ -6,12 +6,15 @@ import type { GapIntake } from './intake.js';
 
 /** The person's side of sending a question to Bananabot. docs/architecture/idk-api.md. */
 
-const BODY_MAX = 16_384;
+// Room for a device-protected conversation's own messages, which only the browser can supply.
+const BODY_MAX = 131_072;
 const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
 const Choice = z.object({
   shared: z.enum(['summary', 'conversation']),
   summary: z.string().max(4000).optional(),
   attachmentIds: z.array(uuid).max(20).default([]),
+  /** Device protection only, with `conversation`: the messages the person chose to send, opened by their browser. */
+  messages: z.array(z.object({ from: z.enum(['you', 'idk']), text: z.string().max(8000) }).strict()).max(200).optional(),
 }).strict();
 const Send = Choice.extend({ digest: z.string().regex(/^[a-f0-9]{64}$/) }).strict();
 

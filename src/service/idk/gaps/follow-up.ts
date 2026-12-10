@@ -71,8 +71,8 @@ export function followUpHandler({ db, people, clock, sealer }: FollowUpOptions):
     if (audiences === null) throw new Error('The asker’s access could not be confirmed.');
 
     await db.transaction({ role: 'app', actorId: asker, audiences: [...audiences] }, async (tx) => {
-      const receipt = await tx.query<{ status: GapStatus; conversation_id: string; article_id: string | null }>(
-        `SELECT r.status, r.conversation_id, r.article_id FROM idk.gap_receipts r
+      const receipt = await tx.query<{ status: GapStatus; conversation_id: string; article_id: string | null; protection: string }>(
+        `SELECT r.status, r.conversation_id, r.article_id, c.protection FROM idk.gap_receipts r
          JOIN idk.conversations c ON c.owner_id = r.owner_id AND c.id = r.conversation_id AND c.deleted_at IS NULL
          WHERE r.id = $1 AND r.owner_id = $2 FOR UPDATE OF r`, [payload.receiptId, asker]);
       const row = receipt.rows[0];
@@ -91,7 +91,13 @@ export function followUpHandler({ db, people, clock, sealer }: FollowUpOptions):
       const now = new Date(clock()).toISOString();
       const detail = { followUp: payload.receiptId, ...(slug !== null ? { sources: [slug] } : {}) };
       const id = randomUUID();
-      const inserted = await tx.query(
+      // A device-protected conversation holds nothing the service can open: idk's fixed notice, by
+      // name only. What B3 said stays with the question, on the person's list of sent questions.
+      const inserted = row.protection === 'device' ? await tx.query(
+        `INSERT INTO idk.messages (owner_id, conversation_id, id, role, sent_at, status, marker, marker_ref, client_key, updated_at)
+         VALUES ($1, $2, $3, 'assistant', $4::timestamptz, 'complete', 'follow-up', $5, $6, $4::timestamptz)
+         ON CONFLICT (owner_id, conversation_id, client_key) WHERE client_key IS NOT NULL DO NOTHING`,
+        [asker, row.conversation_id, id, now, payload.receiptId, `follow-up:${lease.id}`]) : await tx.query(
         `INSERT INTO idk.messages (owner_id, conversation_id, id, role, body_enc, sent_at, status, detail_enc, key_id, client_key, updated_at)
          VALUES ($1, $2, $3, 'assistant', $4, $5::timestamptz, 'complete', $6, $7, $8, $5::timestamptz)
          ON CONFLICT (owner_id, conversation_id, client_key) WHERE client_key IS NOT NULL DO NOTHING`,
