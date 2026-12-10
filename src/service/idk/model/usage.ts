@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { ActorScope, Database } from '../../../ports/idk/database.js';
 import type { PersonContext } from '../../../ports/idk/request-context.js';
 import type { AdminCostReading } from '../../../model-gateway/admin-analytics.js';
@@ -39,50 +40,56 @@ export class UsageService {
   async read(): Promise<UsageReading> {
     const now = new Date(this.#now());
     const result = await this.options.db.transaction(RUNTIME, async (tx) => {
-      // A lock serializes checking and updating the cache, including across serverless instances.
+      // Claim a refresh under the cross-instance lock, but never hold it during vendor I/O.
       await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended('idk.usage-cache:' || $1, 0))`, [this.options.environment]);
       const config = await tx.query<{ limit_usd: string; reset_day: number; reset_hour: number; reset_minute: number }>(
         `SELECT limit_usd, reset_day, reset_hour, reset_minute FROM idk.usage_settings WHERE environment = $1`, [this.options.environment]);
       const settings = config.rows[0];
-      const limitUsd = Number(settings?.limit_usd ?? 120);
-      const configured: UsageSettings = { limitUsd, resetDay: settings?.reset_day ?? 23, resetHour: settings?.reset_hour ?? 0, resetMinute: settings?.reset_minute ?? 0 };
+      const configured: UsageSettings = { limitUsd: Number(settings?.limit_usd ?? 120), resetDay: settings?.reset_day ?? 23, resetHour: settings?.reset_hour ?? 0, resetMinute: settings?.reset_minute ?? 0 };
       const period = usagePeriod(now, configured.resetDay, configured.resetHour, configured.resetMinute);
       const keyRow = await tx.query<{ api_key_enc: unknown }>(`SELECT api_key_enc FROM idk.admin_credential WHERE environment = $1`, [this.options.environment]);
-      if (!keyRow.rows[0]) return { source: 'ledger' as const, limitUsd, period, configured, cost: null, updated: null, failed: false };
+      if (!keyRow.rows[0]) return { source: 'ledger' as const, configured };
       const prior = await tx.query<{ period_start: Stamp; last_attempt: Stamp; updated_at: Stamp | null; spent_usd: string | null; vendor_limit_usd: string | null; failed: boolean }>(
         `SELECT period_start, last_attempt, updated_at, spent_usd, vendor_limit_usd, failed FROM idk.usage_cache WHERE environment = $1`, [this.options.environment]);
       const cached = prior.rows[0];
-      const samePeriod = cached !== undefined && iso(cached.period_start) === period.start.toISOString();
-      let cost = samePeriod && cached.spent_usd !== null ? Number(cached.spent_usd) : null;
-      let updated = samePeriod && cached.updated_at !== null ? iso(cached.updated_at) : null;
-      let failed = samePeriod ? cached.failed : false;
-      let vendorLimit = samePeriod && cached.vendor_limit_usd !== null ? Number(cached.vendor_limit_usd) : null;
-      const due = cached === undefined || now.getTime() - new Date(cached.last_attempt).getTime() >= FIVE_MINUTES;
-      if (due && this.options.readCost) {
-        try {
-          const key = await this.options.sealer.openText(keyRow.rows[0].api_key_enc, at.adminCredential(this.options.environment));
-          const reading = await this.options.readCost(key, period.start, now);
-          if (!Number.isFinite(reading.spentUsd) || reading.spentUsd < 0 || !Number.isFinite(Date.parse(reading.refreshedAt))) throw new Error('Invalid cost reading');
-          cost = reading.spentUsd;
-          vendorLimit = reading.limitUsd !== undefined && Number.isFinite(reading.limitUsd) && reading.limitUsd > 0 ? reading.limitUsd : null;
-          updated = new Date(reading.refreshedAt).toISOString();
-          failed = false;
-        } catch {
-          // No provider response or credential is ever recorded or logged.
-          failed = true;
-        }
-        await tx.query(`INSERT INTO idk.usage_cache (environment, period_start, last_attempt, updated_at, spent_usd, failed, vendor_limit_usd)
-          VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (environment) DO UPDATE SET
-          period_start = EXCLUDED.period_start, last_attempt = EXCLUDED.last_attempt, updated_at = EXCLUDED.updated_at,
-          spent_usd = EXCLUDED.spent_usd, failed = EXCLUDED.failed, vendor_limit_usd = EXCLUDED.vendor_limit_usd`,
-        [this.options.environment, period.start.toISOString(), now.toISOString(), updated, cost, failed, vendorLimit]);
+      const due = !cached || now.getTime() - new Date(cached.last_attempt).getTime() >= FIVE_MINUTES;
+      const claim = due && this.options.readCost ? randomUUID() : null;
+      if (claim) {
+        await tx.query(`INSERT INTO idk.usage_cache (environment, period_start, last_attempt, refresh_claim, updated_at, spent_usd, failed, vendor_limit_usd)
+          VALUES ($1, $2, $3, $4, NULL, NULL, true, NULL) ON CONFLICT (environment) DO UPDATE SET
+          period_start = EXCLUDED.period_start, last_attempt = EXCLUDED.last_attempt, refresh_claim = EXCLUDED.refresh_claim, failed = true`,
+        [this.options.environment, period.start.toISOString(), now.toISOString(), claim]);
       }
-      return { source: 'admin' as const, limitUsd: vendorLimit ?? limitUsd, period, configured, cost, updated, failed };
+      return { source: 'admin' as const, configured, period, claim, key: keyRow.rows[0].api_key_enc,
+        cost: cached?.spent_usd == null ? null : Number(cached.spent_usd),
+        updated: cached?.updated_at == null ? null : iso(cached.updated_at),
+        failed: !!claim || (cached ? cached.failed || iso(cached.period_start) !== period.start.toISOString() : true),
+        vendorLimit: cached?.vendor_limit_usd == null ? null : Number(cached.vendor_limit_usd) };
     });
+    if (result.source === 'admin' && result.claim && this.options.readCost) {
+      let reading: AdminCostReading | null = null;
+      try {
+        const key = await this.options.sealer.openText(result.key, at.adminCredential(this.options.environment));
+        reading = await this.options.readCost(key, result.period.start, now);
+        if (!Number.isFinite(reading.spentUsd) || reading.spentUsd < 0 || !Number.isFinite(Date.parse(reading.refreshedAt))) throw new Error('Invalid cost reading');
+      } catch { reading = null; }
+      if (reading) {
+        const vendorLimit = reading.limitUsd !== undefined && Number.isFinite(reading.limitUsd) && reading.limitUsd > 0 ? reading.limitUsd : null;
+        const committed = await this.options.db.transaction(RUNTIME, (tx) => tx.query(`UPDATE idk.usage_cache SET spent_usd = $4, updated_at = $5, vendor_limit_usd = $6, failed = false
+          WHERE environment = $1 AND period_start = $2 AND refresh_claim = $3
+          AND COALESCE((SELECT limit_usd FROM idk.usage_settings WHERE environment = $1), 120) = $7
+          AND COALESCE((SELECT reset_day FROM idk.usage_settings WHERE environment = $1), 23) = $8
+          AND COALESCE((SELECT reset_hour FROM idk.usage_settings WHERE environment = $1), 0) = $9
+          AND COALESCE((SELECT reset_minute FROM idk.usage_settings WHERE environment = $1), 0) = $10`,
+        [this.options.environment, result.period.start.toISOString(), result.claim, reading.spentUsd, new Date(reading.refreshedAt).toISOString(), vendorLimit,
+          result.configured.limitUsd, result.configured.resetDay, result.configured.resetHour, result.configured.resetMinute]));
+        if (committed.rowCount > 0) { result.cost = reading.spentUsd; result.updated = new Date(reading.refreshedAt).toISOString(); result.vendorLimit = vendorLimit; result.failed = false; }
+      }
+    }
     if (result.source === 'admin') return {
-      percent: result.cost === null ? null : Math.min(100, Math.max(0, Math.round(result.cost / result.limitUsd * 100))),
+      percent: result.cost === null ? null : Math.min(100, Math.max(0, Math.round(result.cost / (result.vendorLimit ?? result.configured.limitUsd) * 100))),
       resetsAt: billingPeriodContaining(now, 23).end.toISOString(), updatedAt: result.updated, source: result.source,
-      spentUsd: result.cost, limitUsd: result.limitUsd, failed: result.failed, settings: result.configured,
+      spentUsd: result.cost, limitUsd: result.vendorLimit ?? result.configured.limitUsd, failed: result.failed, settings: result.configured,
     };
     // The fallback is idk's ledger, not a guess at organization credit balance.
     const ledgerPeriod = billingPeriodContaining(now, 23);
@@ -100,8 +107,7 @@ export class UsageService {
       this.options.db.transaction(ASK_SPEND_SCOPE, async (tx) => {
         const spend = await tx.query<{ exhausted: boolean }>(`SELECT settled_micros + reserved_micros >= limit_micros AS exhausted FROM idk.spend_periods WHERE period_start = $1`, [period.start.toISOString().slice(0, 10)]);
         const latch = await tx.query<{ engaged: boolean }>(`SELECT engaged FROM idk.kill_switches WHERE name = 'model-calls'`);
-        const exhausted = await tx.query(`SELECT 1 FROM idk.budget_exhaustion WHERE period_start = $1`, [period.start.toISOString().slice(0, 10)]);
-        return { paused: latch.rows[0]?.engaged === true, budget: spend.rows[0]?.exhausted === true || exhausted.rowCount > 0 };
+        return { paused: latch.rows[0]?.engaged === true, budget: spend.rows[0]?.exhausted === true };
       }),
       this.options.db.transaction(RUNTIME, async (tx) => {
         const row = await tx.query(`SELECT 1 FROM idk.provider_exhaustion WHERE environment = $1 AND period_start = $2`, [this.options.environment, period.start.toISOString()]);
@@ -122,7 +128,9 @@ export class UsageService {
         ON CONFLICT (environment) DO UPDATE SET limit_usd = EXCLUDED.limit_usd, reset_day = EXCLUDED.reset_day,
         reset_hour = EXCLUDED.reset_hour, reset_minute = EXCLUDED.reset_minute`,
       [this.options.environment, settings.limitUsd, settings.resetDay, settings.resetHour, settings.resetMinute]);
-      await tx.query(`UPDATE idk.usage_cache SET spent_usd = NULL, updated_at = NULL, failed = false WHERE environment = $1`, [this.options.environment]);
+      await tx.query(`UPDATE idk.usage_cache SET last_attempt = '1970-01-01T00:00:00Z', refresh_claim = NULL, failed = true WHERE environment = $1`, [this.options.environment]);
+      await tx.query(`INSERT INTO idk.audit_log (occurred_at, actor_kind, actor_id, action, target_kind, target_id, detail)
+        VALUES (now(), 'person', $1, 'admin.model.usage-settings-changed', 'model', $2, '{}')`, [operator.principal.id, this.options.environment]);
     });
   }
 }

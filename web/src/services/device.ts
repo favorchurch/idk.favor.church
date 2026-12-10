@@ -220,7 +220,7 @@ export async function unlock(deviceKeyId?: string, env: Env = browser()): Promis
 // ----- conversations -----
 
 /** What one message's sealed copy holds: its words and everything shown with them. */
-export type SealedMessage = Pick<Message, 'text' | 'sources' | 'help' | 'steps' | 'scope' | 'uncertain' | 'card' | 'offer' | 'failed' | 'stopped'>;
+export type SealedMessage = Pick<Message, 'text' | 'sources' | 'help' | 'steps' | 'scope' | 'uncertain' | 'card' | 'offer' | 'failed' | 'failureCode' | 'stopped'>;
 
 export function sealable(m: Message): SealedMessage {
   const steps: Step[] | undefined = m.steps?.filter((s) => s.status !== 'running');
@@ -235,6 +235,7 @@ export function sealable(m: Message): SealedMessage {
     ...(m.card ? { card: true } : {}),
     ...(offer ? { offer } : {}),
     ...(m.failed ? { failed: true } : {}),
+    ...(m.failureCode ? { failureCode: m.failureCode } : {}),
     ...(m.stopped ? { stopped: true } : {}),
   };
 }

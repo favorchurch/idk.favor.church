@@ -293,7 +293,7 @@ response shapes, extra least-privilege GET grants, hosted migration and real mem
 
 | Claim | How checked | Result |
 |---|---|---|
-| Admin credential isolation, Ask-gated usage, shared cache and reason-specific exhaustion | Synthetic tests in `tests/idk-model-settings.test.ts`, `tests/idk-admin-analytics.test.ts`, `tests/idk-usage.test.ts`, `tests/idk-model-live.test.ts`, plus web and local database checks | Local verification only; no hosted migrations, actual admin key, provider response, or live model call. See the lane report for command results. Vendor cost and limit availability remain unverified against Favor's account. Console Admin API keys are not read-only. |
+| Admin credential isolation, Ask-gated usage, shared cache and reason-specific exhaustion | Local `pnpm run check` on merge `c8fcb75`: 61 files, 1,044 tests passed; `pnpm --dir web run check`: 14 files, 86 tests passed. Earlier `sh db/check-local.sh` passed on PostgreSQL 17.12 before the access integration merge | Local verification only; no hosted migrations, actual admin key, provider response, or live model call. Vendor cost and limit availability remain unverified against Favor's account. Console Admin API keys are not read-only. |
 
 ## idk preview host and framing (2026-12-10, infra lane)
 

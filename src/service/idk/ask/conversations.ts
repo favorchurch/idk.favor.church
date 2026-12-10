@@ -284,7 +284,7 @@ export async function projectMessage(
     ...(detail.opened === undefined ? {} : { opened: detail.opened }),
     ...(detail.gap === undefined ? {} : { gap: detail.gap }),
     ...(detail.followUp === undefined ? {} : { followUp: detail.followUp }),
-    ...(row.status === 'failed' ? { failed: true } : {}),
+    ...(row.status === 'failed' ? { failed: true, ...(detail.failure ? { failureCode: detail.failure.code } : {}) } : {}),
     ...(row.status === 'stopped' ? { stopped: true } : {}),
     ...(row.status === 'streaming' ? { streaming: true } : {}),
   };

@@ -54,12 +54,14 @@ export class PostgresSpendLedger implements SpendReservations {
         const row = latch.rows[0];
         if (row === undefined) return { kind: 'refused' as const, reason: 'not armed' };
         if (row.engaged) return { kind: 'refused' as const, reason: 'latched' };
-        const exhausted = await tx.query(`SELECT 1 FROM idk.budget_exhaustion WHERE period_start = $1`, [period.key]);
-        if (exhausted.rowCount > 0) return { kind: 'limit' as const, spentMicros: limitMicros };
         await tx.query(
           `INSERT INTO idk.spend_periods (period_start, limit_micros) VALUES ($1, $2)
            ON CONFLICT (period_start) DO UPDATE SET limit_micros = EXCLUDED.limit_micros`,
           [period.key, limitMicros]);
+        // The upsert locks the period row, serializing this repair with reservations and settlements.
+        // A refusal for a large reservation does not mean that the whole budget is exhausted.
+        await tx.query(`DELETE FROM idk.budget_exhaustion WHERE period_start = $1 AND EXISTS
+          (SELECT 1 FROM idk.spend_periods WHERE period_start = $1 AND settled_micros + reserved_micros < limit_micros)`, [period.key]);
         const amount = await this.#unknownCallMicros(tx, period.key, toMicros(price.unknownCallUsd));
         const updated = await tx.query<{ settled_micros: string }>(
           `UPDATE idk.spend_periods SET reserved_micros = reserved_micros + $2
@@ -68,7 +70,10 @@ export class PostgresSpendLedger implements SpendReservations {
         if (updated.rowCount === 0) {
           const spent = await tx.query<{ spent: string }>(
             `SELECT settled_micros + reserved_micros AS spent FROM idk.spend_periods WHERE period_start = $1`, [period.key]);
-          await tx.query(`INSERT INTO idk.budget_exhaustion (period_start, observed_at) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [period.key, input.at.toISOString()]);
+          await tx.query(`INSERT INTO idk.budget_exhaustion (period_start, observed_at)
+            SELECT period_start, $2 FROM idk.spend_periods
+            WHERE period_start = $1 AND settled_micros + reserved_micros >= limit_micros
+            ON CONFLICT DO NOTHING`, [period.key, input.at.toISOString()]);
           return { kind: 'limit' as const, spentMicros: Number(spent.rows[0]?.spent ?? limitMicros) };
         }
         await tx.query(

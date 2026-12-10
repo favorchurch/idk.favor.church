@@ -157,6 +157,7 @@ export function applyTurnEvent(convId: string, e: TurnEvent, turn: { pending: st
       patchMessage(convId, at(e.data.replyId), (m) => ({
         ...m,
         text: m.text || e.data.message || '',
+        failureCode: e.data.error,
         streaming: false,
         failed: true,
         steps: m.steps?.filter((s) => s.status !== 'running'),

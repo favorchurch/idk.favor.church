@@ -184,7 +184,7 @@ export type WireTurnEvent =
   | { event: 'offer'; data: { replyId: string; offer: RequestOffer } }
   | { event: 'sources'; data: { replyId: string; sources: string[] } }
   | { event: 'done'; data: { replyId: string; status: 'complete' | 'stopped' | 'failed' | 'streaming'; uncertain?: boolean; replay?: boolean } }
-  | { event: 'error'; data: { replyId: string; code: string; message: string; retryable: boolean } };
+  | { event: 'error'; data: { replyId: string; code: string; message: string; retryable: boolean; reason?: 'budget' | 'provider' | 'paused'; resetsAt?: string } };
 
 /** POST …/request/confirm */
 export interface WireConfirmation {
@@ -399,7 +399,7 @@ export function fromTurnEvent(w: WireTurnEvent): TurnEvent | null {
     case 'done':
       return { event: 'done', data: { replyId: w.data.replyId, status: w.data.status, ...(w.data.uncertain ? { uncertain: true } : {}) } };
     case 'error':
-      return { event: 'error', data: { replyId: w.data.replyId, error: w.data.code, message: w.data.message } };
+      return { event: 'error', data: { replyId: w.data.replyId, error: w.data.code, message: w.data.message, ...(w.data.reason ? { reason: w.data.reason } : {}), ...(w.data.resetsAt ? { resetsAt: w.data.resetsAt } : {}) } };
     default:
       return null;
   }

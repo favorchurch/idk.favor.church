@@ -48,11 +48,36 @@ describe('shared usage cache', () => {
   it('distinguishes ledger exhaustion from provider billing or a latch', async () => {
     const usage = new UsageService({ db, sealer: new Sealer(testCipher()), environment: 'preview', now: () => START });
     await db.admin(`INSERT INTO idk.budget_exhaustion (period_start, observed_at) VALUES ('2026-11-23', now())`);
+    expect((await usage.availability()).reason).toBe(null); // stale refusal row alone is not exhaustion
+    await db.admin(`INSERT INTO idk.spend_periods (period_start, limit_micros, settled_micros) VALUES ('2026-11-23', 100, 100)`);
     expect((await usage.availability()).reason).toBe('budget');
+    const next = new UsageService({ db, sealer: new Sealer(testCipher()), environment: 'preview', now: () => Date.parse('2026-12-23T00:00:00Z') });
+    expect((await next.availability()).reason).toBe(null);
   });
   it('reads the local ledger if no admin credential is set', async () => {
     const usage = new UsageService({ db, sealer: new Sealer(testCipher()), environment: 'preview', now: () => START });
     expect(await usage.read()).toMatchObject({ source: 'ledger', percent: 0, limitUsd: 120 });
+  });
+  it('releases the cache lock during refresh and preserves a stale reading after settings change', async () => {
+    const sealer = new Sealer(testCipher());
+    const operator = PEOPLE['ben'];
+    if (!operator) throw new Error('missing synthetic operator');
+    const settings = new ModelSettings({ db, sealer, environment: 'preview', available: false, now: () => START });
+    await settings.setAdminCredential(operator, 'sk-ant-admin-synthetic-value');
+    let resolve!: (value: { spentUsd: number; refreshedAt: string }) => void;
+    const readCost = vi.fn().mockResolvedValueOnce({ spentUsd: 30, refreshedAt: new Date(START).toISOString() })
+      .mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
+    const usage = new UsageService({ db, sealer, environment: 'preview', now: () => START, readCost });
+    await usage.read();
+    await usage.configure(operator, { limitUsd: 100, resetDay: 22, resetHour: 0, resetMinute: 0 });
+    const pending = usage.read();
+    await vi.waitFor(() => expect(resolve).toBeDefined());
+    expect(await usage.read()).toMatchObject({ spentUsd: 30, failed: true });
+    await usage.configure(operator, { limitUsd: 90, resetDay: 21, resetHour: 0, resetMinute: 0 });
+    resolve({ spentUsd: 99, refreshedAt: new Date(START).toISOString() });
+    expect(await pending).toMatchObject({ spentUsd: 30, failed: true });
+    const audit = await db.admin(`SELECT action FROM idk.audit_log WHERE action = 'admin.model.usage-settings-changed'`);
+    expect(audit).toHaveLength(2);
   });
   it('shares refreshes between instances and keeps the last value on failure', async () => {
     let now = START;

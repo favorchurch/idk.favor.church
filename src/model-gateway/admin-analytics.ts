@@ -83,11 +83,13 @@ export function createAdminAnalytics(env: EnvSource, access: LiveModelAccess, ap
       }
       let cents = 0;
       let refreshedAt: string | null = null;
+      let requests = 0;
       // Unbucketed reports round to the hour. For a non-hour boundary use minute buckets,
       // split into at most 24-hour ranges; neither form filters out any organization cost.
       const minuteBuckets = startMs % 3_600_000 !== 0;
       for (let from = startMs; from < endMs;) {
         const until = Math.min(from + (minuteBuckets ? 86_400_000 : 31 * 86_400_000), endMs);
+        if (++requests > 100) throw new Error('Analytics request limit exceeded.');
         let page = await client.beta.organization.analytics.cost.list({
           starting_at: new Date(from).toISOString(), ending_at: new Date(until).toISOString(),
           ...(minuteBuckets ? { time_bucket_width: '1m' as const } : {}), limit: 1000,
@@ -101,6 +103,7 @@ export function createAdminAnalytics(env: EnvSource, access: LiveModelAccess, ap
             cents += amount;
           }
           if (!page.hasNextPage()) break;
+          if (++requests > 100) throw new Error('Analytics request limit exceeded.');
           page = await page.getNextPage();
         }
         from = until;

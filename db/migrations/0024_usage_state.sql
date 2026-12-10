@@ -11,6 +11,7 @@ CREATE TABLE idk.usage_cache (
   environment text PRIMARY KEY CHECK (environment IN ('preview', 'production')),
   period_start timestamptz NOT NULL,
   last_attempt timestamptz NOT NULL,
+  refresh_claim uuid,
   updated_at timestamptz,
   spent_usd numeric(18,6),
   failed boolean NOT NULL DEFAULT false,

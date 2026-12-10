@@ -397,7 +397,7 @@ function Reply({
           </ol>
         </details>
       )}
-      {m.text && !(usageExhausted && m.failed && m.text === 'Shared AI usage is unavailable until it resets.') && (
+      {m.text && !(usageExhausted && m.failed && m.failureCode === 'usage_exhausted') && (
         <div className="msg__text" aria-busy={m.streaming || undefined} data-streaming={m.streaming || undefined}>
           <Prose text={m.text} />
         </div>

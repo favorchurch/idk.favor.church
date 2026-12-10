@@ -270,7 +270,7 @@ export type TurnEvent =
   | { event: 'offer'; data: { replyId: string; offer: RequestOffer } }
   | { event: 'sources'; data: { replyId: string; sources: string[]; help?: string[] } }
   | { event: 'done'; data: { replyId: string; status: 'complete' | 'stopped' | 'failed' | 'streaming'; uncertain?: boolean } }
-  | { event: 'error'; data: { replyId?: string; error: string; message?: string } };
+  | { event: 'error'; data: { replyId?: string; error: string; message?: string; reason?: 'budget' | 'provider' | 'paused'; resetsAt?: string } };
 
 export type { Escalation };
 

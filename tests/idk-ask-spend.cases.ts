@@ -98,6 +98,43 @@ describe('the durable spend ledger in Postgres', () => {
     await expect(ledger.reserve({ callId: 'e', model: 'approved-model', purpose: 'p', at: AT })).rejects.toThrow(ModelSpendLimitError);
   });
 
+  it('does not stick exhaustion on an insufficient reservation and repairs a stale row', async () => {
+    await arm();
+    const price = config.prices['approved-model'];
+    if (!price) throw new Error('missing synthetic price');
+    const large = new PostgresSpendLedger(anotherClient(), { ...config, prices: {
+      ...config.prices, 'approved-model': { ...price, unknownCallUsd: 0.8 },
+    } });
+    const small = new PostgresSpendLedger(anotherClient(), config);
+    await small.reserve({ callId: 'small', model: 'approved-model', purpose: 'p', at: AT });
+    await expect(large.reserve({ callId: 'large', model: 'approved-model', purpose: 'p', at: AT })).rejects.toThrow(ModelSpendLimitError);
+    expect(await db.admin(`SELECT 1 FROM idk.budget_exhaustion`)).toHaveLength(0);
+    // Repair a row left behind by the previous refusal behavior, without settling a call.
+    await db.admin(`INSERT INTO idk.budget_exhaustion (period_start, observed_at) VALUES ('2026-11-23', now())`);
+    await small.reserve({ callId: 'next', model: 'approved-model', purpose: 'p', at: AT });
+    expect(await db.admin(`SELECT 1 FROM idk.budget_exhaustion`)).toHaveLength(0);
+  });
+
+  it('allows the new period after exhaustion without any later settlement', async () => {
+    await arm();
+    const ledger = new PostgresSpendLedger(anotherClient(), config);
+    for (const id of ['a', 'b', 'c', 'd']) await ledger.reserve({ callId: id, model: 'approved-model', purpose: 'p', at: AT });
+    await expect(ledger.reserve({ callId: 'refused', model: 'approved-model', purpose: 'p', at: AT })).rejects.toThrow(ModelSpendLimitError);
+    expect(await db.admin(`SELECT 1 FROM idk.budget_exhaustion WHERE period_start = '2026-11-23'`)).toHaveLength(1);
+    await ledger.reserve({ callId: 'new-period', model: 'approved-model', purpose: 'p', at: new Date('2026-12-23T00:00:00Z') });
+    expect(await db.admin(`SELECT 1 FROM idk.budget_exhaustion WHERE period_start = '2026-12-23'`)).toHaveLength(0);
+  });
+
+  it('serializes concurrent reservations without exceeding the limit', async () => {
+    await arm();
+    const ledgers = [new PostgresSpendLedger(anotherClient(), config), new PostgresSpendLedger(anotherClient(), config)] as const;
+    const results = await Promise.allSettled(Array.from({ length: 6 }, (_, i) => (i % 2 === 0 ? ledgers[0] : ledgers[1]).reserve({
+      callId: `concurrent-${i}`, model: 'approved-model', purpose: 'p', at: AT,
+    })));
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(4);
+    expect(results.filter((result) => result.status === 'rejected' && result.reason instanceof ModelSpendLimitError)).toHaveLength(2);
+  });
+
   it('a failed settle on one instance stops paid calls on every instance', async () => {
     await arm();
     const failNext = { on: false };

@@ -447,7 +447,7 @@ export class TurnEngine {
     const deps = this.deps;
     const owner = plan.person.principal.id;
     if (await deps.db.transaction(scopeOf(plan.person), (tx) => modelCallsLatched(tx))) {
-      throw new TurnFailure('usage_exhausted', 'Shared AI usage is unavailable until it resets.', false);
+      throw new TurnFailure('usage_exhausted', 'Our shared AI is paused while we check something. You can keep going with your own ChatGPT or Claude.', false);
     }
 
     if (plan.replayOpening !== null) {
@@ -826,11 +826,13 @@ export async function modelCallsLatched(tx: Queryable): Promise<boolean> {
   return latch.rows[0]?.engaged === true;
 }
 
-function failureOf(error: unknown): { code: string; message: string; retryable: boolean } {
-  if (error instanceof TurnFailure) return { code: error.code, message: error.message, retryable: error.retryable };
-  if (error instanceof ModelSpendLimitError || error instanceof ModelUsageExhaustedError ||
-      (error instanceof ModelProviderError && error.failure === 'billing' && error.status === 402)) {
-    return { code: 'usage_exhausted', message: 'Shared AI usage is unavailable until it resets.', retryable: false };
+export function failureOf(error: unknown): { code: string; message: string; retryable: boolean; reason?: 'budget' | 'provider' | 'paused'; resetsAt?: string } {
+  if (error instanceof TurnFailure) return { code: error.code, message: error.message, retryable: error.retryable, ...(error.code === 'usage_exhausted' ? { reason: 'paused' as const } : {}) };
+  if (error instanceof ModelSpendLimitError) {
+    return { code: 'usage_exhausted', reason: 'budget', resetsAt: error.periodEnd.toISOString(), message: "We've used this month's shared AI. It resets at " + error.periodEnd.toISOString() + '. Until then, you can keep going with your own ChatGPT or Claude.', retryable: false };
+  }
+  if (error instanceof ModelUsageExhaustedError || (error instanceof ModelProviderError && error.failure === 'billing' && error.status === 402)) {
+    return { code: 'usage_exhausted', reason: 'provider', message: 'Our shared AI is out of credit right now. You can keep going with your own ChatGPT or Claude.', retryable: false };
   }
   if (error instanceof ModelAccessError) {
     return { code: 'model_unavailable', message: 'idk cannot answer right now. You can still file your request in Basecamp the usual way.', retryable: false };
