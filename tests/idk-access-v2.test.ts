@@ -38,10 +38,12 @@ describe('v2 article access', () => {
     expect(mayView(admin, { campuses: ['MNL'], audiences: ['staff'] })).toBe(true);
     expect(mayView(admin, { campuses: ['SEL'], audiences: ['admins'] })).toBe(false);
     expect(mayView(admin, { campuses: ['MNL'], audiences: ['leaders'] })).toBe(false);
-    const operator = person([grant('operate', 'GLB')]);
+    const operator = person([grant('operate', 'GLB'), grant('tier-admins', 'GLB')]);
     expect(mayView(operator, { campuses: ['SEL'], audiences: ['admins'] })).toBe(true);
     expect(mayView(operator, { campuses: ['BNE'], audiences: ['staff'] })).toBe(true);
     expect(mayEdit(operator, { campuses: ['BNE'], audiences: ['admins'] })).toBe(false);
+    const mappedOperator = person([...operator.grants, grant('edit', 'GLB')]);
+    expect(mayEdit(mappedOperator, { campuses: ['BNE'], audiences: ['admins'] })).toBe(true);
     expect(mayView(person([grant('tier-staff', 'SEL')]), { campuses: ['SEL'], audiences: ['admins'] })).toBe(false);
   });
 

@@ -11,6 +11,7 @@ import { EncryptedDelegatedSecrets } from '../src/service/idk/ask/delegated-secr
 import { createIdkSignInFromEnv } from '../src/adapters/auth0/idk.js';
 import { createIdkRockReaders } from '../src/adapters/rock/idk.js';
 import { createRockAccessMapV2 } from '../src/adapters/rock/access-map-v2.js';
+import { rockCampusGuids } from '../src/adapters/rock/campus-guids.js';
 import { createRockFamilyCampus } from '../src/adapters/rock/family-campus.js';
 import { createRockPrincipalMemberships, createRockRoleLabels } from '../src/adapters/rock/principal-memberships.js';
 import { AesGcmEnvelopeCipher, keyringFromEnvironment } from '../src/adapters/crypto/aes-gcm-envelope.js';
@@ -142,7 +143,7 @@ export function createIdkFromEnv(
       ...rockOptions, definedTypeGuid: env['IDK_ROCK_ACCESS_MAP_GUID']?.trim() ?? '', environment: grantEnvironment, now, log,
     }),
     familyCampus: createRockFamilyCampus(rockOptions),
-    activePrincipals: createRockPrincipalMemberships(rockOptions),
+    activePrincipals: createRockPrincipalMemberships({ ...rockOptions, campusGuids: rockCampusGuids[grantEnvironment] }),
     roleLabels: createRockRoleLabels(rockOptions),
   };
 

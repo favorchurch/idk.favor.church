@@ -57,8 +57,10 @@ export function accessScope(access: AccessV2): KnowledgeAccess {
   };
 }
 
-export function principalKey(grant: Pick<AccessMapGrant, 'principalKind' | 'principalGuid' | 'groupGuid'>): string {
-  return `${grant.principalKind}:${grant.principalGuid}${grant.groupGuid === undefined ? '' : `:${grant.groupGuid}`}`;
+export function principalKey(grant: Pick<AccessMapGrant, 'principalKind' | 'principalGuid' | 'groupGuid' | 'campus'>): string {
+  const group = grant.groupGuid === undefined ? '' : `:${grant.groupGuid}`;
+  const campus = grant.principalKind === 'GroupRole' ? `@${grant.campus}` : '';
+  return `${grant.principalKind}:${grant.principalGuid}${group}${campus}`;
 }
 
 export function views(view: ViewScope, article: ArticleScope): boolean {
@@ -95,10 +97,6 @@ export function tiersAt(access: AccessV2, campus: Campus): ReadonlySet<Tier> {
   if (access.familyCampus === campus) result.add('signed-in');
   const extended = access.grants.some((g) => (g.grant === 'view' || g.grant === 'edit') && covers(g.campus, campus));
   for (const grant of access.grants) {
-    if (grant.grant === 'operate' && grant.campus === 'GLB') {
-      result.add('admins');
-      result.add('staff');
-    }
     if (!extended && !covers(grant.campus, campus)) continue;
     if (grant.grant === 'tier-leaders') result.add('leaders');
     if (grant.grant === 'tier-staff' || grant.grant === 'tier-admins') result.add('staff');

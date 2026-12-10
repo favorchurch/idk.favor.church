@@ -88,12 +88,13 @@ export function createDecisions(options: DecisionOptions): Decisions {
           audiences.push(tier);
         }
       }
+      if (knowledge.bot || knowledge.editCampuses.length > 0) capabilities.add('decide-escalation');
       if (grants.some((g) => g.grant === 'operate' && g.campus === 'GLB')) capabilities.add('operate');
       if (grants.some((g) => g.grant === 'ask-testers' && g.campus === 'GLB')) capabilities.add('ask');
       const mapped = (...kinds: AccessMapGrant['grant'][]): string[] => Array.from(new Set(map.filter((g) => kinds.includes(g.grant))
         .flatMap((g) => labels.get(principalKey(g)) ?? []))).sort();
       return { capabilities, audiences, knowledge, capabilityScopes: { contribute: new Set(), endorse: new Set() },
-        viewRoles: { 'signed-in': [], leaders: mapped('tier-leaders'), staff: mapped('tier-staff', 'tier-admins', 'operate'), admins: mapped('tier-admins', 'operate') } };
+        viewRoles: { 'signed-in': [], leaders: mapped('tier-leaders'), staff: mapped('tier-staff', 'tier-admins'), admins: mapped('tier-admins') } };
     }
     const reader = { role: 'app', id: personIdFor(options.environment, rockPersonId) } as const;
     const [grants, seesInternalRock] = await Promise.all([

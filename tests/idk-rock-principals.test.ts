@@ -56,3 +56,47 @@ describe('Rock principal membership', () => {
     await expect(read('9001', new Set([`SecurityRole:${SECURITY}:${group}`]))).rejects.toThrow();
   });
 });
+
+describe('GroupRole campus constraints', () => {
+  it('compares the active group campus to the deployment’s fixed Guid and preserves exact group scope', async () => {
+    const mnl = '60000000-0000-4000-8000-000000000001';
+    const bne = '60000000-0000-4000-8000-000000000002';
+    const group = '44444444-4444-4444-8444-444444444444';
+    const groupRow = { Id: 20, Guid: group, GroupTypeId: 25, IsActive: true, IsSecurityRole: false };
+    let groupCampus: number | null = 729;
+    let inactive = false;
+    const read = createRockPrincipalMemberships({
+      apiUrl: 'https://rock.example.test/api', apiKey: 'synthetic', campusGuids: { MNL: mnl, BNE: bne },
+      transport: (address) => {
+        const url = new URL(address);
+        const entity = url.pathname.split('/').at(-1);
+        const rows: Record<string, unknown[]> = {
+          Campuses: [
+            { Id: 729, Guid: mnl, ShortCode: 'BNE' },
+            { Id: 730, Guid: bne, ShortCode: 'MNL' },
+          ],
+          Groups: [{ ...groupRow, CampusId: groupCampus, IsActive: !inactive }],
+          GroupTypeRoles: [{ Id: 30, Guid: LEADER, GroupTypeId: 25 }],
+          GroupMembers: [{ GroupId: 20, GroupRoleId: 30, GroupMemberStatus: 1 }],
+        };
+        if (entity === 'Campuses') {
+          expect(url.searchParams.get('$filter')).toContain(mnl);
+          expect(url.searchParams.get('$select')).toBe('Id,Guid');
+        }
+        return Promise.resolve(Response.json(rows[entity ?? ''] ?? []));
+      },
+    });
+    const target = `GroupRole:${LEADER}:${group}@MNL`;
+    const wrongCampus = `GroupRole:${LEADER}:${group}@BNE`;
+    const wrongGroup = `GroupRole:${LEADER}:55555555-5555-4555-8555-555555555555@MNL`;
+    const global = `GroupRole:${LEADER}@GLB`;
+    const candidates = new Set([target, wrongGroup, wrongCampus, global]);
+    expect(await read('9001', candidates)).toEqual(new Set([target, global]));
+    groupCampus = 730;
+    expect(await read('9001', candidates)).toEqual(new Set([wrongCampus, global]));
+    groupCampus = null;
+    expect(await read('9001', candidates)).toEqual(new Set([global]));
+    inactive = true;
+    expect(await read('9001', candidates)).toEqual(new Set());
+  });
+});
