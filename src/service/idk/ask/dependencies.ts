@@ -1,3 +1,4 @@
+import type { RequestKindKey } from '../../../domain/template-catalog.js';
 import type { Database } from '../../../ports/idk/database.js';
 import type { DelegatedAuthorizer, FilingProvider, FilingTarget, SecretStore } from '../../../ports/idk/filing.js';
 import type { ObjectStore, UploadScanner } from '../../../ports/idk/object-store.js';
@@ -13,6 +14,23 @@ import type { KnowledgeRetriever, SavedAnswerGate } from './knowledge.js';
 export interface IdkAskTemplate extends AskRockTemplate {
   /** Null until the registry has resolved and verified it. A request is never filed without it. */
   readonly filingTarget: FilingTarget | null;
+  /** Which of the gold design's request kinds this template serves. From the registry. */
+  readonly requestKind?: RequestKindKey;
+  /**
+   * What the registry says beyond the fields, for the person and for their own agent (ADR 0014):
+   * roles to tag, approvals, things needed outside the request, lead times and notes. Words only.
+   */
+  readonly guidance?: TemplateGuidance;
+}
+
+export interface TemplateGuidance {
+  readonly taggedRoles: readonly string[];
+  readonly approvalsNeeded: readonly { readonly role: string; readonly reason: string }[];
+  readonly artifacts: readonly string[];
+  readonly leadTimes: readonly string[];
+  readonly notes: readonly string[];
+  /** `proposed` until the registry decision (#19) ratifies it. */
+  readonly status: 'proposed' | 'ratified';
 }
 
 export interface IdkAskTemplateCatalog {

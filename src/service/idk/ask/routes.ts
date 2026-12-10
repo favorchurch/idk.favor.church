@@ -16,6 +16,7 @@ import {
   type MessageRow,
 } from './conversations.js';
 import type { AskDependencies } from './dependencies.js';
+import { NATIVE_ASK_SETTINGS } from './native-settings.js';
 import { ConfirmBodySchema, EditBodySchema, RequestService, SubmitBodySchema, type RequestOutcome } from './requests.js';
 import { sseResponse, TurnBodySchema, TurnEngine } from './turns.js';
 
@@ -298,7 +299,7 @@ export function createAskRoutes(deps: AskDependencies, options: AskRouteOptions 
       pattern: '/v1/usage',
       methods: {
         GET: person('operate', async (_request, _params, who) => {
-          const period = billingPeriodContaining(new Date(now()), options.spendResetDay ?? 23);
+          const period = billingPeriodContaining(new Date(now()), options.spendResetDay ?? NATIVE_ASK_SETTINGS.resetDay);
           const key = period.start.toISOString().slice(0, 10);
           const read = await deps.db.transaction(scopeOf(who), async (tx) => {
             const spend = await tx.query<{ limit_micros: string; reserved_micros: string; settled_micros: string }>(

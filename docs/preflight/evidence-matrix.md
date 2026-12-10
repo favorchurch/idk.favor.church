@@ -242,3 +242,12 @@ nothing here duplicates one.
 | The `idk` schema can be backed up and restored on its own, without restoring a whole shared project | `sh db/restore-drill.sh 500 120`: 60,000 messages, 12,000 revisions, 5,000 conversations, synthetic; `pg_dump --schema=idk --format=custom`, `pg_restore` into a second cluster that had only the two runtime roles | **Verified locally, at this size.** Schema 143 MB, dump 4.5 MB, dump 2.4 s, restore 5.1 s. Row counts match; row policies still enforced after restore. Not measured on Supabase or over a network; hosted RTO and RPO are unknown |
 | A deletion is undone by restoring an older dump | Same drill: a person's conversations deleted after the dump were still in it | **Verified.** A restore must replay deletions made after the dump (see the runbook); a dump keeps deleted data until it ages out |
 | No idk route answers a signed-out visitor with data | `tests/idk-application.test.ts` sweeps every mounted route of the composed application | **Verified offline.** Every route answers 4xx with no title, count or metadata |
+
+## Request Intelligence parity (2026-12-10, lane `engineering/idk-lane-parity`)
+
+| Claim | How it was checked | Result |
+|---|---|---|
+| Nothing PR 43 built was deleted on the way to idk | `git diff --stat --diff-filter=D b6cd6d0 HEAD` | Empty. Missing pieces were never built in PR 43 (no template definitions in any commit; Ask Rock routes never mounted) |
+| The Ask Rock page still carries PR 43's copy prompt | Read rock-pages `feat/ask-rock-page` `tests/core_checks.js` through `gh`; SHA-256 test here | Same pin `a15171...fc24` on both sides. Not applied or re-run on Rock |
+| The proposed template catalog is structurally valid and the own-agent prompt, Ask Rock builder and native Ask settings behave as described | `pnpm run check`, `tests/idk-request-parity.test.ts` (32 tests, offline, every transport refuses calls) | Passed locally. Not CI. No Basecamp, Rock, Auth0, Chat or model call |
+| The template wording matches Basecamp today | Not re-read; derived from the 2026-12-01 audit | **Not tested** |
