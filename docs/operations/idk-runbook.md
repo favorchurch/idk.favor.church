@@ -24,7 +24,10 @@ Preview and production never share credentials, schemas, buckets, cron secrets o
 `IDK_DATABASE_SYSTEM_URL`, `IDK_DATA_KEYS` (Secret, see "Keys for private content"),
 `IDK_CRON_SECRET`, `IDK_WORKER_PUBLIC_KEY`, `IDK_FILING`,
 `IDK_STEWARD_DELIVERY`, Auth0 client settings from PR 43 (see `.env.example`), and the object
-store binding once chosen. `IDK_DATABASE_MIGRATOR_URL` is never set on Vercel.
+store binding once chosen. Delegated Basecamp connection also requires `BASECAMP_CLIENT_ID`,
+`BASECAMP_CLIENT_SECRET`, `BASECAMP_ACCOUNT_ID`, `BASECAMP_REDIRECT_URI`, and `BASECAMP_USER_AGENT`.
+The redirect URI must be `<serviceOrigin>/v1/connections/basecamp/callback` and match the provider
+registration. `IDK_DATABASE_MIGRATOR_URL` is never set on Vercel.
 
 ### Rock access map
 
