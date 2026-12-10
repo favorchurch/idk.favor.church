@@ -1,0 +1,143 @@
+// Files a person adds to a message. A chosen file is reserved with the service (POST
+// /v1/attachments), its bytes are sent, and the service scans it before it is ready. An image gets
+// a preview address that lives in this tab only; it is let go when the file is removed, deleted or
+// expires, and when the page that holds it goes away.
+//
+// The limits below are what the composer says before anything is sent. The service decides.
+import * as api from '../api/client';
+import { ApiError } from '../api/http';
+import type { Attachment } from '../data/types';
+
+export const MAX_FILES = 5;
+export const MAX_BYTES = 10 * 1024 * 1024;
+const IMAGES = ['image/png', 'image/jpeg', 'image/webp', 'image/heic', 'image/gif'];
+const FILES = [
+  'application/pdf',
+  'text/plain',
+  'text/csv',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+];
+export const ACCEPT = [...IMAGES, ...FILES].join(',');
+export const ACCEPT_IMAGES = IMAGES.join(',');
+
+let n = 0;
+
+export function fmtSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1).replace(/\.0$/, '')} MB`;
+}
+
+const ext = (name: string) => (name.includes('.') ? name.slice(name.lastIndexOf('.')).toLowerCase() : 'this kind of');
+
+/** Why a file cannot be attached, in words that say what to do. Null when it can. */
+export function refusal(a: Pick<Attachment, 'name' | 'size' | 'type'>): string | null {
+  if (![...IMAGES, ...FILES].includes(a.type)) return `idk can't read ${ext(a.name)} files. Try a PDF, an image, or a document.`;
+  if (a.size > MAX_BYTES) return `Too big at ${fmtSize(a.size)}. The limit is 10 MB.`;
+  return null;
+}
+
+/** How long idk keeps a file a person sent. After that it is really deleted. */
+export const KEEP_DAYS = 30;
+
+/** Addresses this module made, so it never revokes one it did not create. */
+const made = new Set<string>();
+
+/**
+ * Lets go of a picture's preview. The address keeps the file alive in the tab for as long as it
+ * exists, so a file that was removed, deleted, or expired is only really gone once this is done.
+ */
+export function release(a: Pick<Attachment, 'preview'>) {
+  if (a.preview?.startsWith('blob:') && typeof URL.revokeObjectURL === 'function') {
+    URL.revokeObjectURL(a.preview);
+    made.delete(a.preview);
+  }
+}
+
+/** Every preview this tab still holds. On the way out of the page. */
+export function releaseAll() {
+  for (const url of [...made]) release({ preview: url });
+}
+
+/** A chosen file, before the service has it. Its id is this tab's own until it is reserved. */
+interface Held {
+  file: File;
+  serverId?: string;
+}
+const held = new Map<string, Held>();
+
+/** The id the service gave a file this tab attached. */
+export const serverIdOf = (id: string) => held.get(id)?.serverId ?? id;
+
+export function fromFile(file: File): Attachment {
+  const image = IMAGES.includes(file.type);
+  const id = `local-${Date.now().toString(36)}-${n++}`;
+  held.set(id, { file });
+  let preview: string | undefined;
+  if (image && file.type !== 'image/heic' && typeof URL.createObjectURL === 'function') {
+    preview = URL.createObjectURL(file);
+    made.add(preview);
+  }
+  return { id, name: file.name, size: file.size, type: file.type, kind: image ? 'image' : 'file', status: 'uploading', progress: 0, preview };
+}
+
+/** Forgets a file this tab was holding, and deletes the service's copy if it had one and it was never sent. */
+export function forget(id: string, opts: { deleteOnServer: boolean }) {
+  const h = held.get(id);
+  held.delete(id);
+  if (opts.deleteOnServer && h?.serverId) void api.removeAttachment(h.serverId).catch(() => {});
+}
+
+type Change = (id: string, patch: Partial<Attachment>) => void;
+
+/**
+ * Sends one file: reserve, upload, then the service's verdict. `conversationFor` names the
+ * conversation it belongs to, starting one if the person has not sent anything yet. Returns a
+ * function that cancels it.
+ */
+export function play(a: Attachment, change: Change, conversationFor: () => Promise<string>): () => void {
+  const controller = new AbortController();
+  const problem = refusal(a);
+  if (problem) {
+    queueMicrotask(() => change(a.id, { status: 'error', error: problem }));
+    return () => controller.abort();
+  }
+  void (async () => {
+    const h = held.get(a.id);
+    if (!h) return;
+    try {
+      const conversationId = await conversationFor();
+      if (controller.signal.aborted) return;
+      const r = await api.reserve({ conversationId, name: a.name, type: a.type, size: a.size });
+      h.serverId = r.id;
+      change(a.id, { progress: 0.18, keptUntil: r.keptUntil });
+      const done = await api.upload(r, h.file, controller.signal);
+      if (controller.signal.aborted) return;
+      if (done.status === 'ready') change(a.id, { status: 'processing', progress: 1 });
+      change(a.id, {
+        status: done.status === 'ready' ? 'ready' : done.status === 'error' ? 'error' : done.status,
+        progress: 1,
+        ...(done.keptUntil ? { keptUntil: done.keptUntil } : {}),
+        ...(done.error ? { error: done.error } : {}),
+      });
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      const why =
+        error instanceof ApiError && error.detail.length
+          ? error.detail.join(' ')
+          : error instanceof ApiError && error.status === 413
+            ? `Too big at ${fmtSize(a.size)}. The limit is 10 MB.`
+            : 'The upload stopped part-way. Try again.';
+      change(a.id, { status: 'error', error: why });
+    }
+  })();
+  return () => controller.abort();
+}
+
+/** A second try at a failed upload, from the start. */
+export function again(a: Attachment): Attachment {
+  const h = held.get(a.id);
+  if (h) h.serverId = undefined;
+  return { ...a, status: 'uploading', progress: 0, error: undefined };
+}

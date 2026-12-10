@@ -1,0 +1,743 @@
+// What this page holds, and the one way it changes. In the prototype this was the whole "backend".
+// Here it is a cache of what the service returned to this person, in the same shape, so every
+// page and component reads it as it did. Every change a person makes goes to the service; the
+// cache follows the service's answer, and goes back when the service says no.
+//
+// Nothing personal is written to local storage. Only two presentation choices are kept per browser
+// (B3's motion and minimizing, and the sidebar), as b3-integration.md section 10 item 2 describes.
+import { useSyncExternalStore } from 'react';
+import * as api from '../api/client';
+import { ApiError } from '../api/http';
+import type { ArticleResponse, ArticleSummary, ChangeEntry, ConversationItem, MyKnowledgeResponse, Preferences } from '../api/types';
+import { forgetPeople, person, remember, VISITOR } from '../data/people';
+import type { Article, Attachment, Block, Contribution, Conversation, Escalation, Flag, Gap, Person, Personal, Signal, Source } from '../data/types';
+import { release } from '../services/attachments';
+
+export type Phase = 'booting' | 'signed-out' | 'ready' | 'unavailable';
+
+/** An article as cached: the contract's shape, with the id and first-published date the service adds. */
+export type Cached = Article & { id?: string; firstPublishedAt?: string };
+
+export interface State {
+  phase: Phase;
+  viewerId: string;
+  viewer: Person;
+  /** By slug. A summary until the article is opened, then the full article. */
+  articles: Record<string, Cached>;
+  /** Slugs whose full text is loaded. */
+  full: Record<string, boolean>;
+  /** Slugs the service answered "not found" for. Missing and restricted look the same. */
+  missing: Record<string, boolean>;
+  /** Opaque article id to slug. */
+  slugOf: Record<string, string>;
+  /** Checklist id to the article it is in, for saving ticks. */
+  checklistArticle: Record<string, string>;
+  changes: ChangeEntry[];
+  flags: Flag[];
+  contributions: Contribution[];
+  escalations: Escalation[];
+  conversations: Conversation[];
+  /** Conversations whose messages are loaded. */
+  loaded: Record<string, boolean>;
+  /** File counts per conversation, from the list, for "what idk knows about you". */
+  files: Record<string, { kept: number; expired: number }>;
+  gaps: Gap[];
+  basecampConnected: boolean;
+  /** One record, the viewer's own. Keyed by id so the prototype's readers keep working. */
+  personal: Record<string, Personal>;
+  signals: Signal[];
+  b3: { minimized: boolean; paused: boolean; hatched: boolean };
+  sidebar: boolean;
+  /** Bumped when the tree or paths change, so pages that read them render again. */
+  treeAt: number;
+}
+
+const UI_KEY = 'idk-web-ui-v1';
+
+function loadUi(): Pick<State, 'b3' | 'sidebar'> {
+  const fallback = { b3: { minimized: false, paused: false, hatched: false }, sidebar: true };
+  try {
+    const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(UI_KEY);
+    if (!raw) return fallback;
+    const saved = JSON.parse(raw) as Partial<Pick<State, 'b3' | 'sidebar'>>;
+    return {
+      b3: {
+        minimized: saved.b3?.minimized === true,
+        paused: saved.b3?.paused === true,
+        hatched: saved.b3?.hatched === true,
+      },
+      sidebar: saved.sidebar !== false,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+export const emptyPersonal = (): Personal => ({
+  stars: [],
+  useful: {},
+  reading: {},
+  historyPaused: false,
+  dismissed: [],
+  signalsOff: [],
+  campus: null,
+  rockUsage: false,
+  ticks: {},
+  suggestions: true,
+  quickLinks: null,
+});
+
+function blank(phase: Phase): State {
+  return {
+    phase,
+    viewerId: VISITOR.id,
+    viewer: VISITOR,
+    articles: {},
+    full: {},
+    missing: {},
+    slugOf: {},
+    checklistArticle: {},
+    changes: [],
+    flags: [],
+    contributions: [],
+    escalations: [],
+    conversations: [],
+    loaded: {},
+    files: {},
+    gaps: [],
+    basecampConnected: false,
+    personal: {},
+    signals: [],
+    ...loadUi(),
+    treeAt: 0,
+  };
+}
+
+let state: State = blank('booting');
+const listeners = new Set<() => void>();
+
+const previewsOf = (s: State) =>
+  s.conversations.flatMap((c) => c.messages.flatMap((m) => (m.attachments ?? []).filter((a) => a.preview?.startsWith('blob:'))));
+
+/**
+ * A picture's preview keeps its file alive in the tab. When a change takes a preview out of the
+ * conversations (a deleted conversation, an expired file, signing out), it is let go here, in the
+ * one place every change passes through.
+ */
+function letGo(before: State, after: State) {
+  if (before.conversations === after.conversations) return;
+  const kept = new Set(previewsOf(after).map((a) => a.preview));
+  previewsOf(before)
+    .filter((a) => !kept.has(a.preview))
+    .forEach(release);
+}
+
+function commit(next: State) {
+  letGo(state, next);
+  const ui = state.b3 !== next.b3 || state.sidebar !== next.sidebar;
+  state = next;
+  if (ui) {
+    try {
+      localStorage.setItem(UI_KEY, JSON.stringify({ b3: state.b3, sidebar: state.sidebar }));
+    } catch {
+      // A convenience, never a requirement.
+    }
+  }
+  listeners.forEach((l) => l());
+}
+
+export const getState = () => state;
+export const update = (fn: (s: State) => State) => commit(fn(state));
+
+export function useStore<T>(select: (s: State) => T): T {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => select(state),
+  );
+}
+
+export const viewerOf = (s: State): Person => s.viewer;
+export const useViewer = () => useStore((s) => s.viewer);
+
+/** One person's own corner. Only the viewer's is ever here. */
+export const personalOf = (s: State, id: string): Personal => s.personal[id] ?? EMPTY;
+const EMPTY = emptyPersonal();
+export const usePersonal = () => useStore((s) => personalOf(s, s.viewerId));
+
+/** Today's date where the person is, not in UTC: after midnight in Manila it is already tomorrow. */
+export const today = () => localDate(Date.now());
+export function localDate(ms: number): string {
+  const d = new Date(ms);
+  return new Date(ms - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+}
+const uid = (p: string) =>
+  `${p}-${typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : Math.random().toString(36).slice(2, 10)}`;
+
+/** Drops everything about the person. On sign-out, and on any 401. */
+export function signedOut() {
+  forgetPeople();
+  commit({ ...blank('signed-out'), b3: state.b3, sidebar: state.sidebar });
+}
+
+// ----- Files: 30 days, then gone, in an open tab as well as on the server -----
+
+/** What a draft says after a file came off it, until the requester changes or files it. */
+export const FILE_GONE = 'A file on this request passed its 30 days, so idk deleted it and took it off. Read the request again before you file it.';
+
+/** How long a file is kept. A founder decision: 30 days, then it is really deleted. */
+export const FILE_DAYS = 30;
+
+/**
+ * Whether a file's keep-until has passed. The service gives either a date (kept through that day,
+ * where the person is) or an instant.
+ */
+export function pastKeep(keptUntil: string | undefined, now = Date.now()): boolean {
+  if (!keptUntil) return false;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(keptUntil)) return keptUntil < localDate(now);
+  const at = Date.parse(keptUntil);
+  return Number.isFinite(at) && at <= now;
+}
+
+/** A file past its date is gone. Its name stays, so the conversation still makes sense. */
+function expire<T extends Pick<Attachment, 'status' | 'keptUntil'>>(a: T, now: number): T {
+  return a.status === 'ready' && pastKeep(a.keptUntil, now) ? { ...a, status: 'expired' as const } : a;
+}
+
+/**
+ * A request that is not filed yet cannot carry a file that no longer exists. The file comes off
+ * the draft as the page shows it, which voids a confirmation that was waiting. The service does the
+ * same on its side, and checks again at the moment of filing whatever this page believes.
+ */
+function dropExpired(c: Conversation): Conversation {
+  const gone = new Set(c.messages.flatMap((m) => m.attachments ?? []).filter((a) => a.status === 'expired').map((a) => a.id));
+  const art = c.artifact;
+  if (!art || !gone.size) return c;
+  if (art.state === 'submitted' || art.state === 'submitting') {
+    return { ...c, artifact: { ...art, attachments: art.attachments.map((a) => (gone.has(a.id) ? { ...a, expired: true } : a)) } };
+  }
+  if (!art.attachments.some((a) => gone.has(a.id))) return c;
+  return {
+    ...c,
+    artifact: {
+      ...art,
+      revision: art.revision + 1,
+      attachments: art.attachments.filter((a) => !gone.has(a.id)),
+      problem: art.problem ?? { message: FILE_GONE, action: 'none' },
+    },
+  };
+}
+
+/** Applies the 30 days to open conversations. The same list comes back when nothing expired. */
+export function sweepFiles(conversations: Conversation[], now = Date.now()): Conversation[] {
+  let any = false;
+  const next = conversations.map((c) => {
+    if (!c.messages.some((m) => m.attachments?.some((a) => expire(a, now) !== a))) return c;
+    any = true;
+    return dropExpired({
+      ...c,
+      messages: c.messages.map((m) =>
+        m.attachments
+          ? { ...m, attachments: m.attachments.map((a) => (expire(a, now) === a ? a : { ...expire(a, now), preview: undefined })) }
+          : m,
+      ),
+    });
+  });
+  return any ? next : conversations;
+}
+
+// ----- Bringing in what the service returned -----
+
+function toArticle(sum: ArticleSummary, had?: Cached): Cached {
+  const base: Cached = had ?? {
+    slug: sum.slug,
+    title: sum.title,
+    summary: sum.summary,
+    topic: sum.topic,
+    kind: sum.kind,
+    visibility: sum.visibility,
+    blocks: [],
+    sources: [],
+    writtenBy: sum.writtenBy,
+    version: sum.version,
+    publishedBy: sum.publishedBy,
+    updatedAt: sum.updatedAt,
+    check: sum.check,
+    stamp: sum.stamp,
+    watch: sum.watch,
+    related: [],
+    history: [],
+    keywords: [],
+    answer: '',
+  };
+  // A summary newer than the full text we hold makes the full text stale: it is read again on open.
+  return { ...base, ...sum };
+}
+
+function knownArticle(s: State, a: ArticleResponse): State {
+  const { canonicalSlug, anchors: _anchors, people, ...rest } = a;
+  remember(people);
+  const slug = canonicalSlug || a.slug;
+  const cached: Cached = { ...rest, slug };
+  const checklists: Record<string, string> = {};
+  for (const b of cached.blocks) if (b.t === 'checklist') checklists[b.id] = cached.id ?? slug;
+  return {
+    ...s,
+    articles: { ...s.articles, [slug]: cached },
+    full: { ...s.full, [slug]: true },
+    missing: { ...s.missing, [slug]: false },
+    slugOf: cached.id ? { ...s.slugOf, [cached.id]: slug } : s.slugOf,
+    checklistArticle: { ...s.checklistArticle, ...checklists },
+  };
+}
+
+export function setIndex(list: ArticleSummary[]) {
+  update((s) => {
+    const articles: Record<string, Cached> = {};
+    const slugOf: Record<string, string> = {};
+    const full: Record<string, boolean> = {};
+    for (const sum of list) {
+      const had = s.articles[sum.slug];
+      // Keep full text only if it is still the version the index lists.
+      const keep = had && s.full[sum.slug] && had.version === sum.version ? had : undefined;
+      articles[sum.slug] = toArticle(sum, keep);
+      if (keep) full[sum.slug] = true;
+      slugOf[sum.id] = sum.slug;
+    }
+    // An address the service said was not there stays "not there" unless the index now lists it.
+    const missing = Object.fromEntries(Object.entries(s.missing).filter(([slug, gone]) => gone && !articles[slug]));
+    return { ...s, articles, slugOf, full, missing };
+  });
+}
+
+const articleIdOf = (s: State, slug: string) => s.articles[slug]?.id ?? slug;
+
+function personalFrom(s: State, mk: MyKnowledgeResponse, prefs: Preferences): Personal {
+  const slug = (id: string) => s.slugOf[id] ?? id;
+  const remap = <T,>(r: Record<string, T>) => Object.fromEntries(Object.entries(r).map(([k, v]) => [slug(k), v]));
+  return {
+    stars: mk.stars.map(slug),
+    useful: remap(mk.useful),
+    reading: remap(mk.reading),
+    ticks: mk.ticks,
+    historyPaused: prefs.historyPaused,
+    dismissed: prefs.dismissed ?? [],
+    signalsOff: prefs.signalsOff ?? [],
+    campus: prefs.campus,
+    rockUsage: prefs.rockUsage,
+    suggestions: prefs.suggestions,
+    quickLinks: prefs.quickLinks,
+  };
+}
+
+export function setPersonal(mk: MyKnowledgeResponse, prefs: Preferences) {
+  update((s) => ({
+    ...s,
+    personal: { [s.viewerId]: personalFrom(s, mk, prefs) },
+    contributions: mk.contributions,
+    gaps: mk.gaps,
+    signals: mk.signals ?? [],
+  }));
+}
+
+/** A conversation item from the list. Its messages stay as loaded, if they were. */
+export function fromItem(item: ConversationItem, had?: Conversation): Conversation {
+  const { files: _files, ...rest } = item;
+  return { ...rest, messages: had?.messages ?? [], busy: had?.busy ?? false };
+}
+
+export function setConversations(items: ConversationItem[]) {
+  update((s) => {
+    const byId = new Map(s.conversations.map((c) => [c.id, c]));
+    return {
+      ...s,
+      conversations: items.map((i) => {
+        const had = byId.get(i.id);
+        // A conversation with a turn in flight keeps what the turn wrote.
+        return had?.busy ? had : fromItem(i, had);
+      }),
+      files: Object.fromEntries(items.filter((i) => i.files).map((i) => [i.id, i.files!])),
+    };
+  });
+}
+
+// ----- Writes: to the service, then the cache follows -----
+
+/** Runs an optimistic change, and puts the cache back if the service refuses it. */
+async function optimistic(apply: (s: State) => State, call: () => Promise<unknown>) {
+  const before = state;
+  update(apply);
+  try {
+    await call();
+  } catch (error) {
+    // Only the parts this change touched go back; later changes from elsewhere stay.
+    update((s) => ({ ...s, personal: before.personal }));
+    if (!(error instanceof ApiError && error.signedOut)) console.warn('idk: the service did not take that change', error);
+  }
+}
+
+function mine(s: State, fn: (p: Personal) => Personal): State {
+  return { ...s, personal: { ...s.personal, [s.viewerId]: fn(personalOf(s, s.viewerId)) } };
+}
+
+async function prefs(patch: Partial<Preferences>, apply: (p: Personal) => Personal) {
+  await optimistic((s) => mine(s, apply), () => api.patchPreferences(patch));
+}
+
+interface Draft {
+  title: string;
+  summary: string;
+  blocks: Block[];
+  sources: Source[];
+  note: string;
+}
+
+/** Throttle for reading positions: one write per article per few seconds, plus any change of section. */
+const lastRead = new Map<string, { at: number; section: string | null; progress: number }>();
+
+export const actions = {
+  /** Sign-in is Rock Auth0, a full-page navigation that comes back to this address. */
+  signIn() {
+    location.assign(api.signInUrl(location.pathname + location.search + location.hash));
+  },
+  async signOut() {
+    try {
+      await api.signOut();
+    } finally {
+      signedOut();
+    }
+  },
+  /** Applies the 30 days now. True when a file expired. Asked each minute, on return to the tab, before a turn and before filing. */
+  sweepFiles(now = Date.now()): boolean {
+    if (sweepFiles(state.conversations, now) === state.conversations) return false;
+    update((s) => ({ ...s, conversations: sweepFiles(s.conversations, now) }));
+    return true;
+  },
+  setB3(patch: Partial<State['b3']>) {
+    update((s) => ({ ...s, b3: { ...s.b3, ...patch } }));
+  },
+  setSidebar(open: boolean) {
+    update((s) => ({ ...s, sidebar: open }));
+  },
+  /** Connecting goes to Basecamp's own consent screen and comes back. Disconnecting is immediate. */
+  async setBasecamp(connected: boolean) {
+    if (connected) {
+      const { redirect } = await api.connectBasecamp();
+      location.assign(redirect);
+      return;
+    }
+    await api.disconnectBasecamp();
+    update((s) => ({ ...s, basecampConnected: false }));
+  },
+
+  // ----- A person's own corner -----
+
+  toggleStar(_who: string, slug: string) {
+    const on = !personalOf(state, state.viewerId).stars.includes(slug);
+    void optimistic(
+      (s) => mine(s, (p) => ({ ...p, stars: on ? [slug, ...p.stars] : p.stars.filter((x) => x !== slug) })),
+      () => api.star(articleIdOf(state, slug), on),
+    );
+  },
+  /**
+   * "Useful" or "not useful", on the version the person is reading. Their own answer, which they
+   * can change or take back. B3 is given counts, never who. "Not useful" may carry a note.
+   */
+  rateArticle(_who: string, slug: string, value: 'useful' | 'not' | null, note?: string) {
+    const article = state.articles[slug];
+    if (!article) return;
+    void optimistic(
+      (s) =>
+        mine(s, (p) => {
+          const { [slug]: _old, ...rest } = p.useful;
+          return { ...p, useful: value ? { ...rest, [slug]: { value, version: article.version, at: today() } } : rest };
+        }),
+      () => api.helpfulness(articleIdOf(state, slug), { version: article.version, value, ...(note ? { note } : {}) }),
+    );
+  },
+  /** Where the reader is. Not sent at all while they have history paused. */
+  recordReading(_who: string, slug: string, progress: number, section: string | null, shown?: number) {
+    const article = state.articles[slug];
+    if (!article || personalOf(state, state.viewerId).historyPaused) return;
+    const version = shown ?? article.version;
+    update((s) =>
+      mine(s, (p) => ({
+        ...p,
+        reading: {
+          ...p.reading,
+          [slug]: {
+            at: today(),
+            // Finishing an article is remembered. Scrolling back up does not un-finish it.
+            progress: Math.max(progress, p.reading[slug]?.version === version ? (p.reading[slug]?.progress ?? 0) : 0),
+            section,
+            version,
+          },
+        },
+      })),
+    );
+    const last = lastRead.get(slug);
+    const now = Date.now();
+    if (last && last.section === section && Math.abs(last.progress - progress) < 0.1 && now - last.at < 5000) return;
+    lastRead.set(slug, { at: now, section, progress });
+    void api.reading({ articleId: articleIdOf(state, slug), version, section, progress }).catch(() => {});
+  },
+  clearReading(_who: string) {
+    void optimistic((s) => mine(s, (p) => ({ ...p, reading: {} })), () => api.clearReading());
+  },
+  setHistoryPaused(_who: string, historyPaused: boolean) {
+    void prefs({ historyPaused }, (p) => ({ ...p, historyPaused }));
+  },
+  dismissSuggestion(_who: string, slug: string) {
+    const dismissed = [...new Set([...personalOf(state, state.viewerId).dismissed, slug])];
+    void prefs({ dismissed }, (p) => ({ ...p, dismissed }));
+  },
+  restoreSuggestions(_who: string) {
+    void prefs({ dismissed: [] }, (p) => ({ ...p, dismissed: [] }));
+  },
+  setSignalKind(_who: string, kind: Signal['kind'], on: boolean) {
+    const had = personalOf(state, state.viewerId).signalsOff;
+    const signalsOff = on ? had.filter((k) => k !== kind) : [...new Set([...had, kind])];
+    void prefs({ signalsOff }, (p) => ({ ...p, signalsOff }));
+  },
+  setSuggestions(_who: string, suggestions: boolean) {
+    void prefs({ suggestions }, (p) => ({ ...p, suggestions }));
+  },
+  setQuickLinks(_who: string, quickLinks: string[] | null) {
+    void prefs({ quickLinks }, (p) => ({ ...p, quickLinks }));
+  },
+  setCampus(_who: string, campus: string | null) {
+    void prefs({ campus }, (p) => ({ ...p, campus }));
+  },
+  /** Whether idk may use what this person does in Rock. Off unless they turn it on. */
+  setRockUsage(_who: string, rockUsage: boolean) {
+    void prefs({ rockUsage }, (p) => ({ ...p, rockUsage }));
+  },
+  /** A tick on a checklist inside an article. Kept for this person only. */
+  tick(_who: string, list: string, index: number) {
+    const had = personalOf(state, state.viewerId).ticks[list] ?? [];
+    const items = had.includes(index) ? had.filter((i) => i !== index) : [...had, index];
+    const articleId = state.checklistArticle[list];
+    if (!articleId) return;
+    void optimistic((s) => mine(s, (p) => ({ ...p, ticks: { ...p.ticks, [list]: items } })), () => api.ticks(articleId, list, items));
+  },
+
+  // ----- Questions a person chose to send to B3 -----
+
+  putGap(gap: Gap) {
+    update((s) => ({ ...s, gaps: s.gaps.some((g) => g.id === gap.id) ? s.gaps.map((g) => (g.id === gap.id ? gap : g)) : [gap, ...s.gaps] }));
+  },
+  setGaps(gaps: Gap[]) {
+    update((s) => ({ ...s, gaps }));
+  },
+
+  // ----- Conversations: each belongs to one person -----
+
+  putConversation(conv: Conversation) {
+    update((s) => {
+      const exists = s.conversations.some((c) => c.id === conv.id);
+      return {
+        ...s,
+        conversations: exists ? s.conversations.map((c) => (c.id === conv.id ? conv : c)) : [conv, ...s.conversations],
+        loaded: { ...s.loaded, [conv.id]: true },
+      };
+    });
+  },
+  patchConversation(id: string, fn: (c: Conversation) => Conversation) {
+    update((s) => ({ ...s, conversations: s.conversations.map((c) => (c.id === id ? fn(c) : c)) }));
+  },
+  renameConversation(_who: string, id: string, title: string) {
+    const name = title.trim();
+    const had = state.conversations.find((c) => c.id === id);
+    if (!had || !name || name === had.title) return;
+    update((s) => ({ ...s, conversations: s.conversations.map((c) => (c.id === id ? { ...c, title: name } : c)) }));
+    void api.renameConversation(id, name).catch(() =>
+      update((s) => ({ ...s, conversations: s.conversations.map((c) => (c.id === id ? { ...c, title: had.title } : c)) })),
+    );
+  },
+  /** Deleting takes the messages, the draft and the attachments with it. A filed request stays in Basecamp. */
+  async deleteConversation(_who: string, id: string) {
+    await api.deleteConversation(id);
+    update((s) => ({ ...s, conversations: s.conversations.filter((c) => c.id !== id) }));
+  },
+  async deleteAllConversations(_who: string) {
+    for (const c of [...state.conversations]) {
+      await api.deleteConversation(c.id);
+      update((s) => ({ ...s, conversations: s.conversations.filter((x) => x.id !== c.id) }));
+    }
+  },
+
+  // ----- Shared knowledge -----
+
+  /** A reader's note that something is wrong. It is the "not useful" answer with a note (idk-api.md). */
+  flag(slug: string, by: string, note: string) {
+    actions.rateArticle(by, slug, 'not', note);
+  },
+  /** A section owner puts their name on the version in front of them. The service checks they own it. */
+  stamp(slug: string, by: string) {
+    const a = state.articles[slug];
+    if (!a) return;
+    void api
+      .endorse(articleIdOf(state, slug), true, a.version)
+      .then(() => loadArticle(slug, true))
+      .catch(() => {});
+    void by;
+  },
+  withdrawStamp(slug: string, _by: string) {
+    const a = state.articles[slug];
+    if (!a) return;
+    void api
+      .endorse(articleIdOf(state, slug), false, a.version)
+      .then(() => loadArticle(slug, true))
+      .catch(() => {});
+  },
+  /** A section owner decides something B3 would not. `seen` is the version they had on screen. */
+  async decide(id: string, _by: string, choice: 'publish' | 'keep', note: string, stamp: boolean, seen?: number) {
+    const { escalation } = await api.decide(id, { choice, note, stamp, seenVersion: seen ?? null });
+    update((s) => ({ ...s, escalations: s.escalations.map((e) => (e.id === id ? escalation : e)) }));
+    if (escalation.status === 'decided') void loadArticle(escalation.slug, true);
+    return escalation;
+  },
+
+  // ----- A writer's own work -----
+
+  /** A draft stays in this tab until it is sent. `from` is the version the writer had open. */
+  saveContribution(by: string, slug: string, draft: Draft, id?: string, from?: number): string {
+    const article = state.articles[slug];
+    const cid = id ?? uid('draft');
+    update((s) => {
+      const base: Contribution = {
+        id: cid,
+        slug,
+        by,
+        at: today(),
+        status: 'draft',
+        topic: article?.topic ?? 'requests',
+        visibility: article?.visibility ?? 'staff',
+        isNew: !article,
+        from: from ?? article?.version,
+        ...draft,
+      };
+      const exists = s.contributions.some((c) => c.id === cid);
+      return {
+        ...s,
+        contributions: exists
+          ? s.contributions.map((c) => (c.id === cid ? { ...c, ...draft, from: from ?? c.from, at: today(), status: 'draft', outcome: undefined } : c))
+          : [base, ...s.contributions],
+      };
+    });
+    return cid;
+  },
+  patchContribution(id: string, patch: Partial<Contribution>) {
+    update((s) => ({ ...s, contributions: s.contributions.map((c) => (c.id === id ? { ...c, ...patch } : c)) }));
+  },
+  deleteContribution(_by: string, id: string) {
+    update((s) => ({ ...s, contributions: s.contributions.filter((c) => !(c.id === id && c.status === 'draft')) }));
+  },
+  /** Sends a draft to the publisher. The service runs B3's check and says what happened. */
+  async sendContribution(id: string) {
+    const c = state.contributions.find((x) => x.id === id);
+    if (!c) return;
+    update((s) => ({ ...s, contributions: s.contributions.map((x) => (x.id === id ? { ...x, status: 'checking', outcome: undefined } : x)) }));
+    try {
+      const sent = await api.contribute({
+        slug: c.slug,
+        note: c.note,
+        title: c.title,
+        summary: c.summary,
+        blocks: c.blocks,
+        sources: c.sources,
+        visibility: c.visibility,
+        topic: c.topic,
+        ...(c.isNew ? { isNew: true } : {}),
+        ...(c.from !== undefined ? { from: c.from } : {}),
+        baseRevisionId: c.from ?? null,
+      });
+      update((s) => ({ ...s, contributions: s.contributions.map((x) => (x.id === id ? sent : x)) }));
+      if (sent.status === 'published') void loadArticle(sent.slug, true);
+    } catch (error) {
+      const detail = error instanceof ApiError && error.detail.length ? ` ${error.detail.join(' ')}` : '';
+      update((s) => ({
+        ...s,
+        contributions: s.contributions.map((x) => (x.id === id ? { ...x, status: 'draft', outcome: `Not sent. Try again.${detail}` } : x)),
+      }));
+    }
+  },
+};
+
+// ----- Reads that fill the cache on demand -----
+
+const inflight = new Map<string, Promise<void>>();
+function once(key: string, run: () => Promise<void>): Promise<void> {
+  const had = inflight.get(key);
+  if (had) return had;
+  const p = run().finally(() => inflight.delete(key));
+  inflight.set(key, p);
+  return p;
+}
+
+/** Reads an article in full. A 404 marks it missing, which the page shows as "idk that page". */
+export function loadArticle(slug: string, force = false): Promise<void> {
+  if (!force && state.full[slug]) return Promise.resolve();
+  return once(`article:${slug}`, async () => {
+    try {
+      const a = await api.article(slug);
+      update((s) => {
+        const next = knownArticle(s, a);
+        // The address was an old slug: remember it points at the canonical one.
+        return a.canonicalSlug && a.canonicalSlug !== slug ? { ...next, missing: { ...next.missing, [slug]: false } } : next;
+      });
+    } catch (error) {
+      if (error instanceof ApiError && error.notFound) update((s) => ({ ...s, missing: { ...s.missing, [slug]: true } }));
+      else throw error;
+    }
+  });
+}
+
+/** Reads one conversation, with its messages. Someone else's answers like one that does not exist. */
+export function loadConversation(id: string, force = false): Promise<void> {
+  if (!force && state.loaded[id]) return Promise.resolve();
+  return once(`conversation:${id}`, async () => {
+    try {
+      const c = await api.conversation(id);
+      const had = state.conversations.find((x) => x.id === id);
+      // A turn running in this tab owns the messages until it ends.
+      if (had?.busy) return;
+      actions.putConversation(sweepFiles([{ ...c, busy: false }])[0]!);
+    } catch (error) {
+      if (error instanceof ApiError && error.notFound) {
+        update((s) => ({ ...s, conversations: s.conversations.filter((c) => c.id !== id), loaded: { ...s.loaded, [id]: false } }));
+        throw error;
+      }
+      throw error;
+    }
+  });
+}
+
+export function loadChanges(): Promise<void> {
+  return once('changes', async () => {
+    const r = await api.changes();
+    remember(r.people);
+    update((s) => ({ ...s, changes: r.changes }));
+  });
+}
+
+export function loadEscalations(): Promise<void> {
+  return once('escalations', async () => {
+    const r = await api.escalations();
+    update((s) => ({ ...s, escalations: r.escalations }));
+  });
+}
+
+export async function refreshConversations() {
+  const r = await api.conversations();
+  setConversations(r.conversations);
+}
+
+export async function refreshGaps() {
+  const r = await api.myGaps();
+  actions.setGaps(r.gaps);
+}
+
+export { uid, person };
