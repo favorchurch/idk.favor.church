@@ -82,7 +82,7 @@ describe('what is sent to the Messages API', () => {
     const params = buildMessageParams(request, settings);
     expect(params.system).toEqual([
       { type: 'text', text: request.system },
-      { type: 'text', text: DELIMITED_DATA_RULES, cache_control: { type: 'ephemeral' } },
+      { type: 'text', text: DELIMITED_DATA_RULES, cache_control: { type: 'ephemeral', ttl: '1h' } },
     ]);
     expect(params.messages).toEqual([
       {
@@ -101,12 +101,11 @@ describe('what is sent to the Messages API', () => {
     ]);
   });
 
-  it('places one cache breakpoint, on the last system block, with the default lifetime', () => {
+  it('places one cache breakpoint, on the last system block, with a one-hour lifetime', () => {
     const params = buildMessageParams(request, settings);
     const json = JSON.stringify(params);
     expect(json.match(/cache_control/g)).toHaveLength(1);
-    expect(json).not.toContain('"ttl"');
-    expect(Array.isArray(params.system) && params.system.at(-1)?.cache_control).toEqual({ type: 'ephemeral' });
+    expect(Array.isArray(params.system) && params.system.at(-1)?.cache_control).toEqual({ type: 'ephemeral', ttl: '1h' });
   });
 
   it('sends byte-identical system blocks whatever the input, so the cache can be reused', () => {
@@ -120,7 +119,7 @@ describe('what is sent to the Messages API', () => {
   it('omits an empty caller system prompt rather than sending an empty block', () => {
     const params = buildMessageParams({ ...request, system: '  ' }, settings);
     expect(params.system).toEqual([
-      { type: 'text', text: DELIMITED_DATA_RULES, cache_control: { type: 'ephemeral' } },
+      { type: 'text', text: DELIMITED_DATA_RULES, cache_control: { type: 'ephemeral', ttl: '1h' } },
     ]);
   });
 
@@ -256,6 +255,7 @@ describe('the provider behind a live gateway', () => {
     RI_MODEL_CALLS: 'enabled',
     RI_MODEL_ALLOWLIST: 'approved-model',
     RI_MODEL_MONTHLY_LIMIT_USD: '120',
+    RI_USAGE_LEDGER_ARMED: 'synthetic-armed-2026-12',
     RI_MODEL_BILLING_RESET_DAY: '23',
     RI_MODEL_PRICES: JSON.stringify({
       'approved-model': { inputPerMTok: 2, outputPerMTok: 10, cacheReadPerMTok: 0.1, cacheWritePerMTok: 2.5, unknownCallUsd: 0.52 },

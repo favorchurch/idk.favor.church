@@ -98,7 +98,7 @@ decides using facts it fetched itself.
 
 | # | Threat | Control | Status |
 |---|---|---|---|
-| I1 | Someone opens Ask Rock who is not staff | Staff standing is checked on the server for every request, independent of page placement. Fail closed | Designed |
+| I1 | Someone opens Ask Rock who cannot see internal Rock | Internal-Rock access is checked on the server for every request against Rock's own View rules, independent of page placement. Fail closed | Built, tested on fakes |
 | I2 | A staff member submits or edits another person's draft | The acting person must be the requester | **Enforced** |
 | I3 | A Basecamp grant is attached to the wrong Rock person | The OAuth flow starts only from a signed-in session and is bound by `state`. Email is a hint only, because Basecamp does not verify it | Designed |
 | I4 | A stored grant is stolen | Encrypted with a key in the secret store. Never logged. Never sent to a model. Two-week access tokens. Disconnect deletes | Designed |

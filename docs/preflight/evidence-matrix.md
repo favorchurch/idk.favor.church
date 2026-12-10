@@ -210,3 +210,16 @@ nothing here duplicates one.
 | A deploy hook deploys `main` when it changes | Merged six pull requests with the webhook and hook in place | **No.** Every hook deployment was blocked, like the push deployments. The webhook and the hook were removed |
 | A Google Chat app can be created under the founder's account | Created through a signed-in browser after the founder accepted Google Cloud's terms | **Verified.** Project `favor-request-intel-preview`; app live and visible to the founder only |
 | The Chat app can reach the service, or message anyone | Not tried | **Unknown.** No route, no service account, and its endpoint is behind sign-in |
+
+## Added with the Ask Rock wire contract (2026-12-01)
+
+| Claim | How it was checked | Result |
+|---|---|---|
+| The preview service has no Ask Rock route | `GET /health` and `GET /v1/ask-rock/readiness` on `request-intelligence-preview.vercel.app`, unauthenticated | **Verified.** Health answers 200 with three fields. Nothing else is served, so the page shows "not connected" |
+| The approved Rock MCP endpoint | rock-mcp's `AGENTS.md` and its public landing page, read 2026-12-01 | **Verified by reading.** `https://rock-mcp.favor.church/mcp` (and `/mcp/readonly`), sign-in through its OAuth proxy. Its landing page names production Rock as its target |
+| rock-mcp has request tools | Searched rock-mcp's source and open pull requests for request, Basecamp and Ask Rock | **No.** None exist. `rock_usage` is the one tool every caller is given, so it is the only tool the prompt names |
+| The page and this repository carry the same own-agent prompt | A sha256 of the text, asserted by a test in each repository | **Verified offline.** `fa22c2ed...e46a` on both sides |
+| The page works against this contract | The page's harness in rock-pages: a scripted fixture of the contract, served over real HTTPS with real streaming and CORS, driven in Chromium | **Verified against the fixture only.** Never against this service, a model, Basecamp or a signed-in Rock |
+| A browser may resend a submission whose connection was reset | Seen in that harness: one click produced two `POST`s when the first connection was destroyed | **Observed.** The fixture filed once because it keys on the confirmed content. The real route must do the same |
+| The page's session reaches this origin from a Rock page | Not tried | **Unknown.** No sign-in exists for Ask Rock, and the two hosts are different sites |
+| Model calls made for this work | None | No model was called, no key was read. The fixture's replies are written text |

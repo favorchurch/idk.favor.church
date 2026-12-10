@@ -45,7 +45,8 @@ control: preview hosts resolve against Rock Preview.
    Rock itself**, on the server, for this request.
 
 Page placement is convenience, not security. The service makes its own check
-every time and fails closed: no claim, no person, not staff, or Rock
+every time and fails closed: no claim, no person, no internal-Rock access,
+or Rock
 unreachable all mean no access.
 
 The alternative considered is a Rock-signed assertion issued by a staff-only
@@ -180,8 +181,11 @@ Every operation the service performs passes the same checks, in code, on the
 server:
 
 1. **Who.** A valid session resolving to a Rock person.
-2. **Standing.** That person is staff, checked against Rock now, not cached
-   from sign-in.
+2. **Standing.** That person can see the internal version of Rock (the
+   founder's rule, 2026-12-02), checked against Rock now, not cached from
+   sign-in. Rock's own View rules decide it: Internal Homepage (Page 12), then
+   the Rock RMS site (Site 1), first matching rule wins, through active
+   members of active security roles only. `src/adapters/rock/internal-access.ts`.
 3. **Ownership.** For a draft or a request: the acting person is the
    requester.
 4. **Grant.** For a Basecamp write: a live grant bound to this Rock person.

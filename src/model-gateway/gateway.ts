@@ -1,5 +1,5 @@
 import { resolveEnvironment, type EnvSource, type RuntimeEnvironment } from '../config/environment.js';
-import { ModelAccessError } from './errors.js';
+import { ModelAccessError, ModelProviderError } from './errors.js';
 import { MockModelProvider } from './mock-provider.js';
 import { assertWithinSpendLimit, parseSpendLimitConfig, SPEND_ENV, type SpendLimitConfig } from './spend-guard.js';
 import type { ModelProvider, ModelRequest, ModelResult, UsageRecord } from './types.js';
@@ -105,16 +105,23 @@ export interface ModelGatewayOptions {
    */
   readonly liveProviderFactory?: LiveProviderFactory;
   readonly mockProvider?: ModelProvider;
-  /** Receives metadata only, for every attempt including failed ones. See `UsageRecord`. */
-  readonly recordUsage?: (record: UsageRecord) => void;
   /**
-   * Reads back what `recordUsage` wrote, for the monthly spend limit. Required
-   * when the mode is live; ignored otherwise.
+   * Receives metadata only, for every attempt including failed ones. See `UsageRecord`.
+   * A durable sink returns a promise, and the call is answered only after it settles,
+   * so a short-lived instance cannot be frozen before its record is written. When live,
+   * this is an extra observer: what counts toward the limit is written to `usageLedger`.
+   */
+  readonly recordUsage?: (record: UsageRecord) => void | Promise<void>;
+  /**
+   * The monthly spend limit's ledger. Required when the mode is live, and it must
+   * be writable (`record`): a live gateway writes every attempt to it and reads the
+   * month back from it, so the limit counts exactly what was spent. Ignored otherwise.
    */
   readonly usageLedger?: UsageLedger;
   /**
-   * Called if `recordUsage` itself throws. The model's answer is still returned:
+   * Called if a usage write throws or rejects. The model's answer is still returned:
    * a failed bookkeeping write must not discard a paid result or cause a second call.
+   * A live gateway whose ledger write failed then refuses further calls (see `complete`).
    */
   readonly onUsageRecordingError?: (error: unknown) => void;
   readonly now?: () => number;
@@ -127,6 +134,7 @@ export interface ModelGateway {
 
 interface LiveGuard {
   readonly ledger: UsageLedger;
+  readonly write: (record: UsageRecord) => void | Promise<void>;
   readonly spend: SpendLimitConfig;
 }
 
@@ -149,12 +157,20 @@ function prepareLiveGuard(options: ModelGatewayOptions, access: LiveModelAccess)
       'Live model calls are enabled but no usage ledger is configured, so the monthly spend limit cannot be enforced.',
     );
   }
-  return { ledger: options.usageLedger, spend };
+  const ledger = options.usageLedger;
+  if (ledger.record === undefined) {
+    // Without it, calls would succeed without adding their spend to the ledger, and the limit would never be reached.
+    throw new ModelAccessError(
+      'Live model calls are enabled but nothing records their usage in the ledger, so the monthly spend limit cannot be enforced.',
+    );
+  }
+  const write = ledger.record.bind(ledger);
+  return { ledger, write, spend };
 }
 
 type RecordedOutcome = Pick<
   UsageRecord,
-  'outcome' | 'inputTokens' | 'outputTokens' | 'cacheReadInputTokens' | 'cacheWriteInputTokens' | 'stopReason'
+  'outcome' | 'failure' | 'inputTokens' | 'outputTokens' | 'cacheReadInputTokens' | 'cacheWriteInputTokens' | 'stopReason'
 >;
 
 /** The only way the rest of the codebase talks to a model. */
@@ -164,6 +180,10 @@ export function createModelGateway(options: ModelGatewayOptions): ModelGateway {
 
   let provider: ModelProvider;
   let liveGuard: LiveGuard | null = null;
+  // Set when a live call's spend could not be written to the ledger. From then on this instance
+  // cannot know what it has spent, so it makes no further live calls. A new instance starts clear
+  // and reads the ledger again; at most one unrecorded call per instance escapes the count.
+  let ledgerWriteFailed = false;
   if (access.mode === 'mock') {
     provider = options.mockProvider ?? new MockModelProvider();
     if (provider.kind !== 'mock') {
@@ -189,21 +209,37 @@ export function createModelGateway(options: ModelGatewayOptions): ModelGateway {
         throw new ModelAccessError('The requested model ID is not on the approved allowlist.');
       }
       if (liveGuard !== null) {
+        if (ledgerWriteFailed) {
+          throw new ModelAccessError(
+            'A model call’s usage could not be written to the ledger, so this instance makes no further live calls.',
+          );
+        }
         // Before the call, never after: a refused call costs nothing and records nothing.
         await assertWithinSpendLimit(liveGuard.ledger, liveGuard.spend, new Date(now()));
       }
       const startedAt = now();
-      const record = (outcome: RecordedOutcome): void => {
+      const record = async (outcome: RecordedOutcome): Promise<void> => {
+        const usage: UsageRecord = {
+          purpose: request.purpose,
+          model: request.model,
+          environment: access.environment,
+          providerKind: provider.kind,
+          ...outcome,
+          latencyMs: Math.max(0, now() - startedAt),
+          at: new Date(startedAt).toISOString(),
+        };
+        if (liveGuard !== null) {
+          try {
+            await liveGuard.write(usage);
+          } catch (error) {
+            ledgerWriteFailed = true;
+            options.onUsageRecordingError?.(error);
+          }
+        }
+        // The observer never writes the ledger twice: when it is the ledger's own writer, skip it.
+        if (options.recordUsage === undefined || (liveGuard !== null && options.recordUsage === options.usageLedger?.record)) return;
         try {
-          options.recordUsage?.({
-            purpose: request.purpose,
-            model: request.model,
-            environment: access.environment,
-            providerKind: provider.kind,
-            ...outcome,
-            latencyMs: Math.max(0, now() - startedAt),
-            at: new Date(startedAt).toISOString(),
-          });
+          await options.recordUsage(usage);
         } catch (error) {
           options.onUsageRecordingError?.(error);
         }
@@ -214,8 +250,9 @@ export function createModelGateway(options: ModelGatewayOptions): ModelGateway {
         result = await provider.complete(request);
       } catch (error) {
         // The vendor may have billed this attempt. Record that it happened, with usage unknown.
-        record({
+        await record({
           outcome: 'failed',
+          failure: error instanceof ModelProviderError ? error.failure : 'unknown',
           inputTokens: null,
           outputTokens: null,
           cacheReadInputTokens: null,
@@ -224,8 +261,9 @@ export function createModelGateway(options: ModelGatewayOptions): ModelGateway {
         });
         throw error;
       }
-      record({
+      await record({
         outcome: 'completed',
+        failure: null,
         inputTokens: result.usage.inputTokens,
         outputTokens: result.usage.outputTokens,
         cacheReadInputTokens: result.usage.cacheReadInputTokens ?? 0,

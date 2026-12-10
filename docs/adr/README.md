@@ -37,3 +37,6 @@ accepted.
 | [0013](0013-founder-only-credential-settings.md) | Founder-only settings for entering bot credentials | Accepted in part | [Decision: founder-only settings for bot credentials](https://github.com/favorchurch/request-intelligence/issues/25) |
 
 | [0014](0014-own-agent-path-through-rock-mcp.md) | A second door: staff use their own agent through rock-mcp | Accepted in part | [Decision: the own-agent path through rock-mcp: operations, confirmation and where the tools live](https://github.com/favorchurch/request-intelligence/issues/37) |
+
+| [0016](0016-ask-rock-wire-contract.md) | The Ask Rock page presents; one wire contract carries what the service decided | Proposed | [Prototype: the Ask Rock conversation and draft review](https://github.com/favorchurch/request-intelligence/issues/20) |
+| [0017](0017-one-upstash-database-and-conditional-writes.md) | One free Upstash database for preview and production, fenced by conditional writes | Accepted in part | The founder's D1 directive and answers, 2026-12-03 ([handoff](../handovers/2026-12-03-ask-rock-upstash-preview.md)) |

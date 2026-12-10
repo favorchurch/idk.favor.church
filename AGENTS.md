@@ -7,8 +7,8 @@ Canonical guidance for any agent or person working in this repository.
 
 - **Deploy target and branch:** the Vercel project `request-intelligence-preview`
   in Favor's team, connected to this repository. It is the **preview**
-  environment only. There is no production project, no custom domain and no
-  Rock page. `main` is the default branch and the only one pull requests
+  environment only. There is no production project and no custom domain. The
+  Ask Rock page exists on Rock Preview only (Page 1200), not connected. `main` is the default branch and the only one pull requests
   target.
 - **Design prototype:** `prototype/` is the idk.favor.church design prototype (mock data only). It
   deploys to its own Vercel project, `idk-design-preview`, by hand from inside `prototype/`
@@ -21,8 +21,25 @@ Canonical guidance for any agent or person working in this repository.
   nobody who commits here is on it. The preview is deployed by hand, by someone
   on the Vercel team starting a deployment of the commit.
 - **Required env vars (names only):** see `.env.example`. Set on the Vercel
-  project today: `RI_ENVIRONMENT` and `RI_MODEL_CALLS` (`mock`). No secret is
-  set anywhere. Local work, tests and CI need none of the secrets.
+  project today: `RI_ENVIRONMENT`, `RI_MODEL_CALLS` (`mock`) and
+  `REDIS_KEY_PREFIX` (`ri:preview`) on both targets; on **Preview** only,
+  `UPSTASH_KV_REST_API_URL` and `UPSTASH_KV_REST_API_TOKEN` (sensitive); on
+  **Production** only, `REDIS_URL` (sensitive: the scoped `ri-preview` user on
+  the shared Favor Redis, left until the founder moves production). No other
+  secret is set. Local work, tests and CI need none of the secrets.
+- **State store (decided 2026-12-03, ADR 0017):** one Upstash Redis database,
+  `request-intelligence-preview`, free plan, no payment method, AWS
+  `ap-southeast-1`, under a Favor organizational account. **Preview and
+  production share it**, separated only by key prefix (`ri:preview:`,
+  `ri:prod:`). Never add a payment method, never run a command not scoped to a
+  prefix (no `FLUSHDB`, no unscoped `SCAN`/`DEL`), and remember both
+  environments spend one 500,000-command monthly quota. Free until Ask Rock is
+  deployed internally (founder). Created 2026-12-03 (ID
+  `2722bf1e-0665-4201-8969-6fa9219055b7`, eviction and auto-upgrade off) and
+  verified live. Wired to the Preview target on 2026-12-04; a branch preview
+  reached it (`{"store":"ok"}` from `sin1`). Never set `REDIS_URL` and
+  `UPSTASH_KV_REST_API_*` on the same target (refused at start).
+  `redis.favor.church` is no longer Ask Rock's store for Preview.
 - **Rock hosts and keys:** production `rock.favor.church`, preview
   `rock-preview.favor.church`. Credentials for a maintainer live outside this
   repository, managed by the `rock-favor` skill. Default to preview and say
@@ -33,7 +50,7 @@ Canonical guidance for any agent or person working in this repository.
   `main` ruleset requires a pull request, allows squash only, and has no
   bypass.
 - **Rollback:** redeploy the previous deployment from the Vercel project. The
-  preview holds no state yet.
+  preview holds no Ask Rock state yet (`ri:preview:` was empty on 2026-12-03).
 - **Verify live:** `GET /health` returns `status`, `environment` and `modelMode`
   and nothing else; any other path, including any file in this repository,
   returns a 404 in JSON. Deployment URLs and the team's project address are

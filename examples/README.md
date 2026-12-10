@@ -14,3 +14,7 @@ webhook payload here. See `SECURITY.md`, "Fixtures".
 | `request-draft.form-request.synthetic.json` | A complete, confirmed draft for a form request |
 | `provider-event.todo-completed.synthetic.json` | A request-system webhook payload, in the documented shape |
 | `rich-text.mentions.synthetic.html` | Rich text with one real structured mention and several look-alikes |
+| `ask-rock-readiness.synthetic.json` | What the Ask Rock page is told on opening (proposed contract, ADR 0016) |
+| `ask-rock-turn.synthetic.json` | One turn of the conversation stream, in order. No model produced the text |
+| `ask-rock-artifact.needs-information.synthetic.json` | A request draft with three required details still missing |
+| `ask-rock-artifact.submitted.synthetic.json` | A filed request with its verified receipt |

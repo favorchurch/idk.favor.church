@@ -14,7 +14,7 @@ import {
 } from '../src/model-gateway/spend-guard.js';
 import type { ModelProvider, ModelRequest, UsageRecord } from '../src/model-gateway/types.js';
 import type { UsageLedger } from '../src/model-gateway/usage-ledger.js';
-import { InMemoryUsageLedger } from '../src/testing/in-memory-usage-ledger.js';
+import { InMemoryUsageLedger, SYNTHETIC_ARMED_MARKER } from '../src/testing/in-memory-usage-ledger.js';
 
 const at = (iso: string): Date => new Date(iso);
 const period = (start: string, end: string) => ({ start: at(start), end: at(end) });
@@ -74,7 +74,11 @@ describe('the billing period, computed in UTC', () => {
 });
 
 describe('spend limit configuration', () => {
-  const valid = { RI_MODEL_MONTHLY_LIMIT_USD: '120', RI_MODEL_BILLING_RESET_DAY: '23' };
+  const valid = {
+    RI_MODEL_MONTHLY_LIMIT_USD: '120',
+    RI_MODEL_BILLING_RESET_DAY: '23',
+    RI_USAGE_LEDGER_ARMED: 'synthetic-armed-2026-12',
+  };
 
   it('reads the founder\'s limit and reset day', () => {
     expect(parseSpendLimitConfig(valid)).toMatchObject({ limitUsd: 120, resetDay: 23 });
@@ -145,6 +149,7 @@ function usage(overrides: Partial<UsageRecord> = {}): UsageRecord {
     environment: 'deployed-preview',
     providerKind: 'live',
     outcome: 'completed',
+    failure: null,
     inputTokens: 1_000,
     outputTokens: 1_000,
     cacheReadInputTokens: 0,
@@ -214,6 +219,7 @@ const liveEnv = {
   RI_MODEL_CALLS: 'enabled',
   RI_MODEL_ALLOWLIST: 'model-a',
   RI_MODEL_MONTHLY_LIMIT_USD: '1',
+  RI_USAGE_LEDGER_ARMED: 'synthetic-armed-2026-12',
   RI_MODEL_BILLING_RESET_DAY: '23',
   RI_MODEL_PRICES: JSON.stringify(prices),
 };
@@ -296,16 +302,47 @@ describe('the gateway refuses before calling once the period\'s limit is reached
   });
 
   it('refuses when the ledger cannot be read', async () => {
-    const broken: UsageLedger = { recordsBetween: () => Promise.reject(new Error('store unavailable')) };
+    const broken: UsageLedger = {
+      recordsBetween: () => Promise.reject(new Error('store unavailable')),
+      armedMarker: () => Promise.resolve(SYNTHETIC_ARMED_MARKER),
+      record: () => undefined,
+    };
     const provider = countingProvider();
     const gateway = createModelGateway({
       env: liveEnv,
       liveProviderFactory: () => provider,
+      recordUsage: () => undefined,
       usageLedger: broken,
       now: () => NOW,
     });
     await expect(gateway.complete(request)).rejects.toThrow(/could not be read/);
     expect(provider.calls).toBe(0);
+  });
+
+  it('refuses when the ledger was never armed, or was wiped by a restart that lost its data', async () => {
+    for (const marker of [null, 'an-older-marker']) {
+      const provider = countingProvider();
+      const gateway = createModelGateway({
+        env: liveEnv,
+        liveProviderFactory: () => provider,
+        recordUsage: () => undefined,
+        usageLedger: new InMemoryUsageLedger([], marker),
+        now: () => NOW,
+      });
+      await expect(gateway.complete(request)).rejects.toThrow(/not armed, or was reset/);
+      expect(provider.calls).toBe(0);
+    }
+  });
+
+  it('will not start live without an arming marker configured', () => {
+    expect(() =>
+      createModelGateway({
+        env: { ...liveEnv, RI_USAGE_LEDGER_ARMED: undefined },
+        liveProviderFactory: () => countingProvider(),
+        usageLedger: new InMemoryUsageLedger(),
+        now: () => NOW,
+      }),
+    ).toThrow(/RI_USAGE_LEDGER_ARMED/);
   });
 
   it('can overshoot by the calls already in flight, as documented', async () => {
@@ -358,5 +395,69 @@ describe('a live gateway does not start without what the spend limit needs', () 
   it('asks nothing of a mock gateway', async () => {
     const gateway = createModelGateway({ env: { RI_ENVIRONMENT: 'deployed-preview', RI_MODEL_CALLS: 'mock' } });
     await expect(gateway.complete(request)).resolves.toMatchObject({ stopReason: 'end' });
+  });
+});
+
+describe('the default estimate for a call whose usage is unknown', () => {
+  it('is never below 100,000 input tokens at the dearest input rate plus 32,000 output tokens', () => {
+    for (const [model, price] of Object.entries(DEFAULT_MODEL_PRICES)) {
+      const dearestInput = Math.max(price.inputPerMTok, price.cacheWritePerMTok);
+      const floor = (100_000 * dearestInput + 32_000 * price.outputPerMTok) / 1_000_000;
+      expect(price.unknownCallUsd, model).toBeGreaterThanOrEqual(floor - 1e-9);
+    }
+  });
+});
+
+describe('a live gateway counts exactly what its ledger holds', () => {
+  it('writes every attempt to the ledger the limit reads, with or without another observer', async () => {
+    const ledger = new InMemoryUsageLedger();
+    const observed: UsageRecord[] = [];
+    const gateway = createModelGateway({
+      env: liveEnv,
+      liveProviderFactory: () => countingProvider(),
+      usageLedger: ledger,
+      recordUsage: (record) => {
+        observed.push(record);
+      },
+      now: () => NOW,
+    });
+    await gateway.complete(request);
+    expect(ledger.records).toHaveLength(1);
+    expect(observed).toHaveLength(1);
+  });
+
+  it('writes once when the observer is the ledger’s own writer', async () => {
+    const ledger = new InMemoryUsageLedger();
+    const gateway = createModelGateway({
+      env: liveEnv,
+      liveProviderFactory: () => countingProvider(),
+      usageLedger: ledger,
+      recordUsage: ledger.record,
+      now: () => NOW,
+    });
+    await gateway.complete(request);
+    expect(ledger.records).toHaveLength(1);
+  });
+
+  it('returns a paid answer whose usage could not be stored, then makes no further live calls', async () => {
+    const inner = new InMemoryUsageLedger();
+    const errors: unknown[] = [];
+    const flaky: UsageLedger = {
+      recordsBetween: (from, to) => inner.recordsBetween(from, to),
+      armedMarker: () => inner.armedMarker(),
+      record: () => Promise.reject(new Error('synthetic store outage')),
+    };
+    const provider = countingProvider();
+    const gateway = createModelGateway({
+      env: liveEnv,
+      liveProviderFactory: () => provider,
+      usageLedger: flaky,
+      onUsageRecordingError: (error) => errors.push(error),
+      now: () => NOW,
+    });
+    await expect(gateway.complete(request)).resolves.toBeDefined();
+    expect(errors).toHaveLength(1);
+    await expect(gateway.complete(request)).rejects.toThrow(/could not be written to the ledger/);
+    expect(provider.calls).toBe(1);
   });
 });
