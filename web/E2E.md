@@ -1,5 +1,14 @@
 # web/: end-to-end journeys against the real application
 
+## Access v2.1 verification (2026-12-11)
+
+The local app uses synthetic v2 Rock grants and a fake Basecamp consent and membership
+check. The request journey confirms that controls are disabled before connection, connects the
+configured account, and then drafts and confirms a request. The new variant journey tests
+the visible switcher, a 404 for the hidden variant, the exact Staff and Admins settings,
+the Rock role tooltip, and a direct Edit creating a second version on the same variant.
+Both journeys run at desktop and emulated phone sizes.
+
 Run 2026-12-10 against the **real idk application** (`src/service/idk/compose.ts`), composed locally
 by `scripts/dev/idk-dev-server.ts`, and the production build of this client (`web/dist`). No model
 was called and nothing left the machine.

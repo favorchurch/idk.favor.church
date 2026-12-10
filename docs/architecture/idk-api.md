@@ -29,7 +29,7 @@ See [authorization](idk-authorization.md) for caching and activation requirement
 | `GET /auth/sign-in?return=/path` | Starts Rock Auth0 sign-in (code flow with PKCE) |
 | `GET /auth/callback` | Completes it; sets the session cookie; redirects to a same-origin return path |
 | `POST /auth/sign-out` | Ends the session |
-| `GET /v1/me` | `{ person: { id, name, first, role }, capabilities: Capability[], audiences }` |
+| `GET /v1/me` | `{ person: { id, name, first, role }, capabilities, audiences, viewRoles?, basecampAvailable?, favorSkillsUrl? }` |
 
 ## Knowledge (knowledge lane)
 
@@ -37,12 +37,12 @@ See [authorization](idk-authorization.md) for caching and activation requirement
 |---|---|
 | `GET /v1/knowledge/tree` | Categories, sections, subtopics with counts, after filtering. Empty nodes are absent |
 | `GET /v1/knowledge/index?kind=&campus=&node=` | A to Z list of readable article summaries |
-| `GET /v1/knowledge/search?q=&kind=&campus=&limit=` | Hits over readable published revisions only |
-| `GET /v1/knowledge/articles/:slug` | The article in the contract's `Article` shape, plus `canonicalSlug`, `anchors` and `people` |
+| `GET /v1/knowledge/search?q=&kind=&campus=&limit=` | One hit per article family, with only variants the caller can View |
+| `GET /v1/knowledge/articles/:slug` | Look up a variant by slug, UUID, or `KB-<number>`. Includes exact scope, authorship, state, visible `variants`, optional `agentVersion`, and `canEdit` |
 | `GET /v1/knowledge/articles/:slug/sections/:anchor` | `{ canonicalSlug, anchor }`: resolves an old anchor to the current one |
 | `GET /v1/knowledge/paths` and `/paths/:id` | Reading paths with only readable items; a path with fewer than two is absent |
 | `GET /v1/knowledge/changes?before=` | The record of what changed, readable articles only, never about readers; `{ entries, next, people }` |
-| `GET /v1/knowledge/assets/:id` | An approved asset's bytes, if its audience is readable |
+| `GET /v1/knowledge/assets/:id` | An approved asset in a current variant the caller can View |
 | `PUT /v1/me/stars/:articleId` and `DELETE` | Star and unstar |
 | `PUT /v1/me/helpfulness/:articleId` | `{ version, value: 'useful' or 'not' or null, note? }`. Null takes the answer back |
 | `PUT /v1/me/ticks/:articleId/:checklistId` | `{ items: number[] }` |
@@ -50,8 +50,9 @@ See [authorization](idk-authorization.md) for caching and activation requirement
 | `DELETE /v1/me/reading` | Clears reading history |
 | `GET /v1/me/knowledge` | Stars, reading, ticks, useful answers, contributions, sent questions: the person's corner |
 | `GET /v1/me/preferences` and `PATCH` | Campus, history paused, suggestions, Rock usage (default off), quick links |
-| `POST /v1/knowledge/contributions` | A person's correction or new article, with `baseRevisionId`. Goes through the publisher |
-| `POST /v1/knowledge/articles/:id/endorse` and `DELETE` | Stamp the current version, or withdraw it |
+| `POST /v1/knowledge/contributions` | Suggest a change to a variant the caller can View. Takes `articleId`, `baseRevisionId`, `title`, `summary`, `blocks`, `note?`, `audiences?`, and `campuses?`. 64 KiB and 10 suggestions per person per rolling day |
+| `PATCH /v1/knowledge/articles/:slug/edit` | Publish the next version immediately with scoped Edit. Takes `baseRevisionId`, `title`, `summary`, `blocks`, `note?`, and `settings` with exact `audiences`, `campuses`, `kind`, `state`, and `authorship` |
+| `POST /v1/knowledge/articles/:slug/rollback` | With scoped Edit, restore the previous version as a new version. Takes `expectedRevisionId` and `reason` |
 | `GET /v1/knowledge/escalations` and `POST /:id/decide` | For section owners: `{ escalations, people }`. A decision names the version the decider saw |
 
 `people` is `[{ id, name }]`: names from idk's names directory (`idk.people`, migration 0017) for
@@ -62,6 +63,11 @@ never listed. A person's name is recorded when they sign in, as themselves. Noth
 the operator's gap views read carries a name from the directory.
 
 ## Ask and requests (ask lane)
+
+Ask requires an eligible Basecamp connection or the Rock Ask Testers grant. Request drafting
+and filing require the configured Basecamp account through the person's delegated connection.
+An active signed-in person can start that connection before they have Ask or request access.
+Outdated variants remain eligible for Ask, which alerts the reader when it uses one.
 
 | Method and path | What |
 |---|---|

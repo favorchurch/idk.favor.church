@@ -145,18 +145,35 @@ cancels its messages.
 
 | Route | Scope | Notes |
 |---|---|---|
-| `GET /v1/steward/articles?q=&state=active\|deprecated\|superseded\|all&limit=&offset=` | knowledge:read | Every article, every audience. Full-text over published versions when `q` is given |
+| `GET /v1/steward/articles?q=&state=active\|outdated\|inactive\|proposed\|all&limit=&offset=` | knowledge:read | All variants. The default includes Active and Outdated. Full-text searches published revisions |
 | `GET /v1/steward/articles/:id` | knowledge:read | The article and its published revision |
 | `GET /v1/steward/articles/:id/revisions/:revisionId` | knowledge:read | Any revision |
-| `POST /v1/steward/publish` | knowledge:publish | `{ articleId, baseRevisionId, title, summary, blocks, change, note, sources[] }` |
+| `POST /v1/steward/publish` | knowledge:publish | `{ articleId, baseRevisionId, title, summary, blocks, change, note, sources[], settings?, create?, gapCaseId? }` |
 | `POST /v1/steward/rollback` | knowledge:publish | `{ articleId, expectedRevisionId, reason }` |
 | `POST /v1/steward/deprecate` | knowledge:publish | `{ articleId, expectedRevisionId, replacementId?, reason }` |
-| `POST /v1/steward/assets` | knowledge:publish | `{ id, kind, mediaType, audience, bytesBase64, width?, height? }`; `503 storage_unbound` until a private store and a scanner are bound |
+| `POST /v1/steward/age-articles` | knowledge:publish | Run on Bananabot's schedule. Marks variants Outdated six months after the last revision or confirmed review |
+| `POST /v1/steward/articles/:id/review` | knowledge:publish | `{ revisionId }`. Confirms the current revision and sets the variant Active |
+| `POST /v1/steward/articles/:id/endorse` | knowledge:publish | `{ revisionId, withdraw? }`. Endorses a variant as the worker or withdraws that endorsement |
+| `GET /v1/steward/suggestions` | knowledge:read | Private suggestions awaiting Bananabot's review, including the captured View and proposed scope |
+| `POST /v1/steward/suggestions/:id` | knowledge:publish | `{ action: 'publish' }` or `{ action: 'reject' or 'follow-up', note }` |
+| `POST /v1/steward/assets` | knowledge:publish | `{ id, kind, mediaType, audiences?, bytesBase64, width?, height? }`; `503 storage_unbound` until a private store and a scanner are bound |
+
+A new variant takes `create: { slug, familyOf?, nodeId?, proposerId? }` and a null
+`baseRevisionId`. To split an article, pass the UUID of an existing variant as `familyOf`.
+Each variant retains its own slug and KB number. Set `settings` with fixed `campuses`
+(`MNL`, `BNE`, `SEL`), exact `audiences` (`signed-in`, `leaders`, `staff`, `admins`), open
+`kind`, `state`, and optionally `authorship` (`fully-ai`, `partially-ai`, `human`) and
+`agentVersion: { repo: 'favorchurch/favor-skills', path, commit }`. Null `agentVersion` clears
+the link for the new revision. An omitted link preserves the prior link. The skills page
+itself is Bananabot's to maintain.
+
+When publishing from a gap, send `gapCaseId`. The new variant's scope must fit the asker's
+captured View. The gap response carries `viewScope`. Article references on outcomes and
+follow-ups must be within that View, and saved links and answers are rechecked when shown.
 
 Publish, rollback and deprecate return the knowledge publisher's result as is: `200 { ok, revisionId, version }`,
 `409 stale` (the article moved on: read again), `422 invalid` (fix what `detail` lists),
-`403`, `404`, `503`. Only a `200` means readers see it. Every source cited must be registered,
-enabled and cover the article's audience. Access to a source is not permission to republish it
+`403`, `404`, `503`. Only a `200` means readers see it. Every cited source must be registered, enabled, and cover the variant's View scope. Access to a source is not permission to republish it
 to a wider audience.
 
 ## Sources

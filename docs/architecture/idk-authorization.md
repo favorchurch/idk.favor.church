@@ -1,24 +1,17 @@
 # idk identity and authorization
 
-Status: **Rock-owned access map implemented, offline verification only** (2026-12-10). The
-access policy is the founder's; rock-security owns the mapping and publishes it into each Rock
-instance. The new map, required permissions and migration 0019 have not been verified on hosted
-Rock or the hosted database. Earlier 0011 rows are historical, not the active source. Read with
-[ADR 0019](../adr/0019-idk-application-runtime.md) section 6,
-[ADR 0003](../adr/0003-identity-and-delegated-authorization.md) and the [API map](idk-api.md).
-
-## What exists
+Scope policy v2.1 follows [Rock access](https://github.com/favorchurch/idk.favor.church/issues/55)
+and [article settings](https://github.com/favorchurch/idk.favor.church/issues/75). Rock Security
+owns the map for each environment. This lane exercised synthetic transports and local database
+roles. Hosted deployment and Rock access are separate from the local checks.
 
 | Piece | Where |
 |---|---|
-| Rules: standing, policy and explicit capabilities, ranked audiences, environment-bound person ids, worker scopes | `src/domain/idk/authorization.ts` |
-| Ports: grant table, kill switches, Rock memberships, Rock person standing | `src/ports/idk/identity.ts`; Ask Rock's `InternalRockAccess` in `src/ports/sign-in.ts` |
-| Sessions, decisions, worker credential, browser policy, `createIdentity` | `src/service/idk/identity/` |
-| Auth0 code flow bound to an idk environment | `src/adapters/auth0/idk.ts` (wraps PR 43's provider and verifier, unchanged) |
-| Rock readers, one least-privilege key: person standing, Ask Rock's internal-Rock rule, tier memberships | `src/adapters/rock/idk.ts` (`createIdkRockReaders`), `person-standing.ts`, `internal-access.ts` (PR 43's, reused), `group-memberships.ts` |
-| Rock access map, memberships and database kill switch | `src/adapters/rock/access-map.ts`, `principal-memberships.ts`, `src/adapters/postgres/identity-grants.ts` |
-| Retired grant table (historical rows retained) | `db/migrations/0020_retire_capability_grants.sql` |
-| Tests | `tests/idk-identity.test.ts`, `tests/idk-identity-adapters.test.ts` |
+| View and Edit by campus and audience | `src/domain/idk/access-v2.ts` |
+| Rock access map, scoped membership, and family campus | `src/adapters/rock/access-map-v2.ts`, `principal-memberships.ts`, `campus-guids.ts`, `family-campus.ts` |
+| Active person sessions and worker credentials | `src/service/idk/identity/` |
+| Transaction-local scope and PostgreSQL visibility | `src/ports/idk/database.ts`, `db/migrations/0021_knowledge_access_v2.sql` |
+| Delegated Basecamp account and connection | `src/service/idk/ask/connections.ts`, `delegated-secrets.ts`, `db/migrations/0022_basecamp_connection_secrets.sql` |
 
 ## Person sessions
 
@@ -52,58 +45,40 @@ origins.
 
 ## Authorization
 
-The founder's policy (idk #55, 2026-12-10), as code decides it on every request:
+An active, living Rock person has the Signed in tier. The primary family's campus determines
+where it applies. A person with no recognized family campus can View Signed in variants that
+target all three campuses. The map grants Leaders and Staff on an exact campus or across all
+campuses. The Admins tier also grants Staff. A campus Reader or Contributor row extends the
+person's existing tiers to that campus. An Edit row adds Edit on that campus.
 
-```
-nothing                                   unless Rock holds the person as Active and not deceased now
-read-signed-in                            every such person, with no group (never anonymous)
-ask, request                              Ask Rock's rule, unchanged: Rock would let them view internal
-                                          Rock (Internal Homepage, Page 12, then the Rock RMS site, Site 1)
-read-leaders, read-staff,                 a Rock Access Map row naming a SecurityRole group Guid or
-contribute, endorse,                      GroupRole Guid for an active membership of an active group
-decide-escalation, operate
-audiences = ranked from read-*: read-staff -> signed-in, leaders, staff
-                                read-leaders -> signed-in, leaders
-                                read-signed-in -> signed-in
-```
+Rock Security publishes active Defined Values in **idk Access Map**. Each row has a grant in
+`Value`, a `PrincipalKind` of `SecurityRole` or `GroupRole`, a `PrincipalGuid`, an optional
+`GroupGuid` for a GroupRole, and an explicit `Campus` of `MNL`, `BNE`, `SEL`, or `GLB`.
+Grants are `tier-leaders`, `tier-staff`, `tier-admins`, `view`, `edit`, `bots`, `ask-testers`,
+and `operate`. The last three require GLB. Operator roles have explicit `operate`,
+`tier-admins`, and `edit` rows, each at GLB.
 
-- **Valid user.** Sign-in proves the person (Auth0 token: signature, issuer, audience, expiry,
-  `rock_person_found`, `rock_account_status: active`, `rock_source` for this environment). Then, on
-  every decision, Rock is asked whether that person is still **Active and not deceased**
-  (`GET People`, filtered by id, `IsDeceased eq false` and the Active record status Guid
-  `618f906c-…`, selecting `Id` only). Not active: `/v1/me` answers `403 no_access` and nothing else
-  is read. This closes the gap where an 8-hour session outlived a person made inactive in Rock: it
-  now lasts at most 60 seconds.
-- **Broadly available knowledge needs no group.** Any valid person reads articles published for
-  signed-in readers. There is no anonymous path: no session, no person context, `401`.
-- **`ask` and `request` keep Ask Rock's rule.** Git history: the founder's answer of 2026-12-02
-  (commit `0f6fd26`, PR 43) was "anyone who can see the internal version of Rock, not staff", and
-  `src/service/ask-rock/routes.ts` gates both the assistant's turns and filing a request
-  (`staffOnly`) with that one check, so `request` never differed from `ask`. idk reuses
-  `createRockInternalAccess` unchanged in meaning. (PR 43's handoff also noted that the Ask Rock
-  page itself, Page 1200 under Page 1071, was narrower than internal Rock; the founder's stated rule
-  is internal Rock, and that is what idk follows.)
-- **Explicit grants stay explicit.** Rock Access Map rows give only `read-leaders`, `read-staff`,
-  `contribute`, `endorse`, `decide-escalation` and `operate`. Invalid rows are dropped and counted;
-  policy capabilities cannot be granted by a map row. No tier implies an explicit grant.
-- **`operate` sees what was given to it, not chats.** Operators see knowledge gaps people chose to
-  submit; a conversation stays private to its person (the gaps and Ask lanes' policies).
-- **Memberships counted:** active, unarchived memberships of active, unarchived groups. A
-  SecurityRole principal also requires a security group; a GroupRole principal requires the named
-  role and matching group type. Queries are bounded and batched. No map rows: no principal read.
-- **Caches:** the Rock map is cached at most five minutes and each person's complete decision at most
-  60 seconds, so a removed map row can take up to six minutes to disappear from a cached decision.
-  Sign-out drops the person's decision. Ask Rock's View rules have a separate five-minute cache.
-- **Fails closed:** an unreadable map yields no grantable capabilities and logs a diagnostic; a
-  membership or standing failure makes the whole decision unavailable. Missing map Guid grants no
-  explicit capability. A missing person-standing reader means nobody is active; missing internal
-  access means nobody may ask or request.
-- Migration 0019 revokes runtime reads of the historical grant table. Kill switches remain in
-  Postgres; the runtime cannot lift them.
-- **Rock's OData limit.** Rock refuses a filter of more than 100 nodes (`HTTP 400`, "node count
-  limit"), which is about 24 `Id eq N` terms; measured on rock-preview, 2026-12-10. The internal-Rock
-  chain names 31 groups there, so PR 43's reader, run live for the first time here, refused
-  everyone (fail closed, so no one was wrongly let in). Both readers now ask in batches of 20 ids.
+A GroupRole uses active membership in the named role and matching group type. A campus row
+also requires the group's `CampusId` to match a campus resolved from its fixed Guid in this
+environment. Groups without a campus match only GLB rows. An explicit GroupGuid still restricts
+membership to that group. Campus Guids follow the
+[Rock Security registry](https://github.com/favorchurch/rock-security/blob/571e57003fd48dac87b48f611e6a847a59f9856d/data/guids.csv).
+Role labels in the editor come from Rock display names and carry no authority.
+
+View succeeds when the variant and reader share at least one campus and audience pair.
+Edit also requires Edit on all covered campuses, including both sides of a move. A move can
+add only campus and audience pairs the editor holds. Bananabot's worker identity can Edit
+every variant and endorse a revision. People can send private suggestions within their View.
+
+Ask requires membership of the configured Basecamp account through a delegated connection,
+or a GLB Ask Testers grant. Requests always require the Basecamp account. The service rechecks
+a Basecamp grant when authenticating and briefly caches the provider's membership response.
+Disconnect takes effect at once. A missing, expired, revoked, or mismatched grant denies
+requests. Filing still obeys its separate deployment gate.
+
+Rock standing and permissions are refreshed within the identity cache window. The map cache
+lasts up to five minutes and the per-person decision up to 60 seconds. An unavailable standing
+or membership read fails closed. An unavailable access map supplies no mapped privileges.
 
 ## Bananabot's credential
 
@@ -273,52 +248,23 @@ script's `--revoke`), then clear the preview cache from the Cache Manager; lock 
   activation.
 - **Not verified:** any real sign-in. The preview host is not yet in DNS or on Vercel (idk #60).
 
-## What still needs an owner
+## Integration and activation
 
-The following older checklist predates the Rock-owned access map and the current tenant decision;
-use the access-map runbook and current handover for activation instead of these historical steps.
+`api/idk.ts` composes the Rock map, family campus, scoped memberships, person sessions,
+and Bananabot's credentials. The preview Rock key needs read access to People, Campuses,
+DefinedTypes, DefinedValues, EntityTypes, Attributes, AttributeValues, Groups, GroupMembers,
+and GroupTypeRoles. Confirm those reads and the `IDK_ROCK_ACCESS_MAP_GUID` for the target
+environment with rock-security. Use the preview key in Preview.
 
-1. **Founder:** the two mapping questions below, and creating or naming the explicit roles.
-2. **rock-security owner:** the `GLB | idk Contributors`, `GLB | idk Endorsers` and
-   `GLB | idk Operators` roles if agreed (both environments, ids recorded), and the production key
-   steps above.
-3. **Database owner:** apply 0011 to the hosted schema with the other migrations.
-4. **rock-auth0 owner:** review and merge #149, then redeploy the Post-Login Action to the preview
-   tenant.
-5. **Auth0 tenant owner:** the tenant steps above.
-6. **Vercel (idk preview target):** `IDK_ROCK_API_URL`, `IDK_ROCK_API_KEY` from the local secret file.
-7. **Steward runtime owner:** an Ed25519 key pair for Bananabot; the public JWK, issuer, audience
-   and subject go into idk's configuration.
+Authorize the existing Basecamp OAuth settings for the configured account only. The callback
+must point to `/v1/connections/basecamp/callback` on the service origin. Application-level
+envelope encryption protects access tokens and verifiers, each bound to its owner and reference.
+The retention runner clears expired secrets. A deployment without those OAuth settings presents
+an unavailable connection and denies request access.
 
-## Wiring (for the integration owner)
-
-`createIdentity(deps)` returns `{ authenticator, routes, policy, forget }`. In `api/index.ts`:
-
-```ts
-const environment = deployed === 'deployed-production' ? 'production' : 'preview';
-const identity = createIdentity({
-  environment,
-  serviceOrigin: process.env.IDK_SERVICE_ORIGIN,           // proposed name
-  embedOrigins: split(process.env.IDK_EMBED_ORIGINS),      // proposed name
-  signIn: createIdkSignInFromEnv(process.env, environment, fetch),
-  sessions: store,                                          // the env-prefixed StateStore
-  grants: rockAccessMap, // createRockAccessMap; kill switch remains in Postgres
-  // rock = createIdkRockReaders({ apiUrl, apiKey, transport: fetch }): one least-privilege key
-  // (IDK_ROCK_API_URL, IDK_ROCK_API_KEY) for all three Rock readers.
-  memberships: rock.memberships,
-  personStanding: rock.personStanding,
-  internalAccess: rock.internalAccess,
-  workerTokens: createWorkerTokenVerifier({ issuer, audience, publicKeys, subjects, now: Date.now }),
-});
-// routes: [...identity.routes, ...other lanes], each given identity.authenticator.
-// Wrap the whole handler so every response carries the framing policy:
-//   (request) => handler(request).then((r) => withHeaders(r, identity.policy.headers))
-// and call identity.policy.checkOrigin(request) before any unsafe method on other routes.
-```
-
-`api/idk.ts` already does this. Proposed names: `IDK_ROCK_API_URL` and `IDK_ROCK_API_KEY` (now in
-`.env.example`), `IDK_SERVICE_ORIGIN`, `IDK_EMBED_ORIGINS`, `IDK_WORKER_ISSUER`,
-`IDK_WORKER_AUDIENCE`, `IDK_WORKER_PUBLIC_KEYS` (a JSON array of public JWKs), `IDK_WORKER_SUBJECTS`.
+Apply the schema and the matching runtime together in an approved Preview deployment.
+The map, delegated connection, hosted migrations, and signed-in paths still need live verification
+by the environment owners. This work uses the local test services.
 
 ## Known gaps
 
@@ -335,8 +281,7 @@ const identity = createIdentity({
   no cross-instance invalidation, so sign-out drops the cache only on the instance that served it.
 - Connect Group leaders need their GroupRole Guids published in the Rock access map; until then
   this route grants no leader capability.
-- Section ownership (who may `endorse` or `decide-escalation` in which section) is not modelled
-  here; capability is necessary, not sufficient.
+- Escalation decisions require section ownership and View for the escalation. Publishing text from an escalation also requires Edit.
 - No `AccessAuthority` implementation is provided; `PersonContext.capabilities` and `audiences` are
   what other lanes decide from.
 
