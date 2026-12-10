@@ -155,4 +155,3 @@ export class PostgresSpendLedger implements SpendReservations {
     return Math.max(floor, Number(dearest.rows[0]?.dearest ?? 0));
   }
 }
-

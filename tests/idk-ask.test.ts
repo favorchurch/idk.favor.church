@@ -14,6 +14,9 @@ import {
   turn,
   type Harness,
 } from './idk-ask-support.js';
+import { attachmentCases } from './idk-ask-attachments.cases.js';
+import { requestCases } from './idk-ask-requests.cases.js';
+import { spendCases } from './idk-ask-spend.cases.js';
 
 let h: Harness;
 let db: PgliteDatabase;
@@ -279,3 +282,9 @@ describe('knowledge-grounded answers', () => {
   });
 });
 
+
+// One in-process database for every Ask case, run in order: creating one costs about a second, and
+// several at once slow every other database test in the suite.
+requestCases(() => db);
+attachmentCases(() => db);
+spendCases(() => db);

@@ -220,8 +220,9 @@ export class RequestService {
       if (prior.rows[0] !== undefined) {
         const reopened = await tx.query<AttemptRow>(
           `UPDATE idk.filing_attempts SET state = 'pending', idempotency_key = $2, started_at = $3, settled_at = NULL,
-             failure_code = NULL, reconcile_after = NULL, acting_as = $4 WHERE id = $1 AND state = 'failed' RETURNING ${ATTEMPT_COLUMNS}`,
-          [prior.rows[0].id, key, at, held.display_name]);
+             failure_code = NULL, reconcile_after = NULL, acting_as = $4, revision = $5
+           WHERE id = $1 AND state = 'failed' RETURNING ${ATTEMPT_COLUMNS}`,
+          [prior.rows[0].id, key, at, held.display_name, draft.revision]);
         if (reopened.rows[0] === undefined) return answer(problem(409, 'filing_unresolved', { action: 'check_status', artifact: await current() }));
         attempt = reopened.rows[0];
       } else {

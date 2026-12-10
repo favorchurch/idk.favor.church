@@ -1,15 +1,13 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import type { PgliteDatabase } from '../src/adapters/postgres/pglite-database.js';
 import { SCOPE_PURPOSE } from '../src/service/ask-rock/prompts.js';
 import { KEPT_FOR_MS, purgeExpiredAttachments } from '../src/service/idk/attachments/index.js';
 import {
   connect,
-  emptyDatabase,
   harness as makeHarness,
   json,
   newConversation,
   readSse,
-  sharedDatabase,
   START,
   turn,
   type Harness,
@@ -17,9 +15,6 @@ import {
 
 let h: Harness;
 let db: PgliteDatabase;
-beforeAll(async () => { db = await sharedDatabase(); }, 60_000);
-beforeEach(async () => emptyDatabase(db));
-afterAll(async () => db.close());
 const harness = () => makeHarness({ db });
 
 const TEXT = new TextEncoder().encode('Synthetic error log: the check-in page shows code 500.');
@@ -32,6 +27,9 @@ async function upload(conversationId: string, bytes = TEXT, type = 'text/plain',
   return reserved.id as string;
 }
 
+/** Registered by tests/idk-ask.test.ts, which owns the one database these run against. */
+export function attachmentCases(shared: () => PgliteDatabase): void {
+beforeAll(() => { db = shared(); });
 describe('attachments', () => {
   it('sets the 30 days when the file is stored, and checks size, type and bytes', async () => {
     h = await harness();
@@ -141,3 +139,4 @@ describe('attachments', () => {
     expect(states.map((s) => s.state)).toEqual(['purged', 'purged']);
   });
 });
+}

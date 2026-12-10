@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import type { PgliteDatabase } from '../src/adapters/postgres/pglite-database.js';
 import { PostgresSpendLedger } from '../src/adapters/postgres/spend-ledger.js';
 import { createModelGateway, ModelAbortedError, ModelAccessError, ModelSpendLimitError } from '../src/model-gateway/gateway.js';
@@ -6,12 +6,9 @@ import { MockModelProvider } from '../src/model-gateway/mock-provider.js';
 import { parseSpendLimitConfig } from '../src/model-gateway/spend-guard.js';
 import type { ModelProvider, ModelRequest } from '../src/model-gateway/types.js';
 import type { Database } from '../src/ports/idk/database.js';
-import { emptyDatabase, harness, newConversation, sharedDatabase, turn } from './idk-ask-support.js';
+import { harness, newConversation, turn } from './idk-ask-support.js';
 
 let db: PgliteDatabase;
-beforeAll(async () => { db = await sharedDatabase(); }, 60_000);
-beforeEach(async () => emptyDatabase(db));
-afterAll(async () => db.close());
 
 // Everything a deployed preview would set. The provider below is a fake: nothing reaches a network.
 const env = {
@@ -57,6 +54,9 @@ function anotherClient(failNext = { on: false }): Database {
 const arm = () => db.admin(`INSERT INTO idk.kill_switches (name, engaged, reason, set_by, set_at) VALUES ('model-calls', false, 'armed', 'operator:synthetic', now())`);
 const latch = async () => (await db.admin<{ engaged: boolean }>(`SELECT engaged FROM idk.kill_switches WHERE name = 'model-calls'`))[0]?.engaged;
 
+/** Registered by tests/idk-ask.test.ts, which owns the one database these run against. */
+export function spendCases(shared: () => PgliteDatabase): void {
+beforeAll(() => { db = shared(); });
 describe('the durable spend ledger in Postgres', () => {
   it('refuses while unarmed, and engages the latch', async () => {
     const ledger = new PostgresSpendLedger(anotherClient(), config);
@@ -164,3 +164,4 @@ describe('gateway streaming', () => {
     expect((await db.admin<{ state: string }>(`SELECT state FROM idk.spend_entries`)).map((e) => e.state)).toEqual(['settled']);
   });
 });
+}

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import type { PgliteDatabase } from '../src/adapters/postgres/pglite-database.js';
 import { DRAFT_PURPOSE } from '../src/service/ask-rock/prompts.js';
 import { filingModeFromEnv } from '../src/service/idk/ask/config.js';
@@ -7,28 +7,27 @@ import {
   clientKey,
   confirmedDraft,
   connect,
-  emptyDatabase,
   fakeAuthorizer,
   harness as makeHarness,
   json,
   newConversation,
   readUntil,
-  sharedDatabase,
   turn,
   type Harness,
 } from './idk-ask-support.js';
 
 let h: Harness;
 let db: PgliteDatabase;
-beforeAll(async () => { db = await sharedDatabase(); }, 60_000);
-beforeEach(async () => emptyDatabase(db));
-afterAll(async () => db.close());
 const harness = (options: Parameters<typeof makeHarness>[0] = {}) => makeHarness({ ...options, db });
 
 const artifactOf = async (id: string) => (await json(await h.call('ana', 'GET', `/v1/conversations/${id}`))).conversation.artifact;
-const submit = (id: string, artifact: { revision?: unknown; fingerprint?: unknown }, key = 'idempotency-key-0001') =>
-  h.call('ana', 'POST', `/v1/conversations/${id}/request/submit`, { revision: artifact.revision, fingerprint: artifact.fingerprint, idempotencyKey: key });
+const FIRST_SUBMISSION = 'synthetic-submission-one';
+const submit = (id: string, artifact: { revision?: unknown; fingerprint?: unknown }, idempotencyKey = FIRST_SUBMISSION) =>
+  h.call('ana', 'POST', `/v1/conversations/${id}/request/submit`, { revision: artifact.revision, fingerprint: artifact.fingerprint, idempotencyKey });
 
+/** Registered by tests/idk-ask.test.ts, which owns the one database these run against. */
+export function requestCases(shared: () => PgliteDatabase): void {
+beforeAll(() => { db = shared(); });
 describe('drafting and confirming', () => {
   it('reaches ready for review, and a confirmation names destination, acting-as and files', async () => {
     h = await harness();
@@ -246,3 +245,4 @@ describe('the delegated connection', () => {
     expect(safeReturnPath('https://evil.example.test')).toBe('/');
   });
 });
+}
