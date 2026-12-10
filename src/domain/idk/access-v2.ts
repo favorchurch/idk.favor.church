@@ -9,6 +9,8 @@ export interface AccessMapGrant {
   readonly principalGuid: string;
   readonly groupGuid?: string;
   readonly campus: CampusGrant;
+  /** Rock role label for the audience editor, never an authority input. */
+  readonly label?: string;
 }
 export interface ArticleScope {
   readonly campuses: readonly Campus[];
@@ -20,6 +22,57 @@ export interface AccessV2 {
   readonly grants: readonly AccessMapGrant[];
 }
 export const CAMPUSES: readonly Campus[] = ['MNL', 'BNE', 'SEL'];
+export const TIERS: readonly Tier[] = ['signed-in', 'leaders', 'staff'];
+export type CampusTier = `${Campus}:${Tier}`;
+
+/** Authorization only, without Rock identifiers; safe to pass to RLS or snapshot on a submission. */
+export interface ViewScope {
+  readonly pairs: readonly CampusTier[];
+  readonly signedInAll: boolean;
+  readonly bot: boolean;
+}
+
+export interface KnowledgeAccess extends ViewScope {
+  readonly editCampuses: readonly Campus[];
+}
+
+export const EMPTY_VIEW: ViewScope = { pairs: [], signedInAll: false, bot: false };
+
+export function accessScope(access: AccessV2): KnowledgeAccess {
+  return {
+    pairs: CAMPUSES.flatMap((campus) => [...tiersAt(access, campus)].map((tier): CampusTier => `${campus}:${tier}`)),
+    signedInAll: access.active && access.familyCampus === null,
+    bot: access.active && access.grants.some((g) => g.grant === 'bots' && g.campus === 'GLB'),
+    editCampuses: access.active ? CAMPUSES.filter((c) => access.grants.some((g) => g.grant === 'edit' && covers(g.campus, c))) : [],
+  };
+}
+
+export function principalKey(grant: Pick<AccessMapGrant, 'principalKind' | 'principalGuid' | 'groupGuid'>): string {
+  return `${grant.principalKind}:${grant.principalGuid}${grant.groupGuid === undefined ? '' : `:${grant.groupGuid}`}`;
+}
+
+export function views(view: ViewScope, article: ArticleScope): boolean {
+  if (article.campuses.length === 0 || article.audiences.length === 0) return false;
+  return view.bot || (view.signedInAll && article.audiences.includes('signed-in') && article.campuses.length === CAMPUSES.length)
+    || article.campuses.some((c) => article.audiences.some((t) => view.pairs.includes(`${c}:${t}`)));
+}
+
+/** Publishing for a person may use only their own campus/tier combinations, not just any overlap. */
+export function withinView(view: ViewScope, target: ArticleScope): boolean {
+  if (!views(view, target)) return false;
+  if (view.bot) return true;
+  return target.campuses.every((c) => target.audiences.every((t) => view.pairs.includes(`${c}:${t}`)
+    || (t === 'signed-in' && view.signedInAll && target.campuses.length === CAMPUSES.length)));
+}
+
+/** A move must cover every campus on either side and cannot add an unheld campus/tier pair. */
+export function edits(access: KnowledgeAccess, before: ArticleScope, after: ArticleScope = before): boolean {
+  if (access.bot) return true;
+  if (!views(access, before) || !views(access, after)) return false;
+  if ([...before.campuses, ...after.campuses].some((c) => !access.editCampuses.includes(c))) return false;
+  return after.campuses.every((c) => after.audiences.every((t) =>
+    (before.campuses.includes(c) && before.audiences.includes(t)) || access.pairs.includes(`${c}:${t}`)));
+}
 
 function covers(granted: CampusGrant, campus: Campus): boolean {
   return granted === 'GLB' || granted === campus;
@@ -41,19 +94,9 @@ export function tiersAt(access: AccessV2, campus: Campus): ReadonlySet<Tier> {
 }
 
 export function mayView(access: AccessV2, article: ArticleScope): boolean {
-  if (!access.active || article.campuses.length === 0 || article.audiences.length === 0) return false;
-  if (access.grants.some((g) => g.grant === 'bots' && g.campus === 'GLB')) return true;
-  if (access.familyCampus === null && article.audiences.includes('signed-in') && CAMPUSES.every((c) => article.campuses.includes(c))) return true;
-  return article.campuses.some((campus) => article.audiences.some((tier) => tiersAt(access, campus).has(tier)));
+  return views(accessScope(access), article);
 }
 
-/** A move must be viewable and editable both before and after; no added tier may exceed scope. */
 export function mayEdit(access: AccessV2, before: ArticleScope, after: ArticleScope = before): boolean {
-  if (!access.active || !mayView(access, before) || !mayView(access, after)) return false;
-  if (access.grants.some((g) => g.grant === 'bots' && g.campus === 'GLB')) return true;
-  const targets = new Set([...before.campuses, ...after.campuses]);
-  if (targets.size === 0 || [...targets].some((c) => !access.grants.some((g) => g.grant === 'edit' && covers(g.campus, c)))) return false;
-  return after.campuses.every((campus) => after.audiences.every((tier) =>
-    (before.campuses.includes(campus) && before.audiences.includes(tier)) || tiersAt(access, campus).has(tier)));
-
+  return edits(accessScope(access), before, after);
 }

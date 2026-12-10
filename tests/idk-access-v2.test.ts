@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mayEdit, mayView, tiersAt, type AccessMapGrant, type AccessV2 } from '../src/domain/idk/access-v2.js';
+import { accessScope, mayEdit, mayView, principalKey, tiersAt, withinView, type AccessMapGrant, type AccessV2 } from '../src/domain/idk/access-v2.js';
 
 const grant = (kind: AccessMapGrant['grant'], campus: AccessMapGrant['campus']): AccessMapGrant =>
   ({ grant: kind, campus, principalKind: 'SecurityRole', principalGuid: 'synthetic' });
@@ -19,6 +19,18 @@ describe('v2 article access', () => {
     expect(mayView(access, { campuses: ['MNL', 'BNE', 'SEL'], audiences: ['signed-in'] })).toBe(true);
     expect(mayView(access, { campuses: ['MNL'], audiences: ['signed-in'] })).toBe(false);
     expect(mayView({ ...access, active: false }, { campuses: ['MNL', 'BNE', 'SEL'], audiences: ['signed-in'] })).toBe(false);
+  });
+  it('keeps scoped membership keys distinct and snapshots only resolved access', () => {
+    const plain = { ...grant('tier-leaders', 'MNL'), principalKind: 'GroupRole' } as const;
+    expect(principalKey(plain)).not.toEqual(principalKey({ ...plain, groupGuid: 'a-group' }));
+    const held = accessScope(person([grant('tier-staff', 'SEL'), grant('edit', 'MNL')]));
+    expect(held.editCampuses).toEqual(['MNL']);
+    expect(withinView(held, { campuses: ['SEL', 'MNL'], audiences: ['staff'] })).toBe(true);
+    expect(withinView(held, { campuses: ['SEL', 'MNL', 'BNE'], audiences: ['staff'] })).toBe(false);
+    expect(withinView(held, { campuses: ['SEL'], audiences: ['signed-in', 'leaders'] })).toBe(false);
+    const noCampus = accessScope({ active: true, familyCampus: null, grants: [] });
+    expect(withinView(noCampus, { campuses: ['MNL', 'BNE', 'SEL'], audiences: ['signed-in'] })).toBe(true);
+    expect(withinView(noCampus, { campuses: ['MNL'], audiences: ['signed-in'] })).toBe(false);
   });
   it('restricts edits and moves to edit campuses and held tiers, with bots highest', () => {
     const access = person([grant('tier-staff', 'SEL'), grant('edit', 'MNL')]);
