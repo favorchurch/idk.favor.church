@@ -1,0 +1,43 @@
+# Bananabot's source registry. Maps one to one to the idk.source_registry table (migration 0002).
+# A source is used only when it is enabled here AND in the table, and only for articles whose
+# audience is in its audience_keys. Connectors are configured separately and hold no credential
+# in this file. Every entry below is SYNTHETIC and DISABLED: no real source is registered yet.
+#
+# Fields:
+#   id              stable key, lower case words joined by dashes
+#   version         bump on any change; revisions record the version they relied on
+#   enabled         false until the owner of the source agrees and a connector is configured
+#   owner           role that owns the source (never a person's address)
+#   audience_keys   readers the source may be republished to: signed-in, leaders, staff
+#   campus_keys     campuses it covers; empty with covers_central for church-wide
+#   covers_central  true when it speaks for the whole church
+#   connector_key   which allowlisted connector reads it (no URL or token here)
+#   collection      what may be read, and what may not
+#   rate_budget     reads per day
+#   republish       what may appear in an article: facts | paraphrase | none
+schema_version: 1
+sources:
+  - id: synthetic-tech-sop-list
+    synthetic: true
+    version: "0"
+    enabled: false
+    owner: tech-team
+    audience_keys: [signed-in]
+    campus_keys: []
+    covers_central: true
+    connector_key: synthetic-work-tracker
+    collection: "Synthetic example: the published SOP documents in one list. Not to-dos, not comments."
+    rate_budget: 50
+    republish: paraphrase
+  - id: synthetic-leaders-handbook
+    synthetic: true
+    version: "0"
+    enabled: false
+    owner: ministry-leaders
+    audience_keys: [leaders, staff]
+    campus_keys: [synthetic-north]
+    covers_central: false
+    connector_key: synthetic-documents
+    collection: "Synthetic example: one handbook folder. Nothing outside it."
+    rate_budget: 20
+    republish: facts
