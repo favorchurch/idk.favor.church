@@ -1,3 +1,4 @@
+import { accessScope, principalKey, type AccessMapGrant, type Campus, type KnowledgeAccess, type Tier } from '../../../domain/idk/access-v2.js';
 import { decideCapabilities, personIdFor, scopesFrom } from '../../../domain/idk/authorization.js';
 import type {
   CapabilityGrants,
@@ -12,9 +13,22 @@ import type { InternalRockAccess } from '../../../ports/sign-in.js';
 export const MAX_DECISION_TTL_MS = 60_000;
 const MAX_CACHED_PEOPLE = 2_000;
 
-export type Decision =
-  | { readonly kind: 'decided'; readonly capabilities: ReadonlySet<Capability>; readonly capabilityScopes: CapabilityScopes }
-  | { readonly kind: 'unavailable' };
+interface ResolvedDecision {
+  readonly capabilities: ReadonlySet<Capability>;
+  readonly capabilityScopes: CapabilityScopes;
+  readonly knowledge?: KnowledgeAccess;
+  readonly audiences?: readonly Tier[];
+  readonly viewRoles?: Readonly<Record<Tier, readonly string[]>>;
+}
+
+export type Decision = ({ readonly kind: 'decided' } & ResolvedDecision) | { readonly kind: 'unavailable' };
+
+export interface AccessMapDecisionSource {
+  forEnvironment(environment: GrantEnvironment): Promise<readonly AccessMapGrant[]>;
+  familyCampus(rockPersonId: string): Promise<Campus | null>;
+  activePrincipals(rockPersonId: string, candidates: ReadonlySet<string>): Promise<ReadonlySet<string>>;
+  roleLabels?(grants: readonly AccessMapGrant[]): Promise<ReadonlyMap<string, string>>;
+}
 
 export interface DecisionOptions {
   readonly environment: GrantEnvironment;
@@ -24,6 +38,7 @@ export interface DecisionOptions {
   readonly personStanding?: RockPersonStanding;
   /** Absent: nobody may `ask` or `request`. */
   readonly internalAccess?: InternalRockAccess;
+  readonly accessMap?: AccessMapDecisionSource;
   readonly now: () => number;
   /** How long one person's decision is reused. Default and maximum 60 seconds; 0 decides every time. */
   readonly ttlMs?: number;
@@ -45,14 +60,37 @@ export interface Decisions {
  */
 export function createDecisions(options: DecisionOptions): Decisions {
   const ttl = Math.min(Math.max(options.ttlMs ?? MAX_DECISION_TTL_MS, 0), MAX_DECISION_TTL_MS);
-  const cache = new Map<string, { at: number; capabilities: ReadonlySet<Capability>; capabilityScopes: CapabilityScopes }>();
+  const cache = new Map<string, { at: number; decision: ResolvedDecision }>();
 
-  async function read(rockPersonId: string): Promise<{ capabilities: ReadonlySet<Capability>; capabilityScopes: CapabilityScopes }> {
+  async function read(rockPersonId: string): Promise<ResolvedDecision> {
     // Standing first: a person Rock no longer holds as active is not asked about anything else.
     const activePerson = options.personStanding === undefined
       ? false
       : await options.personStanding.isActivePerson(rockPersonId);
     if (!activePerson) return { capabilities: new Set(), capabilityScopes: { contribute: new Set(), endorse: new Set() } };
+    if (options.accessMap !== undefined) {
+      const source = options.accessMap;
+      const [map, familyCampus] = await Promise.all([
+        source.forEnvironment(options.environment), source.familyCampus(rockPersonId),
+      ]);
+      const candidates = new Set(map.map(principalKey));
+      const [memberships, labels] = await Promise.all([
+        candidates.size === 0 ? new Set<string>() : source.activePrincipals(rockPersonId, candidates),
+        source.roleLabels?.(map).catch(() => new Map<string, string>()) ?? new Map<string, string>(),
+      ]);
+      const grants = map.filter((g) => memberships.has(principalKey(g)));
+      const knowledge = accessScope({ active: true, familyCampus, grants });
+      const capabilities = new Set<Capability>(['read-signed-in']);
+      const audiences: Tier[] = ['signed-in'];
+      if (knowledge.bot || grants.some((g) => g.grant === 'tier-leaders')) { capabilities.add('read-leaders'); audiences.push('leaders'); }
+      if (knowledge.bot || grants.some((g) => g.grant === 'tier-staff')) { capabilities.add('read-staff'); audiences.push('staff'); }
+      if (grants.some((g) => g.grant === 'operate' && g.campus === 'GLB')) capabilities.add('operate');
+      if (grants.some((g) => g.grant === 'ask-testers' && g.campus === 'GLB')) capabilities.add('ask');
+      const mapped = (tier: Tier): string[] => Array.from(new Set(map.filter((g) => g.grant === `tier-${tier}`)
+        .flatMap((g) => labels.get(principalKey(g)) ?? []))).sort();
+      return { capabilities, audiences, knowledge, capabilityScopes: { contribute: new Set(), endorse: new Set() },
+        viewRoles: { 'signed-in': [], leaders: mapped('leaders'), staff: mapped('staff') } };
+    }
     const reader = { role: 'app', id: personIdFor(options.environment, rockPersonId) } as const;
     const [grants, seesInternalRock] = await Promise.all([
       options.grants.forEnvironment(options.environment, reader),
@@ -81,19 +119,19 @@ export function createDecisions(options: DecisionOptions): Decisions {
       const cached = cache.get(rockPersonId);
       const now = options.now();
       if (cached !== undefined && now - cached.at < ttl && now >= cached.at) {
-        return { kind: 'decided', capabilities: cached.capabilities, capabilityScopes: cached.capabilityScopes };
+        return { kind: 'decided', ...cached.decision };
       }
       cache.delete(rockPersonId);
       try {
-        const { capabilities, capabilityScopes } = await read(rockPersonId);
+        const decision = await read(rockPersonId);
         if (ttl > 0) {
           if (cache.size >= MAX_CACHED_PEOPLE) {
             const oldest = cache.keys().next();
             if (oldest.done !== true) cache.delete(oldest.value);
           }
-          cache.set(rockPersonId, { at: options.now(), capabilities, capabilityScopes });
+          cache.set(rockPersonId, { at: now, decision });
         }
-        return { kind: 'decided', capabilities, capabilityScopes };
+        return { kind: 'decided', ...decision };
       } catch {
         return { kind: 'unavailable' };
       }

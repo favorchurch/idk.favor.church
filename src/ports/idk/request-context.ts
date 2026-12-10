@@ -1,3 +1,4 @@
+import type { KnowledgeAccess } from '../../domain/idk/access-v2.js';
 import type { Person, Worker } from './access.js';
 
 /** What a signed-in person may do in idk. Mapped from Rock Security groups (idk.capability_grants). */
@@ -20,6 +21,9 @@ export interface PersonContext {
   readonly capabilityScopes?: CapabilityScopes;
   /** Derived from the read-* capabilities. Empty means the person may read no knowledge. */
   readonly audiences: readonly Audience[];
+  /** Resolved per-campus View/Edit proof, never supplied by the browser. */
+  readonly knowledge?: KnowledgeAccess;
+  readonly viewRoles?: Readonly<Record<Audience, readonly string[]>>;
 }
 
 export interface WorkerContext {

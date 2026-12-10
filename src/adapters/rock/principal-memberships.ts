@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { principalKey, type AccessMapGrant } from '../../domain/idk/access-v2.js';
 import { RockAccessError } from './internal-access.js';
 import { createRockGet, idBatches, ROCK_PERSON_ID, type RockReaderOptions } from './rest.js';
 
@@ -7,6 +8,7 @@ const Group = z.object({ Id: z.number().int().positive(), Guid: z.string(), Grou
 const Role = z.object({ Id: z.number().int().positive(), Guid: z.string(), GroupTypeId: z.number().int().positive() });
 const Member = z.object({ GroupId: z.number().int().positive(), GroupRoleId: z.number().int().positive(), GroupMemberStatus: z.union([z.number(), z.string()]), IsArchived: z.boolean().optional() });
 const any = (field: string, ids: readonly number[]) => ids.map((id) => `${field} eq ${String(id)}`).join(' or ');
+const guidBatches = <T>(items: T[]) => Array.from({ length: Math.ceil(items.length / 20) }, (_, i) => items.slice(i * 20, i * 20 + 20));
 
 /** Resolves only named principals and active memberships, with bounded Rock queries. */
 export function createRockPrincipalMemberships(options: RockReaderOptions) {
@@ -23,7 +25,6 @@ export function createRockPrincipalMemberships(options: RockReaderOptions) {
     });
     const security = parsed.filter((p) => p.kind === 'SecurityRole');
     const roles = parsed.filter((p) => p.kind === 'GroupRole');
-    const guidBatches = <T>(items: T[]) => Array.from({ length: Math.ceil(items.length / 20) }, (_, i) => items.slice(i * 20, i * 20 + 20));
     const groups = (await Promise.all(guidBatches(security).map((batch) => get('Groups', {
       $filter: batch.map((p) => `Guid eq guid'${p.guid}'`).join(' or '),
       $select: 'Id,Guid,GroupTypeId,IsActive,IsSecurityRole,IsArchived', $top: '101',
@@ -63,5 +64,39 @@ export function createRockPrincipalMemberships(options: RockReaderOptions) {
       }
     }
     return result;
+  };
+}
+
+const Label = z.object({ Guid: z.string().regex(GUID), Name: z.string().trim().min(1).max(120).regex(/^[^\p{Cc}]+$/u) });
+
+/** Rock's display names are explanatory only and cannot grant View, Edit or any other capability. */
+export function createRockRoleLabels(options: RockReaderOptions) {
+  const get = createRockGet(options);
+  let previous: { grants: readonly AccessMapGrant[]; names: Promise<ReadonlyMap<string, string>> } | undefined;
+  const load = async (grants: readonly AccessMapGrant[]) => {
+    const tierRows = grants.filter((g) => /^tier-/.test(g.grant) && GUID.test(g.principalGuid));
+    const names = new Map<string, string>();
+    await Promise.all((['SecurityRole', 'GroupRole'] as const).map(async (kind) => {
+      const rows = tierRows.filter((g) => g.principalKind === kind);
+      const labels = (await Promise.all(guidBatches([...new Set(rows.map((g) => g.principalGuid))]).map((ids) =>
+        get(kind === 'SecurityRole' ? 'Groups' : 'GroupTypeRoles', {
+          $filter: ids.map((id) => `Guid eq guid'${id}'`).join(' or '), $select: 'Guid,Name', $top: '21',
+        }, Label)))).flat();
+      const found = new Map(labels.map((l) => [l.Guid.toLowerCase(), l.Name]));
+      for (const row of rows) {
+        const label = found.get(row.principalGuid);
+        if (label !== undefined) names.set(principalKey(row), label);
+      }
+    }));
+    return names;
+  };
+  return (grants: readonly AccessMapGrant[]): Promise<ReadonlyMap<string, string>> => {
+    if (previous?.grants === grants) return previous.names;
+    const names = load(grants).catch((error: unknown) => {
+      if (previous?.grants === grants) previous = undefined;
+      throw error;
+    });
+    previous = { grants, names };
+    return names;
   };
 }

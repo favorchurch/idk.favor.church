@@ -18,7 +18,7 @@ import type { PersonContext, RequestAuthenticator, WorkerContext } from '../../.
 import type { InternalRockAccess, SignInProvider } from '../../../ports/sign-in.js';
 import type { StateStore } from '../../../ports/state-store.js';
 import { jsonResponse, type RouteDefinition, type RouteHandler } from '../../router.js';
-import { createDecisions, type Decisions } from './decisions.js';
+import { createDecisions, type AccessMapDecisionSource, type Decisions } from './decisions.js';
 import { createPersonSessions, type SessionRecord } from './sessions.js';
 import { createWebPolicy, withHeaders, type WebPolicy } from './web-policy.js';
 import { bearerToken, type WorkerTokenVerifier } from './worker-credentials.js';
@@ -65,6 +65,10 @@ export interface IdentityDependencies {
    * `createRockInternalAccess`). Absent: nobody may ask or request.
    */
   readonly internalAccess?: InternalRockAccess;
+  /** Live composition supplies this even when Rock has not published any grants. */
+  readonly accessMap?: AccessMapDecisionSource;
+  /** Account membership is checked apart from cached Rock grants, so disconnect takes effect immediately. */
+  readonly basecampMember?: (personId: string) => Promise<boolean>;
   readonly workerTokens: WorkerTokenVerifier;
   readonly now?: () => number;
   readonly random?: (bytes: number) => Buffer;
@@ -111,6 +115,7 @@ export function createIdentity(deps: IdentityDependencies): Identity {
     memberships: deps.memberships,
     ...(deps.personStanding === undefined ? {} : { personStanding: deps.personStanding }),
     ...(deps.internalAccess === undefined ? {} : { internalAccess: deps.internalAccess }),
+    ...(deps.accessMap === undefined ? {} : { accessMap: deps.accessMap }),
     now,
     ...(deps.decisionTtlMs === undefined ? {} : { ttlMs: deps.decisionTtlMs }),
   });
@@ -132,16 +137,24 @@ export function createIdentity(deps: IdentityDependencies): Identity {
     // Not an active Rock person now: no capability, no person context.
     if (decision.capabilities.size === 0) return { kind: 'no-access', session };
     const displayName = session.displayName;
+    const principalId = personIdFor(deps.environment, session.rockPersonId);
+    const capabilities = new Set(decision.capabilities);
+    if (deps.accessMap !== undefined && await deps.basecampMember?.(principalId).catch(() => false) === true) {
+      capabilities.add('ask');
+      capabilities.add('request');
+    }
     return {
       kind: 'person',
       context: {
         kind: 'person',
-        principal: { kind: 'person', id: personIdFor(deps.environment, session.rockPersonId) },
+        principal: { kind: 'person', id: principalId },
         displayName,
         firstName: displayName.split(/\s+/)[0] ?? displayName,
-        capabilities: decision.capabilities,
+        capabilities,
         capabilityScopes: decision.capabilityScopes,
-        audiences: audiencesFrom(decision.capabilities),
+        audiences: decision.audiences ?? audiencesFrom(capabilities),
+        ...(decision.knowledge === undefined ? {} : { knowledge: decision.knowledge }),
+        ...(decision.viewRoles === undefined ? {} : { viewRoles: decision.viewRoles }),
       },
     };
   }
@@ -199,6 +212,7 @@ export function createIdentity(deps: IdentityDependencies): Identity {
           },
           capabilities: orderedCapabilities(context.capabilities),
           audiences: context.audiences,
+          ...(context.viewRoles === undefined ? {} : { viewRoles: context.viewRoles }),
         });
       }
     }
@@ -217,10 +231,16 @@ export function createIdentity(deps: IdentityDependencies): Identity {
         if (rockPersonId === null) return null;
         const decision = await decisions.decide(rockPersonId);
         if (decision.kind !== 'decided' || decision.capabilities.size === 0) return null;
-        return audiencesFrom(decision.capabilities);
+        return decision.audiences ?? audiencesFrom(decision.capabilities);
       } catch {
         return null;
       }
+    },
+    async knowledgeOf(personId) {
+      const rockPersonId = rockPersonIdOf(personId, deps.environment);
+      if (rockPersonId === null) return null;
+      const decision = await decisions.decide(rockPersonId);
+      return decision.kind === 'decided' ? decision.knowledge ?? null : null;
     },
   };
 
