@@ -1,0 +1,7 @@
+controller_class,method,path,source_file,source_line,note
+Rock.Rest.Controllers.GroupMembersController,GET,api/GroupMembers,idk.favor.church src/adapters/rock/group-memberships.ts + internal-access.ts,,"a person's memberships: of the grant table's groups (tiers) and of the internal-Rock chain's groups (ask/request)"
+Rock.Rest.Controllers.GroupsController,GET,api/Groups,idk.favor.church src/adapters/rock/group-memberships.ts + internal-access.ts,,"IsActive/IsSecurityRole/IsArchived of the groups asked about"
+Rock.Rest.Controllers.PeopleController,GET,api/People,idk.favor.church src/adapters/rock/person-status.ts,,"is this one person Active and not deceased ($filter by Id and RecordStatusValue Guid, $select=Id)"
+Rock.Rest.Controllers.EntityTypesController,GET,api/EntityTypes,idk.favor.church src/adapters/rock/internal-access.ts,,"resolve Rock.Model.Page and Rock.Model.Site ids for the Ask Rock chain"
+Rock.Rest.Controllers.AuthsController,GET,api/Auths,idk.favor.church src/adapters/rock/internal-access.ts,,"View rules of Internal Homepage (Page 12) and the Rock RMS site (Site 1)"
+Rock.Rest.Controllers.PersonAliasController,GET,api/PersonAlias,idk.favor.church src/adapters/rock/internal-access.ts,,"a person's aliases, only when a chain rule names a person"
