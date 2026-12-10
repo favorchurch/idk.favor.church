@@ -25,10 +25,21 @@ export class PgliteDatabase implements Database {
 
   static async create(options: { readonly upTo?: string } = {}): Promise<PgliteDatabase> {
     const pglite = new PGlite();
+    // Mirror provisioning (db/README.md): the administrator creates the roles, and the migrations
+    // run as idk_migrator, a non-superuser owner that bypasses row security for trusted migration
+    // data changes. A migration that only works as superuser fails here, as it would on Supabase.
+    await pglite.exec(`
+      CREATE ROLE idk_migrator NOSUPERUSER NOCREATEROLE BYPASSRLS;
+      CREATE ROLE idk_app NOLOGIN NOINHERIT;
+      CREATE ROLE idk_worker NOLOGIN NOINHERIT;
+      CREATE ROLE idk_system NOLOGIN NOINHERIT;
+      DO $$ BEGIN EXECUTE format('GRANT CREATE ON DATABASE %I TO idk_migrator', current_database()); END $$;
+      SET ROLE idk_migrator;`);
     for (const name of migrationFiles()) {
       if (options.upTo !== undefined && name > options.upTo) break;
       await pglite.exec(readFileSync(join(MIGRATIONS, name), 'utf8'));
     }
+    await pglite.exec('RESET ROLE;');
     return new PgliteDatabase(pglite);
   }
 

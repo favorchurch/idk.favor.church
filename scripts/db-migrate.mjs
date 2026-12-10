@@ -15,7 +15,11 @@ if (!url) {
   process.exit(2);
 }
 const dryRun = process.argv.includes('--dry-run');
-const client = new pg.Client({ connectionString: url, application_name: 'idk-migrate' });
+// Verify the server fully against Supabase's pinned root CA (db/certs), never sslmode's defaults.
+const ca = readFileSync(fileURLToPath(new URL('../db/certs/supabase-prod-ca-2021.crt', import.meta.url)), 'utf8');
+const parsed = new URL(url);
+for (const name of ['sslmode', 'sslrootcert', 'sslcert', 'sslkey', 'uselibpqcompat']) parsed.searchParams.delete(name);
+const client = new pg.Client({ connectionString: parsed.toString(), ssl: { ca, rejectUnauthorized: true }, application_name: 'idk-migrate' });
 await client.connect();
 try {
   await client.query(`CREATE SCHEMA IF NOT EXISTS idk_migrations;

@@ -26,8 +26,12 @@ that drops the plaintext columns is a later migration). See
 
 1. Read back first: region, Postgres version, disk used and free, connection limit, backup
    schedule, and that no schema named `idk`, `idk_migrations` or role named `idk_*` exists.
-2. Create `idk_migrator` (LOGIN, owns `idk` and `idk_migrations`, no `BYPASSRLS`, not a member of
-   `postgres`, `service_role`, `authenticated` or `anon`).
+2. As the project administrator, create `idk_migrator` (LOGIN, `NOSUPERUSER NOCREATEROLE
+   BYPASSRLS`, `CREATE` on the database, not a member of `postgres`, `service_role`,
+   `authenticated` or `anon`) and the three runtime roles `idk_app`, `idk_worker`, `idk_system`
+   (NOLOGIN, `NOINHERIT`, never `BYPASSRLS`). The migrator bypasses row security because forced
+   RLS binds a table's owner too, and migrations insert configuration rows (0011) and check data
+   (0013); the runtime roles never bypass it. Tests migrate the same way.
 3. Run the migrations as `idk_migrator`. 0005 creates `idk_app` and `idk_worker` as NOLOGIN.
 4. Give each a login password from the secret store: `ALTER ROLE idk_app LOGIN PASSWORD ...`.
    Set `IDK_DATABASE_APP_URL` and `IDK_DATABASE_WORKER_URL` (transaction pooler, port 6543) on the

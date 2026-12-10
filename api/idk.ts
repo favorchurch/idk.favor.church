@@ -2,7 +2,7 @@
 // may import adapters. Returns undefined, and idk stays unmounted, unless the deployment has been
 // given idk's database, sign-in, Rock key, origin and its key for private content. Nothing here enables live model calls,
 // filing, delivery or storage: those stay refused until their gates are opened in code review.
-import { PgDatabase } from '../src/adapters/postgres/index.js';
+import { PgDatabase, SUPABASE_ROOT_CA_2021 } from '../src/adapters/postgres/index.js';
 import { PostgresCapabilityGrants } from '../src/adapters/postgres/identity-grants.js';
 import { createIdkSignInFromEnv } from '../src/adapters/auth0/idk.js';
 import { createIdkRockReaders } from '../src/adapters/rock/idk.js';
@@ -96,7 +96,7 @@ export function createIdkFromEnv(
   const worker = env['IDK_DATABASE_WORKER_URL']?.trim();
   // The scheduled maintenance login (retention purge, key rotation). Absent: those batches fail and say so.
   const system = env['IDK_DATABASE_SYSTEM_URL']?.trim();
-  const db = new PgDatabase({ urls: { app: appUrl, ...(worker ? { worker } : {}), ...(system ? { system } : {}) } });
+  const db = new PgDatabase({ urls: { app: appUrl, ...(worker ? { worker } : {}), ...(system ? { system } : {}) }, ca: SUPABASE_ROOT_CA_2021 });
   const now = Date.now;
   // One least-privilege key for every Rock read idk makes: person standing, Ask Rock's internal-Rock
   // rule (ask, request) and the tier memberships. Never Ask Rock's ROCK_API_KEY, never an admin key.

@@ -141,3 +141,15 @@ describe('the PGlite binding', () => {
     expect(updated.rowCount).toBe(1);
   });
 });
+
+describe('TLS to Supabase', () => {
+  it('pins the same public root CA in the runtime and the migration runner, and strips sslmode', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { SUPABASE_ROOT_CA_2021 } = await import('../src/adapters/postgres/supabase-ca.js');
+    const { withoutSslParameters } = await import('../src/adapters/postgres/pg-database.js');
+    const file = readFileSync(new URL('../db/certs/supabase-prod-ca-2021.crt', import.meta.url), 'utf8');
+    expect(SUPABASE_ROOT_CA_2021.trim()).toBe(file.trim());
+    expect(withoutSslParameters('postgres://u:p@h.example.test:6543/postgres?sslmode=require&application_name=x'))
+      .toBe('postgres://u:p@h.example.test:6543/postgres?application_name=x');
+  });
+});

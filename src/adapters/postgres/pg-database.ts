@@ -9,6 +9,15 @@ import { applyScope, type ActorScope, type Database, type Queryable } from '../.
 export interface PgDatabaseOptions {
   readonly urls: Partial<Record<ActorScope['role'], string>>;
   readonly maxPerRole?: number;
+  /** PEM of the CA the server certificate must chain to. Verification is always full. */
+  readonly ca?: string;
+}
+
+/** Drops `sslmode` and friends from a URL so the explicit, verifying TLS settings below win. */
+export function withoutSslParameters(url: string): string {
+  const parsed = new URL(url);
+  for (const name of ['sslmode', 'sslrootcert', 'sslcert', 'sslkey', 'uselibpqcompat']) parsed.searchParams.delete(name);
+  return parsed.toString();
 }
 
 export class PgDatabase implements Database {
@@ -18,7 +27,8 @@ export class PgDatabase implements Database {
     for (const [role, url] of Object.entries(options.urls) as [ActorScope['role'], string | undefined][]) {
       if (url === undefined || url === '') continue;
       this.#pools.set(role, new pg.Pool({
-        connectionString: url,
+        connectionString: options.ca === undefined ? url : withoutSslParameters(url),
+        ...(options.ca === undefined ? {} : { ssl: { ca: options.ca, rejectUnauthorized: true } }),
         max: options.maxPerRole ?? 3,
         idleTimeoutMillis: 10_000,
         connectionTimeoutMillis: 5_000,
