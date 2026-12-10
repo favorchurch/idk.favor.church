@@ -7,6 +7,17 @@ Read [founder intent](docs/context/founder-intent.md) first. It governs. This
 document describes the shape that intent implies. Anything marked *proposed*
 is a recommendation waiting for its decision ticket, not a settled fact.
 
+## idk product boundary
+
+idk contains **Ask** (request-first, preserving Request Intelligence),
+**Knowledge** (permissioned shared articles and a private library), and
+**Bananabot** (autonomous stewardship using a separate service identity
+and runtime). B3 presents authorized activity and has no operational powers.
+See [ADR 0018](docs/adr/0018-idk-autonomy-personal-data-and-intake.md) and
+[engineering boundaries](docs/architecture/idk-foundations.md). The rest of
+this document describes the preserved Request Intelligence bounded context,
+not the permissions or operating scope of Bananabot.
+
 ## What this system is, and is not
 
 **It is** an intelligence and integration layer with three jobs, in the

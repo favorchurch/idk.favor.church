@@ -4,6 +4,20 @@ The shared vocabulary of this repository. It names the things staff already do
 with requests at Favor, and the few things this system adds, so that code,
 documents and issues mean the same thing by the same word.
 
+## idk terms
+
+- **Ask**: a private conversation used first for preparing a request; also a
+  door to the knowledge the person is authorized to see.
+- **Knowledge**: permissioned shared articles; a **library** is one person's
+  private view and reading state. Broadly visible still means explicitly
+  authorized signed-in readers, not anonymous internet access.
+- **Bananabot**: the knowledge steward's distinct service identity and
+  runtime. **B3** is its visual persona, not an identity or authorization.
+- **Stamp**: a person's optional, revision-specific endorsement. Authorship,
+  automated validation and a person's endorsement are separate claims.
+- **Knowledge gap**: an unanswered question a person voluntarily shares as
+  reviewed text. Its submission receipt is not a request filing receipt.
+
 ## Language
 
 ### The request, as Favor already runs it
