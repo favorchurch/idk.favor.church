@@ -39,12 +39,14 @@ export function UsageMeter({ percent, resetsAt }: { percent: number; resetsAt: s
 }
 
 /** Action supplied by the caller so it can reuse the appropriate own-AI flow. */
-export function OutOfUsage({ resetsAt, action }: { resetsAt: string; action: ReactNode }) {
+export function OutOfUsage({ reason, resetsAt, action }: { reason: 'budget' | 'provider' | 'paused'; resetsAt: string; action: ReactNode }) {
   const title = useId();
+  const heading = reason === 'budget' ? "We've used this month's shared AI." : reason === 'provider'
+    ? 'Our shared AI is out of credit right now.' : 'Our shared AI is paused while we check something.';
   return (
     <section className="out-of-usage" aria-labelledby={title}>
-      <h2 id={title}>We've used all of this month's AI usage</h2>
-      <p>It resets {formatUsageReset(resetsAt)}. Until then, you can keep going with your own ChatGPT or Claude.</p>
+      <h2 id={title}>{heading}</h2>
+      <p>{reason === 'budget' ? `It resets ${formatUsageReset(resetsAt)}. Until then, you can keep going with your own ChatGPT or Claude.` : 'You can keep going with your own ChatGPT or Claude.'}</p>
       {action}
     </section>
   );

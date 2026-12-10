@@ -5,7 +5,7 @@ import type { UsageReading } from '../api/types';
 /** The server owns the cross-instance five-minute throttle; a failed poll keeps the last reading. */
 export function useUsage(enabled: boolean) {
   const [reading, setReading] = useState<UsageReading | null>(null);
-  const [availability, setAvailability] = useState<{ exhausted: boolean; resetsAt: string } | null>(null);
+  const [availability, setAvailability] = useState<{ reason: 'budget' | 'provider' | 'paused' | null; resetsAt: string } | null>(null);
   const refresh = useCallback(async () => {
     if (!enabled) return;
     const [meter, state] = await Promise.allSettled([loadUsage(), usageAvailability()]);

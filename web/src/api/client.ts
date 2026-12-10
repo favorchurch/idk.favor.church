@@ -295,7 +295,7 @@ export const clearModelKey = () => api<ModelSettings>('/v1/admin/model/credentia
 export const saveAdminKey = (apiKey: string) => api<ModelSettings>('/v1/admin/model/admin-credential', { method: 'PUT', body: { apiKey } });
 export const clearAdminKey = () => api<ModelSettings>('/v1/admin/model/admin-credential', { method: 'DELETE' });
 export const clearProviderExhaustion = () => api<ModelSettings>('/v1/admin/model/provider-exhaustion', { method: 'DELETE' });
-export const usageAvailability = () => api<{ exhausted: boolean; resetsAt: string }>('/v1/usage/availability');
+export const usageAvailability = () => api<{ reason: 'budget' | 'provider' | 'paused' | null; resetsAt: string }>('/v1/usage/availability');
 export const setModelLive = (on: boolean) => api<ModelSettings>('/v1/admin/model/live', { method: 'POST', body: { on } });
 
 // ----- B3 -----

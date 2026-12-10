@@ -119,7 +119,7 @@ export function HomePage() {
             ? 'Tell idk what you need from Tech and it drafts the Basecamp request with you. Or ask how anything works at Favor.'
             : 'Ask how anything works at Favor. idk answers from what B3 has checked, and says so when it does not know.'}
         </p>
-        {availability?.exhausted ? <OutOfUsage resetsAt={availability.resetsAt} action={<OwnAIButton className="btn btn--ink" label="Use your own AI" question={text} />} /> : <Composer
+        {availability?.reason ? <OutOfUsage reason={availability.reason} resetsAt={availability.resetsAt} action={<OwnAIButton className="btn btn--ink" label="Use your own AI" question={text} />} /> : <Composer
           value={text}
           onChange={setText}
           onSend={send}
@@ -641,14 +641,14 @@ function OpenConversation({ id }: { id: string }) {
                 carriesCard={m === cardOn}
                 onFill={fill}
                 onOpenRequest={() => setPanel(true)}
-                usageExhausted={availability?.exhausted === true}
+                usageExhausted={availability?.reason != null}
               />
             ),
           )}
         </ol>
         <div className="talk__dock">
           <div className="talk__slot" ref={slot} />
-          {availability?.exhausted && !conv.busy ? <OutOfUsage resetsAt={availability.resetsAt} action={<OwnAIButton className="btn btn--ink" label="Use your own AI" question={text || conv.messages.findLast((message) => message.from === 'you')?.text || ''} />} /> : <Composer
+          {availability?.reason && !conv.busy ? <OutOfUsage reason={availability.reason} resetsAt={availability.resetsAt} action={<OwnAIButton className="btn btn--ink" label="Use your own AI" question={text || conv.messages.findLast((message) => message.from === 'you')?.text || ''} />} /> : <Composer
             value={text}
             onChange={setText}
             onSend={(t, files) => void runTurn(conv.id, t, files)}

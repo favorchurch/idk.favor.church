@@ -81,7 +81,7 @@ export class UsageService {
     });
     if (result.source === 'admin') return {
       percent: result.cost === null ? null : Math.min(100, Math.max(0, Math.round(result.cost / result.limitUsd * 100))),
-      resetsAt: result.period.end.toISOString(), updatedAt: result.updated, source: result.source,
+      resetsAt: billingPeriodContaining(now, 23).end.toISOString(), updatedAt: result.updated, source: result.source,
       spentUsd: result.cost, limitUsd: result.limitUsd, failed: result.failed, settings: result.configured,
     };
     // The fallback is idk's ledger, not a guess at organization credit balance.
@@ -94,21 +94,22 @@ export class UsageService {
   }
 
   /** Only durable ledger, latch and provider billing exhaustion may stop answers. */
-  async availability(): Promise<{ exhausted: boolean; resetsAt: string }> {
+  async availability(): Promise<{ reason: 'budget' | 'provider' | 'paused' | null; resetsAt: string }> {
     const period = billingPeriodContaining(new Date(this.#now()), 23);
     const [ledger, provider] = await Promise.all([
       this.options.db.transaction(ASK_SPEND_SCOPE, async (tx) => {
         const spend = await tx.query<{ exhausted: boolean }>(`SELECT settled_micros + reserved_micros >= limit_micros AS exhausted FROM idk.spend_periods WHERE period_start = $1`, [period.start.toISOString().slice(0, 10)]);
         const latch = await tx.query<{ engaged: boolean }>(`SELECT engaged FROM idk.kill_switches WHERE name = 'model-calls'`);
         const exhausted = await tx.query(`SELECT 1 FROM idk.budget_exhaustion WHERE period_start = $1`, [period.start.toISOString().slice(0, 10)]);
-        return spend.rows[0]?.exhausted === true || latch.rows[0]?.engaged === true || exhausted.rowCount > 0;
+        return { paused: latch.rows[0]?.engaged === true, budget: spend.rows[0]?.exhausted === true || exhausted.rowCount > 0 };
       }),
       this.options.db.transaction(RUNTIME, async (tx) => {
         const row = await tx.query(`SELECT 1 FROM idk.provider_exhaustion WHERE environment = $1 AND period_start = $2`, [this.options.environment, period.start.toISOString()]);
         return row.rowCount > 0;
       }),
     ]);
-    return { exhausted: ledger || provider, resetsAt: period.end.toISOString() };
+    const reason = ledger.paused ? 'paused' : provider ? 'provider' : ledger.budget ? 'budget' : null;
+    return { reason, resetsAt: period.end.toISOString() };
   }
 
   async configure(operator: PersonContext, settings: UsageSettings): Promise<void> {

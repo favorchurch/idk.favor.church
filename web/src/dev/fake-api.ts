@@ -1143,7 +1143,7 @@ export function createFakeApi(opts: FakeOptions = {}) {
 
     // Synthetic usage only: no model or vendor is contacted in development.
     if (area === 'usage' && x === 'availability' && method === 'GET') {
-      return json({ exhausted: false, resetsAt: '2026-12-23T00:00:00.000Z' });
+      return json({ reason: null, resetsAt: '2026-12-23T00:00:00.000Z' });
     }
     if (area === 'usage' && !x && method === 'GET') {
       return json({ percent: 35, resetsAt: '2026-12-23T00:00:00.000Z', updatedAt: '2026-12-10T08:00:00.000Z' });

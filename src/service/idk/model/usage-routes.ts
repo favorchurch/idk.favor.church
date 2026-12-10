@@ -22,11 +22,14 @@ export function createUsageRoutes(auth: RequestAuthenticator, origin: string, us
   return [
     { pattern: '/v1/usage', methods: { GET: authorized('ask', async () => {
       const [reading, availability] = await Promise.all([usage.read(), usage.availability()]);
-      return jsonResponse(200, { percent: availability.exhausted ? 100 : reading.percent, resetsAt: availability.exhausted ? availability.resetsAt : reading.resetsAt, updatedAt: reading.updatedAt }, NEVER);
+      return jsonResponse(200, { percent: availability.reason !== null ? 100 : reading.percent, resetsAt: availability.resetsAt, updatedAt: reading.updatedAt }, NEVER);
     }) } },
     { pattern: '/v1/usage/availability', methods: { GET: authorized('ask', async () => jsonResponse(200, await usage.availability(), NEVER)) } },
     { pattern: '/v1/admin/model/usage', methods: {
-      GET: authorized('operate', async () => jsonResponse(200, await usage.read(), NEVER)),
+      GET: authorized('operate', async () => {
+        const [reading, availability] = await Promise.all([usage.read(), usage.availability()]);
+        return jsonResponse(200, { ...reading, percent: availability.reason === null ? reading.percent : 100, resetsAt: availability.resetsAt }, NEVER);
+      }),
       PUT: authorized('operate', async (request, person) => {
         if (request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() !== 'application/json') return jsonResponse(400, { error: 'invalid_request' }, NEVER);
         let parsed: unknown;
@@ -34,7 +37,8 @@ export function createUsageRoutes(auth: RequestAuthenticator, origin: string, us
         const input = Settings.safeParse(parsed);
         if (!input.success) return jsonResponse(400, { error: 'invalid_request' }, NEVER);
         await usage.configure(person, input.data);
-        return jsonResponse(200, await usage.read(), NEVER);
+        const [reading, availability] = await Promise.all([usage.read(), usage.availability()]);
+        return jsonResponse(200, { ...reading, percent: availability.reason === null ? reading.percent : 100, resetsAt: availability.resetsAt }, NEVER);
       }),
     } },
   ];

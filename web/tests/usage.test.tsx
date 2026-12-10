@@ -25,10 +25,17 @@ describe('usage presentation', () => {
     unmount();
   });
 
+  it.each(['provider', 'paused'] as const)('does not promise a reset when the reason is %s', async (reason) => {
+    const { el, unmount } = await render(<OutOfUsage reason={reason} resetsAt={new Date().toISOString()} action={<button>Use your own AI</button>} />);
+    expect(el.textContent).not.toMatch(/resets/i);
+    expect(el.textContent).toContain(reason === 'provider' ? 'Our shared AI is out of credit right now.' : 'Our shared AI is paused while we check something.');
+    await unmount();
+  });
+
   it('shows the live reset and the supplied own-AI action', async () => {
     const reset = new Date(2026, 11, 24, 8).toISOString();
-    const { el, unmount } = await render(<OutOfUsage resetsAt={reset} action={<button>Use your own AI</button>} />);
-    expect(el.textContent).toContain("We've used all of this month's AI usage");
+    const { el, unmount } = await render(<OutOfUsage reason="budget" resetsAt={reset} action={<button>Use your own AI</button>} />);
+    expect(el.textContent).toContain("We've used this month's shared AI.");
     expect(el.textContent).toContain('It resets Thu 8AM. Until then, you can keep going with your own ChatGPT or Claude.');
     expect(el.querySelector('button')?.textContent).toBe('Use your own AI');
     unmount();
