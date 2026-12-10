@@ -3,7 +3,7 @@
 // design makes to a staff member, so the promise can be carried into the real application.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { compactWidth } from '../src/app/b3size';
-import { fragmentOf, land, sectionLink, type Surface } from '../src/app/fragment';
+import { fragmentOf, land, lander, sectionLink, type Surface } from '../src/app/fragment';
 import { ARTICLES } from '../src/data/catalog';
 import { person } from '../src/data/people';
 import { CATEGORIES, COLLECTIONS, placeOf, SECTION_NAMES } from '../src/data/taxonomy';
@@ -207,6 +207,38 @@ describe('where a link lands', () => {
     cancel();
     run();
     expect(calls).toEqual([]);
+  });
+
+  it('goes to the section on the page it is going to, not one with the same name on the page it is leaving', () => {
+    // Two articles both have a section called "before-you-start". Only the page on screen is found.
+    let page = 'leaving';
+    const calls: string[] = [];
+    const queue: (() => void)[] = [];
+    const landing = lander({
+      find: (id) => ({ scrollIntoView: () => calls.push(`scroll:${page}:${id}`) }),
+      toTop: () => calls.push('top'),
+      nextFrame: (fn) => queue.push(fn),
+    });
+    landing.go('/arriving#before-you-start', true);
+    while (queue.length) queue.shift()!();
+    expect(calls).toEqual([]);
+    page = 'arriving';
+    landing.committed();
+    expect(calls).toEqual(['scroll:arriving:before-you-start']);
+    // Rendering again for some other reason does not land a second time.
+    landing.committed();
+    expect(calls).toHaveLength(1);
+  });
+
+  it('lands at once when the address did not change, and not at all for a filter that only rewrites it', () => {
+    const { s, calls } = surface(0);
+    const landing = lander(s);
+    landing.go('/basecamp-101#when-it-is-done', false);
+    expect(calls).toEqual(['scroll:when-it-is-done', 'focus:when-it-is-done']);
+    landing.go('/knowledge/explore?kind=guide', true);
+    landing.stay();
+    landing.committed();
+    expect(calls).toHaveLength(2);
   });
 
   it('reads a fragment the way the address bar wrote it', () => {

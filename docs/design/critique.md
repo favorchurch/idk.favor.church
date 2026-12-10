@@ -150,9 +150,11 @@ ledger came out narrower than the sheet (they share one column); a category name
 did not fit on one line (the count sits under the name).
 
 Checked by this session only: desktop and phone screenshots of Explore, My knowledge, a category,
-and an article; "Copy link" and "Not useful" pressed in a capture; 106 tests. Not checked:
-opening a page directly at the question (the in-page link to it works), a real phone, a screen
-reader. No independent reviewer has seen these changes.
+and an article; "Copy link" and "Not useful" pressed in a capture; 110 tests. A copied section link was also opened cold in a separate headless Chrome. That caught a real
+fault: the page reached the section, then fonts arrived and pushed the heading off the top of the
+screen. The page now lands once more when fonts and pictures are in, and the heading sits under
+the bars (measured on two sections and on the question at the end). Not checked: a real phone, a
+screen reader. No independent reviewer has seen these changes.
 
 ## Favor Review on commit 7fadffb
 
@@ -165,8 +167,21 @@ changes. It found four things, all in the prototype's code and none in the desig
    Fixed: the opening is written again and the draft is kept.
 4. The block registry accepted inherited names such as "constructor". Fixed: own names only.
 
-Each fix has a test. The review covered `7fadffb` only. It has been asked for again on the
-commit that holds these fixes and the founder's six changes.
+Each fix has a test.
+
+## Favor Review on commit c818f4c
+
+Asked again on `c818f4c` (request `fr-ff0df7a8`), it confirmed nothing further on the four above
+and found two more, again in the prototype's code:
+
+5. Files expired only when a saved conversation was restored, so a tab left open past the date
+   still offered the file. Fixed: the 30 days are applied while the app is open and at the moment
+   of filing, and a draft that loses a file says so and has to be read again.
+6. Landing on a section started before the destination page had rendered, so a section with the
+   same id on the page being left could be found instead. Fixed: landing waits for the
+   destination.
+
+Both have tests. The review has been asked for a third time, on the commit that holds them.
 
 # Second pass, 2026-12-10
 

@@ -33,6 +33,45 @@ export function fragmentOf(target: string): string | null {
 }
 
 /**
+ * Decides when to land. A navigation to another page must not look for its section until that
+ * page has rendered: the page being left may have a section with the same id, and landing there
+ * would stop the search before the destination exists.
+ */
+export function lander(surface: Surface) {
+  let waiting: string | null = null;
+  let giveUp = () => {};
+  const now = (target: string) => {
+    giveUp();
+    giveUp = land(target, surface);
+  };
+  return {
+    /** Lands straight away. For a page that is already the destination. */
+    now,
+    /** A navigation happened. `rendersAgain` is whether the page will render for it. */
+    go(target: string, rendersAgain: boolean) {
+      if (!rendersAgain) {
+        waiting = null;
+        return now(target);
+      }
+      // Whatever the last landing was still looking for belongs to the page being left.
+      giveUp();
+      waiting = target;
+    },
+    /** A navigation that should leave the page where it is scrolled. */
+    stay() {
+      waiting = null;
+    },
+    /** The destination is on the page. Lands whatever was waiting for it, once. */
+    committed() {
+      if (waiting === null) return;
+      const target = waiting;
+      waiting = null;
+      now(target);
+    },
+  };
+}
+
+/**
  * Lands the page. With a fragment, it waits for the destination to render, for up to `tries`
  * frames, then scrolls the section into view. If the section never appears (it was renamed, or
  * the reader may not see it), the page starts at the top instead of staying wherever it was.

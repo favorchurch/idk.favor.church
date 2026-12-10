@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Artifact, Attachment, Conversation } from '../src/data/types';
 import { attach, complete, demo, detach, editField, runTurn, startConversation, stopTurn, submit } from '../src/services/askService';
 import { KEEP_DAYS, keptUntil } from '../src/services/attachments';
-import { actions, getState, restore } from '../src/store/store';
+import { actions, FILE_GONE, getState, restore } from '../src/store/store';
 
 beforeEach(() => {
   actions.signIn('staff');
@@ -130,6 +130,43 @@ describe('files on a request', () => {
     const later = restore([c])[0]!;
     expect(later.messages.find((m) => m.from === 'you')!.attachments![0]!.status).toBe('expired');
     expect(later.artifact!.attachments.map((a) => a.id)).not.toContain(sent.id);
+  }, 15000);
+
+  it('expire in a tab that stayed open, without a reload, and say so on the draft', async () => {
+    const ask = 'The team schedule page shows last month for me.';
+    const id = startConversation(ask);
+    await runTurn(id, ask, [{ ...file('open-tab'), preview: 'blob:local' }]);
+    expect(actions.sweepFiles()).toBe(false);
+    const before = conv(id).artifact!.revision;
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now() + (KEEP_DAYS + 1) * 86_400_000);
+    expect(actions.sweepFiles()).toBe(true);
+    const c = conv(id);
+    const gone = c.messages.find((m) => m.from === 'you')!.attachments![0]!;
+    expect(gone).toMatchObject({ status: 'expired', name: 'open-tab.png' });
+    expect(gone.preview).toBeUndefined();
+    expect(c.artifact!.attachments).toHaveLength(0);
+    expect(c.artifact!.revision).toBe(before + 1);
+    expect(c.artifact!.problem).toEqual({ message: FILE_GONE, action: 'none' });
+    // Nothing more to do the second time, and the note goes once the requester changes the draft.
+    expect(actions.sweepFiles()).toBe(false);
+    editField(id, c.artifact!.fields.find((f) => f.editable)!.key, 'It shows November.');
+    expect(conv(id).artifact!.problem).toBeNull();
+  }, 15000);
+
+  it('are checked again at the moment of filing, and a request that lost one is not filed until it is read again', async () => {
+    await runTurn('c-form', 'Here is the poster for it.', [file('poster')]);
+    for (const key of ['audience', 'needed_by', 'qa']) editField('c-form', key, 'Yes, they have');
+    expect(conv('c-form').artifact).toMatchObject({ state: 'ready_for_review' });
+    expect(conv('c-form').artifact!.attachments.map((a) => a.id)).toContain('poster');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now() + (KEEP_DAYS + 1) * 86_400_000);
+    await submit('c-form');
+    expect(conv('c-form').artifact).toMatchObject({ state: 'ready_for_review', receipt: null });
+    expect(conv('c-form').artifact!.attachments.map((a) => a.id)).not.toContain('poster');
+    // Confirmed again, as it now reads, it is filed.
+    await submit('c-form');
+    expect(conv('c-form').artifact).toMatchObject({ state: 'submitted' });
   }, 15000);
 
   it('lose their local preview when a conversation is saved and restored', () => {

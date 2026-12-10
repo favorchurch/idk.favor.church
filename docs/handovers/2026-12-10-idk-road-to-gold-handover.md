@@ -137,7 +137,7 @@ specs. What they mean for engineering:
 | Change | What to build |
 |---|---|
 | **Stars only.** Bookmarks are gone | No bookmark record. A person's corner holds stars, reading history, quick links, campus, ticks, and "useful" answers |
-| **Copy link on every section** | The link is the article's canonical address with the section as its fragment, and nothing of the copier in it: no filters, no preview settings, no identity. Opening it checks permission as any article link does. Section ids must stay stable when a heading is reworded, or old links break: keep an alias when a heading changes |
+| **Copy link on every section** | The link is the article's canonical address with the section as its fragment, and nothing of the copier in it: no filters, no preview settings, no identity. Opening it checks permission as any article link does. Section ids must stay stable when a heading is reworded, or old links break: keep an alias when a heading changes. A link opened cold must land again after fonts and pictures load, or the heading ends up off screen (the prototype does this in `src/app/router.tsx`) |
 | **"was this useful?"** | One answer per person per article version: useful, not useful, or none. The person can change it or take it back. B3 is given counts only, never who. When the article's version changes, the count starts again. "Not useful" may carry a note, which is the same record as a reader's flag today |
 | **The AI line** | Shown on every article B3 wrote or published. It is part of the article frame, not of the content, so B3 cannot leave it out |
 | **Three grounds** | A deep blue strip for where you are, a pale blue side rail, a white sheet for the article. See "The Three Grounds Rule" in `DESIGN.md` |
@@ -148,8 +148,9 @@ them, in screenshots at desktop and phone sizes, and by the prototype's tests.
 
 ## 3b. What Favor Review found, and what changed
 
-Favor Review read commit `7fadffb` and asked for changes, with four findings. All four were real,
-and each is fixed with a test. They matter to engineering because the real service needs the same
+Favor Review read commit `7fadffb` and asked for changes, with four findings. It read `c818f4c`
+and asked again, with two more (the last two rows). All six were real, and each is fixed with a
+test. They matter to engineering because the real service needs the same
 rules.
 
 | Finding | Fix in the prototype | Rule for the real build |
@@ -158,6 +159,8 @@ rules.
 | A file sent in a conversation never got an expiry date, so it never expired | The 30 days start when the file is sent | Set the expiry when the file is stored, not when it is read |
 | Trying again after the opening reply stopped part-way treated the first message as an answer | The reply records that it opened the draft. Trying again writes the opening again, and keeps the draft and any edits | A retry replays the interrupted turn. It never re-classifies the message from what exists now |
 | The block registry accepted inherited names such as "constructor" | Only the registry's own names count, and a kind with no rule is refused | Look block kinds up in a closed list, never with a test that follows inheritance |
+| Files expired only when a saved conversation was restored. A tab left open past the date still offered the file and could file it | The 30 days are applied each minute, on coming back to the tab, before a turn, and at the moment of filing. A file that expires comes off an unfiled draft, the draft says so, and a filing that was confirmed before that is not sent | Check expiry on the server at the moment of filing, whatever the browser believes. A confirmation covers one revision of the request and nothing else |
+| Landing on a section started before the destination page had rendered, so a section with the same id on the page being left could be found instead | Landing waits until the destination has rendered | Resolve a fragment against the destination document only |
 
 ## 4. Impeccable
 
@@ -193,7 +196,7 @@ scope.
 
 **Verified by running it**
 
-- `pnpm run check` in `prototype/`: typecheck, 106 tests, build.
+- `pnpm run check` in `prototype/`: typecheck, 110 tests, build.
 - `pnpm run check` at the root: typecheck, lint, boundaries, 363 tests, build. It does not cover
   `prototype/`.
 - `gitleaks dir . --config .gitleaks.toml --redact`: no leaks. `git diff --check`: clean.

@@ -316,6 +316,12 @@ export function RequestPanel({ conv, confirming, setConfirming, open, onClose }:
           </div>
         )}
 
+        {a.problem?.action === 'none' && (a.state === 'needs_information' || a.state === 'ready_for_review') && (
+          <p className="quiet" role="status">
+            {a.problem.message}
+          </p>
+        )}
+
         {a.state === 'action_required' && a.problem && (
           <div className="problem" role="alert">
             <p>{a.problem.message}</p>

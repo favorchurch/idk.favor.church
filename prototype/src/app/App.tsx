@@ -8,6 +8,7 @@ import { SignIn } from '../pages/States';
 import { EditorPage, EscalationPage, EscalationsPage, YoursPage } from '../pages/Stewardship';
 import { YouPage } from '../pages/You';
 import { signedIn } from '../store/access';
+import { actions } from '../store/store';
 import { useViewer } from '../store/store';
 import { useRoute, type Route } from './router';
 
@@ -61,6 +62,19 @@ export function App() {
   useEffect(() => {
     document.title = 'idk.favor.church · design prototype';
   }, [route.path]);
+
+  // A tab left open past a file's 30 days must not go on offering it. Dates turn once a day, so a
+  // look each minute, and one on coming back to the tab, is plenty.
+  useEffect(() => {
+    const sweep = () => void actions.sweepFiles();
+    const back = () => document.visibilityState === 'visible' && sweep();
+    const timer = setInterval(sweep, 60_000);
+    document.addEventListener('visibilitychange', back);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', back);
+    };
+  }, []);
 
   if (route.name === 'stage') return <StagePage />;
 

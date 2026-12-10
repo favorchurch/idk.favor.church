@@ -1,8 +1,8 @@
 // A small History API router. Article addresses are top-level
 // (`/basecamp-101`), so every other route name is reserved.
-import { useSyncExternalStore, type AnchorHTMLAttributes, type MouseEvent } from 'react';
+import { useEffect, useSyncExternalStore, type AnchorHTMLAttributes, type MouseEvent } from 'react';
 import { flushSync } from 'react-dom';
-import { land } from './fragment';
+import { lander } from './fragment';
 
 export type RouteName =
   | 'home'
@@ -76,27 +76,44 @@ function emit() {
   listeners.forEach((l) => l());
 }
 
-let giveUp = () => {};
 /** Ends on the fragment once the destination has rendered, or at the top when there is none. */
-function settle(target: string) {
-  giveUp();
-  giveUp = land(target, {
-    find: (id) => {
-      const el = document.getElementById(id);
-      if (el && !el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
-      return el;
-    },
-    toTop: () => window.scrollTo(0, 0),
-    nextFrame: (fn) => requestAnimationFrame(fn),
-  });
-}
+const landing = lander({
+  find: (id) => {
+    const el = document.getElementById(id);
+    if (el && !el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
+    return el;
+  },
+  toTop: () => window.scrollTo(0, 0),
+  nextFrame: (fn) => requestAnimationFrame(fn),
+});
+const settle = (target: string) => landing.now(target);
 window.addEventListener('popstate', () => {
+  // Back and forward keep the browser's own scroll position, except onto a fragment, and then
+  // only once the page gone back to has rendered.
+  if (location.hash) landing.go(location.href, location.href !== current);
+  else landing.stay();
   emit();
-  // Back and forward keep the browser's own scroll position, except onto a fragment.
-  if (location.hash) settle(location.href);
 });
 // A link opened cold lands on its fragment too: the browser looked before the page had rendered.
-if (location.hash) requestAnimationFrame(() => settle(location.href));
+// Fonts and pictures that arrive after that move everything below them, so a shared section link
+// would end up past its heading. The page lands once more when each is in, unless the reader has
+// already started to move.
+if (location.hash) {
+  const opened = location.href;
+  let moved = false;
+  const stop = () => {
+    moved = true;
+  };
+  for (const kind of ['wheel', 'touchstart', 'keydown', 'pointerdown'] as const) {
+    window.addEventListener(kind, stop, { once: true, passive: true });
+  }
+  const again = () => {
+    if (!moved && location.href === opened) settle(opened);
+  };
+  requestAnimationFrame(() => settle(opened));
+  void document.fonts?.ready.then(() => requestAnimationFrame(again));
+  window.addEventListener('load', () => requestAnimationFrame(again), { once: true });
+}
 
 export function href(to: string): string {
   const u = new URL(to, location.origin);
@@ -112,8 +129,13 @@ export function href(to: string): string {
 export function navigate(to: string, opts: { replace?: boolean; keep?: boolean } = {}) {
   const target = href(to);
   const go = () => {
+    const before = current;
     if (opts.replace) history.replaceState(null, '', target);
     else history.pushState(null, '', target);
+    // To the section, or to the top, but only after the destination is on the page (see useRoute).
+    // An address that did not change renders nothing, so it lands now.
+    if (opts.keep) landing.stay();
+    else landing.go(target, location.href !== before);
     emit();
   };
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -123,8 +145,6 @@ export function navigate(to: string, opts: { replace?: boolean; keep?: boolean }
   } else {
     go();
   }
-  // After the destination is on the page, same page or not: to the section, or to the top.
-  if (!opts.keep) settle(target);
 }
 
 export function useRoute(): Route {
@@ -135,6 +155,8 @@ export function useRoute(): Route {
     },
     () => current,
   );
+  // Runs after the page for this address has rendered, which is when a landing may look for its section.
+  useEffect(() => landing.committed(), [url]);
   return parse(url);
 }
 

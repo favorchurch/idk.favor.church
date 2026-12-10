@@ -17,7 +17,7 @@ import type {
   Step,
 } from '../data/types';
 import { readable, search } from '../store/access';
-import { actions, getState, uid } from '../store/store';
+import { actions, getState, today, uid } from '../store/store';
 import { keptUntil } from './attachments';
 import { publish, stop } from './activity';
 
@@ -223,7 +223,9 @@ function settle(artifact: Artifact): Artifact {
   if (locked(artifact)) return artifact;
   const open = artifact.fields.some((f) => f.required && !f.value.trim());
   const state = open ? 'needs_information' : 'ready_for_review';
-  return { ...artifact, state, revision: artifact.revision + 1, title: artifact.fields[0]?.value || artifact.title };
+  // A note that a file came off has been seen once the requester changes the draft.
+  const problem = artifact.problem?.action === 'none' ? null : artifact.problem;
+  return { ...artifact, state, problem, revision: artifact.revision + 1, title: artifact.fields[0]?.value || artifact.title };
 }
 
 /** Fills only fields that are still empty. Whatever the requester typed stays. */
@@ -343,6 +345,9 @@ interface TurnOptions {
 }
 
 export async function runTurn(id: string, text: string, files: Attachment[] = [], opts: TurnOptions = {}) {
+  // A file past its 30 days is not sent again, even from a tab that was open when it passed them.
+  actions.sweepFiles();
+  files = files.filter((a) => !a.keptUntil || a.keptUntil >= today());
   const s = getState();
   const conv = s.conversations.find((c) => c.id === id);
   if (!conv || conv.busy) return;
@@ -545,8 +550,13 @@ export function detach(id: string, attachmentId: string) {
 
 /** Called only after the two-step confirmation. Simulated: nothing reaches Basecamp. */
 export async function submit(id: string) {
+  // Checked at the last moment, not only when the page loaded. If a file came off, the request
+  // is no longer the one that was confirmed, so nothing is filed and the requester reads it again.
+  const confirmed = getState().conversations.find((c) => c.id === id)?.artifact?.revision;
+  actions.sweepFiles();
   const conv = getState().conversations.find((c) => c.id === id);
   if (!conv?.artifact || conv.artifact.state !== 'ready_for_review') return;
+  if (conv.artifact.revision !== confirmed) return;
   if (!getState().basecampConnected) {
     patch(id, (c) => ({
       ...c,

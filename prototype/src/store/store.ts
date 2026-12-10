@@ -105,6 +105,29 @@ export function restore(conversations: Conversation[]): Conversation[] {
     .map(dropExpired);
 }
 
+/**
+ * Applies the 30 days to conversations that are already open. Restoring a saved conversation is
+ * not the only time a file can pass its date: a tab left open overnight passes it too. The same
+ * list comes back when nothing has expired, so asking often costs nothing.
+ */
+export function sweepFiles(conversations: Conversation[]): Conversation[] {
+  let any = false;
+  const next = conversations.map((c) => {
+    if (!c.messages.some((m) => m.attachments?.some((a) => expire(a) !== a))) return c;
+    any = true;
+    return dropExpired({
+      ...c,
+      messages: c.messages.map((m) =>
+        m.attachments ? { ...m, attachments: m.attachments.map((a) => (expire(a) === a ? a : { ...expire(a), preview: undefined })) } : m,
+      ),
+    });
+  });
+  return any ? next : conversations;
+}
+
+/** What a draft says after a file came off it, until the requester changes or files it. */
+export const FILE_GONE = 'A file on this request passed its 30 days, so idk deleted it and took it off. Read the request again before you file it.';
+
 /** How long a file is kept. A founder decision: 30 days, then it is really deleted. */
 export const FILE_DAYS = 30;
 
@@ -122,11 +145,20 @@ function dropExpired(c: Conversation): Conversation {
   const gone = new Set(c.messages.flatMap((m) => m.attachments ?? []).filter((a) => a.status === 'expired').map((a) => a.id));
   const art = c.artifact;
   if (!art || !gone.size) return c;
-  if (art.state === 'submitted') {
+  // Filed, or on its way: the request was confirmed with the file while it existed.
+  if (art.state === 'submitted' || art.state === 'submitting') {
     return { ...c, artifact: { ...art, attachments: art.attachments.map((a) => (gone.has(a.id) ? { ...a, expired: true } : a)) } };
   }
   if (!art.attachments.some((a) => gone.has(a.id))) return c;
-  return { ...c, artifact: { ...art, revision: art.revision + 1, attachments: art.attachments.filter((a) => !gone.has(a.id)) } };
+  return {
+    ...c,
+    artifact: {
+      ...art,
+      revision: art.revision + 1,
+      attachments: art.attachments.filter((a) => !gone.has(a.id)),
+      problem: art.problem ?? { message: FILE_GONE, action: 'none' },
+    },
+  };
 }
 
 /**
@@ -302,6 +334,12 @@ export const actions = {
   },
   reset() {
     commit({ ...seed(), viewerId: state.viewerId });
+  },
+  /** Applies the 30 days now. True when a file expired. Asked on a timer, on return to the tab, and before filing. */
+  sweepFiles(): boolean {
+    if (sweepFiles(state.conversations) === state.conversations) return false;
+    update((s) => ({ ...s, conversations: sweepFiles(s.conversations) }));
+    return true;
   },
   setB3(patch: Partial<State['b3']>) {
     update((s) => ({ ...s, b3: { ...s.b3, ...patch } }));
