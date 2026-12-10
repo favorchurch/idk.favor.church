@@ -218,20 +218,11 @@ describe('the grant table and kill switches in Postgres', () => {
   });
   afterAll(async () => db.close());
 
-  it('reads this environment’s rows only, as the person', async () => {
-    const grants = new PostgresCapabilityGrants(db);
-    expect((await grants.forEnvironment('preview', app)).filter((g) => g.rockGroupId === 11)).toEqual([
-      { capability: 'contribute', rockGroupId: 11 }, { capability: 'read-staff', rockGroupId: 11 },
-    ]);
-    expect(await grants.forEnvironment('production', app)).toEqual([{ capability: 'operate', rockGroupId: 11 }]);
-  });
-
-  it('carries 0011’s proposed preview tiers only: staff and internal, nothing explicit, nothing in production', async () => {
-    const proposed = (await new PostgresCapabilityGrants(db).forEnvironment('preview', app)).filter((g) => g.rockGroupId !== 11);
-    const of = (capability: string) => proposed.filter((g) => g.capability === capability).map((g) => g.rockGroupId).sort((a, b) => a - b);
-    expect(of('read-staff')).toEqual([46, 32894, 32895, 32899, 32900, 32903, 33131, 103370, 171691]);
-    expect(of('read-leaders')).toEqual([24379, 33130, 33132, 34441, 34442, 57919, 57920, 57921, 103375]);
-    expect(proposed).toHaveLength(18);
+  it('retains historical grant rows but refuses runtime reads after retirement', async () => {
+    await expect(db.transaction({ role: 'app', actorId: app.id, audiences: [] }, (tx) =>
+      tx.query('SELECT * FROM idk.capability_grants'))).rejects.toThrow(/permission denied/);
+    const rows = await db.admin('SELECT count(*) AS count FROM idk.capability_grants');
+    expect(Number(rows[0]?.['count'])).toBeGreaterThan(0);
   });
 
   it('refuses a grant row for a capability decided by policy (read-signed-in, ask, request)', async () => {

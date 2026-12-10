@@ -101,7 +101,7 @@ export function createAskRoutes(deps: AskDependencies, options: AskRouteOptions 
   const files = new AttachmentService(deps.db, deps.objects, deps.scanner, deps.sealer, now, newId);
   const connections = new ConnectionService(deps, now);
 
-  const person = (capability: Capability, handle: (request: Request, params: RouteParams, who: PersonContext) => Promise<Response>): RouteHandler =>
+  const person = (capability: Capability | null, handle: (request: Request, params: RouteParams, who: PersonContext) => Promise<Response>): RouteHandler =>
     async (request, params) => {
       if (UNSAFE.has(request.method) && request.headers.get('origin') !== deps.serviceOrigin) {
         return jsonResponse(403, { error: 'origin_not_allowed' });
@@ -113,7 +113,7 @@ export function createAskRoutes(deps: AskDependencies, options: AskRouteOptions 
         who = null;
       }
       if (who === null) return jsonResponse(401, { error: 'signed_out' });
-      if (!who.capabilities.has(capability)) return jsonResponse(403, { error: 'forbidden' });
+      if (capability !== null && !who.capabilities.has(capability)) return jsonResponse(403, { error: 'forbidden' });
       try {
         return await handle(request, params, who);
       } catch (error) {
@@ -292,8 +292,8 @@ export function createAskRoutes(deps: AskDependencies, options: AskRouteOptions 
     {
       pattern: '/v1/connections/basecamp',
       methods: {
-        GET: person('request', async (_request, _params, who) => jsonResponse(200, await connections.status(who))),
-        DELETE: person('request', async (_request, _params, who) => {
+        GET: person(null, async (_request, _params, who) => jsonResponse(200, await connections.status(who))),
+        DELETE: person(null, async (_request, _params, who) => {
           await connections.disconnect(who);
           return jsonResponse(200, { status: 'not_connected' });
         }),
@@ -302,7 +302,7 @@ export function createAskRoutes(deps: AskDependencies, options: AskRouteOptions 
     {
       pattern: '/v1/connections/basecamp/start',
       methods: {
-        POST: person('request', async (request, _params, who) => {
+        POST: person(null, async (request, _params, who) => {
           const input = await body(request, StartBodySchema);
           const started = await connections.start(who, safeReturnPath(input.return));
           return started === null ? jsonResponse(503, { error: 'connections_unavailable' }) : jsonResponse(200, started);
@@ -312,7 +312,7 @@ export function createAskRoutes(deps: AskDependencies, options: AskRouteOptions 
     {
       pattern: '/v1/connections/basecamp/callback',
       methods: {
-        GET: person('request', async (request, _params, who) => {
+        GET: person(null, async (request, _params, who) => {
           const query = new URL(request.url).searchParams;
           const location = await connections.callback(who, { code: query.get('code'), state: query.get('state'), error: query.get('error') });
           return new Response(null, { status: 303, headers: { location, 'cache-control': 'no-store' } });

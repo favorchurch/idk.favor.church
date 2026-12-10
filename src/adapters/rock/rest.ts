@@ -28,6 +28,7 @@ export function createRockGet(options: RockReaderOptions): RockGet {
     try {
       response = await options.transport(url.toString(), {
         method: 'GET',
+        redirect: 'error',
         headers: { 'Authorization-Token': options.apiKey, accept: 'application/json' },
         signal: AbortSignal.timeout(options.timeoutMs ?? 5_000),
       });

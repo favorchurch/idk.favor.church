@@ -47,4 +47,5 @@ export interface ArticleRetirer {
  */
 export interface PersonAccessDirectory {
   audiencesOf(personId: string): Promise<readonly Audience[] | null>;
+  knowledgeOf?(personId: string): Promise<import('../../domain/idk/access-v2.js').KnowledgeAccess | null>;
 }

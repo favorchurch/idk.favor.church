@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { RockGroupMemberships } from '../../ports/idk/identity.js';
 import { RockAccessError, type RockTransport } from './internal-access.js';
 import { createRockGet, idBatches, ROCK_PERSON_ID } from './rest.js';
+import { createRockPrincipalMemberships } from './principal-memberships.js';
 
 /**
  * Reads a person's current Rock Security standing for idk: of the groups idk's grant table names,
@@ -43,6 +44,7 @@ export function createRockGroupMemberships(options: RockGroupMembershipOptions):
   const get = createRockGet(options);
 
   return {
+    activePrincipals: createRockPrincipalMemberships(options),
     async activeSecurityRoles(rockPersonId, candidateGroupIds) {
       if (!ROCK_PERSON_ID.test(rockPersonId)) throw new RockAccessError('Not a Rock person id.');
       const ids = [...candidateGroupIds];

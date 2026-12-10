@@ -13,8 +13,12 @@ documents and issues mean the same thing by the same word.
   authorized signed-in readers, not anonymous internet access.
 - **Bananabot**: the knowledge steward's distinct service identity and
   runtime. **B3** is its visual persona, not an identity or authorization.
-- **Stamp**: a person's optional, revision-specific endorsement. Authorship,
-  automated validation and a person's endorsement are separate claims.
+- **Variant**: one published form of an article, with its own KB number, scope,
+  authorship, and revisions.
+- **View**, **Edit**, and **Suggest**: read a variant, publish a version within
+  your scope, or send a private change for Bananabot's review.
+- **Stamp**: Bananabot's optional endorsement of one variant revision.
+  Authorship, automated validation, and endorsement are separate claims.
 - **Knowledge gap**: an unanswered question a person voluntarily shares as
   reviewed text. Its submission receipt is not a request filing receipt.
 - **Protection**: how one Ask conversation is kept, fixed when it starts.

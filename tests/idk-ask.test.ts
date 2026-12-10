@@ -32,7 +32,7 @@ const ARTICLE = '00000000-0000-4000-8000-00000000a001';
 const REVISION = '00000000-0000-4000-8000-00000000b001';
 
 async function seedArticle(harnessed: Harness) {
-  await harnessed.db.admin(`INSERT INTO idk.articles (id, slug, audience, category, section) VALUES ($1, 'sunday-setup', 'signed-in', 'ops', 'ops')`, [ARTICLE]);
+  await harnessed.db.admin(`INSERT INTO idk.articles (id, slug, category, section, audiences, campuses) VALUES ($1, 'sunday-setup', 'ops', 'ops', idk.expand_audience('signed-in'), ARRAY['MNL','BNE','SEL'])`, [ARTICLE]);
   await harnessed.db.admin(`INSERT INTO idk.revisions (article_id, id, title, schema_version, blocks, author_kind, author_id, created_at)
     VALUES ($1, $2, 'Sunday setup', 1, '[]', 'worker', 'worker:synthetic', now())`, [ARTICLE, REVISION]);
   harnessed.knowledge.hits = [{ articleId: ARTICLE, revisionId: REVISION, slug: 'sunday-setup', title: 'Sunday setup', passage: 'Setup starts at seven.' }];

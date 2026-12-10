@@ -1,0 +1,42 @@
+import { describe, expect, it } from 'vitest';
+import { createRockAccessMapV2 } from '../src/adapters/rock/access-map-v2.js';
+
+const TYPE = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const PRINCIPAL = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const GROUP = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+
+describe('Rock access map v2', () => {
+  it('validates row kinds and campus, retains group scope, caches and fails closed', async () => {
+    let now = 0; let down = false; let reads = 0;
+    const logs: string[] = [];
+    const rows: Record<string, unknown[]> = {
+      DefinedTypes: [{ Id: 7 }], EntityTypes: [{ Id: 8 }],
+      Attributes: [{ Id: 1, Key: 'PrincipalKind' }, { Id: 2, Key: 'PrincipalGuid' }, { Id: 3, Key: 'Campus' }, { Id: 4, Key: 'GroupGuid' }],
+      DefinedValues: [
+        { Id: 11, Value: 'tier-leaders', IsActive: true }, { Id: 12, Value: 'edit', IsActive: true },
+        { Id: 13, Value: 'bots', IsActive: true }, { Id: 14, Value: 'operate', IsActive: true },
+        { Id: 15, Value: 'view', IsActive: true }, { Id: 16, Value: 'ask-testers', IsActive: false },
+        { Id: 17, Value: 'legacy', IsActive: true }, { Id: 18, Value: 'tier-staff', IsActive: true },
+      ],
+      AttributeValues: [11, 12, 13, 14, 15, 17, 18].flatMap((id) => [
+        { EntityId: id, AttributeId: 1, Value: id === 11 ? 'GroupRole' : 'SecurityRole' },
+        { EntityId: id, AttributeId: 2, Value: PRINCIPAL },
+        ...(id === 15 ? [] : [{ EntityId: id, AttributeId: 3, Value: id === 14 ? 'MNL' : id === 18 ? '' : 'GLB' }]),
+        ...(id === 11 || id === 12 ? [{ EntityId: id, AttributeId: 4, Value: GROUP }] : []),
+      ]),
+    };
+    const reader = createRockAccessMapV2({ apiUrl: 'https://rock.example.test/api', apiKey: 'synthetic', definedTypeGuid: TYPE,
+      environment: 'preview', now: () => now, log: (message) => logs.push(message), transport: async (url) => {
+        reads++; return down ? new Response('', { status: 503 }) : new Response(JSON.stringify(rows[new URL(url).pathname.split('/').at(-1) ?? ''] ?? []));
+      } });
+    expect(await reader.forEnvironment('production')).toEqual([]);
+    expect(await reader.forEnvironment('preview')).toEqual([
+      { grant: 'tier-leaders', principalKind: 'GroupRole', principalGuid: PRINCIPAL, groupGuid: GROUP, campus: 'GLB' },
+      { grant: 'bots', principalKind: 'SecurityRole', principalGuid: PRINCIPAL, campus: 'GLB' },
+    ]);
+    expect(logs).toContain('Rock access map: dropped 5 invalid row(s).');
+    const count = reads; now = 299_999; await reader.forEnvironment('preview'); expect(reads).toBe(count);
+    now = 300_000; down = true; expect(await reader.forEnvironment('preview')).toEqual([]);
+    expect(logs).toContain('Rock access map unavailable; grantable capabilities denied.');
+  });
+});

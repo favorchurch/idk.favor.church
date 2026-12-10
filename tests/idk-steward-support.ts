@@ -1,3 +1,4 @@
+import { syntheticView } from '../src/testing/idk-view.js';
 // Test support for the steward lane. Synthetic people, conversations and articles only.
 import { randomUUID } from 'node:crypto';
 import { PgliteDatabase } from '../src/adapters/postgres/pglite-database.js';
@@ -51,7 +52,7 @@ export const fakeAuth: RequestAuthenticator = {
     if (id === null || known === undefined) return null;
     const context: PersonContext = {
       kind: 'person', principal: { kind: 'person', id }, displayName: known.name, firstName: known.name.split(' ')[0] ?? '',
-      capabilities: new Set(known.capabilities), audiences: known.audiences,
+      capabilities: new Set(known.capabilities), audiences: known.audiences, knowledge: syntheticView(known.audiences),
     };
     return context;
   },
@@ -66,6 +67,10 @@ export const fakeAuth: RequestAuthenticator = {
 
 export class FakePeople implements PersonAccessDirectory {
   unknown = new Set<string>();
+  async knowledgeOf(personId: string) {
+    const tiers = await this.audiencesOf(personId);
+    return tiers === null ? null : syntheticView(tiers);
+  }
   async audiencesOf(personId: string) {
     if (this.unknown.has(personId)) return null;
     return PEOPLE[personId]?.audiences ?? [];
@@ -118,15 +123,16 @@ export async function seed(db: PgliteDatabase, nowMs: number, sealer: Sealer): P
   const longAgo = new Date(nowMs - 40 * 86_400_000).toISOString();
   const expiredAt = new Date(nowMs - 40 * 86_400_000 + 720 * 3_600_000).toISOString();
   await db.admin(`INSERT INTO idk.taxonomy_nodes (id, kind, name) VALUES ('tech', 'category', 'Tech')`);
-  await db.admin(`INSERT INTO idk.articles (id, slug, audience, category, section, node_id) VALUES
-    ($1, 'synthetic-open-guide', 'signed-in', 'tech', 'tech', 'tech'),
-    ($2, 'synthetic-staff-guide', 'staff', 'tech', 'tech', 'tech'),
-    ($3, 'synthetic-draft-guide', 'signed-in', 'tech', 'tech', 'tech')`, [OPEN_ARTICLE, STAFF_ARTICLE, DRAFT_ARTICLE]);
+  await db.admin(`INSERT INTO idk.articles (id, slug, category, section, node_id, audiences, campuses) VALUES
+    ($1, 'synthetic-open-guide', 'tech', 'tech', 'tech', idk.expand_audience('signed-in'), ARRAY['MNL','BNE','SEL']),
+    ($2, 'synthetic-staff-guide', 'tech', 'tech', 'tech', idk.expand_audience('staff'), ARRAY['MNL','BNE','SEL']),
+    ($3, 'synthetic-draft-guide', 'tech', 'tech', 'tech', idk.expand_audience('signed-in'), ARRAY['MNL','BNE','SEL'])`, [OPEN_ARTICLE, STAFF_ARTICLE, DRAFT_ARTICLE]);
   await db.admin(`INSERT INTO idk.revisions (article_id, id, title, schema_version, blocks, author_kind, author_id, created_at) VALUES
     ($1, $4, 'Synthetic open guide', 1, '[]', 'worker', 'worker:synthetic-bananabot', now()),
     ($2, $5, 'Synthetic staff-only guide title', 1, '[]', 'worker', 'worker:synthetic-bananabot', now()),
     ($3, $6, 'Synthetic draft', 1, '[]', 'worker', 'worker:synthetic-bananabot', now())`,
   [OPEN_ARTICLE, STAFF_ARTICLE, DRAFT_ARTICLE, OPEN_REVISION, STAFF_REVISION, DRAFT_REVISION]);
+  await db.admin(`UPDATE idk.revisions r SET campuses = a.campuses, audiences = a.audiences FROM idk.articles a WHERE a.id = r.article_id`);
   await db.admin(`UPDATE idk.articles SET published_revision_id = CASE id WHEN $1::uuid THEN $3::uuid ELSE $4::uuid END,
     current_version = 1 WHERE id IN ($1, $2)`, [OPEN_ARTICLE, STAFF_ARTICLE, OPEN_REVISION, STAFF_REVISION]);
   await sealedConversation(db, sealer, ANA, ANA_CONVERSATION, 'Ana asks', created);

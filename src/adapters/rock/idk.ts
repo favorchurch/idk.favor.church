@@ -13,9 +13,8 @@ export interface IdkRockReaders {
 
 /**
  * Everything idk reads from Rock, through one least-privilege key per environment
- * (`IDK_ROCK_API_URL`, `IDK_ROCK_API_KEY`). The key needs `View` on exactly six GET RestActions:
- * `api/People`, `api/GroupMembers`, `api/Groups`, `api/EntityTypes`, `api/Auths` and
- * `api/PersonAlias` (docs/architecture/idk-authorization.md). Never an administrator key.
+ * (`IDK_ROCK_API_URL`, `IDK_ROCK_API_KEY`). The access map adds least-privilege read requirements;
+ * see docs/architecture/idk-authorization.md. Never an administrator key.
  */
 export function createIdkRockReaders(options: {
   readonly apiUrl: string;

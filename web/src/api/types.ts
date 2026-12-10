@@ -16,6 +16,7 @@ import type {
   Revision,
   Signal,
   Step,
+  ViewTier,
 } from '@contract/idk';
 
 /** Mirrors src/ports/idk/request-context.ts. */
@@ -23,19 +24,24 @@ export type Capability =
   | 'read-signed-in'
   | 'read-leaders'
   | 'read-staff'
+  | 'read-admins'
   | 'ask'
   | 'request'
   | 'contribute'
   | 'endorse'
   | 'decide-escalation'
   | 'operate';
-export type Audience = 'signed-in' | 'leaders' | 'staff';
+export type Audience = ViewTier;
 
 /** GET /v1/me. Sections the person owns come from the tree, which marks only the reader's own. */
 export interface MeResponse {
   person: { id: string; name: string; first: string; role: string };
   capabilities: Capability[];
   audiences: Audience[];
+  viewRoles?: Record<ViewTier, readonly string[]>;
+  basecampAvailable?: boolean;
+  favorSkillsUrl?: string;
+
 }
 
 /** Someone named on an article, a history line or a stamp. Only a name and whether it is B3. */

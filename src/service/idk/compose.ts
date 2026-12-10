@@ -1,7 +1,6 @@
 // Composes the idk application from the lanes (ADR 0019). Every adapter is passed in, so this
 // module imports none; `api/index.ts` builds them from the environment. Anything not yet bound
 // (object storage, secrets, a scanner, filing, delivery) is refused clearly, never faked.
-import type { Worker } from '../../ports/idk/access.js';
 import type { Database, Queryable } from '../../ports/idk/database.js';
 import type { FieldCipher } from '../../ports/idk/encryption.js';
 import type { FilingProvider, DelegatedAuthorizer, SecretStore } from '../../ports/idk/filing.js';
@@ -10,7 +9,7 @@ import type { ModelGateway } from '../../model-gateway/gateway.js';
 import type { RouteDefinition } from '../router.js';
 import { createAskRoutes } from './ask/routes.js';
 import type { IdkAskTemplateCatalog } from './ask/dependencies.js';
-import type { KnowledgeHit, KnowledgeRetriever, SavedAnswerGate } from './ask/knowledge.js';
+import type { KnowledgeRetriever, SavedAnswerGate } from './ask/knowledge.js';
 import { createIdentity, type IdentityDependencies } from './identity/index.js';
 import { purgeExpiredSessions, SESSIONS_PURGE } from './identity/session-purge.js';
 import { namesDirectory } from './people.js';
@@ -25,13 +24,14 @@ import { ModelSettings } from './model/settings.js';
 import { UsageService, type UsageOptions } from './model/usage.js';
 import { createUsageRoutes } from './model/usage-routes.js';
 import { purgeExpiredAttachments } from './attachments/index.js';
+import { purgeDelegatedSecrets } from './ask/delegated-secrets.js';
+import { basecampMembership } from './ask/connections.js';
 import { Sealer } from './sealing.js';
 import { rewrapBatch } from './sealing-rewrap.js';
 import type { StewardConfig } from './steward/config.js';
 // Dots bridge (OAuth + MCP for Bananabot's dot): docs/architecture/idk-dots-bridge.md.
 import { createDotsBridgeRoutes, type DotsBridge } from './oauth/index.js';
 
-export const CONTRIBUTION_JOB = 'knowledge.contribution';
 
 export interface IdkApplicationDependencies {
   readonly db: Database;
@@ -53,7 +53,7 @@ export interface IdkApplicationDependencies {
   readonly scanner?: UploadScanner;
   /** Bound once a secret store exists for delegated grants. Absent: Basecamp connection is off. */
   readonly secrets?: SecretStore;
-  readonly connections?: { readonly authorizer: DelegatedAuthorizer; readonly redirectUri: string };
+  readonly connections?: { readonly authorizer: DelegatedAuthorizer; readonly redirectUri: string; readonly accountRef?: string };
   /** Live filing is a separate gate. Absent: filing answers "not switched on". */
   readonly filing?: { readonly provider: FilingProvider; readonly reconcileWindowMs: number };
   readonly now?: () => number;
@@ -102,27 +102,15 @@ export function knowledgeForAsk(db: Database): {
     retriever: {
       async retrieve({ person, question, limit }) {
         return db.transaction(personScope(person), async (tx) => {
-          const reader = { actorId: person.principal.id, audiences: person.audiences };
-          const hits = await search(tx, reader, question, {}, limit);
-          if (hits.length === 0) return [];
-          const ids = hits.map((h) => h.article.id);
-          const published = await tx.query<{ id: string; revision_id: string }>(
-            `SELECT id::text AS id, published_revision_id::text AS revision_id FROM idk.articles
-             WHERE id::text = ANY ($1::text[]) AND state = 'active' AND published_revision_id IS NOT NULL`, [ids]);
-          const revisionOf = new Map(published.rows.map((r) => [r.id, r.revision_id]));
-          const out: KnowledgeHit[] = [];
-          for (const hit of hits) {
-            const revisionId = revisionOf.get(hit.article.id);
-            if (revisionId === undefined) continue;
-            out.push({
-              articleId: hit.article.id,
-              revisionId,
-              slug: hit.article.slug,
-              title: hit.article.title,
-              passage: `${hit.article.summary}\n${hit.snippet.replaceAll('**', '')}`.trim(),
-            });
-          }
-          return out;
+          const hits = await search(tx, question, {}, limit, false);
+          return hits.map((hit) => ({
+            articleId: hit.article.id,
+            revisionId: hit.revisionId,
+            slug: hit.article.slug,
+            title: hit.article.title,
+            outdated: hit.article.state === 'outdated',
+            passage: `${hit.article.summary}\n${hit.snippet.replaceAll('**', '')}`.trim(),
+          }));
         });
       },
     },
@@ -136,7 +124,10 @@ export function knowledgeForAsk(db: Database): {
           const rows = await q.query<{ n: number }>(
             `SELECT count(*)::int AS n FROM unnest($1::text[], $2::text[]) AS d(article_id, revision_id)
              JOIN idk.articles a ON a.id::text = d.article_id
-             WHERE a.state = 'active' AND a.published_revision_id::text = d.revision_id`,
+             JOIN idk.revisions r ON r.article_id = a.id AND r.id = a.published_revision_id
+             WHERE a.state IN ('active','outdated') AND a.published_revision_id::text = d.revision_id
+               AND idk.can_view(a.campuses, a.audiences) AND idk.can_view(r.campuses, r.audiences)
+               AND r.change <> 'contribution'`,
             [dependencies.map((d) => d.articleId), dependencies.map((d) => d.revisionId)]);
           return rows.rows[0]?.n === dependencies.length;
         };
@@ -149,11 +140,15 @@ export function knowledgeForAsk(db: Database): {
 export function createIdkApplication(deps: IdkApplicationDependencies): IdkApplication {
   const now = deps.now ?? Date.now;
   // A signed-in person's name goes to idk's own names directory, for bylines (migration 0017).
-  const identity = createIdentity({ ...deps.identity, names: deps.identity.names ?? namesDirectory(deps.db, now) });
+  const member = deps.connections === undefined || deps.secrets === undefined
+    ? undefined : basecampMembership(deps.db, deps.secrets, deps.connections, now);
+  const identity = createIdentity({
+    ...deps.identity, ...(member === undefined ? {} : { basecampMember: member, basecampAvailable: true }),
+    names: deps.identity.names ?? namesDirectory(deps.db, now),
+  });
   const auth = identity.authenticator;
   const publisher = new PostgresKnowledgePublisher({ db: deps.db, now, linkHosts: deps.linkHosts });
   const { retriever, savedAnswers } = knowledgeForAsk(deps.db);
-  const stewardWorker: Worker = { kind: 'worker', id: deps.steward.stewardSubject };
   const objects = deps.objects;
   const sealer = new Sealer(deps.cipher);
   const modelSettings = deps.modelSettings ?? new ModelSettings({
@@ -175,18 +170,15 @@ export function createIdkApplication(deps: IdkApplicationDependencies): IdkAppli
       // Rotation: moves sealed rows onto the active key without decrypting content.
       'data.rewrap': async () => ({ ...(await rewrapBatch(deps.db, deps.cipher)) }),
       // Expired person sessions and pending sign-ins (migration 0017). Expired rows are refused on read anyway.
-      [SESSIONS_PURGE]: async () => ({ ...(await purgeExpiredSessions(deps.db, now())) }),
+      [SESSIONS_PURGE]: async () => {
+        const sessions = await purgeExpiredSessions(deps.db, now());
+        const grants = await purgeDelegatedSecrets(deps.db);
+        return { ...sessions, delegatedSecretsPurged: grants.purged };
+      },
     },
     // Bananabot's asset uploads: refused until both a private store and a scanner are bound.
     ...(deps.objects !== undefined && deps.scanner !== undefined ? { objects: deps.objects, scanner: deps.scanner } : {}),
-    handlers: {
-      // A person's correction runs through the same publisher validation as everything else.
-      [CONTRIBUTION_JOB]: async (lease) => {
-        const id = lease.payload['contributionId'];
-        if (typeof id !== 'string') throw new Error('A contribution job needs its contribution id.');
-        await publisher.publishContribution(stewardWorker, id);
-      },
-    },
+
   });
 
   const routes: RouteDefinition[] = [

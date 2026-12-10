@@ -14,6 +14,7 @@
 //
 //   cd web && pnpm run build && cd ..
 //   node --experimental-transform-types --no-warnings --import ./scripts/dev/register.mjs scripts/dev/idk-dev-server.ts
+import type { AccessMapGrantKind } from '../../src/domain/idk/access-v2.js';
 import { randomBytes } from 'node:crypto';
 import { AesGcmEnvelopeCipher } from '../../src/adapters/crypto/aes-gcm-envelope.js';
 import { Sealer } from '../../src/service/idk/sealing.js';
@@ -75,12 +76,19 @@ const signIn: SignInProvider = {
 /** Basecamp's consent screen, replaced by a page that grants a synthetic connection. */
 const authorizer: DelegatedAuthorizer = {
   authorizationUrl: ({ state, redirectUri }) => `${ORIGIN}/dev/basecamp?state=${encodeURIComponent(state)}&redirect_uri=${encodeURIComponent(redirectUri)}`,
+  member: (token) => Promise.resolve(token === 'synthetic-dev-token'),
   exchange: () => Promise.resolve({
     tokens: { accessToken: 'synthetic-dev-token', refreshToken: null, expiresAt: null },
     account: { ref: '7000001', displayName: 'Sam Sample (synthetic Basecamp)' },
     scopes: [],
   }),
 };
+
+const fixtureGrants: readonly [AccessMapGrantKind, number, string][] = [
+  ['tier-staff', 501, 'Synthetic staff'], ['tier-leaders', 502, 'Synthetic leaders'],
+  ['edit', 503, 'Synthetic contributors'], ['ask-testers', 504, 'Synthetic Ask Testers'],
+  ['operate', 505, 'Synthetic operators'], ['tier-admins', 505, 'Synthetic operators'], ['edit', 505, 'Synthetic operators'], ['ask-testers', 505, 'Synthetic operators'],
+];
 
 class MemorySecrets implements SecretStore {
   readonly #values = new Map<string, string>();
@@ -136,13 +144,23 @@ const app = createIdkApplication({
     serviceOrigin: ORIGIN,
     signIn,
     sessions: new InMemoryStateStore(),
-    grants: new PostgresCapabilityGrants(db),
+    grants: {
+      forEnvironment: () => Promise.resolve([]),
+      killSwitchEngaged: (name, reader) => new PostgresCapabilityGrants(db).killSwitchEngaged(name, reader),
+    },
     memberships: {
       activeSecurityRoles: (rockId, candidates) =>
         Promise.resolve(new Set((rockPerson(rockId)?.groups ?? []).filter((group) => candidates.has(group)))),
     },
     personStanding: { isActivePerson: (rockId) => Promise.resolve(rockPerson(rockId)?.active === true) },
-    internalAccess: { canSeeInternalRock: (rockId) => Promise.resolve(rockPerson(rockId)?.internal === true) },
+    accessMap: {
+      forEnvironment: () => Promise.resolve(fixtureGrants.map(([grant, group]) => ({
+        grant, principalKind: 'SecurityRole', principalGuid: String(group), campus: 'GLB',
+      }))),
+      familyCampus: () => Promise.resolve('MNL'),
+      roleLabels: () => Promise.resolve(new Map(fixtureGrants.map(([, group, label]) => [`SecurityRole:${group}`, label]))),
+      activePrincipals: (rockId) => Promise.resolve(new Set((rockPerson(rockId)?.groups ?? []).map((group) => `SecurityRole:${group}`))),
+    },
     workerTokens: { verify: () => Promise.resolve(null) },
     now,
     decisionTtlMs: 0,
@@ -161,7 +179,7 @@ const app = createIdkApplication({
   cronSecret: undefined,
   ...(STORAGE ? { objects, scanner: devScanner } : {}),
   secrets: new MemorySecrets(),
-  connections: { authorizer, redirectUri: `${ORIGIN}/v1/connections/basecamp/callback` },
+  connections: { authorizer, accountRef: '7000001', redirectUri: `${ORIGIN}/v1/connections/basecamp/callback` },
   now,
 });
 const service = createService({ environment: 'local', modelMode: 'mock', routes: app.routes });

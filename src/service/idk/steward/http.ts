@@ -80,7 +80,10 @@ export function requireScope(worker: WorkerContext, scope: string): void {
 }
 
 export function personScope(person: PersonContext): ActorScope {
-  return { role: 'app', actorId: person.principal.id, audiences: [...person.audiences] };
+  return {
+    role: 'app', actorId: person.principal.id, audiences: [...person.audiences],
+    ...(person.knowledge === undefined ? {} : { knowledge: person.knowledge }),
+  };
 }
 
 export function workerScope(worker: WorkerContext): ActorScope {

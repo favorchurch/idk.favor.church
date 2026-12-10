@@ -90,17 +90,22 @@ export function HomePage() {
     document.getElementById('ask-input')?.focus();
   }
 
-  // Asking is Ask Rock's rule: the internal view of Rock. Without it, idk is the knowledge to read.
+  function connectBasecamp() {
+    void actions.setBasecamp(true).catch(() => setTrouble('Basecamp did not open. Try connecting again.'));
+  }
+
+  // Without Ask, the person can connect Basecamp or open their knowledge.
   if (!canAsk) {
     return (
       <div className="home">
         <div className="home__in">
           <h1 className="title home__hi">hello, {viewer.first.toLowerCase()}.</h1>
           <p className="home__scope">
-            Asking idk is for people with the internal view of Rock. Everything you may read is in your knowledge, checked by
-            B3.
+            Connect your Basecamp account to Ask or start a request.
           </p>
+          {trouble && <p role="alert">{trouble}</p>}
           <div className="starts">
+            {state.basecampAvailable && <button className="btn btn--line" onClick={connectBasecamp}>Connect Basecamp</button>}
             <Link className="btn btn--ink" to="/knowledge">
               open your knowledge
             </Link>
@@ -132,25 +137,27 @@ export function HomePage() {
         />}
         <PrivacyLine device={protectedNew} />
         <div className="starts">
-          {viewer.idkRock && (
-            <div className="starts__req" role="group" aria-labelledby="starts-req">
+          <div className="starts__req" role="group" aria-labelledby="starts-req">
               <p className="starts__label" id="starts-req">
                 <BasecampMark size={16} /> Start a request to Tech
               </p>
               <div className="starts__row">
                 {STARTERS.map((s) => (
-                  <button key={s.kind} className="chip chip--paper" onClick={() => fill(s.text)}>
+                  <button key={s.kind} className="chip chip--paper" disabled={!viewer.idkRock} onClick={() => fill(s.text)}>
                     {s.label.replace(/^(report|request) /, '')}
                   </button>
                 ))}
               </div>
               <div className="starts__row starts__row--quiet">
-                <span className="starts__or">or file it with</span>
-                <OwnAIButton className={nearLimit ? 'btn btn--ink' : 'asklink'} label="your own AI" />
-                {usage?.percent != null && <UsageMeter percent={usage.percent} resetsAt={usage.resetsAt} />}
+                {viewer.idkRock ? <>
+                  <span className="starts__or">or file it with</span>
+                  <OwnAIButton className={nearLimit ? 'btn btn--ink' : 'asklink'} label="your own AI" />
+                  {usage?.percent != null && <UsageMeter percent={usage.percent} resetsAt={usage.resetsAt} />}
+                </> : state.basecampAvailable
+                  ? <button className="asklink" onClick={connectBasecamp}>Connect Basecamp</button>
+                  : <span className="starts__or">Requests need a Basecamp connection.</span>}
               </div>
             </div>
-          )}
           {!viewer.idkRock && <div className="starts__row starts__row--quiet"><OwnAIButton className={nearLimit ? 'btn btn--ink' : 'asklink'} label="Use your own AI" question={text} />{usage?.percent != null && <UsageMeter percent={usage.percent} resetsAt={usage.resetsAt} />}</div>}
           <div className="starts__row starts__row--quiet" role="group" aria-label={viewer.idkRock ? 'Or ask a question' : 'Things to ask'}>
             {viewer.idkRock && <span className="starts__or">or ask</span>}

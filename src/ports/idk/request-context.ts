@@ -1,10 +1,14 @@
+import type { KnowledgeAccess, Tier } from '../../domain/idk/access-v2.js';
 import type { Person, Worker } from './access.js';
 
 /** What a signed-in person may do in idk. Mapped from Rock Security groups (idk.capability_grants). */
-export type Capability = 'read-signed-in' | 'read-leaders' | 'read-staff' | 'ask' | 'request' |
+export type Capability = 'read-signed-in' | 'read-leaders' | 'read-staff' | 'read-admins' | 'ask' | 'request' |
   'contribute' | 'endorse' | 'decide-escalation' | 'operate';
 
-export type Audience = 'signed-in' | 'leaders' | 'staff';
+export type Audience = Tier;
+export type CampusScope = 'GLB' | 'MNL' | 'BNE' | 'SEL';
+export type ScopedCapability = 'contribute' | 'endorse';
+export type CapabilityScopes = Readonly<Record<ScopedCapability, ReadonlySet<CampusScope>>>;
 
 export interface PersonContext {
   readonly kind: 'person';
@@ -13,8 +17,13 @@ export interface PersonContext {
   readonly displayName: string;
   readonly firstName: string;
   readonly capabilities: ReadonlySet<Capability>;
+  /** Missing scopes deny all campus-scoped writes. */
+  readonly capabilityScopes?: CapabilityScopes;
   /** Derived from the read-* capabilities. Empty means the person may read no knowledge. */
   readonly audiences: readonly Audience[];
+  /** Resolved per-campus View/Edit proof, never supplied by the browser. */
+  readonly knowledge?: KnowledgeAccess;
+  readonly viewRoles?: Readonly<Record<Audience, readonly string[]>>;
 }
 
 export interface WorkerContext {

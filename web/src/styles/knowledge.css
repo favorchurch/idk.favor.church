@@ -1342,3 +1342,17 @@ ol.sources li:target {
     border-radius: 0;
   }
 }
+
+.variant-settings { border: 1px solid var(--line); border-radius: 4px; padding: .75rem 1rem; }
+.variant-settings legend { padding-inline: .25rem; }
+.variant-settings label { display: flex; align-items: center; gap: .4rem; }
+.variant-settings input[type='checkbox'] { inline-size: auto; min-inline-size: auto; }
+.variant-settings__row { display: flex; align-items: center; gap: .4rem; }
+.variant-settings__hint { position: relative; }
+.variant-settings__hint button { border: 0; background: none; color: inherit; min-inline-size: 24px; min-block-size: 24px; }
+.variant-settings__hint [role='tooltip'] {
+  display: none; position: absolute; z-index: 2; top: 100%; left: 0; width: max-content;
+  max-inline-size: min(14rem, 55vw); padding: .4rem .6rem; background: var(--paper); color: var(--ink);
+  border: 1px solid currentColor; border-radius: 4px;
+}
+.variant-settings__hint:hover [role='tooltip'], .variant-settings__hint:focus-within [role='tooltip'] { display: block; }

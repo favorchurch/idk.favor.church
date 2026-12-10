@@ -7,13 +7,30 @@ import { randomUUID } from 'node:crypto';
 import {
   anchorsOf, assetsNamed, describeIssue, LIMITS, movedAnchors, plainFieldProblem, plainText, validateBlocks, withHeadingIds,
 } from '../../../domain/idk/blocks.js';
+import { CAMPUSES, TIERS, edits, parseView, withinView, type ArticleScope, type Campus, type KnowledgeAccess, type Tier } from '../../../domain/idk/access-v2.js';
 import type { Principal, Worker } from '../../../ports/idk/access.js';
 import type { ActorScope, Database, Queryable } from '../../../ports/idk/database.js';
-import type { KnowledgePublisher, PublishInput, PublishOutcome } from '../../../ports/idk/publisher.js';
+import type { ArticleState, Authorship, KnowledgePublisher, PublishInput, PublishOutcome, VariantSettings } from '../../../ports/idk/publisher.js';
 
 export const KILL_SWITCH = 'knowledge-publish';
 
-const TIER: Record<string, number> = { 'signed-in': 1, leaders: 2, staff: 3 };
+const states: readonly ArticleState[] = ['active', 'inactive', 'proposed', 'outdated'];
+
+const isSet = <T extends string>(value: readonly T[], allowed: readonly T[]) =>
+  Array.isArray(value) && value.length > 0 && new Set(value).size === value.length && value.every((item) => allowed.includes(item));
+
+export function validScope(scope: ArticleScope): boolean {
+  return isSet(scope.audiences, TIERS) && isSet(scope.campuses, CAMPUSES);
+}
+
+function validSettings(settings: VariantSettings): boolean {
+  const link = settings.agentVersion;
+  return validScope(settings) && /^[a-z][a-z0-9 -]{0,63}$/.test(settings.kind) && states.includes(settings.state) &&
+    (settings.authorship == null || ['fully-ai', 'partially-ai', 'human'].includes(settings.authorship)) &&
+    (link == null || (link.repo === 'favorchurch/favor-skills' && /^[a-f0-9]{40}$/.test(link.commit) &&
+      link.path.length <= 500 && /^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/.test(link.path) &&
+      !link.path.split('/').some((segment) => segment === '.' || segment === '..')));
+}
 
 export interface SourceInput {
   readonly sourceId: string;
@@ -25,6 +42,7 @@ export interface SourceInput {
 /** Everything one publication needs. `author` wrote the text; `actor` publishes it. */
 export interface CoreInput {
   readonly actor: Principal;
+  readonly gapCaseId?: string;
   readonly author: Principal;
   readonly articleId: string;
   readonly baseRevisionId: string | null;
@@ -37,6 +55,8 @@ export interface CoreInput {
   readonly rollbackOf?: string;
   /** The text was written by B3, whoever publishes it now. */
   readonly writtenByAi: boolean;
+  readonly settings?: VariantSettings;
+  readonly access?: KnowledgeAccess;
 }
 
 const refuse = (reason: Exclude<PublishOutcome, { ok: true }>['reason'], ...detail: string[]): PublishOutcome =>
@@ -50,7 +70,10 @@ export async function killSwitchEngaged(tx: Queryable): Promise<boolean> {
 /** The checks every text passes before it may reach readers. Returns words a writer can act on. */
 export async function checkPublishable(tx: Queryable, input: {
   readonly actor: Principal;
-  readonly audience: string;
+  readonly gapCaseId?: string;
+  readonly articleId: string;
+  readonly scope: ArticleScope;
+  readonly inheritUnboundAssets?: boolean;
   readonly title: string;
   readonly summary: string;
   readonly note: string;
@@ -77,22 +100,16 @@ export async function checkPublishable(tx: Queryable, input: {
   }
   const sourceIds = [...new Set(input.sources.map((s) => s.sourceId))];
   if (sourceIds.length > 0 && problems.length === 0) {
-    if (input.actor.kind === 'worker') {
-      const rows = await tx.query<{ id: string; enabled: boolean; audience_keys: string[] }>(
-        'SELECT id, enabled, audience_keys FROM idk.source_registry WHERE id = ANY ($1::text[])', [sourceIds]);
-      const known = new Map(rows.rows.map((r) => [r.id, r]));
-      for (const id of sourceIds) {
-        const source = known.get(id);
-        if (source === undefined || !source.enabled) problems.push(`Source ${id} is not a registered, enabled source.`);
-        // Being able to read a source is not permission to republish it more widely.
-        else if (source.audience_keys.length > 0 && !source.audience_keys.includes(input.audience)) {
-          problems.push(`Source ${id} may not be republished to readers at this tier. A person decides that.`);
-        }
+    const rows = await tx.query<{ id: string; enabled: boolean; audience_keys: string[]; campus_keys: string[] }>(
+      'SELECT id, enabled, audience_keys, campus_keys FROM idk.source_registry WHERE id = ANY ($1::text[])', [sourceIds]);
+    const known = new Map(rows.rows.map((r) => [r.id, r]));
+    for (const id of sourceIds) {
+      const source = known.get(id);
+      if (source === undefined || !source.enabled) problems.push(`Source ${id} is not a registered, enabled source.`);
+      else if ((source.audience_keys.length > 0 && !input.scope.audiences.every((tier) => source.audience_keys.includes(tier))) ||
+          (source.campus_keys.length > 0 && !input.scope.campuses.every((campus) => source.campus_keys.some((key) => key.toUpperCase() === campus)))) {
+        problems.push(`Source ${id} does not allow republishing to this View scope.`);
       }
-    } else {
-      const rows = await tx.query<{ id: string }>('SELECT id FROM idk.source_registry WHERE id = ANY ($1::text[])', [sourceIds]);
-      const known = new Set(rows.rows.map((r) => r.id));
-      for (const id of sourceIds) if (!known.has(id)) problems.push(`Source ${id} is not a registered source.`);
     }
   }
   const named = assetsNamed(input.blocks);
@@ -100,11 +117,13 @@ export async function checkPublishable(tx: Queryable, input: {
   const images = new Set<string>();
   const files = new Set<string>();
   if (ids.length > 0) {
-    const rows = await tx.query<{ id: string; kind: 'image' | 'file'; audience: string }>(
-      `SELECT id, kind, audience FROM idk.assets WHERE id = ANY ($1::text[]) AND state = 'approved'`, [ids]);
+    const rows = await tx.query<{ id: string; kind: 'image' | 'file'; article_id: string | null; audiences: Tier[] }>(
+      `SELECT id, kind, article_id, audiences FROM idk.assets WHERE id = ANY ($1::text[]) AND state = 'approved'
+       AND (article_id = $2 OR ($3::boolean AND article_id IS NULL))${input.inheritUnboundAssets ? ' FOR UPDATE' : ''}`,
+      [ids, input.articleId, input.inheritUnboundAssets === true]);
     for (const row of rows.rows) {
-      // A picture more restricted than the article would be a hole in the page for its readers.
-      if ((TIER[row.audience] ?? 99) > (TIER[input.audience] ?? 0)) continue;
+      if (row.article_id === null && row.audiences.length > 0 &&
+        !input.scope.audiences.every((tier) => row.audiences.includes(tier))) continue;
       (row.kind === 'image' ? images : files).add(row.id);
     }
   }
@@ -114,7 +133,8 @@ export async function checkPublishable(tx: Queryable, input: {
 }
 
 interface Locked {
-  id: string; audience: string; state: string; published_revision_id: string | null; generation: string | number;
+  id: string; audiences: Tier[]; campuses: Campus[]; kind: string; state: ArticleState;
+  proposer_id: string | null; published_revision_id: string | null; generation: string | number;
   current_version: number; first_published_at: unknown;
 }
 
@@ -129,15 +149,33 @@ export async function publishInTx(tx: Queryable, input: CoreInput, now: number, 
     return refuse('switched-off', 'Publishing is switched off. Nothing was published.');
   }
   const locked = (await tx.query<Locked>(
-    `SELECT id, audience, state, published_revision_id, generation, current_version, first_published_at
+    `SELECT id, audiences, campuses, kind, state, proposer_id, published_revision_id, generation, current_version, first_published_at
      FROM idk.articles WHERE id = $1 FOR UPDATE`, [input.articleId])).rows[0];
   if (locked === undefined) return refuse('not-found', 'There is no such article.');
-  if (locked.state !== 'active') return refuse('invalid', 'The article is retired. Nothing was published.');
   if ((input.baseRevisionId ?? null) !== locked.published_revision_id) {
     return refuse('stale', 'The article changed since this text was written. Read the current version and try again.');
   }
+  const previous = locked.published_revision_id === null ? undefined : (await tx.query<{
+    authorship: Authorship | null; agent_path: string | null; agent_commit: string | null;
+  }>('SELECT authorship, agent_path, agent_commit FROM idk.revisions WHERE article_id = $1 AND id = $2',
+    [input.articleId, locked.published_revision_id])).rows[0];
+  const settings: VariantSettings = input.settings ?? locked;
+  if (!validSettings(settings) || (settings.state === 'proposed' && locked.proposer_id === null)) {
+    return refuse('invalid', 'Choose a valid variant state, Kind, View scope, and authorship.');
+  }
+  if (input.gapCaseId !== undefined) {
+    const linked = (await tx.query<{ view_scope: unknown }>(
+      'SELECT view_scope FROM idk.gap_cases WHERE id = $1 AND cleared_at IS NULL FOR SHARE', [input.gapCaseId])).rows[0];
+    const declared = parseView(linked?.view_scope);
+    if (declared === null || !withinView(declared, settings)) return refuse('forbidden', 'Keep the answer within the asker’s View.');
+  }
+  if (input.actor.kind === 'person' && (input.access === undefined || !edits(input.access, locked, settings) ||
+      settings.state === 'proposed' || (settings.agentVersion !== undefined && input.rollbackOf === undefined))) {
+    return refuse('forbidden', 'You do not have Edit for this change.');
+  }
   const blocks = withHeadingIds(input.blocks);
-  const problems = await checkPublishable(tx, { ...input, blocks, audience: locked.audience }, linkHosts);
+  const bindAssets = input.actor.kind === 'worker';
+  const problems = await checkPublishable(tx, { ...input, blocks, scope: settings, inheritUnboundAssets: bindAssets }, linkHosts);
   if (problems.length > 0) return refuse('invalid', ...problems);
 
   const at = new Date(now).toISOString();
@@ -145,16 +183,27 @@ export async function publishInTx(tx: Queryable, input: CoreInput, now: number, 
   const revisionId = randomUUID();
   const generation = Number(locked.generation) + 1;
   const searchText = plainText(blocks);
-  const aiAuthored = input.writtenByAi || input.author.kind === 'worker' || input.actor.kind === 'worker';
+  const authorship = settings.authorship === undefined
+    ? (input.rollbackOf === undefined ? (input.writtenByAi ? 'fully-ai' : 'human') : previous?.authorship ?? null)
+    : settings.authorship;
+  const agentPath = settings.agentVersion === undefined ? previous?.agent_path ?? null : settings.agentVersion?.path ?? null;
+  const agentCommit = settings.agentVersion === undefined ? previous?.agent_commit ?? null : settings.agentVersion?.commit ?? null;
+  if (bindAssets) {
+    const used = assetsNamed(blocks);
+    await tx.query(`UPDATE idk.assets SET article_id = $1 WHERE id = ANY ($2::text[]) AND article_id IS NULL`,
+      [input.articleId, [...used.images, ...used.files]]);
+  }
 
   await tx.query(
     `INSERT INTO idk.revisions (article_id, id, title, schema_version, blocks, author_kind, author_id, created_at, version,
-       summary, change, note, base_revision_id, rollback_of_revision_id, ai_authored, search_text, search_document)
-     VALUES ($1, $2, $3, 1, $4::jsonb, $5, $6, $7::timestamptz, $8, $9, $10, $11, $12, $13, $14, $15,
+       summary, change, note, base_revision_id, rollback_of_revision_id, search_text, search_document,
+       audiences, campuses, article_kind, article_state, authorship, agent_path, agent_commit)
+     VALUES ($1, $2, $3, 1, $4::jsonb, $5, $6, $7::timestamptz, $8, $9, $10, $11, $12, $13, $14,
        setweight(to_tsvector('english', $3), 'A') || setweight(to_tsvector('english', $9), 'B') ||
-       setweight(to_tsvector('english', $15), 'C'))`,
+       setweight(to_tsvector('english', $14), 'C'), $15, $16, $17, $18, $19, $20, $21)`,
     [input.articleId, revisionId, input.title, JSON.stringify(blocks), input.author.kind, input.author.id, at, version,
-      input.summary, input.change, input.note, input.baseRevisionId, input.rollbackOf ?? null, aiAuthored, searchText]);
+      input.summary, input.change, input.note, input.baseRevisionId, input.rollbackOf ?? null, searchText,
+      settings.audiences, settings.campuses, settings.kind, settings.state, authorship, agentPath, agentCommit]);
   for (const [position, s] of input.sources.entries()) {
     await tx.query(
       `INSERT INTO idk.revision_sources (article_id, revision_id, source_id, source_version, evidence_id, collected_at, position)
@@ -164,10 +213,6 @@ export async function publishInTx(tx: Queryable, input: CoreInput, now: number, 
   await tx.query(
     `INSERT INTO idk.revision_contributors (article_id, revision_id, contributor_kind, contributor_id) VALUES ($1, $2, $3, $4)`,
     [input.articleId, revisionId, input.author.kind, input.author.id]);
-  await tx.query(
-    `UPDATE idk.articles SET published_revision_id = $2, generation = $3, current_version = $4,
-       first_published_at = coalesce(first_published_at, $5::timestamptz) WHERE id = $1`,
-    [input.articleId, revisionId, generation, version, at]);
   await tx.query(
     `INSERT INTO idk.publication_audit (id, article_id, revision_id, previous_revision_id, generation, action, actor_kind, actor_id, occurred_at)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::timestamptz)`,
@@ -179,6 +224,11 @@ export async function publishInTx(tx: Queryable, input: CoreInput, now: number, 
     [at, input.actor.kind, input.actor.id, input.change === 'rolled-back' ? 'knowledge.rollback' : 'knowledge.publish',
       input.articleId, JSON.stringify({ revisionId, version, change: input.change })]);
   await keepSectionLinks(tx, input.articleId, locked.published_revision_id, blocks);
+  await tx.query(
+    `UPDATE idk.articles SET published_revision_id = $2, generation = $3, current_version = $4,
+       first_published_at = coalesce(first_published_at, $5::timestamptz), audiences = $6, campuses = $7,
+       kind = $8, state = $9 WHERE id = $1`,
+    [input.articleId, revisionId, generation, version, at, settings.audiences, settings.campuses, settings.kind, settings.state]);
   return { ok: true, revisionId, version };
 }
 
@@ -203,7 +253,8 @@ async function keepSectionLinks(tx: Queryable, articleId: string, previousRevisi
 
 interface RevisionText {
   id: string; title: string; summary: string; blocks: unknown; author_kind: 'person' | 'worker'; author_id: string;
-  ai_authored: boolean; version: number; base_revision_id: string | null; note: string;
+  audiences: Tier[]; campuses: Campus[]; article_kind: string | null; article_state: ArticleState | null;
+  authorship: Authorship | null; agent_path: string | null; agent_commit: string | null; version: number; base_revision_id: string | null; note: string;
 }
 
 export async function revisionSources(tx: Queryable, articleId: string, revisionId: string): Promise<SourceInput[]> {
@@ -223,7 +274,8 @@ const blocksOf = (value: unknown): unknown[] => (Array.isArray(value) ? value : 
  * the reason. History is never erased; the record keeps both.
  */
 export async function rollbackInTx(tx: Queryable, input: {
-  readonly actor: Principal; readonly articleId: string; readonly expectedRevisionId: string; readonly reason: string;
+  readonly actor: Principal;
+  readonly gapCaseId?: string; readonly articleId: string; readonly expectedRevisionId: string; readonly reason: string; readonly access?: KnowledgeAccess;
 }, now: number, linkHosts: readonly string[]): Promise<PublishOutcome> {
   if (typeof input.reason !== 'string' || input.reason.trim() === '' || input.reason.length > 1000) {
     return refuse('invalid', 'A rollback needs a reason of at most 1000 characters.');
@@ -235,7 +287,8 @@ export async function rollbackInTx(tx: Queryable, input: {
     return refuse('stale', 'The article changed since the rollback was decided. Nothing was rolled back.');
   }
   const target = (await tx.query<RevisionText>(
-    `SELECT id, title, summary, blocks, author_kind, author_id, ai_authored, version, base_revision_id, note
+    `SELECT id, title, summary, blocks, author_kind, author_id, version, base_revision_id, note, audiences, campuses, article_kind, article_state, authorship,
+       agent_path, agent_commit
      FROM idk.revisions WHERE article_id = $1 AND change <> 'contribution' AND version < $2
      ORDER BY version DESC LIMIT 1`, [input.articleId, current.current_version])).rows[0];
   if (target === undefined) return refuse('invalid', 'There is no earlier version to roll back to.');
@@ -251,7 +304,16 @@ export async function rollbackInTx(tx: Queryable, input: {
     note: input.reason,
     sources: await revisionSources(tx, input.articleId, target.id),
     rollbackOf: target.id,
-    writtenByAi: target.ai_authored,
+    writtenByAi: target.authorship === 'fully-ai' || target.authorship === 'partially-ai',
+    ...(input.access === undefined ? {} : { access: input.access }),
+    ...(target.article_kind === null || target.article_state === null ? {} : {
+      settings: { campuses: target.campuses, audiences: target.audiences, kind: target.article_kind,
+        state: target.article_state, authorship: target.authorship,
+        agentVersion: target.agent_path === null || target.agent_commit === null ? null : {
+          repo: 'favorchurch/favor-skills', path: target.agent_path, commit: target.agent_commit,
+        },
+      },
+    }),
   }, now, linkHosts);
 }
 
@@ -262,6 +324,10 @@ const workerScope = (worker: Worker): ActorScope => ({ role: 'worker', actorId: 
  * correction goes through a contribution, and an owner's decision through `decideEscalation`,
  * both of which call `publishInTx` in the person's own scope.
  */
+class RefusedCreate extends Error {
+  constructor(readonly outcome: PublishOutcome) { super('Variant creation refused.'); }
+}
+
 export class PostgresKnowledgePublisher implements KnowledgePublisher {
   constructor(private readonly deps: { readonly db: Database; readonly now: () => number; readonly linkHosts: readonly string[] }) {}
 
@@ -270,19 +336,47 @@ export class PostgresKnowledgePublisher implements KnowledgePublisher {
       return refuse('forbidden', 'A person publishes through a contribution or an escalation decision.');
     }
     const worker = input.actor;
-    return this.deps.db.transaction(workerScope(worker), (tx) => publishInTx(tx, {
-      actor: worker,
-      author: worker,
-      articleId: input.articleId,
-      baseRevisionId: input.baseRevisionId,
-      title: input.title,
-      summary: input.summary,
-      blocks: input.blocks,
-      change: input.change,
-      note: input.note,
-      sources: input.sources,
-      writtenByAi: true,
-    }, this.deps.now(), this.deps.linkHosts));
+    const run = this.deps.db.transaction(workerScope(worker), async (tx) => {
+      if (input.create !== undefined) {
+        if (input.baseRevisionId !== null || input.settings === undefined || !validSettings(input.settings) ||
+          (input.settings.state === 'proposed' && input.create.proposerId === undefined) ||
+          !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(input.create.slug) || /^kb-[0-9]+$/.test(input.create.slug)) {
+          return refuse('invalid', 'Choose a valid slug and settings for the new variant.');
+        }
+        const family = input.create.familyOf === undefined ? undefined : (await tx.query<{ family_id: string; node_id: string | null }>(
+          'SELECT family_id, node_id FROM idk.articles WHERE id = $1', [input.create.familyOf])).rows[0];
+        if (input.create.familyOf !== undefined && family === undefined) return refuse('not-found', 'There is no such article family.');
+        const inserted = await tx.query(
+          `INSERT INTO idk.articles (id, slug, family_id, node_id, category, section, audiences, campuses, kind, state, proposer_id)
+           VALUES ($1, $2, coalesce($3::uuid, $1), $4, '', '', $5, $6, $7, $8, $9)
+           ON CONFLICT DO NOTHING RETURNING id`,
+          [input.articleId, input.create.slug, family?.family_id ?? null, input.create.nodeId ?? family?.node_id ?? null,
+            input.settings.audiences, input.settings.campuses, input.settings.kind, input.settings.state,
+            input.create.proposerId ?? null]);
+        if (inserted.rows.length === 0) return refuse('stale', 'That variant already exists.');
+      }
+      const result = await publishInTx(tx, {
+        actor: worker,
+        author: worker,
+        articleId: input.articleId,
+        baseRevisionId: input.baseRevisionId,
+        title: input.title,
+        summary: input.summary,
+        blocks: input.blocks,
+        change: input.change,
+        note: input.note,
+        sources: input.sources,
+        writtenByAi: true,
+        ...(input.settings === undefined ? {} : { settings: input.settings }),
+        ...(input.gapCaseId === undefined ? {} : { gapCaseId: input.gapCaseId }),
+      }, this.deps.now(), this.deps.linkHosts);
+      if (!result.ok && input.create !== undefined) throw new RefusedCreate(result);
+      return result;
+    });
+    return run.catch((error: unknown) => {
+      if (error instanceof RefusedCreate) return error.outcome;
+      throw error;
+    });
   }
 
   async rollback(input: { actor: Principal; articleId: string; expectedRevisionId: string; reason: string }): Promise<PublishOutcome> {
@@ -300,12 +394,13 @@ export class PostgresKnowledgePublisher implements KnowledgePublisher {
       const row = (await tx.query<{ published_revision_id: string | null; current_version: number; state: string }>(
         'SELECT published_revision_id, current_version, state FROM idk.articles WHERE id = $1 FOR UPDATE', [input.articleId])).rows[0];
       if (row === undefined) return refuse('not-found', 'There is no such article.');
-      if (row.state !== 'active') return refuse('invalid', 'The article is already retired.');
+      if (row.state === 'inactive') return refuse('invalid', 'The article is already retired.');
       if (row.published_revision_id !== input.expectedRevisionId) return refuse('stale', 'The article changed. Nothing was retired.');
       if (input.replacementId === input.articleId) return refuse('invalid', 'An article cannot replace itself.');
-      await tx.query(
-        `UPDATE idk.articles SET state = $2, replacement_id = $3, generation = generation + 1 WHERE id = $1`,
-        [input.articleId, input.replacementId === null ? 'deprecated' : 'superseded', input.replacementId]);
+      if (input.replacementId !== null) await tx.query(
+        `INSERT INTO idk.article_related (article_id, related_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+        [input.articleId, input.replacementId]);
+      await tx.query(`UPDATE idk.articles SET state = 'inactive', generation = generation + 1 WHERE id = $1`, [input.articleId]);
       await tx.query(
         `INSERT INTO idk.audit_log (occurred_at, actor_kind, actor_id, action, target_kind, target_id, detail)
          VALUES ($1::timestamptz, 'worker', $2, 'knowledge.deprecate', 'article', $3, $4::jsonb)`,
@@ -322,12 +417,21 @@ export class PostgresKnowledgePublisher implements KnowledgePublisher {
    */
   async publishContribution(worker: Worker, contributionId: string): Promise<PublishOutcome> {
     return this.deps.db.transaction(workerScope(worker), async (tx) => {
-      const row = (await tx.query<RevisionText & { article_id: string; owner_id: string; status: string }>(
+      const row = (await tx.query<RevisionText & { article_id: string; owner_id: string; status: string;
+        view_scope: unknown; proposed_audiences: Tier[] | null; proposed_campuses: Campus[] | null;
+        current_kind: string; current_state: ArticleState }>(
         `SELECT c.article_id, c.owner_id, c.status, r.id, r.title, r.summary, r.blocks, r.author_kind, r.author_id,
-                r.ai_authored, r.version, r.base_revision_id, r.note
-         FROM idk.contributions c JOIN idk.revisions r ON r.article_id = c.article_id AND r.id = c.revision_id
+                r.version, r.base_revision_id, r.note, c.view_scope, c.proposed_audiences, c.proposed_campuses,
+                a.kind AS current_kind, a.state AS current_state
+         FROM idk.contributions c JOIN idk.articles a ON a.id = c.article_id JOIN idk.revisions r ON r.article_id = c.article_id AND r.id = c.revision_id
          WHERE c.id = $1 FOR UPDATE OF c`, [contributionId])).rows[0];
       if (row === undefined || row.status !== 'checking') return refuse('not-found', 'There is no contribution waiting.');
+      const scope = row.proposed_audiences === null || row.proposed_campuses === null
+        ? null : { audiences: row.proposed_audiences, campuses: row.proposed_campuses };
+      const view = parseView(row.view_scope);
+      if (view === null || (scope !== null && !withinView(view, scope))) {
+        return refuse('forbidden', 'The suggestion has no verified View scope for this change.');
+      }
       const sources = row.base_revision_id === null ? [] : await revisionSources(tx, row.article_id, row.base_revision_id);
       const outcome = await publishInTx(tx, {
         actor: worker,
@@ -341,6 +445,7 @@ export class PostgresKnowledgePublisher implements KnowledgePublisher {
         note: row.note,
         sources,
         writtenByAi: false,
+        ...(scope === null ? {} : { settings: { ...scope, kind: row.current_kind, state: row.current_state, authorship: 'human' } }),
       }, this.deps.now(), this.deps.linkHosts);
       if (!outcome.ok && outcome.reason === 'switched-off') return outcome;
       const words = outcome.ok ? `Published as version ${outcome.version}.`

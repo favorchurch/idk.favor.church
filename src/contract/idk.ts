@@ -92,7 +92,7 @@ export type Block =
 export type BlockType = Block['t'];
 
 /** What kind of article this is. It picks the label a reader sees, and nothing about who may read it. */
-export type ArticleKind = 'guide' | 'sop' | 'tutorial' | 'troubleshooting' | 'policy' | 'reference' | 'onboarding';
+export type ArticleKind = string;
 
 export interface Source {
   title: string;
@@ -150,7 +150,35 @@ export interface QuickLink {
 
 export type RequestKind = 'issue' | 'feature' | 'form' | 'email' | 'app';
 
+export type ViewTier = 'signed-in' | 'leaders' | 'staff' | 'admins';
+export type KnowledgeCampus = 'MNL' | 'BNE' | 'SEL';
+export type ArticleAuthorship = 'fully-ai' | 'partially-ai' | 'human';
+export type VariantState = 'active' | 'inactive' | 'proposed' | 'outdated';
+export interface ArticleVariant {
+  slug: string;
+  title: string;
+  kbNumber: number;
+  audiences: readonly ViewTier[];
+  campuses: readonly KnowledgeCampus[];
+}
+export interface ArticleSettings {
+  audiences: readonly ViewTier[];
+  campuses: readonly KnowledgeCampus[];
+  authorship: ArticleAuthorship;
+  kind: string;
+  state: VariantState;
+}
+
 export interface Article {
+  familyId?: string;
+  kbNumber?: number;
+  audiences?: readonly ViewTier[];
+  campuses?: readonly KnowledgeCampus[];
+  authorship?: ArticleAuthorship | null;
+  state?: VariantState;
+  canEdit?: boolean;
+  variants?: readonly ArticleVariant[];
+  agentVersion?: { repo: 'favorchurch/favor-skills'; path: string; commit: string };
   /** Opaque. Stars, helpfulness, ticks and reading are keyed by it on the wire. */
   id: string;
   slug: string;

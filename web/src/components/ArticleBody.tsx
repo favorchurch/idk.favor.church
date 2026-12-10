@@ -172,7 +172,7 @@ function RequestBlock({ kind, text, inert }: { kind: RequestKind; text: string; 
         <BasecampMark size={16} />
       </span>
       <p>
-        <T text={viewer.idkRock ? text : 'Requests to Tech are filed in Basecamp by people on staff. Ask your team leader to file this one.'} />
+        <T text={viewer.idkRock ? text : 'Connect your Basecamp account to start a request.'} />
         {viewer.idkRock && !inert && (
           <>
             {' '}
@@ -180,11 +180,10 @@ function RequestBlock({ kind, text, inert }: { kind: RequestKind; text: string; 
           </>
         )}
       </p>
-      {viewer.idkRock && (
-        <button className="btn btn--ink" disabled={inert} onClick={() => navigate(`/?start=${kind}`)} title={REQUEST_OPENER[kind].text}>
-          {REQUEST_NAME[kind]}
-        </button>
-      )}
+      <button className="btn btn--ink" disabled={inert || !viewer.idkRock}
+        onClick={() => navigate(`/?start=${kind}`)} title={REQUEST_OPENER[kind].text}>
+        {REQUEST_NAME[kind]}
+      </button>
     </aside>
   );
 }

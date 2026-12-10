@@ -1,3 +1,4 @@
+import { syntheticView } from '../src/testing/idk-view.js';
 // idk's own sessions in Postgres and the names directory (migration 0017). Real migrations, real
 // roles and policies, in-process. Every person, name, host and key here is synthetic.
 import { createHash } from 'node:crypto';
@@ -358,8 +359,6 @@ describe('names beside knowledge records', () => {
     await names.record(people.ana.principal.id, 'Ana Directory-Synthetic');
     await names.record(people.ben.principal.id, 'Ben Directory-Synthetic');
     await names.record(people.nobody.principal.id, 'Nia Directory-Synthetic');
-    // Olu stamps the weekend email; Ana's correction to it is published by B3.
-    expect((await h.json('olu', `/v1/knowledge/articles/${A.email}/endorse`, { method: 'POST', body: { revisionId: await h.current(A.email) } })).status).toBe(200);
     const sent = await h.json<{ id: string }>('ana', '/v1/knowledge/contributions', {
       method: 'POST',
       body: { articleId: A.email, baseRevisionId: await h.current(A.email), title: 'The weekend email', summary: 'How the weekend email request works.',
@@ -377,16 +376,15 @@ describe('names beside knowledge records', () => {
   afterAll(async () => h.db.close());
 
   const named = (who: keyof typeof people, ids: string[]) =>
-    h.db.transaction({ role: 'app', actorId: people[who].principal.id, audiences: [...people[who].audiences] }, (tx) => namesFor(tx, ids));
+    h.db.transaction({ role: 'app', actorId: people[who].principal.id, audiences: [...people[who].audiences], knowledge: syntheticView(people[who].audiences) }, (tx) => namesFor(tx, ids));
 
-  it('names the writer and the stamp on an article, never B3, never a reader', async () => {
+  it('names the writer on an article, never B3 or a reader', async () => {
     const { body } = await h.json<{ writtenBy: string; publishedBy: string; stamp: { by: string }; people: { id: string; name: string }[] }>(
       'ben', '/v1/knowledge/articles/weekend-email');
     expect(body.writtenBy).toBe(people.ana.principal.id);
     expect(body.publishedBy).toBe('b3');
     expect(body.people).toEqual([
       { id: people.ana.principal.id, name: 'Ana Directory-Synthetic' },
-      { id: people.olu.principal.id, name: 'Olu Directory-Synthetic' },
     ]);
     expect(JSON.stringify(body.people)).not.toMatch(/b3|Ben|Nia/);
   });
@@ -395,15 +393,14 @@ describe('names beside knowledge records', () => {
     const { body } = await h.json<{ entries: { by: string }[]; people: { id: string; name: string }[] }>('ana', '/v1/knowledge/changes');
     const byIds = new Set(body.entries.map((e) => e.by));
     expect(body.people.map((p) => p.id).every((id) => byIds.has(id))).toBe(true);
-    // The record names who published (B3, for a correction) and who stamped (Olu).
-    expect(body.people).toEqual([{ id: people.olu.principal.id, name: 'Olu Directory-Synthetic' }]);
+    expect(body.people).toEqual([]);
     expect(JSON.stringify(body)).not.toMatch(/Ben Directory|Ana Directory|Nia Directory/);
   });
 
   it('answers only for people named on records the reader may read now', async () => {
     const ids = [people.ben.principal.id, people.olu.principal.id, people.nobody.principal.id, 'b3', ''];
-    expect((await named('ana', ids)).map((p) => p.name)).toEqual(['Olu Directory-Synthetic']);
-    expect((await named('ben', ids)).map((p) => p.name)).toEqual(['Ben Directory-Synthetic', 'Olu Directory-Synthetic']);
+    expect((await named('ana', ids)).map((p) => p.name)).toEqual([]);
+    expect((await named('ben', ids)).map((p) => p.name)).toEqual(['Ben Directory-Synthetic']);
     // Someone named on nothing: only they see their own name.
     expect(await named('nobody', [people.ana.principal.id, people.nobody.principal.id])).toEqual([
       { id: people.nobody.principal.id, name: 'Nia Directory-Synthetic' },
@@ -414,19 +411,19 @@ describe('names beside knowledge records', () => {
     expect(anonymous.rows).toEqual([]);
   });
 
-  it('names the writer of an escalation’s proposal for the section’s owner', async () => {
+  it('keeps a person’s suggestion private from the section owner during escalation', async () => {
     const ESC = '00000000-0000-4000-8000-0000000000e7';
     const PROPOSAL = '00000000-0000-4000-8000-0000000000e8';
     await h.db.admin(`INSERT INTO idk.revisions (article_id, id, title, schema_version, blocks, author_kind, author_id, created_at,
-        version, summary, change, note, base_revision_id, ai_authored)
-      VALUES ($1, $2, 'Leader notes', 1, $3::jsonb, 'person', $4, now(), 1, 'For leaders.', 'contribution', 'Synthetic.', $5, false)`,
+        version, summary, change, note, base_revision_id, authorship)
+      VALUES ($1, $2, 'Leader notes', 1, $3::jsonb, 'person', $4, now(), 1, 'For leaders.', 'contribution', 'Synthetic.', $5, 'human')`,
     [A.leaders, PROPOSAL, JSON.stringify([paragraph('A synthetic proposal from Ben.')]), people.ben.principal.id, await h.current(A.leaders)]);
-    await h.db.admin(`INSERT INTO idk.escalations (id, article_id, node_id, audience, reason, summary, why, raised_at, proposal_revision_id)
-      VALUES ($1, $2, 'requests', 'leaders', 'conflict', 'Synthetic change.', 'Synthetic reason.', now(), $3)`, [ESC, A.leaders, PROPOSAL]);
+    await h.db.admin(`INSERT INTO idk.escalations (id, article_id, node_id, reason, summary, why, raised_at, proposal_revision_id, audiences, campuses)
+      VALUES ($1, $2, 'requests', 'conflict', 'Synthetic change.', 'Synthetic reason.', now(), $3, '{leaders,staff}', '{MNL,BNE,SEL}')`, [ESC, A.leaders, PROPOSAL]);
     const { body } = await h.json<{ escalations: { proposal: { writtenBy: string } }[]; people: { id: string; name: string }[] }>(
       'olu', '/v1/knowledge/escalations');
-    expect(body.escalations[0]?.proposal.writtenBy).toBe(people.ben.principal.id);
-    expect(body.people).toEqual([{ id: people.ben.principal.id, name: 'Ben Directory-Synthetic' }]);
+    expect(body.escalations[0]?.proposal).toBeNull();
+    expect(body.people).toEqual([]);
   });
 });
 

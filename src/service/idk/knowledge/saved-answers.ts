@@ -18,7 +18,7 @@ export interface SavedAnswerVisibility {
  * Of the given message ids, which knowledge-grounded replies of this owner may be shown. Messages
  * that are not knowledge replies (or not the owner's) are in neither set; the caller decides them.
  */
-export async function savedAnswersInTx(tx: Queryable, ownerId: string, audiences: readonly string[], messageIds: readonly string[]): Promise<SavedAnswerVisibility> {
+export async function savedAnswersInTx(tx: Queryable, ownerId: string, messageIds: readonly string[]): Promise<SavedAnswerVisibility> {
   const displayable = new Set<string>();
   const withheld = new Set<string>();
   if (messageIds.length === 0) return { displayable, withheld };
@@ -26,16 +26,19 @@ export async function savedAnswersInTx(tx: Queryable, ownerId: string, audiences
     `SELECT m.id::text AS id,
             count(d.revision_id)::int AS dependencies,
             count(d.revision_id) FILTER (
-              WHERE a.state = 'active' AND a.published_revision_id = d.revision_id AND a.audience = ANY ($3::text[])
+              WHERE a.state IN ('active','outdated') AND a.published_revision_id = d.revision_id
+                AND idk.can_view(a.campuses, a.audiences) AND idk.can_view(r.campuses, r.audiences)
+                AND r.change <> 'contribution'
             )::int AS current
      FROM idk.messages m
      LEFT JOIN idk.saved_reply_dependencies d
        ON d.owner_id = m.owner_id AND d.conversation_id = m.conversation_id AND d.message_id = m.id
      LEFT JOIN idk.articles a ON a.id = d.article_id
+     LEFT JOIN idk.revisions r ON r.article_id = a.id AND r.id = d.revision_id
      WHERE m.owner_id = $1 AND m.id::text = ANY ($2::text[]) AND m.role = 'assistant'
        AND m.assistant_provenance = 'knowledge'
      GROUP BY m.id`,
-    [ownerId, [...messageIds], [...audiences]]);
+    [ownerId, [...messageIds]]);
   for (const row of rows.rows) {
     // Zero dependencies fails closed (0003). Every one must still be the current published text.
     if (row.dependencies > 0 && row.current === row.dependencies) displayable.add(row.id);
@@ -45,5 +48,5 @@ export async function savedAnswersInTx(tx: Queryable, ownerId: string, audiences
 }
 
 export function savedAnswerVisibility(db: Database, person: PersonContext, messageIds: readonly string[]): Promise<SavedAnswerVisibility> {
-  return db.transaction(personScope(person), (tx) => savedAnswersInTx(tx, person.principal.id, person.audiences, messageIds));
+  return db.transaction(personScope(person), (tx) => savedAnswersInTx(tx, person.principal.id, messageIds));
 }
