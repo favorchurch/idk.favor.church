@@ -1,0 +1,373 @@
+# idk privacy and storage audit
+
+Status: **Recommendation** (2026-12-10). Answers [#56](https://github.com/favorchurch/idk.favor.church/issues/56)
+and feeds [#60](https://github.com/favorchurch/idk.favor.church/issues/60),
+[#61](https://github.com/favorchurch/idk.favor.church/issues/61),
+[#66](https://github.com/favorchurch/idk.favor.church/issues/66) and
+[#67](https://github.com/favorchurch/idk.favor.church/issues/67). Production storage is Marco's
+decision; nothing here provisions, buys or changes anything.
+
+Labels used below: **verified** means read back from Favor's accounts on 2026-12-10 (names and
+numbers only, no secret values); **documented** means a provider's public documentation says so,
+not checked against Favor's account; **unknown** means neither, and is never read as fine.
+
+## 1. Recommendation in short
+
+1. **Encrypt private content in the application (option B), whatever the placement.** Message
+   bodies and details, conversation titles, request-draft titles and fields, questions sent to
+   Bananabot, attachment names and attachment bytes are sealed with AES-256-GCM under a fresh data
+   key per value, wrapped by a per-environment key held in Vercel as a Secret, never in Supabase.
+   A tested proof is in `src/ports/idk/encryption.ts` and `src/adapters/crypto/aes-gcm-envelope.ts`.
+2. **Preview:** the `idk` schema in `shared-apps-favor-church`, as the founder accepted, with option
+   B switched on from the first deployment, and attachments in a private Supabase Storage bucket
+   only through a credential proved narrower than the project (section 9.1); otherwise no
+   attachments in preview. US$0 additional.
+3. **Production (Marco decides):** within existing subscriptions, the safest practical choice is a
+   separate `idk_prod` schema and separate roles in the same shared project, with option B and its
+   own production key. It is not isolated from the shared project's administrators, its disk,
+   its backups or its connection pool, only made unreadable to them. A dedicated Supabase project
+   would isolate it properly but adds about US$10 a month, which is not authorized.
+4. **The 8 GB shared disk cannot hold indefinite history.** Year one is about 3.5 to 4.2 GiB for
+   idk alone once encrypted, the other five apps' usage is unknown, and growing past 8 GB either
+   bills silently (disk autoscaling) or, with a spend cap, stops writes for every app. Marco needs
+   a capacity decision before production, not after.
+5. **Fix first, outside idk:** five Vercel projects hold the shared project's `postgres` password,
+   service-role key and JWT secret; three of them as readable (not Secret) values; one under the
+   `VITE_` prefix Vite can ship to browsers. Until those are checked and narrowed, anyone who
+   compromises any of those apps can read idk's plaintext under option A.
+
+## 2. What was read back (evidence, names and numbers only)
+
+Read with the Vercel CLI 62.4.0 logged in as `rico-favor`, the Vercel MCP and the Upstash MCP, all
+read-only. No `env pull`, no decrypted value, no write.
+
+### Vercel team `favor-church`
+
+| Item | Readback | Label |
+|---|---|---|
+| Plan | Pro, 1 licence (US$20/month) | verified |
+| Members | 1 Owner (`rico-favor`, the Tech team's shared account), 4 Pro Viewers, 1 pending Pro Viewer invitation | verified |
+| Projects | 39. No idk project exists yet; `idk-design-preview` is the prototype | verified |
+| Billing cycle | Nov 18 to Dec 18 2026. Monthly credit US$20 of US$20 **used (100%)**; infrastructure accrued US$34.06; estimated total US$54.06 | verified (`vercel usage`) |
+| This repository's share | `request-intelligence-preview` US$0.20, `idk-design-preview` US$0.03 this cycle | verified |
+| Blob effective rates seen on the invoice | storage about US$0.023/GB-month, advanced ops US$5/M, simple ops US$0.40/M, transfer about US$0.053/GB; each marked `included: false` | verified |
+| Log drains | none | verified |
+| Vercel KMS | 0 issuers. KMS is in beta and only **signs** (JWTs and messages); it has no encrypt, decrypt or key-wrap operation, so it cannot hold idk's key-encryption key | verified (CLI) + documented ([KMS CLI](https://vercel.com/docs/cli/kms), [sign message](https://vercel.com/docs/rest-api/kms/sign-a-message)) |
+
+Because the monthly credit is already spent, **any new Vercel usage is new on-demand spend**,
+however small.
+
+### Storage and integrations on the team
+
+| Resource | Product, plan | Region | Connected to | Label |
+|---|---|---|---|---|
+| `shared-apps-favor-church` | Supabase, Pro plan | `sin1` | vote-favor-church, lab-favor-church, found.favor.church, autozoom, next-favor-church | verified |
+| `rsvp-favor-church` | Supabase, Pro plan | `sin1` | rsvp-favor-church | verified |
+| Supabase billing (installation) | Pro US$25 + Micro compute US$10 × 2 − compute credit US$10 = **US$35/month** before overages | | | verified (marketplace plan) |
+| `favor-zoom-calendar-automation` | Neon, Free (1 GB per project, 100 CU-hours per project) | `sin1` | autozoom (production) | verified |
+| `database-amethyst-ocean` | Turso, Starter US$0 (100 databases, 5 GB total, 500 M reads, 10 M writes a month) | not recorded in its metadata | none; usage 0 at last report (Sep 2026) | verified |
+| `upstash-kv-mcp-favor-church` | Upstash Redis, Free (500,000 commands, 250 MB) | `sin1` | fluro-mcp, vote-favor-church, rock-mcp, merch-v2 | verified |
+| `request-intelligence-preview` | Upstash Redis, free, created outside the marketplace (PR 43) | `ap-southeast-1` | this repository's preview | verified (Upstash) |
+| `redis-rock` | Redis | | uninstalled | verified |
+| `favor-staff-hr-prod-attachments`, `…-staging-preview-attachments`, `…-staging-attachments` | Vercel Blob, **private** | `sin1` | staff.favor.church | verified |
+| `favor-connect-portal-avatars` | Vercel Blob, public | `iad1` | none | verified |
+| `rock-mcp-org` | Global Config | | rock-mcp | verified |
+| Upstash Blob buckets | none | | | verified |
+
+Private Vercel Blob in `sin1` is therefore proven available on this team; it is not free.
+
+### The shared Supabase project's credentials (names only)
+
+Every one of the five connected projects holds the full set the integration issues:
+`POSTGRES_URL`, `POSTGRES_URL_NON_POOLING`, `POSTGRES_PRISMA_URL`, `POSTGRES_USER`,
+`POSTGRES_PASSWORD`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_SECRET_KEY`, `SUPABASE_JWT_SECRET`, plus
+public keys (prefixed per project). `POSTGRES_USER` is 8 characters, consistent with the
+`postgres` role (inferred, not read).
+
+- `autozoom` and `next-favor-church` mark these values Sensitive. `vote-favor-church`,
+  `lab-favor-church` and `found.favor.church` connect **including Development**, and Vercel says
+  integration connections that include Development cannot be Sensitive
+  ([docs](https://vercel.com/docs/environment-variables/sensitive-environment-variables)), so their
+  values stay readable to members with access. **verified** (names, flags) + **documented**.
+- `vote-favor-church` uses the prefix `VITE_SUPABASE`, so its service-role key, `postgres`
+  password and JWT secret are named `VITE_…`. Vite exposes `VITE_`-prefixed variables to browser
+  code that references them. Whether the vote app's bundle actually contains them was **not
+  checked** (another app's data); it is the most urgent question in this audit.
+- The integration advertises single sign-on from Vercel into the Supabase dashboard
+  (`sso: true`). Which Vercel roles can use it is **unknown**; the Owner can.
+
+### Not readable from this session
+
+Disk used and free on `shared-apps-favor-church`, its Postgres version, backup configuration,
+whether the Data API exposes any non-`public` schema, whether `idk` objects or `idk_*` roles exist,
+who is in the Vercel-managed Supabase organisation, whether the spend cap is on, and Storage usage.
+The Supabase CLI here is logged in to unrelated organisations only, and the marketplace record
+carries no usage. All **unknown**; section 9.1 makes reading them the first provisioning step.
+
+## 3. Who could read a person's private conversation or file
+
+"Read" means obtain plaintext. Option A is the schema as designed; B adds application encryption
+(section 6); C is a separate store, compared in section 5.
+
+| Party | A: shared schema as is | B: shared schema + app encryption | Notes |
+|---|---|---|---|
+| Holder of the shared project's `postgres` password (five apps' environments, their deployments and anyone who compromises one) | **Yes**, all rows. `postgres` has `bypassrls` ([docs](https://supabase.com/docs/guides/database/postgres/row-level-security)) | No: ciphertext, plus metadata (owner ids, times, sizes, counts, reading-history article ids) | Can still delete or alter rows. Moving a value to another owner or row makes it unopenable (tested) |
+| Holder of another app's `service_role` or secret key | Only if `idk` is exposed through the Data API; it must not be. Storage: **yes** for any Supabase Storage bucket (secret keys skip storage policies, [docs](https://supabase.com/docs/guides/storage/security/access-control); S3 keys "bypass RLS" across all buckets, [docs](https://supabase.com/docs/guides/storage/s3/authentication)) | No | Same delete and tamper ability as above |
+| Holder of the JWT secret | Can mint any role for exposed schemas and Storage; same as the row above | No | |
+| Supabase organisation owners and dashboard users (including via Vercel SSO) | **Yes**: SQL editor and backup download | No | Membership unknown |
+| Supabase staff and support | Possible in principle; Supabase documents AES-256 at rest, TLS, SOC 2 Type 2 ([security](https://supabase.com/security)), but no statement on staff access was found | No | documented / not found |
+| Backup holders: Supabase daily backups (7 days, downloadable) and idk's own dumps | **Yes**, for the retention window ([backups](https://supabase.com/docs/guides/platform/backups)) | No, without the environment key | Dumps should also be encrypted as files (section 9.2) |
+| Log pipelines: Supabase Postgres logs (7 days on Pro, [logs](https://supabase.com/docs/guides/telemetry/logs)), Vercel runtime logs | Possible: an error detail can echo a value | Ciphertext only, if the app never logs plaintext | No Vercel drains exist (verified) |
+| Vercel Pro Viewers | No: read-only, no logs, no settings ([roles](https://vercel.com/docs/rbac/access-roles)) | No | 4 people today |
+| Vercel Owner or Member of the idk project (today only `rico-favor`) | **Yes**: environment values and deploys | **Yes**: can deploy code that uses the key. B does not and cannot protect against whoever runs the application | Mitigate by who holds that login, Secret-type variables, and the "Separate Production Secret Values" policy |
+| Model provider | Receives what a turn sends, by design (ADR 0008) | Same | Out of scope here |
+
+The single largest exposure under every option is the shared Owner login. Whoever holds
+`rico-favor`'s credentials, including any automation using them (this audit ran as it), can read
+every integration credential and deploy any code. That is a governance decision for Marco, not
+something storage can fix.
+
+## 4. Evidence table (public documentation)
+
+| Claim | Source | Label |
+|---|---|---|
+| Pro: daily backups kept 7 days; PITR add-on about US$100/month for 7 days; restore is whole-project; backups do not include Storage objects; daily backups are downloadable | [Supabase backups](https://supabase.com/docs/guides/platform/backups) | documented |
+| `postgres` and `service_role` have `bypassrls` | [Supabase RLS](https://supabase.com/docs/guides/database/postgres/row-level-security) | documented |
+| Storage secret key skips every policy; S3 access keys cover all buckets and bypass RLS; S3 session token with a user JWT is limited by RLS | [access control](https://supabase.com/docs/guides/storage/security/access-control), [S3 auth](https://supabase.com/docs/guides/storage/s3/authentication) | documented |
+| AES-256 at rest, TLS in transit, SOC 2 Type 2 | [supabase.com/security](https://supabase.com/security) | documented |
+| Micro: 1 GB RAM, 60 direct connections, 200 pooler clients, recommended max database 10 GB; disk 8 GB then US$0.125/GB | [compute and disk](https://supabase.com/docs/guides/platform/compute-and-disk) | documented |
+| Disk grows 50% at 90% full, at most every 4 hours; read-only at 95% once the modification quota is spent | [database size](https://supabase.com/docs/guides/platform/database-size) | documented |
+| Spend cap covers disk size, storage size and egress; capped usage is blocked until next cycle | [cost control](https://supabase.com/docs/guides/platform/cost-control) | documented; state on Favor's org unknown |
+| Supabase Pro: 8 GB database, 250 GB bandwidth, 100 GB file storage | marketplace plan readback | verified |
+| Blob on Pro is usage-based against the monthly credit, then on demand; deletes are free; TTL expiry exists and TTL deletes are free | [Blob pricing](https://vercel.com/docs/vercel-blob/usage-and-pricing) | documented |
+| Private Blob: every read authenticated; OIDC by default, short-lived; store region fixed at creation; AES-256 at rest; 11 nines durability on S3 | [private storage](https://vercel.com/docs/vercel-blob/private-storage), [security](https://vercel.com/docs/vercel-blob/security), [Blob](https://vercel.com/docs/vercel-blob) | documented |
+| Blob CDN caches private blobs too (default up to 1 month); delete propagates within 60 s | [Blob caching](https://vercel.com/docs/vercel-blob#caching) | documented |
+| Secret env values are write-only after saving; integration connections including Development cannot be Secret | [env types](https://vercel.com/docs/environment-variables/sensitive-environment-variables) | documented |
+| Neon Free: 1 GB per project, 20 GB across projects, 6-hour restore window, writes fail at the limit | [Neon plans](https://neon.com/docs/introduction/plans) | documented |
+| Turso free: 5 GB, 1-day point-in-time restore; BYOK encryption not on free | [Turso pricing](https://turso.tech/pricing) | documented |
+| Upstash Redis free: 250 MB, 500K commands; no encryption at rest (Prod Pack, US$200/month per database) | [Upstash Redis pricing](https://upstash.com/pricing/redis.md) | documented |
+| Upstash Blob: 1 GB free per bucket, then US$0.02/GB; global, no region choice | [Upstash Blob pricing](https://upstash.com/pricing/blob.md) | documented |
+
+## 5. Options compared
+
+| | A: shared schema | B: shared schema + app encryption | C1: Neon Free | C2: Turso Starter | C3: Upstash Redis / Blob | C4: Vercel Blob private (files only) | C5: dedicated Supabase project |
+|---|---|---|---|---|---|---|---|
+| Isolation from other apps' credentials | Schema and roles only; `postgres` and Storage keys reach it | Same reach, but only ciphertext | Own project and credentials | Own database and token | Own database | Own store; OIDC per project | Own project and credentials |
+| Admin visibility of content | Full | Metadata only | Neon admins: full (without B) | Full (without B) | Full; no encryption at rest on free | Vercel Owner/Member; ciphertext with B | Its admins only |
+| Search | Owner title `LIKE` in SQL | Decrypt the owner's titles in the app and filter (section 6) | as A | No Postgres; rewrite | n/a | n/a | as A or B |
+| Backups / restore | Daily ×7, whole-project only; logical dump for idk | Same; dumps hold ciphertext | 6-hour window | 1-day PITR | none documented | none; 11 nines durability | Its own daily ×7 |
+| Deletion | Row gone; copies in backups ≤ 7 days and dumps | Same window, ciphertext only; files crypto-shredded | 6 h history | 1 day | | Delete free; cache ≤ 60 s; TTL | as A |
+| Region to `sin1` | `sin1` | `sin1` | `sin1` | `bom1`/`hnd1` nearest offered | `ap-southeast-1` / global | `sin1` | any |
+| Capacity vs plan (3.2 GiB yr 1; 9 GiB files) | 8 GB disk shared with 5 apps | Same, plus 10–30% ciphertext overhead | **Fails**: 1 GB | 5 GB total, year two fails | **Fails**: 250 MB | Fits | 8 GB of its own |
+| Additional cost | US$0 (until disk grows) | US$0 | US$0 but unusable | US$0 but needs a data-layer rewrite | over 1 GB, paid | ~US$1–2.5/month (credit exhausted) | ~US$10/month compute |
+| Operational complexity | Low | Moderate: key custody, rotation, no SQL over content | High (second primary) | Very high (SQLite, no roles/RLS) | n/a | Low | Moderate (second project) |
+
+C1 to C3 cannot hold the planning volume at US$0 and are dropped. C4 is the cleanest private
+store for files but is new spend. C5 is the cleanest database but is new spend.
+
+Vercel Blob estimate for idk's attachment model (500 people × 6 files × 2 MiB, 30 days, three
+downloads each), at the rates seen on Favor's own invoice: storage ~9 GiB ≈ US$0.21; ~3,000 uploads
+≈ US$0.02; ~18 GiB blob transfer ≈ US$0.95; Fast Origin Transfer on cache misses up to ≈ US$1.10;
+Fast Data Transfer to browsers within the Pro allowance. **About US$1.2 to 2.3 a month**, not
+measured, `sin1` regional prices not confirmed.
+
+## 6. Option B: application-level envelope encryption
+
+### What the proof does (`src/adapters/crypto/aes-gcm-envelope.ts`)
+
+- AES-256-GCM, Node `crypto`, a fresh 32-byte data key and nonce for every value.
+- The data key is wrapped by the environment's key-encryption key (KEK), named by a key id.
+- Both layers authenticate the environment, table, column, owner id and record id; the wrap also
+  authenticates the key id. Length-prefixed, so bindings cannot collide.
+- Output is a small **header** (version, environment, key id, wrapped key: about 80 bytes) and a
+  **body** (nonce, tag, ciphertext: 29 bytes overhead). Rotation rewrites headers only.
+- Refusals are typed: `unauthentic` (tampered or wrong binding), `unknown-key`,
+  `wrong-environment`, `malformed`. Nothing partial is ever returned.
+- Keys load from `IDK_ENCRYPTION_KEYS` (`id:base64,…`) and `IDK_ENCRYPTION_ACTIVE_KEY`; error
+  messages never contain key material.
+- Tests (`tests/idk-encryption.test.ts`, 9 cases): round trip without plaintext in stored bytes;
+  fresh randomness; tamper refusal on header and body; refusal when moved to another owner, record,
+  column or table; header/body swap refusal; wrong-environment refusal even with a reused key id,
+  and refusal of a relabelled header even if key bytes were wrongly reused; rotation with old-key
+  retirement and `unknown-key` for unrotated headers; body unreadable once its header is gone;
+  keyring parsing.
+
+Not wired into any service. No migration was written (numbers are reserved for other lanes).
+
+### Where the keys live
+
+- One KEK per environment, 32 random bytes, stored in the idk Vercel project as a **Secret**
+  variable scoped to that environment only (preview value on Preview, production value on
+  Production). Turn on "Separate Production Secret Values". Never in Supabase, never in git.
+- An offline escrow copy of each KEK, held by Marco (for example in the organisation's password
+  manager), because **losing the KEK loses every encrypted value permanently**, including in
+  backups. This is the new risk B introduces to indefinite retention.
+- Vercel KMS cannot hold it (signing only). A future provider-neutral KMS would sit behind the same
+  port; the interface is already asynchronous for that.
+
+### Integration plan
+
+| Table.column | Today | Under B |
+|---|---|---|
+| `conversations.title` | `text` | `title_header bytea`, `title_body bytea`; `title` emptied |
+| `messages.body`, `messages.detail` | `text`, `jsonb` | sealed `bytea` pairs. `detail` keeps only non-private flags (status codes) in clear if queries need them |
+| `request_drafts.title`, `request_drafts.fields` | `text`, `jsonb` | sealed |
+| `gap_receipts.question`, `gap_receipts.shared_description`, `gap_cases.payload` | `text`, `jsonb` | sealed; Bananabot's worker holds the same environment KEK only if it must read the payload |
+| `attachments.name` | `text` | sealed |
+| attachment bytes and derivatives | object store | object holds the body; `attachments.key_header` holds the header |
+| `reading_history`, `stars`, `helpfulness` | article ids | clear (metadata). Revisit if Marco wants reading history hidden from administrators too |
+| knowledge, revisions, FTS | not private | unchanged |
+
+Migration approach (expand, backfill, contract): add nullable sealed columns; deploy code that
+writes both and reads sealed-first; a job backfills existing rows in batches and verifies by
+decrypt; a later migration drops the clear columns. Preview has synthetic data only, so it can
+start with sealed columns directly. Rotation is a job that rewraps headers whose key id is not
+active, then the old KEK is removed after the last backup holding old headers has expired.
+
+Effects on the application:
+
+- **Title search** is `lower(title) LIKE '%q%'` for one owner (`src/service/idk/ask/routes.ts`); the
+  btree index cannot serve a leading wildcard anyway. Under B the service loads the owner's live
+  conversations' sealed titles, decrypts and filters in memory. At the planning rate (~120
+  conversations a year per person) this is small. No blind index: it would leak equality.
+- **Streaming replies** currently append with `body = body || $4`. Ciphertext cannot be appended:
+  keep the reply in memory and re-seal the whole body at each checkpoint and at the end.
+- **Knowledge FTS** is unaffected.
+- **Restore** needs the KEKs that were active for every header in the dump; keep retired KEKs in
+  escrow until the oldest backup holding them has expired.
+- **Size:** about 110 bytes per sealed field and no TOAST compression of ciphertext; budget +10 to
+  30% on conversation storage.
+
+What B does not do: hide metadata (who, when, how much), stop deletion or alteration by database
+administrators (GCM detects alteration; it cannot prevent loss), or protect against whoever deploys
+the application.
+
+## 7. Recommendation
+
+### Preview
+
+- Database: `idk` schema in `shared-apps-favor-church` (accepted), roles per ADR 0019, B on.
+  Synthetic data only.
+- Attachments: a private Supabase Storage bucket `idk-preview`, encrypted bodies, reached only with
+  an S3 **session token** for a dedicated Supabase Auth user whose `storage.objects` policy allows
+  that bucket only, and only after section 9.1 proves no existing policy lets `authenticated` reach
+  other buckets or lets other apps' users reach this one. If that proof fails, keep attachments off
+  in preview. Never give idk the service-role, secret or S3 access keys. US$0.
+- Alternative needing approval: Vercel Blob private store `idk-preview-attachments` in `sin1`,
+  connected to the idk project only, OIDC, `ttlDays` 30. About US$1 to 2 a month at full planning
+  volume, much less in preview.
+
+### Production (for Marco's decision)
+
+| Choice | Additional cost | Who can read content | Main risk |
+|---|---|---|---|
+| **P1 (recommended within budget):** `idk_prod` schema in the shared project, separate roles and KEK, B on; files in a private `idk-prod` bucket via session token, encrypted | US$0 until disk grows | Vercel Owner/Member of idk only | Shared 8 GB disk, pool and whole-project restore with five apps |
+| P2: dedicated Supabase project for idk production, B on | ≈ US$10/month compute (Micro), plus disk past 8 GB | Same, and no other app's credentials reach it | Spending approval |
+| P1 + Vercel Blob for files | ≈ US$1–2.5/month | Same as P1 | Spending approval |
+
+Prerequisites before any real person's data, whichever is chosen: the vote app's `VITE_` exposure
+checked and closed by its owner; the three readable credential sets rotated and reconnected as
+Secret; the `idk` schema confirmed not exposed through the Data API; KEK escrow in place; the
+capacity decision below.
+
+## 8. What threatens indefinite retention
+
+| Threat | Effect | Mitigation and notice |
+|---|---|---|
+| Shared 8 GB disk | idk alone reaches ~3.5–4.2 GiB in year one and ~6.5–7.5 GiB by the end of year two; other apps' share unknown | Measure all five apps now. Alert at 60% of 8 GB. Tell Marco before 80% |
+| Disk autoscaling | Past 90% the disk grows 50% and bills US$0.125/GB-month: unauthorized spend | Decide in advance: allow growth (new spend) or archive |
+| Spend cap on | Growth blocked; at 95% the whole project, all six apps, goes read-only | Find out whether the cap is on (unknown) |
+| Micro compute (1 GB RAM, 200 pooler clients, 10 GB recommended max) | Latency and connection pressure as history grows | Measure in the synthetic pilot |
+| KEK loss | Every encrypted value unrecoverable | Escrow; rotation never deletes a key still needed by a backup |
+| Whole-project restore by another app's owner | idk rolled back, possibly resurrecting deleted content | Runbook rule: never restore the project for idk; other app owners must tell Marco first |
+| Free-tier fallbacks (Neon, Turso, Upstash) | Too small; writes fail at the limit | Not used for history |
+
+Attachments: 9 GiB steady state against 100 GB of shared Supabase Storage is comfortable if the
+other apps' use is modest (unknown). Attachment limits never shorten the 30 days silently.
+
+## 9. Sections for the coordinated issues
+
+### 9.1 #61 provisioning checklist: isolation proofs to run (preview, synthetic data)
+
+Read back first (owner of `shared-apps-favor-church`), and record in
+`docs/preflight/evidence-matrix.md`:
+
+1. Disk used and free, database size per schema, Postgres version, pooler mode, spend-cap state,
+   backup schedule and retention, PITR off or on, Storage bytes used, egress this cycle.
+2. `SELECT nspname FROM pg_namespace` and `SELECT rolname FROM pg_roles`: no `idk*` schema or role
+   collides.
+3. Data API exposed schemas (`pgrst.db_schemas` / dashboard API settings): `idk` and `idk_prod`
+   must not be listed.
+4. Every policy on `storage.objects` and `storage.buckets`
+   (`SELECT * FROM pg_policies WHERE schemaname = 'storage'`): record any policy granting
+   `authenticated` or `anon` without a bucket condition. Any such policy blocks the session-token
+   design until fixed by its app's owner.
+5. Supabase organisation members and their roles; who can use Vercel SSO into the dashboard.
+
+Then prove, with synthetic rows only:
+
+6. As `idk_app` and `idk_worker`: `SELECT` on another app's table fails; `SET ROLE postgres`,
+   `SET ROLE service_role` and `SET ROLE authenticated` fail; `pg_read_all_data` not granted;
+   `CREATE` on `public` refused.
+7. As `idk_app` without `idk.actor_id` set: zero rows from every private table; with actor A,
+   none of actor B's rows; `UPDATE … SET owner_id` refused by policy.
+8. As `anon` and `authenticated` (through the Data API with the publishable key): `idk` invisible.
+9. Storage session token for the idk storage user: can put/get/delete in `idk-preview` only;
+   listing or reading another bucket fails; another app's signed-in user cannot read `idk-preview`.
+10. Encryption on: a synthetic message read directly as `postgres` (operator login) shows only
+    ciphertext; the application refuses a row whose `owner_id` was changed by hand.
+11. A production-key ciphertext copied into preview is refused (`wrong-environment`).
+12. Preview and production: different roles, passwords, KEKs, buckets and cron secrets; prove by
+    attempting each preview credential against the production schema and bucket.
+
+Missing access to report, not work around: the owner login for `shared-apps-favor-church`'s
+dashboard (this session has none), and the vote app owner for the `VITE_` check.
+
+### 9.2 #66 backup and restore plan, consistent with this recommendation
+
+- **Supabase daily backups** (7 days, whole project, physical) are disaster recovery for all apps
+  together and are never used to recover idk alone. They contain idk rows (ciphertext under B) and
+  attachment headers; they do not contain Storage objects.
+- **idk logical dump**, nightly, `pg_dump --schema=idk --format=custom` from the system login, then
+  the file itself encrypted with a separate backup key (same envelope scheme, binding
+  `backups/<environment>/<date>`), stored in a private bucket `idk-backups-<environment>`. Keep 7
+  nightly dumps (the 14-day candidate from the runbook is fine for preview; for production 7 keeps
+  Storage use near 7 × dump size, about 25 GiB in year one, inside the 100 GB). This is a retention
+  window for **backups**, not for anyone's history.
+- **Restore** into a scratch schema on a disposable database, then copy back selected tables. RPO
+  ≤ 24 h, RTO unknown until the drill measures it on synthetic data; record both.
+- **User deletions persist across restore.** Keep an append-only `deletion_ledger` (record ids and
+  times, no content). Restores never overwrite the live ledger: after restoring into scratch, apply
+  every ledger entry newer than the dump, then copy back. A whole-project restore by Supabase rolls
+  the ledger back too; deletions in that window must be re-applied from the application's own
+  audit log, which is why such a restore needs Marco.
+- **30-day attachments, derivatives and backups.** Purge deletes the original and every
+  `attachment_objects` derivative, verifies absence, and nulls `attachments.key_header`. Bytes never
+  enter dumps or Supabase backups; headers do, so an expired file's ciphertext is unreadable from
+  day 30 and its header disappears from backups by day 30 + 7 (Supabase) and from dumps by day
+  30 + dump retention. Any extracted text kept for a turn is sealed and expires with the file.
+- **Deletion window to state to people:** a deleted conversation or cleared history is gone from
+  the application at once and from encrypted backups within 7 days (Supabase) or the dump retention,
+  whichever is longer.
+
+### 9.3 #67 Sol's commit 2fc644b
+
+`git cat-file` fails in this clone, GitHub returns "No commit found for SHA: 2fc644b", and
+`/Users/marco/idk.favor.church-foundations` does not exist on this machine. The fresh readback in
+section 2 supersedes it and adds what the earlier inventory could not have had: Blob stores, the
+five-project credential spread, the exhausted Vercel credit and the KMS capability. Recommend
+closing #67 as superseded unless Sol's inventory recorded something section 2 does not.
+
+## 10. Questions only Marco can answer
+
+1. **Production storage:** P1 (shared project, `idk_prod`, option B, US$0) or P2 (dedicated
+   Supabase project, about US$10 a month)?
+2. **Spending:** may idk use any metered storage at all (Vercel Blob, about US$1 to 2.5 a month), or
+   must files stay in Supabase Storage behind the session-token proof?
+3. **Capacity:** when the shared disk approaches its limit, may it grow (US$0.125/GB-month), or
+   should idk move to its own project at that point?
+4. **Key custody:** who holds the offline escrow of each environment's key?
+5. **Shared Owner login:** who, and which automations, may hold `rico-favor`'s Vercel credentials,
+   given that they can read every credential and deploy any code?
+6. **Other apps' credentials** (not idk's to change): ask the owners of vote, lab and found to check
+   the `VITE_` exposure, rotate, and reconnect as Secret without Development.
