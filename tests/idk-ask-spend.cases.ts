@@ -125,7 +125,7 @@ describe('the durable spend ledger in Postgres', () => {
     const other = await harness({ db: db, filing: 'disabled' });
     const conversation = await newConversation(other);
     const events = await turn(other, conversation, 'The check-in page is broken');
-    expect(events.at(-1)).toMatchObject({ event: 'error', data: { code: 'model_unavailable' } });
+    expect(events.at(-1)).toMatchObject({ event: 'error', data: { code: 'usage_exhausted' } });
     expect(other.model.calls).toHaveLength(0);
   });
 

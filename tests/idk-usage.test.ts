@@ -25,6 +25,21 @@ describe('shared usage cache', () => {
     expect(response.headers.get('cache-control')).toContain('no-store');
     expect(Object.keys(await response.json() as Record<string, unknown>).sort()).toEqual(['percent', 'resetsAt', 'updatedAt']);
   });
+  it('shows 100% for durable provider billing or the spend latch, and never confuses a cost percentage with exhaustion', async () => {
+    const sealer = new Sealer(testCipher());
+    const settings = new ModelSettings({ db, sealer, environment: 'preview', available: false, now: () => START });
+    const usage = new UsageService({ db, sealer, environment: 'preview', now: () => START });
+    expect((await usage.availability()).exhausted).toBe(false);
+    await settings.runtime.markProviderExhausted!();
+    expect((await usage.availability()).exhausted).toBe(true);
+    const service = createService({ environment: 'test', modelMode: 'mock', routes: createUsageRoutes(fakeAuthenticator, ORIGIN, usage) });
+    const result = await service(new Request(`${ORIGIN}/v1/usage`, { headers: { 'x-synthetic-person': 'ana' } }));
+    expect(await result.json()).toMatchObject({ percent: 100 });
+    await settings.clearProviderExhaustion(PEOPLE['ben']!);
+    expect((await usage.availability()).exhausted).toBe(false);
+    await db.admin(`INSERT INTO idk.kill_switches (name, engaged, reason, set_by, set_at) VALUES ('model-calls', true, 'synthetic', 'service:ask-spend', now())`);
+    expect((await usage.availability()).exhausted).toBe(true);
+  });
   it('reads the local ledger if no admin credential is set', async () => {
     const usage = new UsageService({ db, sealer: new Sealer(testCipher()), environment: 'preview', now: () => START });
     expect(await usage.read()).toMatchObject({ source: 'ledger', percent: 0, limitUsd: 120 });

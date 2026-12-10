@@ -49,13 +49,14 @@ export class UsageService {
       const period = usagePeriod(now, configured.resetDay, configured.resetHour, configured.resetMinute);
       const keyRow = await tx.query<{ api_key_enc: unknown }>(`SELECT api_key_enc FROM idk.admin_credential WHERE environment = $1`, [this.options.environment]);
       if (!keyRow.rows[0]) return { source: 'ledger' as const, limitUsd, period, configured, cost: null, updated: null, failed: false };
-      const prior = await tx.query<{ period_start: Stamp; last_attempt: Stamp; updated_at: Stamp | null; spent_usd: string | null; failed: boolean }>(
-        `SELECT period_start, last_attempt, updated_at, spent_usd, failed FROM idk.usage_cache WHERE environment = $1`, [this.options.environment]);
+      const prior = await tx.query<{ period_start: Stamp; last_attempt: Stamp; updated_at: Stamp | null; spent_usd: string | null; vendor_limit_usd: string | null; failed: boolean }>(
+        `SELECT period_start, last_attempt, updated_at, spent_usd, vendor_limit_usd, failed FROM idk.usage_cache WHERE environment = $1`, [this.options.environment]);
       const cached = prior.rows[0];
       const samePeriod = cached !== undefined && iso(cached.period_start) === period.start.toISOString();
       let cost = samePeriod && cached.spent_usd !== null ? Number(cached.spent_usd) : null;
       let updated = samePeriod && cached.updated_at !== null ? iso(cached.updated_at) : null;
       let failed = samePeriod ? cached.failed : false;
+      let vendorLimit = samePeriod && cached.vendor_limit_usd !== null ? Number(cached.vendor_limit_usd) : null;
       const due = cached === undefined || now.getTime() - new Date(cached.last_attempt).getTime() >= FIVE_MINUTES;
       if (due && this.options.readCost) {
         try {
@@ -63,19 +64,20 @@ export class UsageService {
           const reading = await this.options.readCost(key, period.start, now);
           if (!Number.isFinite(reading.spentUsd) || reading.spentUsd < 0 || !Number.isFinite(Date.parse(reading.refreshedAt))) throw new Error('Invalid cost reading');
           cost = reading.spentUsd;
+          vendorLimit = reading.limitUsd !== undefined && Number.isFinite(reading.limitUsd) && reading.limitUsd > 0 ? reading.limitUsd : null;
           updated = new Date(reading.refreshedAt).toISOString();
           failed = false;
         } catch {
           // No provider response or credential is ever recorded or logged.
           failed = true;
         }
-        await tx.query(`INSERT INTO idk.usage_cache (environment, period_start, last_attempt, updated_at, spent_usd, failed)
-          VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (environment) DO UPDATE SET
+        await tx.query(`INSERT INTO idk.usage_cache (environment, period_start, last_attempt, updated_at, spent_usd, failed, vendor_limit_usd)
+          VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (environment) DO UPDATE SET
           period_start = EXCLUDED.period_start, last_attempt = EXCLUDED.last_attempt, updated_at = EXCLUDED.updated_at,
-          spent_usd = EXCLUDED.spent_usd, failed = EXCLUDED.failed`,
-        [this.options.environment, period.start.toISOString(), now.toISOString(), updated, cost, failed]);
+          spent_usd = EXCLUDED.spent_usd, failed = EXCLUDED.failed, vendor_limit_usd = EXCLUDED.vendor_limit_usd`,
+        [this.options.environment, period.start.toISOString(), now.toISOString(), updated, cost, failed, vendorLimit]);
       }
-      return { source: 'admin' as const, limitUsd, period, configured, cost, updated, failed };
+      return { source: 'admin' as const, limitUsd: vendorLimit ?? limitUsd, period, configured, cost, updated, failed };
     });
     if (result.source === 'admin') return {
       percent: result.cost === null ? null : Math.min(100, Math.max(0, Math.round(result.cost / result.limitUsd * 100))),
