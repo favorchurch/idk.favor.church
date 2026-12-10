@@ -146,6 +146,7 @@ export function HomePage() {
               </div>
             </div>
           )}
+          {!viewer.idkRock && <div className="starts__row starts__row--quiet"><OwnAIButton className="asklink" label="Use your own AI" question={text} /></div>}
           <div className="starts__row starts__row--quiet" role="group" aria-label={viewer.idkRock ? 'Or ask a question' : 'Things to ask'}>
             {viewer.idkRock && <span className="starts__or">or ask</span>}
             {questions.map((s) => (
