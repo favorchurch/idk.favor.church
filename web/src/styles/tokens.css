@@ -26,6 +26,7 @@
   --paper: #fef1e8;
   --surface: #ffffff;
   --ink: #121411;
+  --on-orange: #121411;
   --ink-2: #625f59;
   --rule: #ded8d1;
   --yellow: #ffb42a;
@@ -101,4 +102,18 @@
   --top-h: 0px;
   --gutter: clamp(16px, 3vw, 32px);
   --shadow: 0 2px 4px rgb(18 20 17 / 0.08), 0 14px 32px -12px rgb(18 20 17 / 0.28);
+}
+
+/* Dark uses the same semantic roles as the paper palette. */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --paper: #22262c; --surface: #2b3037; --sheet-bg: #2b3037;
+  --yellow: #493712; --yellow-deep: #5b4618;
+  --ink: #f3f0eb; --ink-2: #c5c3bf; --rule: #626a73;
+  --blue-text: #8dcde7; --focus: #9edaff; --positive: #a3d6b2;
+  --warning: #ffd295; --warn-bg: #493a27; --warn-text: #ffe1ab;
+  --bad: #ffb4a9; --bad-bg: #4b2929; --hover: rgb(255 255 255 / 0.09);
+  --blue-soft: #263e4b; --blue-rule: #7297a7;
+  --yellow-soft: #534629; --mint-soft: #293f35; --ink-hover: #ffffff;
+  --on-yellow-2: #e7d8b3;
 }

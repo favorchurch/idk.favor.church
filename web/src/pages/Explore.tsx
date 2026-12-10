@@ -35,10 +35,10 @@ function useFilters() {
   return { q, kind, campus, set, active: Boolean(q) || kind !== 'all' || campus !== 'all' };
 }
 
-function FinderField({ label, band }: { label: string; band?: boolean }) {
+function FinderField({ label }: { label: string }) {
   const f = useFilters();
   return (
-    <label className={`finder__field${band ? ' band__field' : ''}`} role={band ? 'search' : undefined}>
+    <label className="finder__field">
       <Icon name="search" size={20} />
       <span className="sr">{label}</span>
       <input type="search" value={f.q} onChange={(e) => f.set({ q: e.target.value })} placeholder={label} />
@@ -130,7 +130,7 @@ export function ExplorePage() {
 
   return (
     <>
-      <KnowBand here="explore" field={<FinderField label="Find in the knowledge base" band />} />
+      <KnowBand here="explore" field={<div className="band__field" role="search" aria-label="Find in the knowledge base"><FinderField label="Find in the knowledge base" /></div>} />
       <div className="page__in lib">
         <div className="lib__main">
           <section aria-label="Find an article" className="finderbar">

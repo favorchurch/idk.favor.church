@@ -23,8 +23,8 @@ describe('what a deployment can serve', () => {
     expect(config().buildCommand).toBe('pnpm --dir web run build');
   });
 
-  it('keeps the web client’s static files to the B3 component, its fonts and a robots file that asks crawlers to stay out', () => {
-    expect(readdirSync(`${root}web/public`).sort()).toEqual(['b3', 'fonts', 'robots.txt']);
+  it('limits public files to B3, fonts, the theme bootstrap and a robots file that asks crawlers to stay out', () => {
+    expect(readdirSync(`${root}web/public`).sort()).toEqual(['b3', 'fonts', 'robots.txt', 'theme-init.js']);
     expect(read('web/public/robots.txt')).toContain('Disallow: /');
   });
 
