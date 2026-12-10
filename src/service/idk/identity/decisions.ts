@@ -1,6 +1,12 @@
-import { capabilitiesFrom, personIdFor } from '../../../domain/idk/authorization.js';
-import type { CapabilityGrants, GrantEnvironment, RockGroupMemberships } from '../../../ports/idk/identity.js';
+import { decideCapabilities, personIdFor } from '../../../domain/idk/authorization.js';
+import type {
+  CapabilityGrants,
+  GrantEnvironment,
+  RockGroupMemberships,
+  RockPersonStanding,
+} from '../../../ports/idk/identity.js';
 import type { Capability } from '../../../ports/idk/request-context.js';
+import type { InternalRockAccess } from '../../../ports/sign-in.js';
 
 /** The longest a decision may be reused. A removed membership stops working within this. */
 export const MAX_DECISION_TTL_MS = 60_000;
@@ -14,6 +20,10 @@ export interface DecisionOptions {
   readonly environment: GrantEnvironment;
   readonly grants: CapabilityGrants;
   readonly memberships: RockGroupMemberships;
+  /** Absent: nobody counts as an active Rock person, so nobody gets anything. */
+  readonly personStanding?: RockPersonStanding;
+  /** Absent: nobody may `ask` or `request`. */
+  readonly internalAccess?: InternalRockAccess;
   readonly now: () => number;
   /** How long one person's decision is reused. Default and maximum 60 seconds; 0 decides every time. */
   readonly ttlMs?: number;
@@ -27,14 +37,39 @@ export interface Decisions {
 }
 
 /**
- * capabilities = f(current Rock Security memberships, this environment's grant rows). A decision
- * is cached per person for at most 60 seconds. Only complete answers are cached: an error, a
- * timeout or an unreadable answer from either source is `unavailable`, which every caller treats
- * as deny, and it also drops any cached decision so an outage never extends an old allow.
+ * capabilities = f(Rock person standing, Ask Rock's internal-Rock rule, current Rock Security
+ * memberships, this environment's grant rows). A decision is cached per person for at most 60
+ * seconds. Only complete answers are cached: an error, a timeout or an unreadable answer from any
+ * source is `unavailable`, which every caller treats as deny, and it also drops any cached decision
+ * so an outage never extends an old allow.
  */
 export function createDecisions(options: DecisionOptions): Decisions {
   const ttl = Math.min(Math.max(options.ttlMs ?? MAX_DECISION_TTL_MS, 0), MAX_DECISION_TTL_MS);
   const cache = new Map<string, { at: number; capabilities: ReadonlySet<Capability> }>();
+
+  async function read(rockPersonId: string): Promise<ReadonlySet<Capability>> {
+    // Standing first: a person Rock no longer holds as active is not asked about anything else.
+    const activePerson = options.personStanding === undefined
+      ? false
+      : await options.personStanding.isActivePerson(rockPersonId);
+    if (!activePerson) return new Set();
+    const reader = { role: 'app', id: personIdFor(options.environment, rockPersonId) } as const;
+    const [grants, seesInternalRock] = await Promise.all([
+      options.grants.forEnvironment(options.environment, reader),
+      options.internalAccess === undefined
+        ? Promise.resolve(false)
+        : options.internalAccess.canSeeInternalRock(rockPersonId),
+    ]);
+    if (typeof seesInternalRock !== 'boolean') throw new TypeError('Rock answered something unexpected.');
+    const candidates = new Set(grants.map((grant) => grant.rockGroupId));
+    // A person is only asked about groups some grant names; with none, Rock is not asked at all.
+    const memberOf = candidates.size === 0
+      ? new Set<number>()
+      : await options.memberships.activeSecurityRoles(rockPersonId, candidates);
+    // Only groups that were asked about count, whatever the reader returned.
+    const asked = new Set([...memberOf].filter((id) => candidates.has(id)));
+    return decideCapabilities({ activePerson, seesInternalRock, memberOf: asked }, grants);
+  }
 
   return {
     async decide(rockPersonId) {
@@ -45,16 +80,7 @@ export function createDecisions(options: DecisionOptions): Decisions {
       }
       cache.delete(rockPersonId);
       try {
-        const reader = { role: 'app', id: personIdFor(options.environment, rockPersonId) } as const;
-        const grants = await options.grants.forEnvironment(options.environment, reader);
-        const candidates = new Set(grants.map((grant) => grant.rockGroupId));
-        // A person is only asked about when some grant exists; with none, nothing can be granted.
-        const memberOf = candidates.size === 0
-          ? new Set<number>()
-          : await options.memberships.activeSecurityRoles(rockPersonId, candidates);
-        // Only groups that were asked about count, whatever the reader returned.
-        const asked = new Set([...memberOf].filter((id) => candidates.has(id)));
-        const capabilities = capabilitiesFrom(asked, grants);
+        const capabilities = await read(rockPersonId);
         if (ttl > 0) {
           if (cache.size >= MAX_CACHED_PEOPLE) {
             const oldest = cache.keys().next();

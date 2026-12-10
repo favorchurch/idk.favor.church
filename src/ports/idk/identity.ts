@@ -1,15 +1,17 @@
 import type { Capability } from './request-context.js';
 
 /**
- * The two sources the identity lane decides from (ADR 0019 section 6): who belongs to which Rock
- * Security group now, and which groups this environment maps to which idk capability. Both are
- * read at decision time. Neither ever answers "allow" by itself.
+ * The sources the identity lane decides from (ADR 0019 section 6, idk #55): whether the person is
+ * an active Rock person now, whether Rock lets them see internal Rock (Ask Rock's rule, through
+ * `InternalRockAccess` in `ports/sign-in.ts`), who belongs to which Rock Security group now, and
+ * which groups this environment maps to which explicit idk capability. All are read at decision
+ * time. None ever answers "allow" by itself, and any of them failing denies.
  */
 
 /** Which grant table rows apply. Matches `idk.capability_grants.environment`. */
 export type GrantEnvironment = 'preview' | 'production';
 
-/** One row of `idk.capability_grants` for this environment. */
+/** One row of `idk.capability_grants` for this environment. Never `read-signed-in`, `ask` or `request`. */
 export interface CapabilityGrant {
   readonly capability: Capability;
   readonly rockGroupId: number;
@@ -41,4 +43,13 @@ export interface RockGroupMemberships {
    * person is an active, unarchived member right now. Throws when Rock cannot answer.
    */
   activeSecurityRoles(rockPersonId: string, candidateGroupIds: ReadonlySet<number>): Promise<ReadonlySet<number>>;
+}
+
+/** A Rock person's record standing now. */
+export interface RockPersonStanding {
+  /**
+   * True only for a person Rock holds as Active and not deceased right now. A person Rock does not
+   * know (merged away, removed) is false. Throws when Rock cannot answer.
+   */
+  isActivePerson(rockPersonId: string): Promise<boolean>;
 }

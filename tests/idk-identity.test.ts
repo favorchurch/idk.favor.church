@@ -1,8 +1,12 @@
 import { exportJWK, generateKeyPair, SignJWT, type CryptoKey, type JWK } from 'jose';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { audiencesFrom, capabilitiesFrom, personIdFor, rockPersonIdOf } from '../src/domain/idk/authorization.js';
-import type { CapabilityGrant, CapabilityGrants, RockGroupMemberships } from '../src/ports/idk/identity.js';
-import type { SignInProvider } from '../src/ports/sign-in.js';
+import {
+  audiencesFrom, capabilitiesFrom, decideCapabilities, personIdFor, rockPersonIdOf,
+} from '../src/domain/idk/authorization.js';
+import type {
+  CapabilityGrant, CapabilityGrants, RockGroupMemberships, RockPersonStanding,
+} from '../src/ports/idk/identity.js';
+import type { InternalRockAccess, SignInProvider } from '../src/ports/sign-in.js';
 import { createService } from '../src/service/router.js';
 import {
   createIdentity,
@@ -23,16 +27,15 @@ const T0 = Date.parse('2026-12-10T08:00:00Z');
 const PERSON = '9001';
 const STAFF_GROUP = 11;
 const LEADER_GROUP = 12;
-const ASK_GROUP = 13;
+const CONTRIBUTE_GROUP = 13;
 const WORKER_ISS = 'https://steward.example.test';
 const WORKER_AUD = 'idk-preview:steward';
 
 class FakeGrants implements CapabilityGrants {
   rows: (CapabilityGrant & { environment: 'preview' | 'production' })[] = [
     { capability: 'read-staff', rockGroupId: STAFF_GROUP, environment: 'preview' },
-    { capability: 'ask', rockGroupId: STAFF_GROUP, environment: 'preview' },
     { capability: 'read-leaders', rockGroupId: LEADER_GROUP, environment: 'preview' },
-    { capability: 'ask', rockGroupId: ASK_GROUP, environment: 'preview' },
+    { capability: 'contribute', rockGroupId: CONTRIBUTE_GROUP, environment: 'preview' },
     { capability: 'operate', rockGroupId: STAFF_GROUP, environment: 'production' },
     { capability: 'read-signed-in', rockGroupId: 99, environment: 'production' },
   ];
@@ -62,6 +65,30 @@ class FakeRock implements RockGroupMemberships {
     this.asked.push([...candidates].sort());
     if (this.failing) throw new Error('Rock down');
     return new Set([...(this.members.get(rockPersonId) ?? [])]);
+  }
+}
+
+/** Rock person standing: who is an active, living Rock person now. */
+class FakeStanding implements RockPersonStanding {
+  active = new Set<string>([PERSON]);
+  failing = false;
+  calls = 0;
+  async isActivePerson(rockPersonId: string) {
+    this.calls += 1;
+    if (this.failing) throw new Error('Rock down');
+    return this.active.has(rockPersonId);
+  }
+}
+
+/** Ask Rock's rule: who Rock lets see internal Rock. */
+class FakeInternal implements InternalRockAccess {
+  internal = new Set<string>([PERSON]);
+  failing = false;
+  calls = 0;
+  async canSeeInternalRock(rockPersonId: string) {
+    this.calls += 1;
+    if (this.failing) throw new Error('Rock down');
+    return this.internal.has(rockPersonId);
   }
 }
 
@@ -100,6 +127,8 @@ function setup(overrides: Partial<IdentityDependencies> = {}) {
   const store = new InMemoryStateStore(() => clock.now);
   const grants = new FakeGrants();
   const rock = new FakeRock();
+  const standing = new FakeStanding();
+  const internal = new FakeInternal();
   let n = 0;
   const deps: IdentityDependencies = {
     environment: 'preview',
@@ -109,6 +138,8 @@ function setup(overrides: Partial<IdentityDependencies> = {}) {
     sessions: store,
     grants,
     memberships: rock,
+    personStanding: standing,
+    internalAccess: internal,
     workerTokens: createWorkerTokenVerifier({
       issuer: WORKER_ISS, audience: WORKER_AUD, publicKeys: [workerJwk], subjects: ['bananabot'], now: () => clock.now,
     }),
@@ -118,7 +149,7 @@ function setup(overrides: Partial<IdentityDependencies> = {}) {
   };
   const identity = createIdentity(deps);
   const handler = createService({ environment: 'test', modelMode: 'mock', routes: identity.routes });
-  return { identity, handler, store, grants, rock, deps };
+  return { identity, handler, store, grants, rock, standing, internal, deps };
 }
 
 type Setup = ReturnType<typeof setup>;
@@ -184,7 +215,7 @@ describe('person sessions', () => {
     expect(me.status).toBe(200);
     expect(await me.json()).toEqual({
       person: { id: 'person:preview:9001', name: 'Alex Synthetic', first: 'Alex', role: 'Staff' },
-      capabilities: ['read-staff', 'ask'],
+      capabilities: ['read-signed-in', 'read-staff', 'ask', 'request'],
       audiences: ['signed-in', 'leaders', 'staff'],
     });
     const context = await s.identity.authenticator.person(asPerson(cookie));
@@ -262,64 +293,142 @@ describe('open redirects', () => {
   });
 });
 
-describe('authorization from Rock Security groups and the grant table', () => {
-  it('maps memberships to capabilities through this environment’s rows only', () => {
+const capabilitiesOf = async (s: Setup, cookie: string) =>
+  [...(await s.identity.authenticator.person(asPerson(cookie)))?.capabilities ?? []];
+
+describe('authorization: standing, Ask Rock’s rule, and explicit grants (idk #55)', () => {
+  it('decides from standing, the internal-Rock rule and grant rows, and ignores rows for policy capabilities', () => {
     const grants = [
       { capability: 'read-leaders', rockGroupId: 12 }, { capability: 'contribute', rockGroupId: 12 },
       { capability: 'operate', rockGroupId: 14 },
+      { capability: 'ask', rockGroupId: 12 }, { capability: 'request', rockGroupId: 12 },
+      { capability: 'read-signed-in', rockGroupId: 12 },
     ] as const;
     expect([...capabilitiesFrom(new Set([12]), grants)]).toEqual(['read-leaders', 'contribute']);
+    const decide = (activePerson: boolean, seesInternalRock: boolean, memberOf: number[]) =>
+      [...decideCapabilities({ activePerson, seesInternalRock, memberOf: new Set(memberOf) }, grants)];
+    expect(decide(false, true, [12, 14])).toEqual([]);
+    expect(decide(true, false, [])).toEqual(['read-signed-in']);
+    expect(decide(true, true, [])).toEqual(['read-signed-in', 'ask', 'request']);
+    expect(decide(true, false, [12])).toEqual(['read-signed-in', 'read-leaders', 'contribute']);
     expect(audiencesFrom(new Set(['read-leaders']))).toEqual(['signed-in', 'leaders']);
     expect(audiencesFrom(new Set(['ask', 'operate']))).toEqual([]);
+  });
+
+  it('lets an active person with no security group and no internal Rock read signed-in knowledge, and nothing more', async () => {
+    const s = setup();
+    s.rock.members.set(PERSON, new Set());
+    s.internal.internal.clear();
+    const { cookie } = await signIn(s);
+    const context = await s.identity.authenticator.person(asPerson(cookie));
+    expect([...context?.capabilities ?? []]).toEqual(['read-signed-in']);
+    expect(context?.audiences).toEqual(['signed-in']);
+    const me = await s.handler(asPerson(cookie));
+    expect(me.status).toBe(200);
+    expect(await me.json()).toMatchObject({ person: { role: 'Signed in' }, capabilities: ['read-signed-in'], audiences: ['signed-in'] });
+  });
+
+  it('denies the staff tier without a staff role, and the internal tier without a leader role', async () => {
+    const s = setup();
+    s.rock.members.set(PERSON, new Set([LEADER_GROUP]));
+    const { cookie } = await signIn(s);
+    expect((await s.identity.authenticator.person(asPerson(cookie)))?.audiences).toEqual(['signed-in', 'leaders']);
+    const other = setup();
+    other.rock.members.set(PERSON, new Set([500]));
+    const second = await signIn(other);
+    expect((await other.identity.authenticator.person(asPerson(second.cookie)))?.audiences).toEqual(['signed-in']);
+  });
+
+  it('takes ask and request from Ask Rock’s internal-Rock rule, never from a group', async () => {
+    const s = setup();
+    s.internal.internal.clear();
+    const { cookie } = await signIn(s);
+    expect(await capabilitiesOf(s, cookie)).toEqual(['read-signed-in', 'read-staff']);
+    const inside = setup();
+    inside.rock.members.set(PERSON, new Set());
+    const second = await signIn(inside);
+    expect(await capabilitiesOf(inside, second.cookie)).toEqual(['read-signed-in', 'ask', 'request']);
+  });
+
+  it('never implies contribute, endorse, decide-escalation or operate, and never applies another environment’s rows', async () => {
+    const s = setup();
+    const { cookie } = await signIn(s);
+    const held = await capabilitiesOf(s, cookie);
+    for (const explicit of ['contribute', 'endorse', 'decide-escalation', 'operate']) expect(held).not.toContain(explicit);
+    s.rock.members.set(PERSON, new Set([STAFF_GROUP, CONTRIBUTE_GROUP]));
+    s.identity.forget(PERSON);
+    expect(await capabilitiesOf(s, cookie)).toContain('contribute');
+  });
+
+  it('gives a person Rock no longer holds as active nothing, and asks Rock nothing else about them', async () => {
+    const s = setup();
+    s.standing.active.clear();
+    const { cookie } = await signIn(s);
+    expect(await s.identity.authenticator.person(asPerson(cookie))).toBeNull();
+    const me = await s.handler(asPerson(cookie));
+    expect(me.status).toBe(403);
+    expect(await me.json()).toEqual({ error: 'no_access' });
+    expect(s.rock.calls).toBe(0);
+    expect(s.internal.calls).toBe(0);
+    expect(s.grants.reads).toHaveLength(0);
+  });
+
+  it('denies everyone when no person-standing source is configured', async () => {
+    const s = setup();
+    const { personStanding, ...rest } = s.deps;
+    expect(personStanding).toBeDefined();
+    const missing = createIdentity(rest);
+    const { cookie } = await signIn(s);
+    expect(await s.identity.authenticator.person(asPerson(cookie))).not.toBeNull();
+    expect(await missing.authenticator.person(asPerson(cookie))).toBeNull();
   });
 
   it('asks Rock only about the groups this environment’s grants name', async () => {
     const s = setup();
     const { cookie } = await signIn(s);
     await s.identity.authenticator.person(asPerson(cookie));
-    expect(s.rock.asked[0]).toEqual([STAFF_GROUP, LEADER_GROUP, ASK_GROUP]);
+    expect(s.rock.asked[0]).toEqual([STAFF_GROUP, LEADER_GROUP, CONTRIBUTE_GROUP]);
     expect(s.grants.reads[0]).toEqual({ role: 'app', id: 'person:preview:9001' });
   });
 
-  it('gives a person with no granted group nothing: no context, and /v1/me says no access', async () => {
-    const s = setup();
-    s.rock.members.set(PERSON, new Set([500]));
-    const { cookie } = await signIn(s);
-    expect(await s.identity.authenticator.person(asPerson(cookie))).toBeNull();
-    const me = await s.handler(asPerson(cookie));
-    expect(me.status).toBe(403);
-    expect(await me.json()).toEqual({ error: 'no_access' });
-  });
-
-  it('grants nothing at all when the environment has no grant rows, and does not ask Rock', async () => {
+  it('with no grant rows in the environment, opens only the policy capabilities and does not ask about groups', async () => {
     const s = setup();
     s.grants.rows = s.grants.rows.filter((row) => row.environment === 'production');
     const { cookie } = await signIn(s);
-    expect(await s.identity.authenticator.person(asPerson(cookie))).toBeNull();
+    expect(await capabilitiesOf(s, cookie)).toEqual(['read-signed-in', 'ask', 'request']);
     expect(s.rock.calls).toBe(0);
   });
 
   it('reuses a decision for at most 60 seconds, then honours a revoked membership', async () => {
     const s = setup({ decisionTtlMs: 10 * 60_000 });
     const { cookie } = await signIn(s);
-    expect(await s.identity.authenticator.person(asPerson(cookie))).not.toBeNull();
+    expect(await capabilitiesOf(s, cookie)).toContain('read-staff');
     s.rock.members.set(PERSON, new Set());
     clock.now += 59_000;
-    expect(await s.identity.authenticator.person(asPerson(cookie))).not.toBeNull();
+    expect(await capabilitiesOf(s, cookie)).toContain('read-staff');
     expect(s.rock.calls).toBe(1);
     clock.now += 1_000;
-    expect(await s.identity.authenticator.person(asPerson(cookie))).toBeNull();
+    expect(await capabilitiesOf(s, cookie)).not.toContain('read-staff');
     expect(s.rock.calls).toBe(2);
+  });
+
+  it('stops a person Rock has made inactive within 60 seconds', async () => {
+    const s = setup();
+    const { cookie } = await signIn(s);
+    expect(await s.identity.authenticator.person(asPerson(cookie))).not.toBeNull();
+    s.standing.active.clear();
+    clock.now += 60_000;
+    expect(await s.identity.authenticator.person(asPerson(cookie))).toBeNull();
   });
 
   it('honours a revoked grant row the same way', async () => {
     const s = setup();
-    s.rock.members.set(PERSON, new Set([ASK_GROUP]));
+    s.rock.members.set(PERSON, new Set([CONTRIBUTE_GROUP]));
     const { cookie } = await signIn(s);
-    expect([...(await s.identity.authenticator.person(asPerson(cookie)))?.capabilities ?? []]).toEqual(['ask']);
-    s.grants.rows = s.grants.rows.filter((row) => row.rockGroupId !== ASK_GROUP);
+    expect(await capabilitiesOf(s, cookie)).toContain('contribute');
+    s.grants.rows = s.grants.rows.filter((row) => row.rockGroupId !== CONTRIBUTE_GROUP);
     clock.now += 60_000;
-    expect(await s.identity.authenticator.person(asPerson(cookie))).toBeNull();
+    expect(await capabilitiesOf(s, cookie)).not.toContain('contribute');
   });
 
   it('decides fresh after sign-out drops the cached decision', async () => {
@@ -329,18 +438,19 @@ describe('authorization from Rock Security groups and the grant table', () => {
     await s.handler(new Request(`${ORIGIN}/auth/sign-out`, { method: 'POST', headers: { cookie: first.cookie, origin: ORIGIN } }));
     s.rock.members.set(PERSON, new Set());
     const second = await signIn(s);
-    expect(await s.identity.authenticator.person(asPerson(second.cookie))).toBeNull();
+    expect(await capabilitiesOf(s, second.cookie)).not.toContain('read-staff');
   });
 
-  it('denies during a Rock outage, a database outage, and a session store outage', async () => {
+  it('denies during any Rock outage (standing, internal Rock, memberships), a database outage, and a session store outage', async () => {
     const s = setup();
     const { cookie } = await signIn(s);
-    s.rock.failing = true;
-    expect(await s.identity.authenticator.person(asPerson(cookie))).toBeNull();
-    expect((await s.handler(asPerson(cookie))).status).toBe(503);
-    s.rock.failing = false;
-    s.grants.failing = true;
-    expect(await s.identity.authenticator.person(asPerson(cookie))).toBeNull();
+    for (const source of [s.rock, s.standing, s.internal, s.grants]) {
+      source.failing = true;
+      expect(await s.identity.authenticator.person(asPerson(cookie))).toBeNull();
+      expect((await s.handler(asPerson(cookie))).status).toBe(503);
+      source.failing = false;
+    }
+    expect(await s.identity.authenticator.person(asPerson(cookie))).not.toBeNull();
 
     const broken = setup({
       sessions: Object.assign(new InMemoryStateStore(), { get: () => Promise.reject(new Error('store down')) }),
@@ -353,10 +463,19 @@ describe('authorization from Rock Security groups and the grant table', () => {
     const { cookie } = await signIn(s);
     expect(await s.identity.authenticator.person(asPerson(cookie))).not.toBeNull();
     clock.now += 61_000;
-    s.rock.failing = true;
+    s.standing.failing = true;
     expect(await s.identity.authenticator.person(asPerson(cookie))).toBeNull();
-    s.rock.failing = false;
+    s.standing.failing = false;
     expect(await s.identity.authenticator.person(asPerson(cookie))).not.toBeNull();
+  });
+
+  it('answers people.audiencesOf for later jobs the same way, and not across environments', async () => {
+    const s = setup();
+    expect(await s.identity.people.audiencesOf('person:preview:9001')).toEqual(['signed-in', 'leaders', 'staff']);
+    expect(await s.identity.people.audiencesOf('person:production:9001')).toBeNull();
+    s.standing.active.clear();
+    s.identity.forget(PERSON);
+    expect(await s.identity.people.audiencesOf('person:preview:9001')).toBeNull();
   });
 });
 
