@@ -127,7 +127,8 @@ only through a port.
 _Avoid_: Backend, tracker, Basecamp (in core code)
 
 **Deployed environment**:
-An authorized hosted environment. The only place a live model may be called.
+An authorized hosted environment. The only place the application may call a
+live model.
 _Avoid_: Server, prod (preview is deployed too)
 
 **Synthetic**:

@@ -3,7 +3,8 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   // prototype/ is the idk design prototype: its own package, checked by its own `pnpm run build`.
-  { ignores: ['dist/', 'node_modules/', 'coverage/', 'graft/', 'prototype/'] },
+  // .claude/ holds vendored agent tooling (the Impeccable design skill), kept byte-identical to upstream.
+  { ignores: ['dist/', 'node_modules/', 'coverage/', 'graft/', 'prototype/', '.claude/'] },
   js.configs.recommended,
   ...tseslint.configs.strict,
   {

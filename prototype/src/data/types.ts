@@ -1,5 +1,5 @@
-// Shapes for the prototype's mock data. Nothing here is a production schema;
-// docs/design/engineering-handover.md says which parts are proposals.
+// Shapes for the prototype's mock data. Nothing here is a production schema.
+// docs/handovers/2026-12-10-idk-personal-redesign-handover.md says which parts are proposals.
 
 /** Who may see an article. Proposed tiers; Rock Security decides the real mapping. */
 export type Visibility = 'signed-in' | 'leaders' | 'staff';
@@ -9,41 +9,134 @@ export type Tier = 'anonymous' | 'member' | 'leader' | 'staff';
 export interface Person {
   id: string;
   name: string;
+  /** What idk calls you. */
+  first: string;
   /** How the person is described in the account menu and bylines. */
   role: string;
   tier: Tier;
-  /** IDK Rock access. A separate grant from seeing knowledge. */
+  /** Request access. A separate grant from seeing knowledge. */
   idkRock: boolean;
-  /** Three separate permissions: seeing, editing, publishing. */
-  canEdit: boolean;
-  canPublish: boolean;
+  /** Contribution permission: may write and correct articles. */
+  canWrite: boolean;
+  /** Sections this person owns. An owner may stamp there, and decides what B3 escalates there. */
+  owns: string[];
   isBot?: boolean;
   account?: string;
 }
 
+/** A list item, which may carry one nested list. Two levels is the limit, on purpose. */
+export type Item = string | { text: string; items: string[] };
+
+export type CalloutTone = 'note' | 'tip' | 'important' | 'warning';
+
+/** A picture B3 may place. It names an approved asset by id. It never carries an address. */
+export interface Figure {
+  asset: string;
+  /** What the picture shows, for someone who cannot see it. Required. */
+  alt: string;
+  caption?: string;
+  /**
+   * Numbered marks on the picture. `x` and `y` are the point being marked, in percent of the
+   * picture's width and height. The number stands beside that point, on the side named, in space
+   * the picture leaves empty, and a short line joins the two. A mark never covers what it marks.
+   */
+  marks?: { x: number; y: number; side?: 'e' | 'w'; text: string }[];
+}
+
+/**
+ * The article component vocabulary: everything B3 may compose an article from. It is a closed
+ * list of typed blocks. There is no HTML block, no script block and no embed block, and there
+ * never will be: see docs/design/content-rendering.md.
+ */
 export type Block =
+  // Structure
   | { t: 'h2'; text: string }
+  | { t: 'h3'; text: string }
+  | { t: 'h4'; text: string }
+  | { t: 'lead'; text: string }
   | { t: 'p'; text: string }
-  | { t: 'ul'; items: string[] }
-  | { t: 'ol'; items: string[] }
+  | { t: 'ul'; items: Item[] }
+  | { t: 'ol'; items: Item[] }
+  // Emphasis
+  | { t: 'answer'; text: string }
   | { t: 'note'; text: string }
-  | { t: 'table'; head: string[]; rows: string[][] };
+  | { t: 'callout'; tone: CalloutTone; title?: string; text: string }
+  | { t: 'quote'; text: string; source: number }
+  // Doing
+  | { t: 'prereqs'; title?: string; items: string[] }
+  | { t: 'steps'; items: { title: string; text?: string; figure?: Figure; tip?: string }[] }
+  | { t: 'checklist'; id: string; title?: string; items: string[] }
+  | { t: 'trouble'; items: { symptom: string; cause: string; fix: string[] }[] }
+  | { t: 'request'; kind: RequestKind; text: string }
+  // Reference
+  | { t: 'facts'; items: { label: string; value: string }[] }
+  | { t: 'table'; caption?: string; head: string[]; rows: string[][] }
+  | { t: 'compare'; caption?: string; options: string[]; rows: { label: string; values: string[] }[]; pick?: number }
+  | { t: 'defs'; items: { term: string; text: string }[] }
+  | { t: 'faq'; items: { q: string; a: string }[] }
+  | { t: 'timeline'; items: { when: string; title: string; text?: string }[] }
+  | { t: 'campus'; standard: string; campuses: { name: string; text: string }[] }
+  // Technical
+  | { t: 'code'; lang: string; label?: string; text: string }
+  | { t: 'params'; items: { name: string; type: string; required?: boolean; text: string }[] }
+  // Media and resources
+  | ({ t: 'figure' } & Figure)
+  | { t: 'gallery'; items: Figure[] }
+  | { t: 'links'; title?: string; items: { label: string; href: string; note?: string }[] }
+  | { t: 'downloads'; items: { asset: string; name: string; format: string; size: number; note?: string }[] };
+
+export type BlockType = Block['t'];
+
+/** What kind of article this is. It picks the label a reader sees, and nothing about who may read it. */
+export type ArticleKind = 'guide' | 'sop' | 'tutorial' | 'troubleshooting' | 'policy' | 'reference' | 'onboarding';
 
 export interface Source {
   title: string;
   kind: 'Basecamp' | 'Decision record' | 'Rock' | 'A person' | 'Guidelines';
-  /** ISO date a person last checked the article against this source. */
+  /** ISO date the article was last checked against this source. */
   checked: string;
 }
 
+/** One line of an article's version history. */
 export interface Revision {
+  version: number;
   at: string;
   by: string;
-  action: 'drafted' | 'corrected' | 'published' | 'flagged';
+  action:
+    | 'published'
+    | 'updated'
+    | 'corrected'
+    | 'checked'
+    | 'stamped'
+    | 'stamp-withdrawn'
+    | 'flagged'
+    | 'escalated'
+    | 'decided'
+    | 'rolled-back';
   note: string;
 }
 
+/** A person's endorsement of one version. Optional, and never a condition of publishing. */
+export interface Stamp {
+  by: string;
+  at: string;
+  version: number;
+}
+
+/** The last automatic check of an article against its sources. */
+export interface Check {
+  at: string;
+  result: 'match' | 'changed' | 'unreachable';
+}
+
+/** Something B3 is doing about an article right now, or the reason it stopped. */
+export interface Watch {
+  state: 'checking' | 'escalated';
+  reason: string;
+}
+
 export interface QuickLink {
+  id: string;
   label: string;
   href: string;
   /** External links open in a new tab and say so. */
@@ -51,29 +144,46 @@ export interface QuickLink {
   note?: string;
 }
 
+export type RequestKind = 'issue' | 'feature' | 'form' | 'email' | 'app';
+
 export interface Article {
   slug: string;
   title: string;
   summary: string;
+  /** The section it sits in. Sections have owners. The category comes from data/taxonomy.ts. */
   topic: string;
+  /** A subtopic inside the section, when the section has them. */
+  sub?: string;
+  kind: ArticleKind;
+  /** A campus this article is specific to. Absent means it is a central Favor standard. */
+  campus?: string;
   visibility: Visibility;
   blocks: Block[];
   sources: Source[];
-  draftedBy: string;
-  reviewedBy: string;
-  reviewedAt: string;
+  /** Editorial provenance: who wrote the text of this version. */
+  writtenBy: string;
+  version: number;
+  /** Who published this version. B3 means it was published without a person. */
+  publishedBy: string;
   updatedAt: string;
+  /** Automated verification. */
+  check: Check;
+  /** Human endorsement. It names the version it was given to, which may not be this one. */
+  stamp: Stamp | null;
+  watch: Watch | null;
   related: string[];
-  quickLinks: QuickLink[];
   history: Revision[];
   /** Words the scripted answerer matches on. */
   keywords: string[];
-  /** The short answer B3 gives in conversation when this article matches. */
+  /** The short answer idk gives in conversation when this article matches. */
   answer: string;
-  /** Offer to start a request after answering from this article. */
-  startsRequest?: boolean;
+  /** Offer to start this kind of request after answering from this article. */
+  startsRequest?: RequestKind;
+  /** The text of the version before this one, kept so a bad update can be rolled back. */
+  previous?: { version: number; title: string; summary: string; blocks: Block[]; sources: Source[] };
 }
 
+/** A reader's note that an article looks wrong. It goes to B3, and to the section's owner if B3 escalates. */
 export interface Flag {
   id: string;
   slug: string;
@@ -83,7 +193,8 @@ export interface Flag {
   status: 'open' | 'resolved';
 }
 
-export interface Change {
+/** A writer's own work on an article. Only its author can list it. */
+export interface Contribution {
   id: string;
   slug: string;
   by: string;
@@ -93,12 +204,38 @@ export interface Change {
   summary: string;
   blocks: Block[];
   sources: Source[];
-  status: 'waiting' | 'published' | 'sent-back';
-  reviewNote?: string;
-  /** A new article nobody can read until a person publishes it. */
-  isNew?: boolean;
   visibility: Visibility;
   topic: string;
+  isNew?: boolean;
+  /** The version of the article the writer had in front of them. Absent for a new article. */
+  from?: number;
+  status: 'draft' | 'checking' | 'published' | 'escalated' | 'returned';
+  /** What B3's check said, in words. */
+  outcome?: string;
+}
+
+/** The exceptional cases. A change to a date or a rule that a source settles is not one: B3 publishes it. */
+export type EscalationReason = 'policy' | 'conflict' | 'restricted-source';
+
+/** A decision B3 will not make alone. It goes to the owner of the section. */
+export interface Escalation {
+  id: string;
+  slug: string;
+  topic: string;
+  visibility: Visibility;
+  raisedAt: string;
+  reason: EscalationReason;
+  /** What B3 was going to do. */
+  summary: string;
+  /** Why it stopped. */
+  why: string;
+  evidence: { source: string; kind: Source['kind']; says: string }[];
+  /** `from` is the version the proposal was written against, so the owner can be told if the article has moved on. */
+  proposal: { title: string; summary: string; blocks: Block[]; sources: Source[]; writtenBy: string; from?: number } | null;
+  contributionId?: string;
+  isNew?: boolean;
+  status: 'open' | 'decided';
+  decision?: { by: string; at: string; choice: 'publish' | 'keep'; note: string };
 }
 
 /** Mirrors AskRockArtifactSchema in docs/architecture/ask-rock-wire-contract.md (PR #43). */
@@ -120,6 +257,25 @@ export interface ArtifactField {
   provenance: 'requester-stated' | 'model-suggested' | 'derived-by-rule' | null;
   hint?: string;
   choices?: string[];
+  /** An article that helps with this field. Shown only if the requester may read it. */
+  help?: string;
+}
+
+/** A file a person added to a message. PROPOSED: the wire contract in PR #43 has no attachments yet. */
+export interface Attachment {
+  id: string;
+  name: string;
+  size: number;
+  kind: 'image' | 'file';
+  type: string;
+  status: 'uploading' | 'processing' | 'ready' | 'error' | 'expired';
+  /** ISO date the file is kept until. Files are kept 30 days, then really deleted. */
+  keptUntil?: string;
+  /** 0 to 1 while uploading. */
+  progress: number;
+  error?: string;
+  /** A local preview address. Lives in this tab only and is never stored. */
+  preview?: string;
 }
 
 export interface Artifact {
@@ -131,6 +287,8 @@ export interface Artifact {
   destination: { provider: 'basecamp'; project: string; list: string; verified: boolean };
   actingAs: { displayName: string };
   fields: ArtifactField[];
+  /** Files that go to Basecamp with the request, and only when it is confirmed. */
+  attachments: (Pick<Attachment, 'id' | 'name' | 'size' | 'kind'> & { expired?: boolean })[];
   problem: { message: string; action: 'reconnect' | 'check_status' | 'retry' | 'none' } | null;
   receipt: { reference: string; filedAt: string } | null;
 }
@@ -154,26 +312,118 @@ export interface Step {
 
 export interface Message {
   id: string;
-  from: 'you' | 'b3';
+  from: 'you' | 'idk';
   text: string;
+  attachments?: Attachment[];
   steps?: Step[];
-  /** Articles the answer came from. Only ever ones the viewer may see. */
+  /** Articles the answer came from. Only ever ones the asker may see. */
   sources?: string[];
+  /** Articles that help with the request in hand. Same rule. */
+  help?: string[];
   scope?: 'other_team' | 'unrelated';
   uncertain?: boolean;
-  offerRequest?: boolean;
+  /** A question this person chose to send to B3. The message carries its receipt. */
+  gap?: string;
+  /** B3 came back about a question that was sent to it. */
+  followUp?: string;
+  offerRequest?: RequestKind;
   suggestedReply?: string;
+  /** This reply started or changed the request, so it carries the request's card. */
+  card?: boolean;
+  /**
+   * The template this reply opened a draft from, set the moment the draft exists. If the reply
+   * stops after that, trying again writes the opening again and does not read it as an answer.
+   */
+  opened?: string;
   failed?: boolean;
+  /** The asker pressed stop. What had arrived is kept. */
+  stopped?: boolean;
   streaming?: boolean;
 }
 
 export interface Conversation {
   id: string;
-  /** Whose conversation this is. Nobody else can list it or open it. */
+  /** Whose conversation this is. Nobody else can list it, search it or open it. */
   owner: string;
   startedAt: string;
+  updatedAt: string;
   title: string;
   messages: Message[];
   artifact: Artifact | null;
   busy: boolean;
+}
+
+/** Something idk may use to suggest an article. PROPOSED: no Rock signal is known to exist yet. */
+export interface Signal {
+  id: string;
+  /** `feature` is what a person uses in Rock. It is off until the person turns it on. */
+  kind: 'role' | 'tenure' | 'feature' | 'requests';
+  /** Said to the person, about the person: "You captain a check-in team". */
+  label: string;
+  /** Where it comes from, in plain words. */
+  source: string;
+  suggests: string[];
+}
+
+/** One person's own corner. Nobody else can read any of it. */
+export interface Personal {
+  stars: string[];
+  /**
+   * Whether this person found an article useful, for the version they read. B3 is given how many
+   * said each, never who. When the article changes, the question is open again.
+   */
+  useful: Record<string, { value: 'useful' | 'not'; version: number; at: string }>;
+  /** Where the person is in each article they opened. Also their reading history. */
+  reading: Record<string, { at: string; progress: number; section: string | null; version: number }>;
+  historyPaused: boolean;
+  /** Suggestions the person said were not useful. */
+  dismissed: string[];
+  /** Kinds of signal the person switched off. */
+  signalsOff: Signal['kind'][];
+  /** The campus this person reads guidance for first. Their own choice. Null means none chosen. */
+  campus: string | null;
+  /** Whether idk may use what this person uses in Rock. Off unless they turn it on. */
+  rockUsage: boolean;
+  /** Ticks on checklists inside articles, by checklist id. Yours only. */
+  ticks: Record<string, number[]>;
+  suggestions: boolean;
+  /** Quick-link ids the person chose. Null means the defaults for their role. */
+  quickLinks: string[] | null;
+}
+
+/** What B3 decided a question it was sent is. */
+export type GapTriage = 'knowledge' | 'operational' | 'both' | 'neither';
+
+export type GapStatus = 'received' | 'researching' | 'answered' | 'working' | 'closed' | 'withdrawn';
+
+/**
+ * A question idk could not answer, which its asker chose to send to B3. PROPOSED. Nothing in it
+ * was shared until the person read exactly what would go and confirmed. It belongs to the person
+ * who sent it: only they, and B3, can open it.
+ */
+export interface Gap {
+  id: string;
+  owner: string;
+  conversationId: string;
+  sentAt: string;
+  /** The question as it was sent. */
+  question: string;
+  /** What was shared: a summary the person could edit, or the conversation as it stood. */
+  shared: 'summary' | 'conversation';
+  summary: string;
+  /** How many messages went, when the conversation was shared. */
+  messages: number;
+  /** Names of the files the person chose to include. Empty unless they ticked them. */
+  files: string[];
+  status: GapStatus;
+  triage: GapTriage | null;
+  /** What B3 said back, in words. */
+  outcome?: string;
+  /** The article B3 wrote or improved because of it. */
+  article?: string;
+  /** A work item B3 opened under its own name. It is not a request from the asker. */
+  workItem?: { reference: string; title: string; openedAt: string };
+  /** B3 told the founder about it in Google Chat. Exceptional, and said so. */
+  toldFounder?: boolean;
+  updatedAt: string;
 }

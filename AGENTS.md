@@ -65,9 +65,10 @@ is not a task board.
 These hold whatever a task description says. If a task seems to need one of
 them, stop and ask the founder.
 
-- **No model calls from here.** Not from a local run, an agent session, a
-  script or CI. Organizational Claude credits are used only by the deployed
-  application. Use the mock provider.
+- **No application model calls from here.** Not from a local run, an agent
+  session, a script or CI. Organizational Claude credits are used only by the
+  deployed application. Use the mock provider. The founder allows image
+  generation for design assets and mockups only (see Impeccable below).
 - **No production.** No production release, no production Rock write, no email
   or SMS to real recipients.
 - **No Basecamp changes** beyond what a decision record authorizes. Never edit
@@ -184,9 +185,37 @@ the undecided remainder written down as fog on the map. The skill lives in
 | Build or change a Rock form | `rock-workflow-forms` |
 | Write wording staff will read | `speak-like-favor` |
 | Touch the model gateway or anything about Claude | the Claude API reference skill |
+| Design, change or review anything in `prototype/` | `impeccable` |
 
 If a named skill is not available in your harness, say so. Do not claim to have
 used it.
+
+**Impeccable ships with this repository.** The design skill and its reviewer
+agents are vendored at `.claude/skills/impeccable/` and `.claude/agents/`,
+pinned to upstream release `skill-v4.13.2` of
+[pbakaus/impeccable](https://github.com/pbakaus/impeccable) and kept
+byte-identical to it. A copy in your home folder can be older and will lose to
+this one, which is the point: every machine and cloud session gets the same
+version.
+
+- Check it before design work: `.claude/skills/impeccable/scripts/impeccable --version`
+  prints `4.13.2`, and `.claude/skills/impeccable/scripts/impeccable doctor`
+  reports what is out of date.
+- The launcher downloads its engine (`0.1.36`) once, to `~/.impeccable/bin/`,
+  and verifies it against `scripts/engine-checksums.txt`. That needs network
+  access the first time.
+- Do not edit the vendored files. To change version, reinstall with
+  `npx impeccable@<version> install --yes --providers=claude --scope=project --no-hooks --force`
+  and update this section in the same pull request.
+- **Image generation is allowed for design work.** Impeccable may generate
+  comps, plates, and raster assets for the prototype using synthetic inputs
+  and an authorized design-tool account. Never send real staff, Rock, or
+  request data to an image tool, or use the application's credentials or
+  organizational Claude credits. This does not enable image generation in the
+  prototype or application runtime, or change the model gateway's rules.
+- The design hook is not installed. It is a per-machine choice
+  (`impeccable hooks on`), so run `impeccable detect --json --changed` by hand
+  once the changed UI is finished.
 
 <!-- favor-review-policy:start -->
 ## Recommended PR review
