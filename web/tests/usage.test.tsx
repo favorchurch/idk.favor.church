@@ -15,7 +15,16 @@ describe('usage presentation', () => {
     expect(el.textContent).toContain('Resets Thu 8AM');
     expect(el.querySelector('progress')?.value).toBe(100);
     expect(el.querySelector('summary')?.getAttribute('aria-label')).toBe('About our usage');
-    expect(el.querySelector('.usage-tooltip__emphasis')?.textContent).toBe('Have your own ChatGPT or Claude? Use your own AI anytime.');
+    expect(el.querySelector('.usage-tip__own--near')?.textContent).toBe('Have your own ChatGPT or Claude? You can use your own AI anytime.');
+    unmount();
+  });
+
+  it('keeps the own-AI line plain until the shared AI is nearly used', async () => {
+    const reset = new Date(2026, 11, 24, 8).toISOString();
+    const { el, unmount } = await render(<UsageMeter percent={42} resetsAt={reset} />);
+    expect(el.textContent).toContain('42% used');
+    expect(el.querySelector('.usage-tip__own--near')).toBeNull();
+    expect(el.querySelector('.usage-tip__own')?.textContent).toContain('use your own AI anytime');
     unmount();
   });
 
@@ -28,14 +37,14 @@ describe('usage presentation', () => {
   it.each(['provider', 'paused'] as const)('does not promise a reset when the reason is %s', async (reason) => {
     const { el, unmount } = await render(<OutOfUsage reason={reason} resetsAt={new Date().toISOString()} action={<button>Use your own AI</button>} />);
     expect(el.textContent).not.toMatch(/resets/i);
-    expect(el.textContent).toContain(reason === 'provider' ? 'Our shared AI is out of credit right now.' : 'Our shared AI is paused while we check something.');
+    expect(el.textContent).toContain(reason === 'provider' ? 'our shared AI is out of credit right now.' : 'our shared AI is paused while we check something.');
     await unmount();
   });
 
   it('shows the live reset and the supplied own-AI action', async () => {
     const reset = new Date(2026, 11, 24, 8).toISOString();
     const { el, unmount } = await render(<OutOfUsage reason="budget" resetsAt={reset} action={<button>Use your own AI</button>} />);
-    expect(el.textContent).toContain("We've used this month's shared AI.");
+    expect(el.textContent).toContain("we've used this month's shared AI.");
     expect(el.textContent).toContain('It resets Thu 8AM. Until then, you can keep going with your own ChatGPT or Claude.');
     expect(el.querySelector('button')?.textContent).toBe('Use your own AI');
     unmount();

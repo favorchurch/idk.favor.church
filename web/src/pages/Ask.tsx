@@ -124,7 +124,7 @@ export function HomePage() {
             ? 'Tell idk what you need from Tech and it drafts the Basecamp request with you. Or ask how anything works at Favor.'
             : 'Ask how anything works at Favor. idk answers from what B3 has checked, and says so when it does not know.'}
         </p>
-        {availability?.reason ? <OutOfUsage reason={availability.reason} resetsAt={availability.resetsAt} action={<OwnAIButton className="btn btn--ink" label="Use your own AI" question={text} />} /> : <Composer
+        {availability?.reason ? <OutOfUsage reason={availability.reason} resetsAt={availability.resetsAt} action={<OwnAIButton className="btn btn--ink" label="use your own AI" question={text} />} /> : <Composer
           value={text}
           onChange={setText}
           onSend={send}
@@ -148,17 +148,17 @@ export function HomePage() {
                   </button>
                 ))}
               </div>
-              <div className="starts__row starts__row--quiet">
+              <div className={viewer.idkRock ? 'starts__row starts__row--own' : 'starts__row starts__row--quiet'}>
                 {viewer.idkRock ? <>
                   <span className="starts__or">or file it with</span>
-                  <OwnAIButton className={nearLimit ? 'btn btn--ink' : 'asklink'} label="your own AI" />
+                  <OwnAIButton className={nearLimit && !availability?.reason ? 'btn btn--ink' : 'asklink'} label="your own AI" />
                   {usage?.percent != null && <UsageMeter percent={usage.percent} resetsAt={usage.resetsAt} />}
                 </> : state.basecampAvailable
                   ? <button className="asklink" onClick={connectBasecamp}>Connect Basecamp</button>
                   : <span className="starts__or">Requests need a Basecamp connection.</span>}
               </div>
             </div>
-          {!viewer.idkRock && <div className="starts__row starts__row--quiet"><OwnAIButton className={nearLimit ? 'btn btn--ink' : 'asklink'} label="Use your own AI" question={text} />{usage?.percent != null && <UsageMeter percent={usage.percent} resetsAt={usage.resetsAt} />}</div>}
+          {!viewer.idkRock && <div className="starts__row starts__row--own"><OwnAIButton className={nearLimit && !availability?.reason ? 'btn btn--ink' : 'asklink'} label="use your own AI" question={text} />{usage?.percent != null && <UsageMeter percent={usage.percent} resetsAt={usage.resetsAt} />}</div>}
           <div className="starts__row starts__row--quiet" role="group" aria-label={viewer.idkRock ? 'Or ask a question' : 'Things to ask'}>
             {viewer.idkRock && <span className="starts__or">or ask</span>}
             {questions.map((s) => (
@@ -655,7 +655,7 @@ function OpenConversation({ id }: { id: string }) {
         </ol>
         <div className="talk__dock">
           <div className="talk__slot" ref={slot} />
-          {availability?.reason && !conv.busy ? <OutOfUsage reason={availability.reason} resetsAt={availability.resetsAt} action={<OwnAIButton className="btn btn--ink" label="Use your own AI" question={text || conv.messages.findLast((message) => message.from === 'you')?.text || ''} />} /> : <Composer
+          {availability?.reason && !conv.busy ? <OutOfUsage reason={availability.reason} resetsAt={availability.resetsAt} action={<OwnAIButton className="btn btn--ink" label="use your own AI" question={text || conv.messages.findLast((message) => message.from === 'you')?.text || ''} />} /> : <Composer
             value={text}
             onChange={setText}
             onSend={(t, files) => void runTurn(conv.id, t, files)}
