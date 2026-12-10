@@ -1,18 +1,18 @@
-# Procedure: repository maintenance and deploy (gated, NOT enabled)
+# Repository and deploy authority (not granted yet)
 
-The founder intends Bananabot to maintain this repository and deploy within granted authority
-(ADR 0018). **None of that authority exists yet.** No GitHub App, token, deploy identity or Vercel
-access is configured for Bananabot, and this procedure must not be followed until a decision record
-grants each step below.
+The founder decided Bananabot owns repository maintenance and deploys within the authority it is
+granted (decisions #57 and #64). **No such authority exists today**: no GitHub account or App, no
+token, no deploy identity and no Vercel access is configured for Bananabot. How it works inside
+that authority, once granted, is its own.
 
-When granted, the shape proposed in docs/architecture/idk-steward.md applies:
+What a grant should look like, so it stays revocable and auditable:
 
-1. A repository-installed GitHub App with short-lived, narrowly scoped tokens. Branch, test
-   (`pnpm run check`), open and maintain focused pull requests; never push to `main`; never merge
-   its own pull request; never change rulesets, workflows, secrets or other repositories.
-2. Commits follow AGENTS.md (author `rico-favor`, `Pushed-by:` naming Bananabot's account).
-3. Deploys through a separate, audited release identity, only of reviewed commits, never `--prod`
-   without a production decision.
-4. Routine knowledge edits are database publications through the control plane, not pull requests.
-5. Memory summaries ([../memory/README.md](../memory/README.md)) are the one kind of pull request
-   Bananabot is expected to open routinely, once allowed.
+1. A GitHub identity of its own (a repository-installed GitHub App, or a dedicated account through
+   the Dots GitHub plugin) with short-lived, narrowly scoped access to the repositories it is given.
+2. The same rules as everyone here (AGENTS.md): branch and pull request, `pnpm run check`, squash
+   merge, commits authored as the Tech team's account with `Pushed-by:` naming Bananabot's account.
+   Rulesets, workflows, secrets and other repositories stay out of reach.
+3. Deploys through a separate, audited identity, preview only until there is a production decision.
+4. Routine knowledge edits are publications through the control plane, not pull requests.
+
+Record the grant in the access inventory ([../API.md](../API.md)) when it exists.
