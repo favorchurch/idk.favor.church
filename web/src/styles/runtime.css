@@ -1,0 +1,18 @@
+/* What the web client adds to the prototype's styles, which are otherwise unchanged.
+   The prototype's ink "mockline" across the top is gone, so the height it reserved is zero. */
+:root {
+  --mock-h: 0px;
+}
+
+/* An approved picture is now an image from the service, drawn exactly where the prototype drew its
+   stand-in. It takes the stand-in's class, so it sizes the same. */
+img.drawing {
+  aspect-ratio: 320 / 200;
+  object-fit: contain;
+  background: var(--surface);
+}
+
+/* While a page's own data is on its way. Quiet, in the page's own place, and announced once. */
+.loading {
+  min-height: 40vh;
+}
