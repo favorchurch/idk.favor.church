@@ -44,7 +44,9 @@ export class PgliteDatabase implements Database {
       const tx: Queryable = {
         async query(text, params) {
           const result = await raw.query(text, params === undefined ? [] : [...params]);
-          return { rows: result.rows as never[], rowCount: result.affectedRows ?? result.rows.length };
+          // PGlite reports affectedRows 0 for a SELECT; a statement that returns columns counts its rows.
+          const rowCount = result.fields.length > 0 ? result.rows.length : (result.affectedRows ?? 0);
+          return { rows: result.rows as never[], rowCount };
         },
       };
       const role = ROLE[scope.role];

@@ -106,3 +106,12 @@ describe('the gold schema, under the runtime roles', () => {
       'image/png', 10, now(), now() + interval '31 days', 'ready')`, [C1]))).rejects.toThrow(/check constraint/);
   });
 });
+
+describe('the PGlite binding', () => {
+  it('counts rows a SELECT returned, so a hidden-row assertion cannot pass by accident', async () => {
+    const seen = await db.transaction(ana, (tx) => tx.query('SELECT title FROM idk.conversations'));
+    expect(seen.rowCount).toBe(1);
+    const updated = await db.transaction(ana, (tx) => tx.query(`UPDATE idk.conversations SET title = title`));
+    expect(updated.rowCount).toBe(1);
+  });
+});
