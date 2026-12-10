@@ -7,6 +7,7 @@ import { PgDatabase, PostgresSessionStore, SUPABASE_ROOT_CA_2021 } from '../src/
 import { PostgresCapabilityGrants } from '../src/adapters/postgres/identity-grants.js';
 import { createIdkSignInFromEnv } from '../src/adapters/auth0/idk.js';
 import { createIdkRockReaders } from '../src/adapters/rock/idk.js';
+import { createRockAccessMap } from '../src/adapters/rock/access-map.js';
 import { AesGcmEnvelopeCipher, keyringFromEnvironment } from '../src/adapters/crypto/aes-gcm-envelope.js';
 import type { DeployedEnvironment } from '../src/config/environment.js';
 import { createModelGateway } from '../src/model-gateway/gateway.js';
@@ -101,6 +102,12 @@ export function createIdkFromEnv(
   // One least-privilege key for every Rock read idk makes: person standing, Ask Rock's internal-Rock
   // rule (ask, request) and the tier memberships. Never Ask Rock's ROCK_API_KEY, never an admin key.
   const rock = createIdkRockReaders({ apiUrl: rockUrl, apiKey: rockKey, transport: (url, init) => fetch(url, init) });
+  const switches = new PostgresCapabilityGrants(db);
+  const grants = createRockAccessMap({
+    apiUrl: rockUrl, apiKey: rockKey, transport: (url, init) => fetch(url, init),
+    definedTypeGuid: env['IDK_ROCK_ACCESS_MAP_GUID']?.trim() ?? '',
+    killSwitchEngaged: (name, reader) => switches.killSwitchEngaged(name, reader), now, log,
+  });
 
   // ---- Dots bridge: off unless IDK_MCP_CLIENT_IDS and IDK_MCP_REDIRECT_URIS are set. A bad setting
   // leaves it off and says so; it never widens anything.
@@ -124,7 +131,7 @@ export function createIdkFromEnv(
       embedOrigins: list(env['IDK_EMBED_ORIGINS']),
       signIn,
       sessions,
-      grants: new PostgresCapabilityGrants(db),
+      grants,
       memberships: rock.memberships,
       personStanding: rock.personStanding,
       internalAccess: rock.internalAccess,
