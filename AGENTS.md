@@ -57,9 +57,11 @@ create a repository with it. The Vercel project, the `RI_*` variables and the
 - **Rollback:** redeploy the previous deployment from the Vercel project. The
   preview holds no Ask Rock state yet (`ri:preview:` was empty on 2026-12-03).
 - **Verify live:** `GET /health` returns `status`, `environment` and `modelMode`
-  and nothing else; any other path, including any file in this repository,
-  returns a 404 in JSON. Deployment URLs and the team's project address are
-  behind Vercel sign-in. The short address `request-intelligence-preview.vercel.app`
+  and nothing else. `/v1/*`, `/auth/*` and `/internal/*` reach the function, and
+  a path it does not serve returns a 404 in JSON. Every other address returns the
+  built web client (`web/dist`, see `vercel.json`), whose own router answers
+  "idk that page"; no other file in this repository is served. Deployment URLs
+  and the team's project address are behind Vercel sign-in. The short address `request-intelligence-preview.vercel.app`
   is **not**: it is public.
 
 Update this section in the same pull request as any change that makes a line
