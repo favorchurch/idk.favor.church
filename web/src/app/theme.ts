@@ -18,7 +18,10 @@ export function validThemeMessage(event: MessageEvent, parent: Window, origin: s
 function read(): Theme {
   try { return choice(localStorage.getItem('theme')); } catch { return 'light'; }
 }
-function apply(value: Colour) { document.documentElement.dataset.theme = value; }
+function apply(value: Colour) {
+  document.documentElement.dataset.theme = value;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', value === 'dark' ? '#22262c' : '#fef1e8');
+}
 
 export function listenToRock(parent: Window, origin: string): () => void {
   const receive = (event: MessageEvent) => { if (validThemeMessage(event, parent, origin)) apply(event.data.value); };
@@ -32,7 +35,6 @@ export function useTheme(embed: boolean) {
   useEffect(() => {
     const media = matchMedia('(prefers-color-scheme: dark)');
     if (embed) {
-      apply('light');
       const origin = rockOrigin(location.hostname);
       if (!origin || window.parent === window) return;
       return listenToRock(window.parent, origin);

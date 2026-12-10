@@ -686,4 +686,4 @@ tbody th {
   animation-timing-function: var(--ease);
 }
 :root[data-theme='dark'] .btn--go,
-:root[data-theme='dark'] .btn--go:hover { color: #121411; }
+:root[data-theme='dark'] .btn--go:hover { color: var(--on-orange); }

@@ -17,5 +17,5 @@
       "@contract/*": ["../src/contract/*"]
     }
   },
-  "include": ["src", "tests", "vite.config.ts", "../src/contract/idk.ts"]
+  "include": ["src", "tests", "e2e", "vite.config.ts", "playwright.config.ts", "../src/contract/idk.ts"]
 }
