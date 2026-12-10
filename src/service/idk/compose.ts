@@ -18,6 +18,8 @@ import { createKnowledgeRoutes } from './knowledge/routes.js';
 import { createSteward } from './steward/index.js';
 import { createOwnAgentRoutes } from './own-agent/index.js';
 import type { StewardConfig } from './steward/config.js';
+// Dots bridge (OAuth + MCP for Bananabot's dot): docs/architecture/idk-dots-bridge.md.
+import { createDotsBridgeRoutes, type DotsBridge } from './oauth/index.js';
 
 export const CONTRIBUTION_JOB = 'knowledge.contribution';
 
@@ -40,6 +42,8 @@ export interface IdkApplicationDependencies {
   /** Live filing is a separate gate. Absent: filing answers "not switched on". */
   readonly filing?: { readonly provider: FilingProvider; readonly reconcileWindowMs: number };
   readonly now?: () => number;
+  /** Dots bridge. Absent: no OAuth server and no `/mcp`. Its verifier must already be in `identity.workerTokens`. */
+  readonly dotsBridge?: DotsBridge;
 }
 
 export interface IdkApplication {
@@ -173,6 +177,8 @@ export function createIdkApplication(deps: IdkApplicationDependencies): IdkAppli
     ...steward.routes,
     // Bring your own AI: the original Request Intelligence workflow, for a person's own agent.
     ...createOwnAgentRoutes({ authenticate: auth, templates: deps.templates }),
+    // Dots bridge: an MCP tool call runs through `steward.routes` as the worker, with a minted credential.
+    ...(deps.dotsBridge === undefined ? [] : createDotsBridgeRoutes({ bridge: deps.dotsBridge, db: deps.db, auth, stewardRoutes: steward.routes, now })),
   ];
   return { routes, headers: identity.policy.headers };
 }
