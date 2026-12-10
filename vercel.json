@@ -26,6 +26,7 @@
   "crons": [
     { "path": "/internal/jobs/run?kind=gap.follow-up", "schedule": "*/5 * * * *" },
     { "path": "/internal/jobs/run?kind=steward.outbox", "schedule": "*/15 * * * *" },
-    { "path": "/internal/jobs/run?kind=attachments.purge", "schedule": "17 3 * * *" }
+    { "path": "/internal/jobs/run?kind=attachments.purge", "schedule": "17 3 * * *" },
+    { "path": "/internal/jobs/run?kind=sessions.purge", "schedule": "41 3 * * *" }
   ]
 }

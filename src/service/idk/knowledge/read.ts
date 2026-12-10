@@ -5,6 +5,8 @@
 import type { ArticleKind, Block, Check, Revision as HistoryLine, Source, Stamp, Visibility, Watch } from '../../../contract/idk.js';
 import { anchorsOf, assetsNamed, blockProblem, plain, type ValidationContext } from '../../../domain/idk/blocks.js';
 import type { Queryable } from '../../../ports/idk/database.js';
+import type { PersonName } from '../../../ports/idk/people.js';
+import { namesFor } from '../people.js';
 import { iso, isoOrNull, UUID } from './http.js';
 import { B3, type ArticleSummary, type ArticleView, type ChangeEntry, type ReadingPath, type SearchHit, type TreeNode } from './types.js';
 
@@ -316,6 +318,10 @@ export async function readArticle(tx: Queryable, reader: Reader, key: string, li
     : { by: stampRow.person_id, at: iso(stampRow.endorsed_at), version: stampRow.version };
   // No automatic check on record yet: null, never a match and never a made-up failure.
   const check: Check | null = checkRow === undefined ? null : { at: iso(checkRow.checked_at), result: checkRow.result };
+  const history = await historyOf(tx, row.id);
+  const writtenBy = by(revision.author_kind, revision.author_id);
+  const publishedBy = publisher === undefined ? B3 : by(publisher.actor_kind, publisher.actor_id);
+  const people = await namesFor(tx, [writtenBy, publishedBy, stamp?.by, ...history.map((h) => h.by)]);
   const answer = blocks.find((b): b is Extract<Block, { t: 'answer' }> => b.t === 'answer');
   const request = blocks.find((b): b is Extract<Block, { t: 'request' }> => b.t === 'request');
 
@@ -333,15 +339,15 @@ export async function readArticle(tx: Queryable, reader: Reader, key: string, li
     visibility: row.audience,
     blocks,
     sources,
-    writtenBy: by(revision.author_kind, revision.author_id),
+    writtenBy,
     version: revision.version,
-    publishedBy: publisher === undefined ? B3 : by(publisher.actor_kind, publisher.actor_id),
+    publishedBy,
     updatedAt: iso(revision.created_at),
     check,
     stamp,
     watch: row.watch_state === null ? null : { state: row.watch_state, reason: row.watch_reason ?? '' },
     related: related.rows.map((r) => r.slug),
-    history: await historyOf(tx, row.id),
+    history,
     keywords: [],
     answer: answer === undefined ? revision.summary : plain(answer.text),
     ...(request === undefined ? {} : { startsRequest: request.kind }),
@@ -351,6 +357,7 @@ export async function readArticle(tx: Queryable, reader: Reader, key: string, li
     state: row.state,
     ...(replacedBy === undefined ? {} : { replacedBy }),
     unshown: stored.length - blocks.length,
+    people,
     mine,
   };
 }
@@ -405,9 +412,9 @@ export async function readingPaths(tx: Queryable, reader: Reader): Promise<Readi
  * What changed in the knowledge base, newest first, for articles this reader may read. Versions
  * published and stamps given: a ledger of the work. Nothing about readers is in it.
  */
-export async function changes(tx: Queryable, reader: Reader, before: Date | null, limit: number): Promise<{ entries: ChangeEntry[]; next: string | null }> {
+export async function changes(tx: Queryable, reader: Reader, before: Date | null, limit: number): Promise<{ entries: ChangeEntry[]; next: string | null; people: PersonName[] }> {
   const readable = new Map((await readableArticles(tx, reader)).map((a) => [a.id, a]));
-  if (readable.size === 0) return { entries: [], next: null };
+  if (readable.size === 0) return { entries: [], next: null, people: [] };
   const rows = await tx.query<{ article_id: string; version: number; at: unknown; kind: string; id: string; action: ChangeEntry['action']; note: string }>(
     `SELECT * FROM (
        SELECT r.article_id, r.version, pa.occurred_at AS at, pa.actor_kind AS kind, pa.actor_id AS id, r.change AS action, r.note
@@ -431,7 +438,8 @@ export async function changes(tx: Queryable, reader: Reader, before: Date | null
     });
   }
   const last = entries.at(-1);
-  return { entries, next: rows.rows.length > limit && last !== undefined ? last.at : null };
+  // Names for the writers and stampers on this page only.
+  return { entries, next: rows.rows.length > limit && last !== undefined ? last.at : null, people: await namesFor(tx, entries.map((e) => e.by)) };
 }
 
 /** An approved asset's storage key, if this reader may see it. */

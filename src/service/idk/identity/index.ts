@@ -13,6 +13,7 @@ import type {
   RockGroupMemberships,
   RockPersonStanding,
 } from '../../../ports/idk/identity.js';
+import type { PeopleNames } from '../../../ports/idk/people.js';
 import type { PersonContext, RequestAuthenticator, WorkerContext } from '../../../ports/idk/request-context.js';
 import type { InternalRockAccess, SignInProvider } from '../../../ports/sign-in.js';
 import type { StateStore } from '../../../ports/state-store.js';
@@ -45,8 +46,13 @@ export interface IdentityDependencies {
   readonly embedOrigins?: readonly string[];
   /** Auth0's code flow, built for this environment (`createIdkSignIn` in the Auth0 adapter). */
   readonly signIn: SignInProvider;
-  /** Where sessions and pending sign-ins live, already namespaced to this environment. */
+  /**
+   * Where sessions and pending sign-ins live, already namespaced to this environment: idk's own
+   * Postgres store in a deployment (migration 0017), never Ask Rock's Redis.
+   */
   readonly sessions: StateStore;
+  /** Where a signed-in person's name is recorded for bylines (`idk.people`). Absent: not recorded. */
+  readonly names?: PeopleNames;
   readonly grants: CapabilityGrants;
   readonly memberships: RockGroupMemberships;
   /**
@@ -115,6 +121,7 @@ export function createIdentity(deps: IdentityDependencies): Identity {
     policy,
     now,
     ...(deps.random === undefined ? {} : { random: deps.random }),
+    ...(deps.names === undefined ? {} : { names: deps.names }),
   });
 
   async function resolve(request: Request): Promise<Resolution> {

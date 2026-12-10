@@ -12,6 +12,8 @@ import { createAskRoutes } from './ask/routes.js';
 import type { IdkAskTemplateCatalog } from './ask/dependencies.js';
 import type { KnowledgeHit, KnowledgeRetriever, SavedAnswerGate } from './ask/knowledge.js';
 import { createIdentity, type IdentityDependencies } from './identity/index.js';
+import { purgeExpiredSessions, SESSIONS_PURGE } from './identity/session-purge.js';
+import { namesDirectory } from './people.js';
 import { personScope } from './knowledge/http.js';
 import { PostgresKnowledgePublisher } from './knowledge/publisher.js';
 import { search } from './knowledge/read.js';
@@ -136,7 +138,8 @@ export function knowledgeForAsk(db: Database): {
 
 export function createIdkApplication(deps: IdkApplicationDependencies): IdkApplication {
   const now = deps.now ?? Date.now;
-  const identity = createIdentity(deps.identity);
+  // A signed-in person's name goes to idk's own names directory, for bylines (migration 0017).
+  const identity = createIdentity({ ...deps.identity, names: deps.identity.names ?? namesDirectory(deps.db, now) });
   const auth = identity.authenticator;
   const publisher = new PostgresKnowledgePublisher({ db: deps.db, now, linkHosts: deps.linkHosts });
   const { retriever, savedAnswers } = knowledgeForAsk(deps.db);
@@ -158,6 +161,8 @@ export function createIdkApplication(deps: IdkApplicationDependencies): IdkAppli
       'attachments.purge': async () => ({ ...(await purgeExpiredAttachments(deps.db, objects ?? UNBOUND_OBJECTS, now())) }),
       // Rotation: moves sealed rows onto the active key without decrypting content.
       'data.rewrap': async () => ({ ...(await rewrapBatch(deps.db, deps.cipher)) }),
+      // Expired person sessions and pending sign-ins (migration 0017). Expired rows are refused on read anyway.
+      [SESSIONS_PURGE]: async () => ({ ...(await purgeExpiredSessions(deps.db, now())) }),
     },
     // Bananabot's asset uploads: refused until both a private store and a scanner are bound.
     ...(deps.objects !== undefined && deps.scanner !== undefined ? { objects: deps.objects, scanner: deps.scanner } : {}),

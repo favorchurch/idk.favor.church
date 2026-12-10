@@ -1,6 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
+import { personIdFor } from '../../../domain/idk/authorization.js';
 import type { GrantEnvironment } from '../../../ports/idk/identity.js';
+import type { PeopleNames } from '../../../ports/idk/people.js';
 import type { SignInProvider } from '../../../ports/sign-in.js';
 import type { StateStore } from '../../../ports/state-store.js';
 import type { WebPolicy } from './web-policy.js';
@@ -41,6 +43,8 @@ export interface SessionOptions {
   readonly policy: WebPolicy;
   readonly now: () => number;
   readonly random?: (bytes: number) => Buffer;
+  /** Where the name a person signed in with is recorded, for bylines. Absent: not recorded. */
+  readonly names?: PeopleNames;
 }
 
 export interface PersonSessions {
@@ -134,11 +138,14 @@ export function createPersonSessions(options: SessionOptions): PersonSessions {
       if (cookieValue(request, IDK_SIGN_IN_COOKIE) !== hash(state)) return failed(400);
       let pending: z.infer<typeof PendingRecord>;
       try {
-        const raw = await options.store.get(pendingKey(state));
-        // One use only: a replayed callback finds nothing.
-        await options.store.delete(pendingKey(state));
-        const parsed = raw === null ? null : PendingRecord.safeParse(JSON.parse(raw));
-        if (parsed === null || !parsed.success || parsed.data.environment !== options.environment) return failed(400);
+        const key = pendingKey(state);
+        const raw = await options.store.get(key);
+        if (raw === null) return failed(400);
+        // One use only: of any number of callbacks carrying this state, exactly one consumes it, and
+        // a replayed callback finds nothing.
+        if (!await options.store.applyIfUnchanged({ expect: [{ key, value: raw }], write: [{ key, value: null }] })) return failed(400);
+        const parsed = PendingRecord.safeParse(JSON.parse(raw));
+        if (!parsed.success || parsed.data.environment !== options.environment) return failed(400);
         pending = parsed.data;
       } catch {
         return failed(400);
@@ -152,17 +159,25 @@ export function createPersonSessions(options: SessionOptions): PersonSessions {
       const seconds = Math.floor((expiresAt - now) / 1000);
       if (seconds <= 0) return failed(401);
       const id = token(32);
+      const signedInAs = result.displayName.trim().slice(0, 120);
       const record: SessionRecord = {
         v: 1,
         environment: options.environment,
         rockPersonId: result.identity.rockPersonId,
-        displayName: result.displayName.trim().slice(0, 120) || 'Signed in',
+        displayName: signedInAs || 'Signed in',
         expiresAt,
       };
       try {
         await options.store.set(sessionKey(id), JSON.stringify(SessionRecord.parse(record)), { ttlSeconds: seconds });
       } catch {
         return json(503, { error: 'unavailable' }, [clear(IDK_SIGN_IN_COOKIE)]);
+      }
+      // The name goes to the directory as this person, for bylines. Never a reason to refuse sign-in.
+      const names = options.names;
+      if (names !== undefined && signedInAs !== '') {
+        await Promise.resolve()
+          .then(() => names.record(personIdFor(options.environment, record.rockPersonId), signedInAs))
+          .catch(() => undefined);
       }
       // Same origin, by construction: the path was checked when sign-in started.
       return redirect(`${options.policy.serviceOrigin}${pending.returnTo}`, [

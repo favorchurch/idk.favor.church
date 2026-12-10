@@ -49,6 +49,7 @@ describe('what a deployment can serve', () => {
     const paths = (config().crons ?? []).map((cron) => cron.path);
     expect(paths).toContain('/internal/jobs/run?kind=gap.follow-up');
     expect(paths).toContain('/internal/jobs/run?kind=steward.outbox');
+    expect(paths).toContain('/internal/jobs/run?kind=sessions.purge');
   });
 
   it('does not upload documents, fixtures, tests or tooling to the host', () => {
