@@ -9,6 +9,7 @@ import { SEED_CONTRIBUTIONS, SEED_ESCALATIONS, SEED_FLAGS } from '../data/articl
 import { ARTICLES } from '../data/catalog';
 import { emptyPersonal, SEED_CONVERSATIONS, SEED_GAPS, seedPersonal } from '../data/conversations';
 import { person, VISITOR } from '../data/people';
+import { validateArticle, type Issue } from '../services/content';
 import type {
   Article,
   Attachment,
@@ -223,7 +224,21 @@ interface Draft {
   note: string;
 }
 
-/** Puts new text in front of readers as the next version. The caller says who wrote and who published it. */
+/** What stops this text being published, if anything. Every path to readers asks this first. */
+export const publishProblems = (text: Pick<Draft, 'blocks' | 'sources'>): Issue[] => validateArticle(text.blocks, { sources: text.sources });
+
+const sayProblems = (issues: Issue[]) => {
+  const first = issues[0]!;
+  const where = first.index < 0 ? 'The article' : `Block ${first.index + 1}`;
+  const more = issues.length > 1 ? ` ${issues.length - 1} more to fix after that.` : '';
+  return `Not published. ${where} ${first.problem}.${more}`;
+};
+
+/**
+ * Puts new text in front of readers as the next version. The caller says who wrote and who
+ * published it. Text that fails the article check is never published: the state comes back
+ * untouched, whoever is asking.
+ */
 function publishVersion(
   s: State,
   slug: string,
@@ -234,6 +249,7 @@ function publishVersion(
 ): State {
   const previous = s.articles[slug];
   if (!previous && !fresh) return s;
+  if (publishProblems(text).length) return s;
   const version = (previous?.version ?? 0) + 1;
   const article: Article = {
     ...(previous ?? {
@@ -507,6 +523,7 @@ export const actions = {
   autoUpdate(slug: string, blocks: Block[], note: string, from?: number): boolean {
     const a = state.articles[slug];
     if (!a || (from !== undefined && a.version !== from)) return false;
+    if (publishProblems({ blocks, sources: a.sources }).length) return false;
     update((s) =>
       publishVersion(s, slug, { title: a.title, summary: a.summary, blocks, sources: a.sources }, {
         writtenBy: 'b3',
@@ -526,6 +543,7 @@ export const actions = {
     const a = state.articles[slug];
     if (!a?.previous) return false;
     const back = a.previous;
+    if (publishProblems(back).length) return false;
     update((s) =>
       publishVersion(
         s,
@@ -566,6 +584,8 @@ export const actions = {
           { writtenBy: e.proposal.writtenBy, publishedBy: by, action: 'decided', note: note || 'Decided by the section owner.' },
           { topic: e.topic, visibility: e.visibility },
         );
+        // Nothing was published, so nothing was decided. It stays open for the owner.
+        if (next === s) return s;
       } else {
         next = {
           ...patchArticle(s, e.slug, (a) => ({
@@ -677,6 +697,12 @@ export const actions = {
         { writtenBy: c.by, publishedBy: 'b3', action: 'corrected', note: c.note || 'A correction, checked against its sources.' },
         { topic: c.topic, visibility: c.visibility },
       );
+      if (next === s) {
+        // It goes back to its writer with what to fix, and readers see nothing new.
+        const issues = publishProblems(c);
+        if (!issues.length) return s;
+        return { ...s, contributions: s.contributions.map((x) => (x.id === id ? { ...x, status: 'returned', outcome: sayProblems(issues) } : x)) };
+      }
       const count = c.sources.length;
       return {
         ...next,

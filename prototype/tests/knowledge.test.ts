@@ -44,6 +44,12 @@ describe('what an article may contain', () => {
     expect(blockProblem(null, { sources: [] })).not.toBeNull();
   });
 
+  it('refuses a block named after something every object has, like "constructor"', () => {
+    for (const t of ['constructor', 'toString', 'hasOwnProperty', '__proto__']) {
+      expect({ t, problem: blockProblem({ t, text: 'hello' }, { sources: [] }) }).toMatchObject({ t, problem: expect.stringMatching(/does not have/) });
+    }
+  });
+
   it('refuses markup in text, anywhere in a block', () => {
     expect(blockProblem({ t: 'p', text: 'Hello <script>alert(1)</script>' }, { sources: [] })).not.toBeNull();
     expect(blockProblem({ t: 'ul', items: ['fine', { text: 'nested', items: ['<img src=x onerror=1>'] }] }, { sources: [] })).not.toBeNull();
@@ -240,6 +246,21 @@ describe('B3 keeps the knowledge base on its own', () => {
     expect(after.history.at(-1)).toMatchObject({ by: 'b3', action: 'updated' });
     expect(after.previous?.version).toBe(before.version);
     expect(after.previous?.blocks).toEqual(before.blocks);
+  });
+
+  it('never publishes an article that fails the check, whoever asks', () => {
+    const before = article('basecamp-101');
+    const bad = [
+      [{ t: 'p', text: 'Hello <script>alert(1)</script>' }],
+      [{ t: 'constructor', text: 'hello' }],
+      [{ t: 'p', text: 'Cited from nowhere.[^9]' }],
+      [...body('One.'), { t: 'lead', text: 'First.' }, { t: 'lead', text: 'Second.' }],
+    ] as unknown as Block[][];
+    for (const blocks of bad) {
+      expect(validateArticle(blocks, { sources: before.sources }).length).toBeGreaterThan(0);
+      expect(actions.autoUpdate('basecamp-101', blocks, 'Should not go out.', before.version)).toBe(false);
+    }
+    expect(article('basecamp-101')).toEqual(before);
   });
 
   it('never publishes text written against a version readers no longer see', () => {

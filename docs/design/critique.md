@@ -150,9 +150,23 @@ ledger came out narrower than the sheet (they share one column); a category name
 did not fit on one line (the count sits under the name).
 
 Checked by this session only: desktop and phone screenshots of Explore, My knowledge, a category,
-and an article; "Copy link" and "Not useful" pressed in a capture; 102 tests. Not checked:
+and an article; "Copy link" and "Not useful" pressed in a capture; 106 tests. Not checked:
 opening a page directly at the question (the in-page link to it works), a real phone, a screen
 reader. No independent reviewer has seen these changes.
+
+## Favor Review on commit 7fadffb
+
+Favor Review (request `fr-13cca2e9`, a different model family) read commit `7fadffb` and asked for
+changes. It found four things, all in the prototype's code and none in the design:
+
+1. Publishing never ran the article check it promised. Fixed: every publish path runs it.
+2. A file sent in a conversation was never given its 30 days. Fixed: they start when it is sent.
+3. Trying again after the opening reply stopped part-way read the first message as an answer.
+   Fixed: the opening is written again and the draft is kept.
+4. The block registry accepted inherited names such as "constructor". Fixed: own names only.
+
+Each fix has a test. The review covered `7fadffb` only. It has been asked for again on the
+commit that holds these fixes and the founder's six changes.
 
 # Second pass, 2026-12-10
 

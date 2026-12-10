@@ -1,12 +1,18 @@
 // The request safeguards carried from the existing Ask Rock page, plus the new ones for files.
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Artifact, Attachment, Conversation } from '../src/data/types';
-import { attach, complete, detach, editField, runTurn, startConversation, stopTurn, submit } from '../src/services/askService';
+import { attach, complete, demo, detach, editField, runTurn, startConversation, stopTurn, submit } from '../src/services/askService';
+import { KEEP_DAYS, keptUntil } from '../src/services/attachments';
 import { actions, getState, restore } from '../src/store/store';
 
 beforeEach(() => {
   actions.signIn('staff');
   actions.reset();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  demo.failNext = false;
 });
 
 const artifact = (fields: Artifact['fields'], state: Artifact['state'] = 'needs_information'): Artifact => ({
@@ -106,6 +112,26 @@ describe('files on a request', () => {
     expect(conv('c-issue').artifact!.attachments).toHaveLength(1);
   });
 
+  it('are given their 30 days when they are sent, then expire and leave a request that was not filed', async () => {
+    const ask = 'The team schedule page shows last month for me.';
+    const id = startConversation(ask);
+    const sent = file('fresh');
+    expect(sent.keptUntil).toBeUndefined();
+    await runTurn(id, ask, [sent]);
+    const c = conv(id);
+    const kept = c.messages.find((m) => m.from === 'you')!.attachments![0]!;
+    expect(kept.keptUntil).toBe(keptUntil());
+    expect(c.artifact!.attachments.map((a) => a.id)).toContain(sent.id);
+    // A day inside the 30 keeps it. The day after the last one, it is gone from the message and the draft.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now() + (KEEP_DAYS - 1) * 86_400_000);
+    expect(restore([c])[0]!.messages.find((m) => m.from === 'you')!.attachments![0]!.status).toBe('ready');
+    vi.setSystemTime(Date.now() + 3 * 86_400_000);
+    const later = restore([c])[0]!;
+    expect(later.messages.find((m) => m.from === 'you')!.attachments![0]!.status).toBe('expired');
+    expect(later.artifact!.attachments.map((a) => a.id)).not.toContain(sent.id);
+  }, 15000);
+
   it('lose their local preview when a conversation is saved and restored', () => {
     const c: Conversation = {
       ...conv('c-question'),
@@ -140,6 +166,28 @@ describe('a reply', () => {
     expect(c.artifact).toBeNull();
     expect(c.messages.at(-1)).toMatchObject({ from: 'idk', stopped: true, streaming: false });
   });
+
+  it('that stopped after the draft was made is written again as the opening, not read as an answer', async () => {
+    const ask = 'I need a sign-up form for our volunteer orientation night.';
+    const id = startConversation(ask);
+    demo.failNext = true;
+    await runTurn(id, ask);
+    const broken = conv(id);
+    expect(broken.artifact).not.toBeNull();
+    expect(broken.messages.at(-1)).toMatchObject({ from: 'idk', failed: true, opened: 'form' });
+    expect(broken.messages.at(-1)!.suggestedReply).toBeUndefined();
+
+    await runTurn(id, ask, [], { again: true });
+    const again = conv(id);
+    const reply = again.messages.at(-1)!;
+    // The same draft, the opening questions, and the sample answer the first try never got to offer.
+    expect(again.artifact!.draftId).toBe(broken.artifact!.draftId);
+    expect(reply).toMatchObject({ from: 'idk', card: true, streaming: false });
+    expect(reply.failed).toBeFalsy();
+    expect(reply.suggestedReply).toBeTruthy();
+    expect(reply.text).not.toMatch(/scripted demo, so I can't read a free answer/);
+    expect(again.messages.filter((m) => m.from === 'you')).toHaveLength(1);
+  }, 15000);
 
   it('answers a question only from an article the asker may read', async () => {
     actions.signIn('member');

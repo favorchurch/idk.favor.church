@@ -182,7 +182,9 @@ function figureProblem(f: unknown): string | null {
 export function blockProblem(block: unknown, ctx: Context): string | null {
   const b = block as Record<string, unknown> & { t?: unknown };
   if (!b || typeof b !== 'object' || typeof b.t !== 'string') return 'is not a block';
-  if (!(b.t in REGISTRY)) return `is a kind of block idk does not have (“${b.t.slice(0, 24)}”)`;
+  // Only names the registry itself holds. `in` would also accept what every object inherits,
+  // like "constructor", and such a block would pass here and then render as nothing.
+  if (!Object.hasOwn(REGISTRY, b.t)) return `is a kind of block idk does not have (“${b.t.slice(0, 24)}”)`;
   // Code is shown character for character and never read for marks, so it may hold anything.
   const all = b.t === 'code' ? strings({ lang: b.lang, label: b.label }) : strings(b);
   if (all.some((s) => s.length > LIMITS.text)) return 'has text that is too long';
@@ -279,6 +281,9 @@ export function blockProblem(block: unknown, ctx: Context): string | null {
       return each(items(), (x) => typeof x.asset === 'string' && (FILE_ASSETS as readonly string[]).includes(x.asset) && isText(x.name, 120) && isText(x.format, 8))
         ? null
         : 'offers a file that is not approved';
+    default:
+      // A kind added to the registry without a rule here is refused, not waved through.
+      return 'is a kind of block idk has no rule for yet';
   }
 }
 

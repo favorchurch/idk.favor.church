@@ -327,6 +327,11 @@ export interface Message {
   suggestedReply?: string;
   /** This reply started or changed the request, so it carries the request's card. */
   card?: boolean;
+  /**
+   * The template this reply opened a draft from, set the moment the draft exists. If the reply
+   * stops after that, trying again writes the opening again and does not read it as an answer.
+   */
+  opened?: string;
   failed?: boolean;
   /** The asker pressed stop. What had arrived is kept. */
   stopped?: boolean;

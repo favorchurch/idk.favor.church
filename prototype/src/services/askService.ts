@@ -18,6 +18,7 @@ import type {
 } from '../data/types';
 import { readable, search } from '../store/access';
 import { actions, getState, uid } from '../store/store';
+import { keptUntil } from './attachments';
 import { publish, stop } from './activity';
 
 // `?slow=1` stretches the scripted delays so the working state can be studied and recorded.
@@ -348,7 +349,15 @@ export async function runTurn(id: string, text: string, files: Attachment[] = []
   const viewer = person(s.viewerId);
   // A conversation belongs to the person who started it. Nobody else can add to it.
   if (conv.owner !== viewer.id) return;
-  const sent = files.filter((a) => a.status === 'ready');
+  // The 30 days start when a file is sent. A file sent before keeps the date it was given.
+  const sent = files.filter((a) => a.status === 'ready').map((a) => (a.keptUntil ? a : { ...a, keptUntil: keptUntil() }));
+  // Trying again after the reply that opened the draft stopped part-way: the draft is already
+  // there, but this is still the opening turn, not an answer to it.
+  const before = conv.messages.at(-1);
+  const reopen =
+    opts.again && before?.from === 'idk' && before.opened && (before.failed || before.stopped) && conv.artifact && !locked(conv.artifact)
+      ? before.opened
+      : null;
   const token = { stopped: false };
   turns.set(id, token);
 
@@ -372,8 +381,22 @@ export async function runTurn(id: string, text: string, files: Attachment[] = []
 
   try {
     const artifact = conv.artifact;
+    const opening = (template: Template) =>
+      say(id, template.ask + (added ? `\n\n${added.trim()}` : ''), {
+        suggestedReply: template.sample,
+        card: true,
+        opened: template.id,
+        // Only articles this requester may read are ever offered as help.
+        help: template.help.filter((slug) => readable(getState(), viewer, slug)),
+      });
 
-    if (artifact && artifact.state === 'needs_information') {
+    if (reopen && artifact) {
+      // The draft, and anything edited in it since, stays as it is. Only the reply is written again.
+      const template = Object.values(templates(viewer, text)).find((t) => t.id === reopen)!;
+      await step(id, `Reading the ${template.label} template`, 'reading', 900);
+      lastReply(id, (m) => ({ ...m, opened: template.id }));
+      await opening(template);
+    } else if (artifact && artifact.state === 'needs_information') {
       await step(id, 'Reading your answer', 'reading', 700);
       await step(id, 'Checking the draft against the template', 'verifying', 900);
       const template = Object.values(templates(viewer, text)).find((t) => t.id === artifact.template.id)!;
@@ -459,12 +482,9 @@ export async function runTurn(id: string, text: string, files: Attachment[] = []
       await step(id, `Reading the ${template.label} template`, 'reading', 900);
       await step(id, 'Filling in what you told me', 'drafting', 900);
       patch(id, (c) => ({ ...c, artifact: draft(template, viewer, sent) }));
-      await say(id, template.ask + (added ? `\n\n${added.trim()}` : ''), {
-        suggestedReply: template.sample,
-        card: true,
-        // Only articles this requester may read are ever offered as help.
-        help: template.help.filter((slug) => readable(getState(), viewer, slug)),
-      });
+      // Marked before a word is written, so a stop from here on is known to be a stopped opening.
+      lastReply(id, (m) => ({ ...m, opened: template.id }));
+      await opening(template);
     }
   } catch (error) {
     const stopped = error instanceof Stopped;

@@ -146,6 +146,19 @@ specs. What they mean for engineering:
 Nobody independent has reviewed these six changes. They were checked by the session that made
 them, in screenshots at desktop and phone sizes, and by the prototype's tests.
 
+## 3b. What Favor Review found, and what changed
+
+Favor Review read commit `7fadffb` and asked for changes, with four findings. All four were real,
+and each is fixed with a test. They matter to engineering because the real service needs the same
+rules.
+
+| Finding | Fix in the prototype | Rule for the real build |
+|---|---|---|
+| Publishing never ran the article check | Every path to readers (B3's update, a rollback, an owner's decision, a contribution) runs it. Text that fails is not published. A contribution goes back to its writer with what to fix | Validate at the publish boundary, on the server, whoever is asking. The renderer's check is the second line, not the first |
+| A file sent in a conversation never got an expiry date, so it never expired | The 30 days start when the file is sent | Set the expiry when the file is stored, not when it is read |
+| Trying again after the opening reply stopped part-way treated the first message as an answer | The reply records that it opened the draft. Trying again writes the opening again, and keeps the draft and any edits | A retry replays the interrupted turn. It never re-classifies the message from what exists now |
+| The block registry accepted inherited names such as "constructor" | Only the registry's own names count, and a kind with no rule is refused | Look block kinds up in a closed list, never with a test that follows inheritance |
+
 ## 4. Impeccable
 
 The mission asked for the canonical Impeccable, repaired and verified. What was found and done:
@@ -180,7 +193,7 @@ scope.
 
 **Verified by running it**
 
-- `pnpm run check` in `prototype/`: typecheck, 102 tests, build.
+- `pnpm run check` in `prototype/`: typecheck, 106 tests, build.
 - `pnpm run check` at the root: typecheck, lint, boundaries, 363 tests, build. It does not cover
   `prototype/`.
 - `gitleaks dir . --config .gitleaks.toml --redact`: no leaks. `git diff --check`: clean.

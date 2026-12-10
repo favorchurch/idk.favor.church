@@ -36,6 +36,17 @@ function refusal(a: Pick<Attachment, 'name' | 'size' | 'type'>): string | null {
   return null;
 }
 
+/** How long idk keeps a file a person sent. After that it is really deleted. */
+export const KEEP_DAYS = 30;
+
+/** The last day a file sent now is kept, as a local date. */
+export function keptUntil(now = Date.now()): string {
+  const d = new Date(now);
+  d.setDate(d.getDate() + KEEP_DAYS);
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+}
+
 export function fromFile(file: File): Attachment {
   const image = IMAGES.includes(file.type);
   return {
