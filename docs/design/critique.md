@@ -1,7 +1,195 @@
 # Critique and refinement results
 
-Status: record of the design review on 2026-12-09. Marco approved the initial design the same day
-and did not issue the gold stamp. Motion review and pruning are open follow-ups.
+Status: record of the design reviews. The **second design pass** (2026-12-10, the personal
+assistant) is first. The record of the first pass (2026-12-09) is kept below it, unchanged, because
+its findings shaped what was kept.
+
+# Second pass, 2026-12-10
+
+## How it was reviewed
+
+Built with [Impeccable](https://github.com/pbakaus/impeccable) 4.13.2, the latest stable release
+(4.13.4 to 4.13.6 are pre-releases). The installed skill was verified against upstream before use:
+the release archive `universal.zip` for `skill-v4.13.2` matches its published SHA-256
+(`92cc0f6b…0385`), and the installed files are identical to the archive's, file for file
+(`diff -r`, no differences).
+
+| Step | What happened |
+|---|---|
+| Direction | Pinned by the founder's brief, so there was no direction round and no interview: "Redesign the Ask experience around the familiar interaction patterns of Claude", "B3 should occupy the lower-right corner", "Knowledge: a personal library". The contract is in `.impeccable/surfaces/prototype-src-main-tsx.md` |
+| Build | Code-led. No image generation was available, so there was no comp |
+| Detector | `impeccable detect` over `prototype/src`: **no findings** |
+| First viewport | `impeccable first-viewport` at 1440 by 900 and 390 by 844: every check passes |
+| Independent design review | Impeccable's finish reviewer, a separate agent with no access to the build conversation, working only from screenshots, the contract and the code |
+| Independent motion review | Impeccable's motion reviewer, a separate agent, working only from captured motion |
+| Documentation | Written by the design session from the shipped code, not by Impeccable's documenter. This repository allows sub-agents only where the founder asks for them, and he asked for the two independent reviews |
+
+## The independent design review
+
+Five runs by Impeccable's finish reviewer. Each was a separate agent that saw only screenshots, the
+direction contract, the brief and the code.
+
+| Run | Result | What it said |
+|---|---|---|
+| 1 | Evidence sent back | Six captures predated the last source edits. No findings were issued |
+| 2 | Evidence sent back | One capture was framed on the wrong section and one caught B3's tab mid-travel. It also named two real defects visible in valid captures |
+| 3 | **Fix**, eight material fixes | The full review, on 37 captures from one build |
+| 4 | **Fix**, two regressions | All eight resolved. Two new defects came from the fixes themselves |
+| 5 | **Ship** | Both regressions resolved, no new defect in the retaken captures |
+
+### What the evidence rounds caught before any review
+
+| Defect | Fix |
+|---|---|
+| On a fresh load under 1040px, which is every phone, B3's tab overlapped the composer. Its position was measured once, before the composer's dock had its final height | B3's tab is no longer positioned by measurement. In a conversation it is rendered in a strip of the composer's own dock, in the page's flow |
+| Embedded in Rock, the orange "submit to Basecamp" was cut off by the bottom of the window. The request panel ignored the 52px bar above it | The panel's height and offset account for the bar |
+| B3's tab travelled across the request panel when the panel opened | The dock no longer animates its position |
+
+### Run 3: eight material fixes
+
+| # | Finding | What was done |
+|---|---|---|
+| 1 | A conversation opened at its first message, so the newest reply and the request card were cut off by the composer, and the composer's dock had no edge | A conversation opens at its latest message and follows a reply as it arrives, unless you have scrolled up. The dock runs the full width with a 1px rule along its top |
+| 2 | The send button at rest was a grey disc, on the first screen anyone sees | With nothing to send it is an ink ring with an ink arrow. With something to send it fills with ink |
+| 3 | The composer autofocuses, so a blue focus ring was the loudest edge on the yellow field. Blue is knowledge's colour | The composer's focus is a second 2px ink rule. The blue ring stays on buttons and links |
+| 4 | The brief asks for suggestions "with the reason shown and with control". The control was hidden behind the reason line, which did not look like something to open | "not useful" is on every row. The reason line has a chevron. The heading carries a link, "what idk uses, and how to stop it" |
+| 5 | What you typed was in Favor Sans and became Helvetica Neue once sent | The composer's text is set in the reading face at the bubble's size. The placeholder stays in Favor Sans |
+| 6 | With the sidebar pinned, the "pick it up" card repeated the sidebar's first line as a third call to action | The card shows only where the sidebar is a drawer: on a phone and inside Rock |
+| 7 | Stray edges: a title that jumped 130px between a list and its detail page; a left border on the full-width phone panel; a 70px empty scroll on the phone's first screen; B3's tab overhanging the composer | Task pages keep the list's left edge. The phone panel has no border. The phone's first screen fits. The tab is in flow |
+| 8 | The contract's FORM line pinned the experience with quotes from the brief, and not the visual world | The brief's line is quoted there: "Preserve the strongest elements of the approved visual identity while substantially reconsidering the experience." |
+
+### Run 4: two regressions from those fixes
+
+| Finding | What was done |
+|---|---|
+| Embedded in Rock, while a request was being confirmed, the scrolled conversation showed through the dimmed top bar and collided with the wordmark. Fix 1 scrolls the page to its end; the step back had made the whole bar translucent | The bar's ground stays opaque. Only its contents step back |
+| On a phone the new heading link shared a row with "suggested for you." and both wrapped | Under 640px the link drops to its own line |
+
+### The verdict, at its scope
+
+**Ship**, for the eight scored fixes and the two regressions, on the captures listed. It is not a
+judgment of the whole surface, and the reviewer said so.
+
+After that verdict, the motion review (below) changed the ledger: its rows now keep one height
+whether or not a seal is there, and the "Checked" row says what B3 is doing on one line. Those
+changes were checked by the design session in recaptured stills and measured in captured motion.
+They were not sent back to the finish reviewer.
+
+### What the design review did not judge
+
+- **The send button filled with ink**, and **a suggestion's reason line opened** with "stop using …"
+  inside it. The reviewer saw neither. Both were captured afterwards and checked by the design
+  session, not by the reviewer.
+- **Hover and keyboard states.**
+- **The library below the fold**: starred, bookmarks by section, recently viewed, everything you can
+  read. Built, and exercised by hand in the browser, and in no capture the reviewer saw.
+- **A real Rock page.** The 1180 by 720 frame is a simulation.
+- **Real devices and real staff.** Nobody has used this.
+- **Raster provenance of B3's artwork.** Unmodified from `b3-pet` at `ad0b298`; the reviewer did
+  not verify that.
+
+## The independent motion review
+
+This closes issue 47. Impeccable's motion reviewer is a separate agent that reads recorded motion
+and nothing else. It ran twice from scratch and was brought back twice to re-check.
+
+### How motion was captured
+
+- **Round one:** Impeccable's own `motion-capture` at 1000 by 760, plus screen recordings from
+  Chrome for the looping states it cannot capture (a running turn, B3).
+- **Rounds two and three:** every frame Chrome's compositor produced, saved with its own timestamp,
+  at the size it ships at: 1440 by 900, 1000 by 760, 390 by 844 on a touch profile, and 1180 by 720
+  embedded. Each with reduced motion on and off. B3's corner was photographed at twice the pixel
+  density, about 20 times a second. Positions of the moving elements were also read in the page on
+  every animation frame, so travel is measured, not estimated from pictures.
+
+Twenty-six sequences in the final set. The recordings are working material and are not committed.
+
+### Round one: fix, ten material fixes
+
+| # | Finding | What was done |
+|---|---|---|
+| 1 | "yes, submit to Basecamp" appeared exactly where "submit to Basecamp" had been, so a double click could be both yeses | The second yes is not armed for 700 ms, and focus lands on "keep editing". When the foot grows, the fields above scroll by the same amount |
+| 2 | Opening the drawer jumped the page 52 px, because the top bar unmounted | The bar stays mounted wherever the sidebar is a drawer |
+| 3 | Reduced motion removed the highlighter wash on a newly filled field, and with it the only sign that a fact had landed | The wash is colour, not travel. It stays under reduced motion |
+| 4 | B3's check inserted a callout above the article and pushed the text down 92 px, then again at publish | The callout is gone. The article's own Checked row says what B3 is doing, on one line |
+| 5 | B3's caption sat over "On this page", and its tab over list text | Where B3 stands, pages keep a gutter for it. Elsewhere it is a tab on its own shelf, or in a strip of the composer's dock |
+| 6 | Below 1100 px the request rose as a see-through dissolve over the conversation | It is an opaque panel that slides in from the right behind a scrim |
+| 7 | The "Stamped" label dropped 31 px when the seal landed | The stamp row keeps one height, with or without a seal |
+| 8 | A second new fact could land below the fold of the request | A newly filled field is brought into view, instantly under reduced motion |
+| 9 | B3's caption and the article's status disagreed about what B3 was doing | Both read the same event |
+| 10 | At 1000 px the request covered the whole screen, against "the conversation makes room" | At that width it is a 440 px panel. It takes the whole screen only on a phone |
+
+### Round two: fix, two new jumps
+
+Nine of the ten were resolved and one partly. The reviewer also found:
+
+| Finding | What was done |
+|---|---|
+| **A published update moved the article under the reader.** When B3's check ended in a new version, the text below the first paragraph dropped 29 px in one frame, and the seal changed to its outline | The page now holds the version you opened. The Checked row says "B3 published version n just now" with "show the new version". The new text appears when you ask |
+| **Minimizing B3 moved the page about 116 px sideways**, because the gutter kept for B3 was released. A regression from fix 5 | The gutter stays wherever there is room for B3, and minimized B3 is a tab in that same gutter |
+| On a phone, the second yes: the request is longer than the screen, so its last field is below the fold before and after | Kept as built, on purpose: the rows just above the foot are still the rows just above it. The alternative is the foot covering them |
+| Evidence: three recordings predated the last edit, and the screencast had dropped frames mid-slide | Every affected sequence was recorded again, one at a time, with positions read on every frame |
+| After an update the Checked row said the sources "still match" | It says "it matches both sources" |
+
+The reviewer said to keep: the single curve and 160 to 240 ms durations with no bounce; the 700 ms
+unarmed yes with its pale button; the step back to 32%; the fixed-height ledger rows; the opaque
+panel; the top bar staying mounted; every reduced-motion alternative; B3 at 96 px in the corner
+only, with work poses only on events, a quiet doze, and still across page changes.
+
+### Round three: ship
+
+The reviewer re-read the recordings twice more. First it confirmed both jumps resolved and sent back
+four recordings that were older than the last source edit. Then the whole set was recorded again in
+one sequential run from the finished build, 26 sequences, and it returned **ship**: every one of the
+ten fixes and both later defects resolved, no material fix remaining.
+
+Measured on the final build:
+
+| What | Measurement |
+|---|---|
+| The second yes | Not armed at 250 ms, armed by 1600 ms, focus on "keep editing", at 1440, 1000 and 390 px |
+| The drawer | 320 px in about 200 ms, decelerating. The top bar and the conversation's header do not move |
+| The request below 1101 px | 440 px in about 230 ms at 1000 px wide; the full width in about 230 ms on a phone. Opaque in every frame |
+| A seal landing, a check, a published update | The second heading of the article holds its position to the pixel until the reader presses "show the new version" |
+| Minimizing B3 | The paragraph, the heading and the scroll position do not change |
+| The wash | Solid when a fact lands, faint by 600 ms, gone by 1.5 s. The same under reduced motion |
+| A fact landing below the fold | In view within 300 ms; at once under reduced motion |
+| Reduced motion | Drawer, panel and seal are placed in one frame. B3 holds one still pose per state and one pose change when it dozes |
+
+Two things came out of the review that were not motion:
+
+- **Focus was dropped when B3 was minimized**, because the button that did it unmounts. Focus now
+  goes to the tab, and back to the minimize button when B3 returns. Measured from script, not with a
+  real keyboard.
+- **On a phone the second yes said "exactly as shown above"** while the request's last field was
+  below the fold. It now says "exactly as this request reads". This one line of copy changed after
+  the recordings were made.
+
+The verdict covers the scored fixes at the captured sizes. It is not a judgment of every motion in
+the product.
+
+### What the motion review did not measure
+
+- A real pointer, including a real double click on the second yes. Clicks and focus were set from
+  script.
+- Visible focus rings and hover.
+- Real devices, a real Rock page, and frame pacing on a slow machine.
+- Widths between 1101 and 1440 px with a caption showing, an article on a phone, and layouts with
+  no room for B3's gutter.
+- The drift of the pajama stripe, which is below what frame comparison resolves.
+- Search opening and closing, the return from the step back, and the request closing were recorded
+  and not judged.
+- The reviewer did not play the videos or open every contact sheet. In round three it worked from
+  the measurements and from frames it chose.
+
+
+---
+
+# First pass, 2026-12-09
+
+Marco approved the first pass as an initial design and did not issue the gold stamp. Motion review
+and pruning were left as follow-ups; both are closed by the second pass above.
 
 ## How it was reviewed
 

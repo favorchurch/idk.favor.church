@@ -1,0 +1,152 @@
+// The request safeguards carried from the existing Ask Rock page, plus the new ones for files.
+import { beforeEach, describe, expect, it } from 'vitest';
+import type { Artifact, Attachment, Conversation } from '../src/data/types';
+import { attach, complete, detach, editField, runTurn, startConversation, stopTurn, submit } from '../src/services/askService';
+import { actions, getState, restore } from '../src/store/store';
+
+beforeEach(() => {
+  actions.signIn('staff');
+  actions.reset();
+});
+
+const artifact = (fields: Artifact['fields'], state: Artifact['state'] = 'needs_information'): Artifact => ({
+  draftId: 'draft-test',
+  revision: 1,
+  state,
+  template: { id: 'form', label: 'Form request' },
+  title: 'A form',
+  destination: { provider: 'basecamp', project: 'SYNTHETIC REQUEST PIPELINE', list: '[FOR TRIAGE]', verified: true },
+  actingAs: { displayName: 'Sam Sample' },
+  fields,
+  attachments: [],
+  problem: null,
+  receipt: null,
+});
+
+const field = (key: string, value: string, provenance: Artifact['fields'][number]['provenance'] = null) => ({
+  key,
+  label: key,
+  kind: 'text' as const,
+  value,
+  required: true,
+  editable: true,
+  provenance,
+});
+
+const file = (id: string, status: Attachment['status'] = 'ready'): Attachment => ({
+  id,
+  name: `${id}.png`,
+  size: 1000,
+  kind: 'image',
+  type: 'image/png',
+  status,
+  progress: 1,
+});
+
+const conv = (id: string) => getState().conversations.find((c) => c.id === id)!;
+
+describe('a request draft', () => {
+  it('never overwrites what the requester typed while idk was working', () => {
+    const edited = artifact([field('audience', 'Staff only', 'requester-stated'), field('needed_by', '')]);
+    const done = complete(edited, { audience: 'Volunteers', needed_by: 'Friday, Dec 18' });
+    expect(done.fields.find((f) => f.key === 'audience')).toMatchObject({ value: 'Staff only', provenance: 'requester-stated' });
+    expect(done.fields.find((f) => f.key === 'needed_by')).toMatchObject({ value: 'Friday, Dec 18', provenance: 'model-suggested' });
+  });
+
+  it('is not ready while an attestation only the requester can give is empty', () => {
+    const done = complete(artifact([field('audience', ''), field('qa', '')]), { audience: 'Volunteers' });
+    expect(done.state).toBe('needs_information');
+  });
+
+  it('counts an edit as a change, so a confirmation in progress is void', () => {
+    const before = conv('c-form').artifact!.revision;
+    editField('c-form', 'audience', 'Volunteers');
+    expect(conv('c-form').artifact!.revision).toBe(before + 1);
+    expect(conv('c-form').artifact!.fields.find((f) => f.key === 'audience')).toMatchObject({ provenance: 'requester-stated' });
+  });
+
+  it('is filed only from "ready for review", and nothing is filed while details are missing', async () => {
+    await submit('c-form');
+    expect(conv('c-form').artifact).toMatchObject({ state: 'needs_information', receipt: null });
+  });
+
+  it('is not filed when Basecamp is not connected, and says so', async () => {
+    for (const key of ['audience', 'needed_by', 'qa']) editField('c-form', key, 'Yes, they have');
+    actions.setBasecamp(false);
+    await submit('c-form');
+    expect(conv('c-form').artifact).toMatchObject({ state: 'action_required', receipt: null });
+  });
+
+  it('comes back from a reload ready to confirm again, not stuck filing', () => {
+    const c: Conversation = { ...conv('c-form'), busy: true, artifact: artifact([field('audience', 'Volunteers')], 'submitting') };
+    expect(restore([c])[0]).toMatchObject({ busy: false, artifact: { state: 'ready_for_review', receipt: null } });
+  });
+});
+
+describe('files on a request', () => {
+  it('join it only when they finished attaching', () => {
+    const next = attach(artifact([field('audience', 'Volunteers')], 'ready_for_review'), [file('a'), file('b', 'error'), file('c', 'uploading')]);
+    expect(next.attachments.map((a) => a.id)).toEqual(['a']);
+  });
+
+  it('count as a change, so adding or removing one voids a confirmation', () => {
+    const ready = artifact([field('audience', 'Volunteers')], 'ready_for_review');
+    expect(attach(ready, [file('a')]).revision).toBe(ready.revision + 1);
+    const before = conv('c-form').artifact!.revision;
+    actions.patchConversation('c-form', (c) => ({ ...c, artifact: attach(c.artifact!, [file('a')]) }));
+    detach('c-form', 'a');
+    expect(conv('c-form').artifact!.revision).toBe(before + 2);
+    expect(conv('c-form').artifact!.attachments).toEqual([]);
+  });
+
+  it('cannot be added to or taken off a request that is already filed', () => {
+    const filed = conv('c-issue').artifact!;
+    expect(attach(filed, [file('late')])).toBe(filed);
+    detach('c-issue', 'a-i1');
+    expect(conv('c-issue').artifact!.attachments).toHaveLength(1);
+  });
+
+  it('lose their local preview when a conversation is saved and restored', () => {
+    const c: Conversation = {
+      ...conv('c-question'),
+      messages: [{ id: 'm', from: 'you', text: 'See this', attachments: [{ ...file('a'), preview: 'blob:local' }] }],
+    };
+    expect(restore([c])[0]!.messages[0]!.attachments![0]).not.toHaveProperty('preview');
+  });
+});
+
+describe('a reply', () => {
+  it('that was interrupted by a reload is stopped and can be tried again', () => {
+    const c: Conversation = {
+      ...conv('c-question'),
+      busy: true,
+      messages: [
+        { id: 'm1', from: 'you', text: 'What does Awaiting Reply mean?' },
+        { id: 'm2', from: 'idk', text: '', streaming: true, steps: [{ id: 's1', label: 'Reading', status: 'running' }] },
+      ],
+    };
+    const reply = restore([c])[0]!.messages[1]!;
+    expect(reply).toMatchObject({ streaming: false, failed: true, text: 'The reply stopped before it finished.' });
+    expect(reply.steps).toEqual([{ id: 's1', label: 'Reading', status: 'failed' }]);
+  });
+
+  it('can be stopped, and stopping drafts nothing', async () => {
+    const id = startConversation('I need a sign-up form for our volunteer orientation night.');
+    const turn = runTurn(id, 'I need a sign-up form for our volunteer orientation night.');
+    stopTurn(id);
+    await turn;
+    const c = conv(id);
+    expect(c.busy).toBe(false);
+    expect(c.artifact).toBeNull();
+    expect(c.messages.at(-1)).toMatchObject({ from: 'idk', stopped: true, streaming: false });
+  });
+
+  it('answers a question only from an article the asker may read', async () => {
+    actions.signIn('member');
+    const id = startConversation('Which template do I use for an email?');
+    await runTurn(id, 'Which template do I use for an email?');
+    const reply = conv(id).messages.at(-1)!;
+    expect(reply.sources ?? []).not.toContain('which-request-template');
+    expect(reply.sources ?? []).not.toContain('email-cut-offs');
+  }, 15000);
+});

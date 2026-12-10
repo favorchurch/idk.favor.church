@@ -4,14 +4,16 @@ import { useSyncExternalStore, type AnchorHTMLAttributes, type MouseEvent } from
 import { flushSync } from 'react-dom';
 
 export type RouteName =
-  | 'ask'
+  | 'home'
   | 'conversation'
-  | 'knowledge'
+  | 'library'
   | 'article'
   | 'edit'
-  | 'history'
-  | 'review'
-  | 'review-item'
+  | 'new'
+  | 'yours'
+  | 'escalations'
+  | 'escalation'
+  | 'you'
   | 'stage';
 
 export interface Route {
@@ -23,25 +25,27 @@ export interface Route {
 }
 
 /** Slugs an article may never take. The real router needs the same list. */
-export const RESERVED = ['ask', 'knowledge', 'review', 'design', 'sign-in', 'api', 'b3', 'fonts', 'assets', 'embed'];
+export const RESERVED = ['ask', 'knowledge', 'you', 'design', 'sign-in', 'api', 'b3', 'fonts', 'assets', 'embed'];
 
-/** Parameters that follow the viewer from page to page: the pinned persona and the Rock embed. */
-const STICKY = ['as', 'embed', 'bare', 'slow'];
+/** Parameters that follow the viewer from page to page: the window's own saved state and the Rock embed. */
+const STICKY = ['as', 'frame', 'embed', 'bare', 'slow', 'settled'];
 
 export function parse(url: string): Route {
   const u = new URL(url, location.origin);
   const parts = u.pathname.split('/').filter(Boolean);
   const base = { query: u.searchParams, path: u.pathname };
-  const [a, b] = parts;
-  if (!a) return { name: 'ask', ...base };
+  const [a, b, c] = parts;
+  if (!a) return { name: 'home', ...base };
   if (a === 'ask' && b) return { name: 'conversation', id: b, ...base };
-  if (a === 'ask') return { name: 'ask', ...base };
-  if (a === 'knowledge') return { name: 'knowledge', ...base };
-  if (a === 'review' && b) return { name: 'review-item', id: b, ...base };
-  if (a === 'review') return { name: 'review', ...base };
+  if (a === 'ask') return { name: 'home', ...base };
+  if (a === 'knowledge' && b === 'yours') return { name: 'yours', ...base };
+  if (a === 'knowledge' && b === 'new') return { name: 'new', ...base };
+  if (a === 'knowledge' && b === 'needs-a-person' && c) return { name: 'escalation', id: c, ...base };
+  if (a === 'knowledge' && b === 'needs-a-person') return { name: 'escalations', ...base };
+  if (a === 'knowledge') return { name: 'library', ...base };
+  if (a === 'you') return { name: 'you', ...base };
   if (a === 'design') return { name: 'stage', ...base };
   if (b === 'edit') return { name: 'edit', slug: a, ...base };
-  if (b === 'history') return { name: 'history', slug: a, ...base };
   return { name: 'article', slug: a, ...base };
 }
 

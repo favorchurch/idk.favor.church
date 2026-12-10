@@ -210,3 +210,13 @@ nothing here duplicates one.
 | A deploy hook deploys `main` when it changes | Merged six pull requests with the webhook and hook in place | **No.** Every hook deployment was blocked, like the push deployments. The webhook and the hook were removed |
 | A Google Chat app can be created under the founder's account | Created through a signed-in browser after the founder accepted Google Cloud's terms | **Verified.** Project `favor-request-intel-preview`; app live and visible to the founder only |
 | The Chat app can reach the service, or message anyone | Not tried | **Unknown.** No route, no service account, and its endpoint is behind sign-in |
+
+## idk engineering foundations (2026-12-10)
+
+| Claim | How it was checked | Result |
+|---|---|---|
+| The new contracts preserve the existing offline service behavior | Root pinned pnpm check: typecheck, ESLint, boundaries, Vitest, build | 373 tests in 19 files; 10 new synthetic foundation tests. Local only, not CI. |
+| The proposed migrations enforce SQL-level constraints | PostgreSQL 17 on a disposable local Unix socket; `sh db/check-local.sh` | All three apply; tests cover no ungranted role access, RLS default deny, cross-article revision/owner FKs (including reply provenance), default-off preference and attachment expiry. No live application role/policy tested. |
+| No secrets or formatting defects in the change | `gitleaks dir . --config .gitleaks.toml --redact`; Git diff check | No leaks; whitespace check passed. |
+| The previous design review route recovered | GitHub published Design #50 review `fr-efdd3031`, exact baseline/base | Canonical service worked; design findings remain open here. Engineering review tracked on the draft PR. |
+| Existing infrastructure is suitable for real data | Read repo history, public plan docs and verified GitHub metadata; account quotas, region and isolation unavailable | Recommendation only. No production readiness, external integration, vendor metrics or actual retention/delete guarantees verified. |

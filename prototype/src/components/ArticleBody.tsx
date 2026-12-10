@@ -1,17 +1,35 @@
 import type { Block } from '../data/types';
-import { Inline } from './ui';
+import { Icon, Inline } from './ui';
 
 export const anchor = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
-export function ArticleBody({ blocks }: { blocks: Block[] }) {
+interface Props {
+  blocks: Block[];
+  /** The reader's own bookmarks in this article, by section. */
+  marked?: string[];
+  /** When given, each section heading carries a bookmark toggle. */
+  onMark?: (section: string) => void;
+}
+
+export function ArticleBody({ blocks, marked = [], onMark }: Props) {
   return (
     <>
       {blocks.map((b, i) => {
         switch (b.t) {
           case 'h2':
             return (
-              <h2 key={i} id={anchor(b.text)}>
-                {b.text}.
+              <h2 key={i} id={anchor(b.text)} data-section={b.text}>
+                <span>{b.text}.</span>
+                {onMark && (
+                  <button
+                    className="mark"
+                    aria-pressed={marked.includes(b.text)}
+                    onClick={() => onMark(b.text)}
+                    aria-label={marked.includes(b.text) ? `Remove your bookmark on “${b.text}”` : `Bookmark “${b.text}”`}
+                  >
+                    <Icon name="bookmark" size={18} fill={marked.includes(b.text)} />
+                  </button>
+                )}
               </h2>
             );
           case 'p':
@@ -117,7 +135,7 @@ export function fromText(text: string): Block[] {
     });
 }
 
-/** An article as plain labelled lines, for showing a reviewer what changed without any markup. */
+/** An article as plain labelled lines, for showing a person what would change without any markup. */
 export function plainLines(title: string, summary: string, blocks: Block[]): string {
   const clean = (t: string) => t.replace(/\*\*/g, '');
   return [
@@ -142,7 +160,7 @@ export function plainLines(title: string, summary: string, blocks: Block[]): str
   ].join('\n');
 }
 
-/** A line diff, longest common subsequence. Enough to show a reviewer what changed. */
+/** A line diff, longest common subsequence. Enough to show a person what would change. */
 export function diffLines(before: string, after: string): { kind: 'same' | 'add' | 'cut'; text: string }[] {
   const a = before.split('\n').filter((l) => l.trim());
   const b = after.split('\n').filter((l) => l.trim());
