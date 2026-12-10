@@ -235,9 +235,12 @@ The mechanism that fits what Dots documents is a **token exchange behind OAuth**
    route, `readOnlyHint` on the reads), protected by an OAuth 2.1 authorization server with PKCE
    and refresh tokens (`offline_access`). The plugin is created by a workspace admin; ChatGPT holds
    the OAuth tokens, outside the model's context.
-2. At consent, the person signing in is `bananabot@favor.church` through Google Workspace sign-in;
-   the authorization server maps that one account to the worker subject (`bananabot`) and the
-   scopes granted to it. No other account can obtain a worker credential.
+2. **As built (superseding the earlier plan to sign in as Bananabot through Google):** consent is
+   given by a signed-in idk operator (Rock Auth0, `operate` capability), who links the connector
+   to the worker subject (`IDK_STEWARD_SUBJECT`) with an explicit, narrowable scope list. No
+   person's own identity is delegated to the dot. Design, threat model and sources:
+   [idk-dots-bridge.md](../docs/architecture/idk-dots-bridge.md); step-by-step onboarding:
+   [ONBOARDING.md](ONBOARDING.md).
 3. On each tool call, the bridge mints a **5-minute** `idk-worker+jwt` for that subject and scope
    set, signed with an Ed25519 key held in idk's own secret store (a separate key, `kid`, issuer
    and audience for preview and for production), and calls `/v1/steward/*` with it. The public key

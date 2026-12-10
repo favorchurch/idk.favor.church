@@ -181,9 +181,9 @@ None is set anywhere.
 1. **`api/idk.ts`**: build `googleChatStewardSpaces` from the secret store when
    `IDK_STEWARD_DELIVERY=enabled` and pass it as `chat` to `createSteward` (through
    `createIdkApplication`, which does not take it yet). Until then chat messages stay pending.
-2. **Identity lane**: the OAuth and MCP bridge that issues 5-minute worker credentials to Dots
-   ([steward/API.md](../../steward/API.md), "Connecting from Dots"). Optionally let `health:read`
-   through while the kill switch is engaged, so Bananabot can tell "switched off" from "refused".
+2. **Done:** the OAuth and MCP bridge for Dots is built ([idk-dots-bridge.md](idk-dots-bridge.md));
+   it calls these routes in-process with a 5-minute worker token. Still open: optionally let
+   `health:read` through while the kill switch is engaged.
 3. **Knowledge lane**: declare `deprecate` on `KnowledgePublisher`; consider retiring the
    section-owner escalation decide routes, which nothing raises any more.
 4. **Vercel Cron**: `gap.follow-up` and `steward.outbox` with `IDK_CRON_SECRET`.
