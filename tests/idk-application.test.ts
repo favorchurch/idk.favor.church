@@ -1,0 +1,123 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { InMemoryStateStore } from '../src/testing/in-memory-state-store.js';
+import { createIdkApplication, knowledgeForAsk } from '../src/service/idk/compose.js';
+import { PostgresCapabilityGrants } from '../src/adapters/postgres/identity-grants.js';
+import { createModelGateway } from '../src/model-gateway/gateway.js';
+import { stewardConfigFromEnv } from '../src/service/idk/steward/config.js';
+import { createService, type RouteDefinition } from '../src/service/router.js';
+import { A, knowledgeHarness, LINK_HOSTS, paragraph, people, type Harness } from './idk-knowledge-fixture.js';
+
+// The composed application, over the real migrations and roles. Synthetic data only.
+const ORIGIN = 'https://idk-preview.example.test';
+let h: Harness;
+let routes: RouteDefinition[];
+let headers: Readonly<Record<string, string>>;
+
+beforeAll(async () => {
+  h = await knowledgeHarness();
+  const app = createIdkApplication({
+    db: h.db,
+    serviceOrigin: ORIGIN,
+    identity: {
+      environment: 'preview',
+      serviceOrigin: ORIGIN,
+      embedOrigins: ['https://rock-preview.example.test'],
+      signIn: { authorizeUrl: () => 'https://tenant.example.test/authorize', exchange: async () => ({ ok: false }) } as never,
+      sessions: new InMemoryStateStore(),
+      grants: new PostgresCapabilityGrants(h.db),
+      memberships: { activeSecurityRoles: async () => new Set<number>() },
+      workerTokens: { verify: () => Promise.resolve(null) },
+    },
+    gateway: createModelGateway({ env: { RI_ENVIRONMENT: 'test' } }),
+    model: 'mock',
+    linkHosts: LINK_HOSTS,
+    templates: { list: () => Promise.resolve([]) },
+    steward: stewardConfigFromEnv({ IDK_SERVICE_ORIGIN: ORIGIN }),
+    cronSecret: undefined,
+  });
+  routes = app.routes;
+  headers = app.headers;
+});
+afterAll(async () => h.db.close());
+
+const SAMPLE = '00000000-0000-4000-8000-000000000999';
+const concrete = (pattern: string) => pattern.replace(/:[a-zA-Z]+/g, (name) =>
+  /slug/i.test(name) ? 'weekend-email' : /anchor|checklist/i.test(name) ? 'when-it-is-due' : SAMPLE);
+
+describe('the composed idk application', () => {
+  it('mounts every lane', () => {
+    const patterns = routes.map((r) => r.pattern);
+    for (const expected of ['/v1/me', '/v1/knowledge/tree', '/v1/conversations', '/v1/me/gaps', '/v1/b3/activity',
+      '/v1/steward/work', '/internal/jobs/run']) {
+      expect(patterns).toContain(expected);
+    }
+  });
+
+  it('gives a signed-out visitor nothing on any route: no titles, no counts, no metadata', async () => {
+    const service = createService({ environment: 'test', modelMode: 'mock', routes });
+    const leaks: string[] = [];
+    for (const route of routes) {
+      if (route.pattern.startsWith('/auth/')) continue;
+      for (const method of Object.keys(route.methods)) {
+        const path = concrete(route.pattern);
+        const init: RequestInit = { method, headers: { origin: ORIGIN, 'content-type': 'application/json' } };
+        if (method !== 'GET' && method !== 'DELETE') init.body = '{}';
+        const response = await service(new Request(`${ORIGIN}${path}`, init));
+        const text = await response.text();
+        if (response.status < 400) leaks.push(`${method} ${path} answered ${response.status}`);
+        for (const secret of ['weekend', 'payroll', 'Tuesday', '"total"', '"count"']) {
+          if (text.includes(secret)) leaks.push(`${method} ${path} leaked ${secret}`);
+        }
+      }
+    }
+    expect(leaks).toEqual([]);
+  });
+
+  it('sends the framing policy with the application', () => {
+    expect(Object.keys(headers).map((k) => k.toLowerCase())).toContain('content-security-policy');
+    expect(Object.values(headers).join(' ')).toContain('frame-ancestors');
+  });
+});
+
+describe('ask, grounded in knowledge', () => {
+  it('retrieves only published revisions the person may read', async () => {
+    const { retriever } = knowledgeForAsk(h.db);
+    await h.publish(A.staff, [paragraph('Payroll closes on the twentieth.')], { title: 'Payroll dates', summary: 'When payroll closes.' });
+    const forAna = await retriever.retrieve({ person: people.ana, question: 'payroll', limit: 5 });
+    const forBen = await retriever.retrieve({ person: people.ben, question: 'payroll', limit: 5 });
+    expect(forAna.map((hit) => hit.articleId)).not.toContain(A.staff);
+    expect(forBen.map((hit) => hit.articleId)).toContain(A.staff);
+    for (const hit of forBen) expect(hit.revisionId).toBe(await h.current(hit.articleId));
+  });
+
+  it('withholds a saved answer when its source is replaced or no longer readable', async () => {
+    const { savedAnswers } = knowledgeForAsk(h.db);
+    const revision = await h.current(A.email);
+    const dependency = [{ articleId: A.email, revisionId: revision }];
+    expect(await savedAnswers.readable({ person: people.ana, dependencies: dependency })).toBe(true);
+    expect(await savedAnswers.readable({ person: people.nobody, dependencies: dependency })).toBe(false);
+    expect(await savedAnswers.readable({ person: people.ana, dependencies: [] })).toBe(false);
+    await h.publish(A.email, [paragraph('The brief is now due on Monday.')], { title: 'The weekend email' });
+    expect(await savedAnswers.readable({ person: people.ana, dependencies: dependency })).toBe(false);
+  });
+});
+
+describe('mounting in a deployment', () => {
+  it('stays health-only until idk is provisioned, and says what is missing', async () => {
+    const { createIdkFromEnv } = await import('../api/idk.js');
+    const said: string[] = [];
+    expect(createIdkFromEnv({}, 'deployed-preview', 'mock', undefined, (m) => said.push(m))).toBeUndefined();
+    expect(said).toEqual([]);
+    expect(createIdkFromEnv({ IDK_DATABASE_APP_URL: 'postgres://synthetic.example.test/idk' }, 'deployed-preview', 'mock',
+      new InMemoryStateStore(), (m) => said.push(m))).toBeUndefined();
+    expect(said.join(' ')).toMatch(/IDK_SERVICE_ORIGIN.*IDK_ROCK_API_URL.*AUTH0/);
+  });
+
+  it('refuses to mount with live model calls until the activation wiring is reviewed', async () => {
+    const { createIdkFromEnv } = await import('../api/idk.js');
+    const said: string[] = [];
+    expect(createIdkFromEnv({ IDK_DATABASE_APP_URL: 'postgres://synthetic.example.test/idk' }, 'deployed-preview', 'live',
+      new InMemoryStateStore(), (m) => said.push(m))).toBeUndefined();
+    expect(said.join(' ')).toMatch(/live model calls/);
+  });
+});

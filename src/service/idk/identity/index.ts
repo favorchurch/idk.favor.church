@@ -1,10 +1,12 @@
 import {
   audiencesFrom,
+  rockPersonIdOf,
   describeRole,
   orderedCapabilities,
   personIdFor,
   STEWARD_KILL_SWITCH,
 } from '../../../domain/idk/authorization.js';
+import type { PersonAccessDirectory } from '../../../ports/idk/steward-runtime.js';
 import type { CapabilityGrants, GrantEnvironment, RockGroupMemberships } from '../../../ports/idk/identity.js';
 import type { PersonContext, RequestAuthenticator, WorkerContext } from '../../../ports/idk/request-context.js';
 import type { SignInProvider } from '../../../ports/sign-in.js';
@@ -57,6 +59,11 @@ export interface Identity {
   readonly policy: WebPolicy;
   /** Drop a person's cached decision now (by Rock person id). */
   forget(rockPersonId: string): void;
+  /**
+   * What a person may read now, by idk person id, for jobs that act for them later (Bananabot's
+   * follow-ups). Same current-grant decision as a request; null when unknown, revoked or unavailable.
+   */
+  readonly people: PersonAccessDirectory;
 }
 
 type Resolution =
@@ -178,7 +185,22 @@ export function createIdentity(deps: IdentityDependencies): Identity {
     return sessions.signOut(request);
   };
 
+  const people: PersonAccessDirectory = {
+    async audiencesOf(personId) {
+      try {
+        const rockPersonId = rockPersonIdOf(personId, deps.environment);
+        if (rockPersonId === null) return null;
+        const decision = await decisions.decide(rockPersonId);
+        if (decision.kind !== 'decided' || decision.capabilities.size === 0) return null;
+        return audiencesFrom(decision.capabilities);
+      } catch {
+        return null;
+      }
+    },
+  };
+
   return {
+    people,
     authenticator,
     policy,
     forget: (rockPersonId) => decisions.forget(rockPersonId),

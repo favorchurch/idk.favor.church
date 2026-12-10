@@ -7,11 +7,18 @@
 import { chooseRedisBackend, createRedisProtocolClientFromEnv } from '../src/adapters/redis/index.js';
 import { createUpstashStateStoreFromEnv, UpstashStateStore } from '../src/adapters/upstash/index.js';
 import { resolveRedisKeyPrefix } from '../src/config/key-prefix.js';
+import type { StateStore } from '../src/ports/state-store.js';
 import { startOrRefuse } from '../src/service/index.js';
+import { createIdkFromEnv } from './idk.js';
+
+let sessionStore: StateStore | undefined;
 
 const handler = startOrRefuse(
   process.env,
   {
+    // idk mounts only when provisioned; otherwise this deployment stays health-only.
+    createApplication: (environment, modelMode) =>
+      createIdkFromEnv(process.env, environment, modelMode, sessionStore, (message) => console.error(message)),
     createStore: (environment) => {
       // REDIS_KEY_PREFIX, Favor's namespace on the shared Redis, or `ri:preview:` / `ri:prod:`.
       // Either way preview and production never share a key.
@@ -19,12 +26,14 @@ const handler = startOrRefuse(
       // Upstash over REST, or a Redis over its own protocol; setting both is refused.
       if (chooseRedisBackend(process.env) === 'redis-protocol') {
         const client = createRedisProtocolClientFromEnv(process.env);
-        return client === undefined ? undefined : new UpstashStateStore({ client, keyPrefix });
+        sessionStore = client === undefined ? undefined : new UpstashStateStore({ client, keyPrefix });
+        return sessionStore;
       }
-      return createUpstashStateStoreFromEnv(process.env, {
+      sessionStore = createUpstashStateStoreFromEnv(process.env, {
         transport: (url, init) => fetch(url, init),
         keyPrefix,
       });
+      return sessionStore;
     },
   },
   (message) => {

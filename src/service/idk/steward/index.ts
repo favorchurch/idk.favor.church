@@ -1,3 +1,4 @@
+import type { JobHandler } from '../jobs/runner.js';
 import type { ActorScope, Database } from '../../../ports/idk/database.js';
 import type { KnowledgePublisher } from '../../../ports/idk/publisher.js';
 import type { RequestAuthenticator } from '../../../ports/idk/request-context.js';
@@ -34,6 +35,8 @@ export interface StewardDependencies {
   readonly clock?: () => number;
   readonly notices?: StewardNoticeChannel;
   readonly workItems?: StewardWorkItemChannel;
+  /** Job kinds other lanes queue for the steward runner, such as `knowledge.contribution`. */
+  readonly handlers?: Readonly<Record<string, JobHandler>>;
 }
 
 export const SCHEDULED_KINDS = {
@@ -50,6 +53,7 @@ export function createSteward(deps: StewardDependencies) {
   const plane = new StewardControlPlane({ db: deps.db, queue, publisher: deps.publisher, clock, config: deps.config });
   const runner = new JobRunner({ db: deps.db, queue, scope: runnerScope })
     .register(FOLLOW_UP_KIND, followUpHandler({ db: deps.db, people: deps.people, clock }));
+  for (const [kind, handler] of Object.entries(deps.handlers ?? {})) runner.register(kind, handler);
   const outbox = new StewardOutbox({
     db: deps.db, clock, scope: runnerScope, deliveryEnabled: deps.config.deliveryEnabled,
     notices: deps.config.deliveryEnabled ? deps.notices : undefined,

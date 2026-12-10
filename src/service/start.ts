@@ -5,7 +5,7 @@ import {
 } from '../config/environment.js';
 import { decideModelAccess } from '../model-gateway/gateway.js';
 import type { StateStore } from '../ports/state-store.js';
-import { createService, jsonResponse, type ServiceHandler } from './router.js';
+import { createService, jsonResponse, type RouteDefinition, type ServiceHandler } from './router.js';
 
 export interface DeployedServiceOptions {
   /**
@@ -14,6 +14,14 @@ export interface DeployedServiceOptions {
    * Returns `undefined` when the deployment has no database.
    */
   readonly createStore?: (environment: DeployedEnvironment) => StateStore | undefined;
+  /**
+   * Builds the idk application once the environment and model access are known. Returns
+   * `undefined` when the deployment has not been given idk's database, so it stays health-only.
+   */
+  readonly createApplication?: (
+    environment: DeployedEnvironment,
+    modelMode: 'mock' | 'live',
+  ) => { readonly routes: readonly RouteDefinition[]; readonly headers: Readonly<Record<string, string>> } | undefined;
 }
 
 /**
@@ -31,11 +39,20 @@ export function startDeployedService(env: EnvSource, options: DeployedServiceOpt
   const environment = requireDeployedEnvironment(env);
   const modelAccess = decideModelAccess(env);
   const store = options.createStore?.(environment);
-  return createService({
+  const application = options.createApplication?.(environment, modelAccess.mode);
+  const service = createService({
     environment,
     modelMode: modelAccess.mode,
     ...(store === undefined ? {} : { store }),
+    ...(application === undefined ? {} : { routes: application.routes }),
   });
+  if (application === undefined) return service;
+  return async (request) => {
+    const response = await service(request);
+    const headers = new Headers(response.headers);
+    for (const [name, value] of Object.entries(application.headers)) headers.set(name, value);
+    return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+  };
 }
 
 /**
