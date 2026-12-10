@@ -23,6 +23,10 @@ create a repository with it. The Vercel project, the `RI_*` variables and the
 - **idk application project:** `idk-favor-church` in Favor's Vercel team (created 2026-12-10,
   issue #60), **not** connected to Git, nothing deployed yet. Preview variables only (names in
   `.env.example`; database URLs, `IDK_DATA_KEYS`, `IDK_CRON_SECRET` and the Rock key are write-only).
+  Every deployment is behind Vercel sign-in (`ssoProtection: all`, set after a three-minute public
+  window on 2026-12-10, see the evidence matrix). Its production slot holds one inert deployment with
+  no variables (Vercel promotes a Git-less project's first deployment); deploy with
+  `vercel deploy --target preview` and never `--prod`.
   Its database is the `idk` schema in Supabase `shared-apps-favor-church` (preview, provisional per
   #56/#60), reached only through the `idk_app`, `idk_worker` and `idk_system` logins; the migrator
   login and the preview passwords live outside the repository. Production is not created.

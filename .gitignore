@@ -53,3 +53,5 @@ captures/
 .impeccable/review/
 .impeccable/questions/
 .impeccable/build/
+.vercel
+.env*
