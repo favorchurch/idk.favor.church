@@ -84,7 +84,7 @@ export function ArticleRow({ a, note, where, meta }: { a: Article; note?: string
                 {KIND[a.kind].name}
                 {a.campus ? `, ${a.campus}` : ''}
               </span>
-              <span>{where ? a.topic : `checked ${ago(a.check.at)}`}</span>
+              <span>{where ? a.topic : a.check ? `checked ${ago(a.check.at)}` : `updated ${ago(a.updatedAt)}`}</span>
             </>
           )}
         </span>

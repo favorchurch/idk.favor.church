@@ -29,25 +29,23 @@ describe('a streamed reply', () => {
     // last message from idk.
     actions.patchConversation('c-x', (c) => ({ ...c, messages: [...c.messages, { id: 'm-b3', from: 'idk', text: 'B3 looked into it.', followUp: 'gap-1' }] }));
     apply({ event: 'delta', data: { replyId: 'm-reply', text: 'part.' } });
-    apply({ event: 'done', data: { replyId: 'm-reply', message: { id: 'm-reply', from: 'idk', text: 'First part.' } } });
+    apply({ event: 'done', data: { replyId: 'm-reply', status: 'complete' } });
     const messages = conv('c-x').messages;
     expect(messages.map((m) => m.id)).toEqual(['m-you', 'm-reply', 'm-b3']);
     expect(messages.find((m) => m.id === 'm-reply')!.text).toBe('First part.');
     expect(messages.find((m) => m.id === 'm-b3')!.text).toBe('B3 looked into it.');
   });
 
-  it('streams from the service into the reply it named, with B3 writing alongside', async () => {
+  it('streams from the service into the reply it named, then reads back what the service saved', async () => {
     const id = await startConversation('What does Awaiting Reply mean?');
     const running = runTurn(id, 'What does Awaiting Reply mean?');
     await until(() => conv(id).messages.some((m) => m.from === 'idk' && m.text.length > 0));
-    actions.patchConversation(id, (c) => ({ ...c, messages: [...c.messages, { id: 'b3-late', from: 'idk', text: 'B3 came back.', followUp: 'g' }] }));
     await running;
     const c = conv(id);
     const reply = c.messages.find((m) => m.from === 'idk' && !m.followUp)!;
-    expect(reply.streaming).toBe(false);
+    expect(reply.streaming).toBeFalsy();
     expect(reply.text.length).toBeGreaterThan(20);
     expect(reply.sources).toEqual(['awaiting-reply']);
-    expect(c.messages.find((m) => m.id === 'b3-late')!.text).toBe('B3 came back.');
     expect(c.busy).toBe(false);
   });
 

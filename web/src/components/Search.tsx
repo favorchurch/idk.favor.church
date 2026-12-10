@@ -8,7 +8,8 @@ import { navigate } from '../app/router';
 import { runTurn, startConversation } from '../services/ask';
 import { conversationsOf, readable } from '../store/access';
 import { setSearching, useSearching } from '../store/layout';
-import { personalOf, useStore, useViewer } from '../store/store';
+import { getState, personalOf, useStore, useViewer } from '../store/store';
+import { topicName } from '../data/taxonomy';
 import { ago, Icon } from './ui';
 
 /** Results for what was typed, from the service, a moment after typing stops. */
@@ -19,10 +20,10 @@ function useFound(query: string) {
     const controller = new AbortController();
     const t = setTimeout(() => {
       void Promise.all([
-        api.conversations(query, controller.signal).catch(() => ({ conversations: [] as ConversationItem[] })),
+        api.conversations(getState().viewerId, query, controller.signal).catch(() => ({ conversations: [] as ConversationItem[] })),
         api.search(query, 20, controller.signal).catch(() => ({ hits: [] as ArticleSummary[] })),
       ]).then(([c, k]) => {
-        if (!controller.signal.aborted) setFound({ q: query, talks: c.conversations, articles: k.hits });
+        if (!controller.signal.aborted) setFound({ q: query, talks: c.conversations, articles: k.hits.map((a) => ({ ...a, topic: topicName(a.topic) })) });
       });
     }, 160);
     return () => {

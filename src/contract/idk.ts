@@ -53,10 +53,10 @@ export interface Figure {
  * never will be: see docs/design/content-rendering.md.
  */
 export type Block =
-  // Structure
-  | { t: 'h2'; text: string }
-  | { t: 'h3'; text: string }
-  | { t: 'h4'; text: string }
+  // Structure. A heading's `id` is its section anchor: given when published, kept when reworded.
+  | { t: 'h2'; text: string; id?: string }
+  | { t: 'h3'; text: string; id?: string }
+  | { t: 'h4'; text: string; id?: string }
   | { t: 'lead'; text: string }
   | { t: 'p'; text: string }
   | { t: 'ul'; items: Item[] }
@@ -151,6 +151,8 @@ export interface QuickLink {
 export type RequestKind = 'issue' | 'feature' | 'form' | 'email' | 'app';
 
 export interface Article {
+  /** Opaque. Stars, helpfulness, ticks and reading are keyed by it on the wire. */
+  id: string;
   slug: string;
   title: string;
   summary: string;
@@ -169,9 +171,16 @@ export interface Article {
   version: number;
   /** Who published this version. B3 means it was published without a person. */
   publishedBy: string;
+  /**
+   * B3 wrote or published this version. The article frame shows the AI line whenever this is true;
+   * nothing in the content can remove it.
+   */
+  aiAuthored: boolean;
+  /** The published revision this text is, for writes that must name what the person had in front of them. */
+  revisionId?: string;
   updatedAt: string;
-  /** Automated verification. */
-  check: Check;
+  /** Automated verification. Null until B3 has checked this article against its sources. */
+  check: Check | null;
   /** Human endorsement. It names the version it was given to, which may not be this one. */
   stamp: Stamp | null;
   watch: Watch | null;
@@ -388,8 +397,8 @@ export interface Personal {
   campus: string | null;
   /** Whether idk may use what this person uses in Rock. Off unless they turn it on. */
   rockUsage: boolean;
-  /** Ticks on checklists inside articles, by checklist id. Yours only. */
-  ticks: Record<string, number[]>;
+  /** Ticks on checklists inside articles: by article, then by checklist id. Yours only. */
+  ticks: Record<string, Record<string, number[]>>;
   suggestions: boolean;
   /** Quick-link ids the person chose. Null means the defaults for their role. */
   quickLinks: string[] | null;
@@ -429,5 +438,19 @@ export interface Gap {
   workItem?: { reference: string; title: string; openedAt: string };
   /** B3 told the founder about it in Google Chat. Exceptional, and said so. */
   toldFounder?: boolean;
+  /** What came of it, once B3 says: answered, not enough evidence yet, or closed. */
+  resolution?: GapResolution;
+  /** When B3 expects to come back to it, if B3 chose to say. */
+  expectedBy?: string;
+  /** One sentence on what was shared, as the service words it. */
+  sharedDescription?: string;
+  /**
+   * Whether B3 still keeps what was shared, and what that means. Deleting the conversation never
+   * takes a sent question back; the note says so.
+   */
+  retention?: { kept: boolean; note: string };
   updatedAt: string;
 }
+
+/** How B3 resolved a question it was sent. */
+export type GapResolution = 'resolved' | 'insufficient-evidence' | 'closed';

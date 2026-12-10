@@ -8,20 +8,24 @@
 import { useSyncExternalStore } from 'react';
 import * as api from '../api/client';
 import { ApiError } from '../api/http';
-import type { ArticleResponse, ArticleSummary, ChangeEntry, ConversationItem, MyKnowledgeResponse, Preferences } from '../api/types';
+import type { ArticleResponse, ArticleSummary, Capability, ChangeEntry, ConversationItem, MyKnowledgeResponse, Preferences, StewardEscalation } from '../api/types';
 import { forgetPeople, person, remember, VISITOR } from '../data/people';
+import { topicName } from '../data/taxonomy';
 import type { Article, Attachment, Block, Contribution, Conversation, Escalation, Flag, Gap, Person, Personal, Signal, Source } from '../data/types';
 import { release } from '../services/attachments';
 
-export type Phase = 'booting' | 'signed-out' | 'ready' | 'unavailable';
+/** `no-access`: signed in, but Rock does not hold the person as active, so idk has nothing for them. */
+export type Phase = 'booting' | 'signed-out' | 'ready' | 'unavailable' | 'no-access';
 
-/** An article as cached: the contract's shape, with the id and first-published date the service adds. */
-export type Cached = Article & { id?: string; firstPublishedAt?: string };
+/** An article as cached: the contract's shape, with the first-published date the service adds. */
+export type Cached = Article & { firstPublishedAt?: string; replacedBy?: string };
 
 export interface State {
   phase: Phase;
   viewerId: string;
   viewer: Person;
+  /** What the service says this person may do, as it said it. `operate` opens the operator's view. */
+  capabilities: Capability[];
   /** By slug. A summary until the article is opened, then the full article. */
   articles: Record<string, Cached>;
   /** Slugs whose full text is loaded. */
@@ -30,12 +34,10 @@ export interface State {
   missing: Record<string, boolean>;
   /** Opaque article id to slug. */
   slugOf: Record<string, string>;
-  /** Checklist id to the article it is in, for saving ticks. */
-  checklistArticle: Record<string, string>;
   changes: ChangeEntry[];
   flags: Flag[];
   contributions: Contribution[];
-  escalations: Escalation[];
+  escalations: StewardEscalation[];
   conversations: Conversation[];
   /** Conversations whose messages are loaded. */
   loaded: Record<string, boolean>;
@@ -43,6 +45,8 @@ export interface State {
   files: Record<string, { kept: number; expired: number }>;
   gaps: Gap[];
   basecampConnected: boolean;
+  /** Set when connecting Basecamp is not offered here, in the service's words. */
+  basecampUnavailable: string | null;
   /** One record, the viewer's own. Keyed by id so the prototype's readers keep working. */
   personal: Record<string, Personal>;
   signals: Signal[];
@@ -92,11 +96,11 @@ function blank(phase: Phase): State {
     phase,
     viewerId: VISITOR.id,
     viewer: VISITOR,
+    capabilities: [],
     articles: {},
     full: {},
     missing: {},
     slugOf: {},
-    checklistArticle: {},
     changes: [],
     flags: [],
     contributions: [],
@@ -106,6 +110,7 @@ function blank(phase: Phase): State {
     files: {},
     gaps: [],
     basecampConnected: false,
+    basecampUnavailable: null,
     personal: {},
     signals: [],
     ...loadUi(),
@@ -250,8 +255,11 @@ export function sweepFiles(conversations: Conversation[], now = Date.now()): Con
 
 // ----- Bringing in what the service returned -----
 
-function toArticle(sum: ArticleSummary, had?: Cached): Cached {
+function toArticle(raw: ArticleSummary, had?: Cached): Cached {
+  const sum = { ...raw, topic: topicName(raw.topic) };
   const base: Cached = had ?? {
+    id: sum.id,
+    aiAuthored: sum.aiAuthored,
     slug: sum.slug,
     title: sum.title,
     summary: sum.summary,
@@ -273,23 +281,21 @@ function toArticle(sum: ArticleSummary, had?: Cached): Cached {
     answer: '',
   };
   // A summary newer than the full text we hold makes the full text stale: it is read again on open.
-  return { ...base, ...sum };
+  // What only the full article knows (who wrote it, its check, its stamp) is kept from it.
+  return had ? { ...base, ...sum, writtenBy: had.writtenBy, publishedBy: had.publishedBy, check: had.check, stamp: had.stamp, watch: had.watch } : { ...base, ...sum };
 }
 
 function knownArticle(s: State, a: ArticleResponse): State {
   const { canonicalSlug, anchors: _anchors, people, ...rest } = a;
   remember(people);
   const slug = canonicalSlug || a.slug;
-  const cached: Cached = { ...rest, slug };
-  const checklists: Record<string, string> = {};
-  for (const b of cached.blocks) if (b.t === 'checklist') checklists[b.id] = cached.id ?? slug;
+  const cached: Cached = { ...rest, slug, topic: topicName(rest.topic), firstPublishedAt: s.articles[slug]?.firstPublishedAt };
   return {
     ...s,
     articles: { ...s.articles, [slug]: cached },
     full: { ...s.full, [slug]: true },
     missing: { ...s.missing, [slug]: false },
-    slugOf: cached.id ? { ...s.slugOf, [cached.id]: slug } : s.slugOf,
-    checklistArticle: { ...s.checklistArticle, ...checklists },
+    slugOf: { ...s.slugOf, [cached.id]: slug },
   };
 }
 
@@ -321,7 +327,7 @@ function personalFrom(s: State, mk: MyKnowledgeResponse, prefs: Preferences): Pe
     stars: mk.stars.map(slug),
     useful: remap(mk.useful),
     reading: remap(mk.reading),
-    ticks: mk.ticks,
+    ticks: remap(mk.ticks),
     historyPaused: prefs.historyPaused,
     dismissed: prefs.dismissed ?? [],
     signalsOff: prefs.signalsOff ?? [],
@@ -336,8 +342,8 @@ export function setPersonal(mk: MyKnowledgeResponse, prefs: Preferences) {
   update((s) => ({
     ...s,
     personal: { [s.viewerId]: personalFrom(s, mk, prefs) },
-    contributions: mk.contributions,
-    gaps: mk.gaps,
+    // Drafts live in this tab until sent, so they stay; the service's list follows them.
+    contributions: [...s.contributions.filter((c) => c.status === 'draft'), ...mk.contributions],
     signals: mk.signals ?? [],
   }));
 }
@@ -345,7 +351,8 @@ export function setPersonal(mk: MyKnowledgeResponse, prefs: Preferences) {
 /** A conversation item from the list. Its messages stay as loaded, if they were. */
 export function fromItem(item: ConversationItem, had?: Conversation): Conversation {
   const { files: _files, ...rest } = item;
-  return { ...rest, messages: had?.messages ?? [], busy: had?.busy ?? false };
+  // The list does not carry the request; what was read with the conversation stays until it is read again.
+  return { ...rest, artifact: had?.artifact ?? rest.artifact ?? null, messages: had?.messages ?? [], busy: had?.busy ?? false };
 }
 
 export function setConversations(items: ConversationItem[]) {
@@ -394,6 +401,9 @@ interface Draft {
   note: string;
 }
 
+/** The published revision each draft was written against, for this tab. The service refuses a stale one. */
+const draftBase = new Map<string, string>();
+
 /** Throttle for reading positions: one write per article per few seconds, plus any change of section. */
 const lastRead = new Map<string, { at: number; section: string | null; progress: number }>();
 
@@ -424,7 +434,7 @@ export const actions = {
   /** Connecting goes to Basecamp's own consent screen and comes back. Disconnecting is immediate. */
   async setBasecamp(connected: boolean) {
     if (connected) {
-      const { redirect } = await api.connectBasecamp();
+      const { redirect } = await api.connectBasecamp(location.pathname + location.search + location.hash);
       location.assign(redirect);
       return;
     }
@@ -514,13 +524,15 @@ export const actions = {
   setRockUsage(_who: string, rockUsage: boolean) {
     void prefs({ rockUsage }, (p) => ({ ...p, rockUsage }));
   },
-  /** A tick on a checklist inside an article. Kept for this person only. */
-  tick(_who: string, list: string, index: number) {
-    const had = personalOf(state, state.viewerId).ticks[list] ?? [];
-    const items = had.includes(index) ? had.filter((i) => i !== index) : [...had, index];
-    const articleId = state.checklistArticle[list];
-    if (!articleId) return;
-    void optimistic((s) => mine(s, (p) => ({ ...p, ticks: { ...p.ticks, [list]: items } })), () => api.ticks(articleId, list, items));
+  /** A tick on a checklist inside an article. Kept for this person only, under that article. */
+  tick(_who: string, slug: string, list: string, index: number) {
+    const had = personalOf(state, state.viewerId).ticks[slug]?.[list] ?? [];
+    const items = (had.includes(index) ? had.filter((i) => i !== index) : [...had, index]).sort((a, b) => a - b);
+    if (!state.articles[slug]) return;
+    void optimistic(
+      (s) => mine(s, (p) => ({ ...p, ticks: { ...p.ticks, [slug]: { ...p.ticks[slug], [list]: items } } })),
+      () => api.ticks(articleIdOf(state, slug), list, items),
+    );
   },
 
   // ----- Questions a person chose to send to B3 -----
@@ -556,10 +568,14 @@ export const actions = {
       update((s) => ({ ...s, conversations: s.conversations.map((c) => (c.id === id ? { ...c, title: had.title } : c)) })),
     );
   },
-  /** Deleting takes the messages, the draft and the attachments with it. A filed request stays in Basecamp. */
+  /**
+   * Deleting takes the messages, the draft and the attachments with it. A filed request stays in
+   * Basecamp, and a question already sent to B3 is not taken back: the answer says so, in words.
+   */
   async deleteConversation(_who: string, id: string) {
-    await api.deleteConversation(id);
+    const r = await api.deleteConversation(id);
     update((s) => ({ ...s, conversations: s.conversations.filter((c) => c.id !== id) }));
+    return r;
   },
   async deleteAllConversations(_who: string) {
     for (const c of [...state.conversations]) {
@@ -574,12 +590,12 @@ export const actions = {
   flag(slug: string, by: string, note: string) {
     actions.rateArticle(by, slug, 'not', note);
   },
-  /** A section owner puts their name on the version in front of them. The service checks they own it. */
+  /** A section owner puts their name on the version in front of them: the revision they read. */
   stamp(slug: string, by: string) {
     const a = state.articles[slug];
-    if (!a) return;
+    if (!a?.revisionId) return;
     void api
-      .endorse(articleIdOf(state, slug), true, a.version)
+      .endorse(articleIdOf(state, slug), true, a.revisionId)
       .then(() => loadArticle(slug, true))
       .catch(() => {});
     void by;
@@ -588,16 +604,25 @@ export const actions = {
     const a = state.articles[slug];
     if (!a) return;
     void api
-      .endorse(articleIdOf(state, slug), false, a.version)
+      .endorse(articleIdOf(state, slug), false)
       .then(() => loadArticle(slug, true))
       .catch(() => {});
   },
-  /** A section owner decides something B3 would not. `seen` is the version they had on screen. */
-  async decide(id: string, _by: string, choice: 'publish' | 'keep', note: string, stamp: boolean, seen?: number) {
-    const { escalation } = await api.decide(id, { choice, note, stamp, seenVersion: seen ?? null });
-    update((s) => ({ ...s, escalations: s.escalations.map((e) => (e.id === id ? escalation : e)) }));
-    if (escalation.status === 'decided') void loadArticle(escalation.slug, true);
-    return escalation;
+  /**
+   * A section owner decides something B3 would not. The decision names the revision they had on
+   * screen; if the article moved on since, the service decides nothing and says so. A stamp is a
+   * separate act, on the version that results, after the owner reads it again.
+   */
+  async decide(id: string, by: string, choice: 'publish' | 'keep', note: string, stamp: boolean, saw?: string) {
+    const e = state.escalations.find((x) => x.id === id);
+    const sawRevisionId = saw ?? e?.currentRevisionId;
+    if (!e || !sawRevisionId) throw new ApiError(409, 'stale', ['The article moved on while you were reading. Look again.']);
+    await api.decide(id, { choice, ...(note ? { note } : {}), sawRevisionId });
+    const decided: StewardEscalation = { ...e, status: 'decided', decision: { by, at: new Date().toISOString(), choice, note } };
+    update((s) => ({ ...s, escalations: s.escalations.map((x) => (x.id === id ? decided : x)) }));
+    await loadArticle(e.slug, true).catch(() => {});
+    if (stamp) actions.stamp(e.slug, by);
+    return decided;
   },
 
   // ----- A writer's own work -----
@@ -606,6 +631,9 @@ export const actions = {
   saveContribution(by: string, slug: string, draft: Draft, id?: string, from?: number): string {
     const article = state.articles[slug];
     const cid = id ?? uid('draft');
+    if (article?.revisionId && (!id || from === undefined || from === article.version)) {
+      if (!draftBase.has(cid) || from === article.version) draftBase.set(cid, article.revisionId);
+    }
     update((s) => {
       const base: Contribution = {
         id: cid,
@@ -639,22 +667,26 @@ export const actions = {
   async sendContribution(id: string) {
     const c = state.contributions.find((x) => x.id === id);
     if (!c) return;
+    const article = state.articles[c.slug];
+    const base = draftBase.get(id) ?? article?.revisionId;
+    // The service takes corrections to articles that exist. A new article is B3's to write, for now.
+    if (c.isNew || !article || !base) {
+      update((s) => ({
+        ...s,
+        contributions: s.contributions.map((x) =>
+          x.id === id ? { ...x, status: 'draft', outcome: 'Not sent. idk takes corrections to articles that exist; a new article is B3’s to write for now. Ask B3 for it instead.' } : x,
+        ),
+      }));
+      return;
+    }
     update((s) => ({ ...s, contributions: s.contributions.map((x) => (x.id === id ? { ...x, status: 'checking', outcome: undefined } : x)) }));
     try {
-      const sent = await api.contribute({
-        slug: c.slug,
-        note: c.note,
-        title: c.title,
-        summary: c.summary,
-        blocks: c.blocks,
-        sources: c.sources,
-        visibility: c.visibility,
-        topic: c.topic,
-        ...(c.isNew ? { isNew: true } : {}),
-        ...(c.from !== undefined ? { from: c.from } : {}),
-        baseRevisionId: c.from ?? null,
-      });
-      update((s) => ({ ...s, contributions: s.contributions.map((x) => (x.id === id ? sent : x)) }));
+      const sent = await api.contribute(
+        { articleId: article.id, baseRevisionId: base, title: c.title, summary: c.summary, blocks: c.blocks, note: c.note },
+        c.by,
+      );
+      draftBase.delete(id);
+      update((s) => ({ ...s, contributions: s.contributions.map((x) => (x.id === id ? { ...c, ...sent, summary: c.summary, blocks: c.blocks, sources: c.sources, note: c.note } : x)) }));
       if (sent.status === 'published') void loadArticle(sent.slug, true);
     } catch (error) {
       const detail = error instanceof ApiError && error.detail.length ? ` ${error.detail.join(' ')}` : '';
@@ -726,12 +758,16 @@ export function loadChanges(): Promise<void> {
 export function loadEscalations(): Promise<void> {
   return once('escalations', async () => {
     const r = await api.escalations();
-    update((s) => ({ ...s, escalations: r.escalations }));
+    // Decisions made in this tab stay listed; the service lists only what is still open.
+    update((s) => ({
+      ...s,
+      escalations: [...r.escalations.map((e) => ({ ...e, topic: topicName(e.topic) })), ...s.escalations.filter((e) => e.status === 'decided')],
+    }));
   });
 }
 
 export async function refreshConversations() {
-  const r = await api.conversations();
+  const r = await api.conversations(state.viewerId);
   setConversations(r.conversations);
 }
 

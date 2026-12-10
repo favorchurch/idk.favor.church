@@ -44,18 +44,6 @@ export async function editField(id: string, key: string, value: string) {
   }
 }
 
-/** Taking a file off the request is a change, so it voids a confirmation. The file stays in the conversation. */
-export async function detach(id: string, attachmentId: string) {
-  const a = artifactOf(id);
-  if (!a || locked(a)) return;
-  setArtifact(id, (x) => ({ ...x, attachments: x.attachments.filter((f) => f.id !== attachmentId) }));
-  try {
-    const next = await api.editRequest(id, a.revision, {}, [attachmentId]);
-    setArtifact(id, (x) => (locked(x) ? x : next));
-  } catch {
-    setArtifact(id, () => a);
-  }
-}
 
 /**
  * Asks the service what would be filed, for the revision on screen. Returns its answer, which the
@@ -71,7 +59,12 @@ export async function confirm(id: string): Promise<Confirmation | null> {
     const now = artifactOf(id);
     return now && now.revision === a.revision && c.revision === a.revision ? c : null;
   } catch (error) {
-    if (error instanceof ApiError && error.status === 409) {
+    if (error instanceof ApiError && error.code === 'not_connected') {
+      // Filed as the person or not at all: without their Basecamp connection there is nothing to confirm.
+      setArtifact(id, (x) => ({ ...x, problem: { message: said(error, 'Connect your Basecamp account so the request is filed as you.'), action: 'reconnect' } }));
+    } else if (error instanceof ApiError && error.code === 'not_ready') {
+      setArtifact(id, (x) => ({ ...x, problem: { message: 'idk can’t file this kind of request from here yet. Copy it into Basecamp the usual way.', action: 'none' } }));
+    } else if (error instanceof ApiError && error.status === 409) {
       setArtifact(id, (x) => ({ ...x, problem: { message: 'The request changed. Read it again before you file it.', action: 'none' } }));
     }
     return null;
@@ -89,10 +82,15 @@ export async function submit(id: string, confirmation: Confirmation) {
   setArtifact(id, (x) => ({ ...x, state: 'submitting', problem: null }));
   publish(contextOf(id), 'verifying', { ttl: 8000 });
   try {
-    const r = await api.submitRequest(id, { revision: confirmation.revision, fingerprint: confirmation.fingerprint, idempotencyKey: uid('file') });
+    const r = await api.submitRequest(id, { revision: confirmation.revision, fingerprint: confirmation.fingerprint, idempotencyKey: uid('file') }, a);
     applyFiling(id, r.outcome, r.artifact);
   } catch (error) {
     if (error instanceof ApiError && error.signedOut) return;
+    if (error instanceof ApiError && error.code === 'filing_disabled') {
+      // Filing is switched off in this deployment. Nothing was sent; the request is kept as it was.
+      setArtifact(id, () => ({ ...a, state: 'action_required', problem: { message: said(error, 'Filing to Basecamp is not switched on here. Your request is kept; you can file it by hand.'), action: 'none' } }));
+      return;
+    }
     if (error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408) {
       // The service refused before sending anything: the request is as it was, and says why.
       setArtifact(id, (x) => ({ ...x, state: 'action_required', problem: { message: said(error, 'This was not filed.'), action: error.code === 'basecamp_disconnected' ? 'reconnect' : 'retry' } }));
@@ -128,8 +126,10 @@ function applyFiling(id: string, outcome: 'filed' | 'uncertain' | 'refused', art
 
 /** Reconciles an uncertain filing against Basecamp, and shows what the service found. */
 export async function checkStatus(id: string) {
+  const a = artifactOf(id);
+  if (!a) return;
   try {
-    const r = await api.requestStatus(id);
+    const r = await api.requestStatus(id, a);
     applyFiling(id, r.outcome, r.artifact);
   } catch {
     // Still unknown. The "check status" action stays.

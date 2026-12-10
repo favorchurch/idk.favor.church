@@ -22,6 +22,8 @@ export type RouteName =
   | 'yours'
   | 'escalations'
   | 'escalation'
+  | 'questions'
+  | 'question'
   | 'you';
 
 export interface Route {
@@ -52,6 +54,8 @@ export function parse(url: string): Route {
   if (a === 'knowledge' && b === 'new') return { name: 'new', ...base };
   if (a === 'knowledge' && b === 'needs-a-person' && c) return { name: 'escalation', id: c, ...base };
   if (a === 'knowledge' && b === 'needs-a-person') return { name: 'escalations', ...base };
+  if (a === 'knowledge' && b === 'b3-questions' && c) return { name: 'question', id: c, ...base };
+  if (a === 'knowledge' && b === 'b3-questions') return { name: 'questions', ...base };
   if (a === 'knowledge' && b === 'explore' && c && parts[3]) return { name: 'section', id: c, section: parts[3], ...base };
   if (a === 'knowledge' && b === 'explore' && c) return { name: 'category', id: c, ...base };
   if (a === 'knowledge' && b === 'explore') return { name: 'explore', ...base };

@@ -1,7 +1,6 @@
-// Response shapes the client ASSUMES for routes in docs/architecture/idk-api.md whose bodies the
-// wire contract (src/contract/idk.ts) does not define yet. Each is built from contract types. When a
-// backend lane settles one, it moves into the contract and is deleted here. Listed for the backend
-// lanes in web/FIDELITY.md, "API assumptions".
+// The shapes the pages read. Each is built from contract types. What the service actually sends is
+// in ./wire.ts, which turns every answer into one of these; client.ts never hands a page a wire
+// shape. Reconciled with the service on 2026-12-10 (web/FIDELITY.md, "The API, reconciled").
 import type {
   ActivityKind,
   Article,
@@ -31,12 +30,11 @@ export type Capability =
   | 'operate';
 export type Audience = 'signed-in' | 'leaders' | 'staff';
 
-/** GET /v1/me. `owns` (sections the person owns) is an assumption: the route map names only the first three keys. */
+/** GET /v1/me. Sections the person owns come from the tree, which marks only the reader's own. */
 export interface MeResponse {
   person: { id: string; name: string; first: string; role: string };
   capabilities: Capability[];
   audiences: Audience[];
-  owns?: string[];
 }
 
 /** Someone named on an article, a history line or a stamp. Only a name and whether it is B3. */
@@ -50,9 +48,7 @@ export interface PersonRef {
 }
 
 /** A readable article in a list. Everything an Article has, minus its text and history. */
-export type ArticleSummary = Omit<Article, 'blocks' | 'sources' | 'history' | 'previous' | 'keywords' | 'answer' | 'related' | 'startsRequest'> & {
-  /** Opaque. Used for stars, helpfulness, ticks and reading. */
-  id: string;
+export type ArticleSummary = Omit<Article, 'blocks' | 'sources' | 'history' | 'previous' | 'keywords' | 'answer' | 'related' | 'startsRequest' | 'revisionId'> & {
   /** When version 1 was published, for the "New" tag. */
   firstPublishedAt?: string;
 };
@@ -65,11 +61,13 @@ export interface IndexResponse {
 
 /** GET /v1/knowledge/articles/:slug */
 export type ArticleResponse = Article & {
-  id: string;
   canonicalSlug: string;
-  /** Section anchors as published, and old anchors that now point at them. */
-  anchors?: { id: string; aliases?: string[] }[];
+  /** Section anchors as published. */
+  anchors?: { id: string; level?: number; text?: string }[];
   people?: PersonRef[];
+  category?: string;
+  /** The replacement's slug, when this article was superseded. */
+  replacedBy?: string;
 };
 
 export interface TreeSection {
@@ -91,6 +89,8 @@ export interface TreeCategory {
 export interface TreeResponse {
   categories: TreeCategory[];
   campuses: string[];
+  /** Section ids the reader owns. Nobody else's ownership is said. */
+  owned?: string[];
 }
 
 /** GET /v1/knowledge/paths. Items are readable article slugs, in order. */
@@ -114,14 +114,14 @@ export interface SearchResponse {
   hits: ArticleSummary[];
 }
 
-/** GET /v1/me/knowledge, keyed by article id (opaque). */
+/** GET /v1/me/knowledge, keyed by canonical slug. Sent questions come from GET /v1/me/gaps. */
 export interface MyKnowledgeResponse {
   stars: string[];
   reading: Personal['reading'];
+  /** By slug, then checklist id. */
   ticks: Personal['ticks'];
   useful: Personal['useful'];
   contributions: Contribution[];
-  gaps: Gap[];
   /** The person's own signals, if any are on. Absent means none. */
   signals?: Signal[];
 }
@@ -147,8 +147,10 @@ export interface ConversationsResponse {
 
 /** DELETE /v1/conversations/:id */
 export interface DeleteConversationResponse {
-  /** Questions already sent to B3 are not taken back. */
-  gapsKept?: number;
+  /** Questions already sent to B3 from it. Deleting does not take them back. */
+  sentQuestions: number;
+  /** The service's own words about that. */
+  note: string;
 }
 
 /** POST /v1/attachments */
@@ -179,6 +181,10 @@ export interface FilingResult {
 /** GET /v1/connections/basecamp */
 export interface BasecampConnection {
   connected: boolean;
+  /** The Basecamp account requests file as. */
+  account?: string;
+  /** Set when connecting is not offered here at all, in the service's words. */
+  unavailable?: string;
 }
 
 /** POST /v1/conversations/:id/gaps/preview: exactly what would be sent, and its digest. */
@@ -189,6 +195,8 @@ export interface GapPreview {
   summary?: string;
   messages?: Pick<Message, 'from' | 'text'>[];
   files: Pick<Attachment, 'id' | 'name' | 'size'>[];
+  /** One sentence on what would be shared, as the service words it. */
+  sharedDescription?: string;
 }
 
 /** GET /v1/b3/activity?after= */
@@ -197,13 +205,51 @@ export interface ActivityResponse {
   events: { articleId: string; slug?: string; sequence: number; kind: ActivityKind; expiresAt: number }[];
 }
 
+/** An escalation, with what a decision must name: the revision the decider had in front of them. */
+export type StewardEscalation = Escalation & { articleId: string; currentRevisionId: string | null; currentVersion: number };
+
 /** POST /v1/knowledge/escalations/:id/decide */
 export interface DecideBody {
   choice: 'publish' | 'keep';
-  note: string;
-  stamp: boolean;
-  /** The version the decider had in front of them. */
-  seenVersion: number | null;
+  note?: string;
+  /** The published revision the decider had in front of them. */
+  sawRevisionId: string;
+}
+
+/** GET /v1/own-agent: bring your own AI. The prompt is for the person's own model, never Favor's. */
+export interface OwnAgent {
+  version: string;
+  prompt: string;
+  sha256: string;
+  notice: string;
+  templates: { id: string; label: string; version: string; requestKind: string | null }[];
+}
+
+/** One question in the operator's view (GET /v1/admin/gaps). Never the asker's name or conversation. */
+export interface AdminGap {
+  id: string;
+  status: Gap['status'];
+  resolution: 'resolved' | 'insufficient-evidence' | 'closed' | null;
+  triage: Gap['triage'];
+  /** False once the asker took it back, or B3 closed it: then nothing they shared is shown. */
+  kept: boolean;
+  sentAt: string;
+  updatedAt: string;
+  expectedBy: string | null;
+  answers: number;
+  shared: {
+    kind: Gap['shared'];
+    summary: string;
+    messages: { from: 'you' | 'idk'; text: string }[];
+    files: { name: string; size: number; kind: 'image' | 'file' }[];
+  } | null;
+}
+export interface AdminAnswer {
+  id: string;
+  mine: boolean;
+  body: string;
+  links: string[];
+  createdAt: string;
 }
 
 /** The turn stream (POST .../turns, .../retry). One JSON object per event's data. */
@@ -213,7 +259,7 @@ export type TurnEvent =
   | { event: 'step'; data: { replyId: string; step: Step; kind?: ActivityKind } }
   | { event: 'artifact'; data: { replyId: string; artifact: Artifact } }
   | { event: 'sources'; data: { replyId: string; sources: string[]; help?: string[] } }
-  | { event: 'done'; data: { replyId: string; message: Message; artifact?: Artifact | null } }
+  | { event: 'done'; data: { replyId: string; status: 'complete' | 'stopped' | 'failed' | 'streaming'; uncertain?: boolean } }
   | { event: 'error'; data: { replyId?: string; error: string; message?: string } };
 
 export type { Escalation };

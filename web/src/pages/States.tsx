@@ -43,6 +43,28 @@ export function Unavailable() {
 }
 
 /**
+ * Signed in, but Rock does not hold the person as active, so idk has nothing for them. Their name,
+ * and anything else about them, is not shown: only what to do next.
+ */
+export function NoAccess() {
+  useEffect(() => setCorner({ context: 'lost', slot: null, inset: 0, pose: 'think' }), []);
+  return (
+    <div className="page__in idk">
+      <Title className="title--xl">idk can’t let you in yet</Title>
+      <p className="lede">
+        You signed in, but Rock doesn’t show you as an active person right now. Ask your team leader or the Tech team to
+        check your Rock record, then sign in again.
+      </p>
+      <div className="acts">
+        <button className="btn btn--ink" onClick={() => void actions.signOut()}>
+          sign out
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
  * One page for "does not exist" and "not yours to see". The two are
  * indistinguishable on purpose, so an address never confirms that an article,
  * a conversation or a decision exists.

@@ -16,3 +16,9 @@ img.drawing {
 .loading {
   min-height: 40vh;
 }
+
+/* Bring your own AI: the prompt reads as text a person copies, so its lines wrap. */
+.ownai pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

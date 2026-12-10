@@ -17,9 +17,11 @@ const rev = (version: number, ago: number, by: string, action: Revision['action'
 });
 const src = (title: string, kind: Source['kind'], ago = 1): Source => ({ title, kind, checked: day(ago) });
 
-type Draft = Omit<Article, 'writtenBy' | 'publishedBy' | 'watch' | 'stamp' | 'check'> & Partial<Article>;
+type Draft = Omit<Article, 'writtenBy' | 'publishedBy' | 'watch' | 'stamp' | 'check' | 'id' | 'aiAuthored'> & Partial<Article>;
 
 const make = (a: Draft): Article => ({
+  id: `art-${a.slug}`,
+  aiAuthored: true,
   writtenBy: 'b3',
   publishedBy: 'b3',
   watch: null,

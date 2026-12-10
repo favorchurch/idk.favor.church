@@ -10,14 +10,9 @@ import type { Attachment } from '../data/types';
 
 export const MAX_FILES = 5;
 export const MAX_BYTES = 10 * 1024 * 1024;
-const IMAGES = ['image/png', 'image/jpeg', 'image/webp', 'image/heic', 'image/gif'];
-const FILES = [
-  'application/pdf',
-  'text/plain',
-  'text/csv',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-];
+// The service's own list (src/domain/idk/attachments.ts). Anything else it refuses, so the composer says so first.
+const IMAGES = ['image/png', 'image/jpeg', 'image/webp'];
+const FILES = ['application/pdf', 'text/plain'];
 export const ACCEPT = [...IMAGES, ...FILES].join(',');
 export const ACCEPT_IMAGES = IMAGES.join(',');
 
@@ -33,7 +28,7 @@ const ext = (name: string) => (name.includes('.') ? name.slice(name.lastIndexOf(
 
 /** Why a file cannot be attached, in words that say what to do. Null when it can. */
 export function refusal(a: Pick<Attachment, 'name' | 'size' | 'type'>): string | null {
-  if (![...IMAGES, ...FILES].includes(a.type)) return `idk can't read ${ext(a.name)} files. Try a PDF, an image, or a document.`;
+  if (![...IMAGES, ...FILES].includes(a.type)) return `idk can't read ${ext(a.name)} files. Try a PDF, a picture, or a plain text file.`;
   if (a.size > MAX_BYTES) return `Too big at ${fmtSize(a.size)}. The limit is 10 MB.`;
   return null;
 }
@@ -123,17 +118,27 @@ export function play(a: Attachment, change: Change, conversationFor: () => Promi
       });
     } catch (error) {
       if (controller.signal.aborted) return;
+      const code = error instanceof ApiError ? error.code : '';
       const why =
         error instanceof ApiError && error.detail.length
           ? error.detail.join(' ')
-          : error instanceof ApiError && error.status === 413
+          : (error instanceof ApiError && error.status === 413) || code === 'too_large'
             ? `Too big at ${fmtSize(a.size)}. The limit is 10 MB.`
-            : 'The upload stopped part-way. Try again.';
+            : (REFUSED[code] ?? 'The upload stopped part-way. Try again.');
       change(a.id, { status: 'error', error: why });
     }
   })();
   return () => controller.abort();
 }
+
+/** The service's reasons for refusing a file, in words. */
+const REFUSED: Record<string, string> = {
+  type_not_allowed: 'idk can’t read this kind of file. Pictures, PDFs and plain text work.',
+  rejected: 'idk can’t use this file. It may not be what its name says, or file storage may not be set up here yet.',
+  size_mismatch: 'The file changed while it was uploading. Try again.',
+  expired: 'This file passed its 30 days before it finished uploading.',
+  invalid: 'idk can’t use a file with that name.',
+};
 
 /** A second try at a failed upload, from the start. */
 export function again(a: Attachment): Attachment {

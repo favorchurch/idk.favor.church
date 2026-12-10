@@ -163,6 +163,8 @@ function Sidebar({ onClose, embed }: { onClose: () => void; embed: boolean }) {
   const waiting = escalationsFor(state, viewer).length;
   const inKnowledge = ['knowledge', 'article', 'edit', 'new', 'yours', 'explore', 'category', 'section', 'index', 'collections', 'collection', 'record', 'sent'].includes(route.name);
   const inEscalations = route.name === 'escalations' || route.name === 'escalation';
+  const inQuestions = route.name === 'questions' || route.name === 'question';
+  const operator = state.capabilities.includes('operate');
 
   return (
     <nav className="side" aria-label="idk">
@@ -199,6 +201,12 @@ function Sidebar({ onClose, embed }: { onClose: () => void; embed: boolean }) {
                 <span className="sr"> waiting on you</span>
               </span>
             )}
+          </Link>
+        )}
+        {operator && (
+          <Link to="/knowledge/b3-questions" className="side__link" aria-current={inQuestions ? 'page' : undefined}>
+            <Icon name="send" size={18} />
+            questions sent to B3
           </Link>
         )}
       </div>

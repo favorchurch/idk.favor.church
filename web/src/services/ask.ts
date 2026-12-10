@@ -118,16 +118,17 @@ export function applyTurnEvent(convId: string, e: TurnEvent, turn: { pending: st
       patchMessage(convId, at(e.data.replyId), (m) => ({ ...m, sources: e.data.sources, ...(e.data.help ? { help: e.data.help } : {}) }));
       return;
     case 'done': {
-      const id = at(e.data.replyId);
-      actions.patchConversation(convId, (c) =>
-        touch(
-          settleArtifact(
-            { ...c, messages: c.messages.map((m) => (m.id === id ? { ...e.data.message, id, streaming: false } : m)) },
-            e.data.artifact,
-          ),
-        ),
-      );
-      if (e.data.message.uncertain) publish(contextOf(convId), 'uncertain', { ttl: 6000 });
+      // The service says how the reply ended. What it saved is read back once the stream closes.
+      const { status, uncertain } = e.data;
+      patchMessage(convId, at(e.data.replyId), (m) => ({
+        ...m,
+        streaming: false,
+        ...(status === 'stopped' ? { stopped: true } : {}),
+        ...(status === 'failed' ? { failed: true } : {}),
+        ...(uncertain ? { uncertain: true } : {}),
+        steps: m.steps?.filter((s) => s.status !== 'running'),
+      }));
+      if (uncertain) publish(contextOf(convId), 'uncertain', { ttl: 6000 });
       return;
     }
     case 'error':
@@ -169,6 +170,8 @@ async function stream(convId: string, turn: { pending: string; youPending?: stri
     stop(contextOf(convId));
     actions.patchConversation(convId, (c) => ({ ...c, busy: false }));
   }
+  // The reply as the service saved it (its sources, the request card, a decline) replaces what streamed.
+  if (!running.has(convId)) await loadConversation(convId, true).catch(() => {});
 }
 
 /**

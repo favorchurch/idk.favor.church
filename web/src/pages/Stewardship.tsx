@@ -541,7 +541,7 @@ export function EscalationPage({ id }: { id: string }) {
           className="decide"
           onSubmit={(ev) => {
             ev.preventDefault();
-            void actions.decide(e.id, viewer.id, choice, note.trim(), choice === 'publish' && stamp, article?.version).catch(() => {});
+            void actions.decide(e.id, viewer.id, choice, note.trim(), choice === 'publish' && stamp, article?.revisionId).catch(() => {});
           }}
         >
           <Title as="h2" className="title--s">

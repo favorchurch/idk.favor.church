@@ -8,6 +8,7 @@ import type { Attachment, Conversation, Message } from '../data/types';
 import { AttachmentChip, Composer } from '../components/Composer';
 import { RequestPanel, STATE_LABEL, STATE_TONE } from '../components/RequestPanel';
 import { GapReceipt, GapSheet } from '../components/Gap';
+import { OwnAIButton } from '../components/OwnAI';
 import { ago, BasecampMark, Dots, Icon, Prose, Stripe } from '../components/ui';
 import { contextOf, REQUEST_OPENER, retry, runTurn, startConversation, STARTERS, stopTurn } from '../services/ask';
 import { conversationsOf, readable, stampState } from '../store/access';
@@ -19,6 +20,7 @@ import { NotFound } from './States';
 export function HomePage() {
   const viewer = useViewer();
   const state = useStore((s) => s);
+  const canAsk = state.capabilities.includes('ask');
   // "Ask idk about this" on an article starts the message for you. Only for an article you may read.
   const query = useRoute().query;
   const about = readable(state, viewer, query.get('about') ?? '');
@@ -70,6 +72,26 @@ export function HomePage() {
     document.getElementById('ask-input')?.focus();
   }
 
+  // Asking is Ask Rock's rule: the internal view of Rock. Without it, idk is the knowledge to read.
+  if (!canAsk) {
+    return (
+      <div className="home">
+        <div className="home__in">
+          <h1 className="title home__hi">hello, {viewer.first.toLowerCase()}.</h1>
+          <p className="home__scope">
+            Asking idk is for people with the internal view of Rock. Everything you may read is in your knowledge, checked by
+            B3.
+          </p>
+          <div className="starts">
+            <Link className="btn btn--ink" to="/knowledge">
+              open your knowledge
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="home">
       <div className="home__in">
@@ -101,6 +123,10 @@ export function HomePage() {
                     {s.label.replace(/^(report|request) /, '')}
                   </button>
                 ))}
+              </div>
+              <div className="starts__row starts__row--quiet">
+                <span className="starts__or">or file it with</span>
+                <OwnAIButton className="asklink" label="your own AI" />
               </div>
             </div>
           )}
@@ -241,7 +267,7 @@ function Reply({
           <p className="from" key={a.slug}>
             <span>From</span>
             <Link to={`/${a.slug}`}>{a.title}</Link>
-            <Stripe>checked {ago(a.check.at)}</Stripe>
+            {a.check && <Stripe>checked {ago(a.check.at)}</Stripe>}
             {stampState(a) === 'current' && <span>stamped by {person(a.stamp!.by).name}</span>}
           </p>
         ))}
