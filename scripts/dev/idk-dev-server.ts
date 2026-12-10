@@ -292,6 +292,6 @@ createServer((req, res) => {
       res.end(JSON.stringify({ error: 'dev_server_failed' }));
     }
   })();
-}).listen(PORT, () => {
+}).listen(PORT, 'localhost', () => {
   console.log(`idk dev server (synthetic data, mock model, filing off, storage ${STORAGE ? 'in memory' : 'unbound'}): ${ORIGIN}`);
 });

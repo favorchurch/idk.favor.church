@@ -111,7 +111,23 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
 END $$;
+-- Use the real mutation roles on PostgreSQL 17 as well as the PGlite application tests.
+UPDATE idk.model_credential SET api_key_enc = decode(repeat('cd', 40), 'hex'), set_at = now()
+  WHERE environment = 'preview';
+INSERT INTO idk.kill_switches (name, engaged, reason, set_by, set_at)
+  VALUES ('model-calls', false, '', idk.actor(), now())
+  ON CONFLICT (name) DO UPDATE SET engaged = false, reason = '', set_by = EXCLUDED.set_by, set_at = EXCLUDED.set_at
+  WHERE idk.kill_switches.engaged;
+DELETE FROM idk.model_credential WHERE environment = 'preview';
+DELETE FROM idk.kill_switches WHERE name = 'model-calls' AND NOT engaged;
 RESET ROLE;
+DO $$
+BEGIN
+  IF (SELECT array_agg(action ORDER BY id) FROM idk.audit_log WHERE action LIKE 'model.%')
+    IS DISTINCT FROM ARRAY['model.credential-set', 'model.credential-set', 'model.live-on', 'model.credential-cleared', 'model.live-off'] THEN
+    RAISE EXCEPTION 'Unexpected model settings audit sequence';
+  END IF;
+END $$;
 CREATE ROLE idk_fixture_browser;
 SET LOCAL ROLE idk_fixture_browser;
 DO $$
