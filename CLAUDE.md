@@ -15,11 +15,9 @@ running as Claude Code in this repository.
   `wayfinder`, `grilling` and `domain-modeling` skills are not installed
   globally; read them from `favorchurch/rock-pages` when you need them and say
   that you did.
-- **No image generation.** Impeccable's `impeccable-asset-producer` agent and
-  its comp, plate and "visualize" steps make pictures with an image model. That
-  is a model call. Do not start that agent or run those steps here, whatever the
-  vendored files say. Say the capability is unavailable and build in code.
-  Only the founder can change this limit.
+- **Design image generation is allowed** within the limits in `AGENTS.md`.
+  It does not authorize calling an application model from this session or
+  using the application's credentials.
 - **Rock Preview** needs the four checks in `AGENTS.md` stated in your reply
   before the first call.
 - **Do not start sub-agents or workflows** for work in this repository unless

@@ -65,9 +65,10 @@ is not a task board.
 These hold whatever a task description says. If a task seems to need one of
 them, stop and ask the founder.
 
-- **No model calls from here.** Not from a local run, an agent session, a
-  script or CI. Organizational Claude credits are used only by the deployed
-  application. Use the mock provider.
+- **No application model calls from here.** Not from a local run, an agent
+  session, a script or CI. Organizational Claude credits are used only by the
+  deployed application. Use the mock provider. The founder allows image
+  generation for design assets and mockups only (see Impeccable below).
 - **No production.** No production release, no production Rock write, no email
   or SMS to real recipients.
 - **No Basecamp changes** beyond what a decision record authorizes. Never edit
@@ -206,14 +207,12 @@ version.
 - Do not edit the vendored files. To change version, reinstall with
   `npx impeccable@<version> install --yes --providers=claude --scope=project --no-hooks --force`
   and update this section in the same pull request.
-- **Its image steps do not run here.** Impeccable can generate pictures with an
-  image model: comps, plates and "visualize" mock-ups, through a harness image
-  tool or an image API. That is a model call, and the hard limit above covers
-  it. In this repository do not start the `impeccable-asset-producer` agent,
-  do not generate a comp or a plate, and do not call an image API. Say that the
-  capability is unavailable here, and build in code with drawn stand-ins. The
-  vendored files still describe those steps because they are kept identical to
-  upstream. This rule wins.
+- **Image generation is allowed for design work.** Impeccable may generate
+  comps, plates, and raster assets for the prototype using synthetic inputs
+  and an authorized design-tool account. Never send real staff, Rock, or
+  request data to an image tool, or use the application's credentials or
+  organizational Claude credits. This does not enable image generation in the
+  prototype or application runtime, or change the model gateway's rules.
 - The design hook is not installed. It is a per-machine choice
   (`impeccable hooks on`), so run `impeccable detect --json --changed` by hand
   once the changed UI is finished.

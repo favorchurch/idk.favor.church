@@ -136,8 +136,9 @@ has a decision record.
    ([ADR 0004](docs/adr/0004-event-ingestion.md))
 7. **Identifiers are opaque strings.** They are never routed through a number.
    Enforced by `parseJsonPreservingLargeIntegers`.
-8. **Model calls happen only from an authorized deployed environment.** Never
-   from a laptop, an agent session or CI. Enforced by `decideModelAccess`.
+8. **Application model calls happen only from an authorized deployed
+   environment.** Never from a laptop, an agent session or CI. Enforced by
+   `decideModelAccess`.
    ([ADR 0008](docs/adr/0008-model-gateway-and-credit-boundary.md))
 9. **Preview first, and production is a separate decision.** No production
    write, release or bulk send is authorized by anything in this repository.

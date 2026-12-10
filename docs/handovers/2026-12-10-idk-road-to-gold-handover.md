@@ -17,7 +17,11 @@ sent in Google Chat. Bananabot was not accessed or configured. No Rock call was 
 telemetry collected. No permission changed. Nothing was published, merged or deployed to
 production. Sol's branch (`engineering/idk-foundations`) was not touched.
 
-**The gold stamp is Marco's.** This session did not issue one.
+**Closeout update:** Marco granted the Gold Stamp for
+[pull request 52](https://github.com/favorchurch/idk.favor.church/pull/52) and allowed image
+generation for design work. The application model restrictions are unchanged.
+[Pull request 53](https://github.com/favorchurch/idk.favor.church/pull/53) clarified that Favor
+Review is optional, not a merge gate.
 
 ## Where everything is
 
@@ -237,7 +241,7 @@ scope.
 Only what needs founder authority. Routine design decisions were made and are in
 [pruning.md](../design/pruning.md).
 
-1. **The gold stamp.**
+1. **The gold stamp.** Granted after this handover (see closeout update).
 2. **The sensitive list.** The design keeps three rare cases where Bananabot asks a person:
    sources that disagree, a source more restricted than the readers, and a short list of
    sensitive subjects (proposed: safeguarding, money, legal, people matters, pastoral care). If
@@ -251,14 +255,13 @@ Only what needs founder authority. Routine design decisions were made and are in
    Today it does not, and the dialog says so.
 7. **`impeccable design-compact`**, if you want `DESIGN.md` compacted.
 8. **Pull request 50** is superseded by this one. It was left open, with a note, for you to close.
-9. **The image-generation agent.** Impeccable ships `.claude/agents/impeccable-asset-producer.md`,
-   which makes pictures with an image model. Your hard limit forbids that here, and `AGENTS.md`
-   and `CLAUDE.md` now say so. Favor Review has asked three times for more than a rule. The
-   choices are to leave it (the rule wins), to remove that one agent from the repository, or to
-   edit it, which ends "identical to upstream" for that file.
+9. **The image-generation agent.** Resolved after this handover: Marco allowed
+   image generation for design work. The vendored Impeccable asset-producer
+   remains identical to upstream, subject to the data and credential limits in
+   `AGENTS.md`.
 
 ## 7. What this session did not do
 
 No model call. No Basecamp, Rock, Google Chat, Auth0 or DNS change. No Bananabot credential. No
 real telemetry or staff data. No merge. No production deployment. No change to
-`engineering/idk-foundations`. No gold stamp.
+`engineering/idk-foundations`. The Gold Stamp arrived after this session.
