@@ -165,6 +165,17 @@ export async function world(overrides: Overrides = {}): Promise<World> {
   return w;
 }
 
+let shared: Promise<World> | null = null;
+
+/**
+ * The one database every steward case file in this worker uses. The suite creates one in-process
+ * Postgres for all of them, not one per file, so it stays fast and does not starve other files.
+ */
+export function sharedWorld(): Promise<World> {
+  shared ??= world();
+  return shared;
+}
+
 export async function reset(w: World, overrides: Overrides = {}): Promise<void> {
   const tables = await w.db.admin<{ name: string }>(
     `SELECT format('%I.%I', schemaname, tablename) AS name FROM pg_tables WHERE schemaname = 'idk'`);
