@@ -251,6 +251,22 @@ export function stewardRoutes({ auth, plane }: { auth: RequestAuthenticator; pla
       },
     },
     {
+      pattern: '/v1/steward/suggestions',
+      methods: { GET: workerRoute(auth, S.knowledgeRead, async (worker) => jsonResponse(200, await plane.suggestions(worker))) },
+    },
+    {
+      pattern: '/v1/steward/suggestions/:id',
+      methods: { POST: workerRoute(auth, S.knowledgePublish, async (worker, request, params) => {
+        const input = await body(request, z.discriminatedUnion('action', [
+          z.object({ action: z.literal('publish') }).strict(),
+          z.object({ action: z.enum(['reject', 'follow-up']), note: text(600) }).strict(),
+        ]));
+        const id = uuidParam(params, 'id');
+        if (input.action === 'publish') return published(await plane.publishSuggestion(worker, id));
+        return jsonResponse(200, await plane.returnSuggestion(worker, id, input.note));
+      }) },
+    },
+    {
       pattern: '/v1/steward/sources',
       methods: {
         GET: workerRoute(auth, S.knowledgeRead, async (worker) => jsonResponse(200, await plane.sources(worker))),

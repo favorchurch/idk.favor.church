@@ -35,7 +35,7 @@ export const KILL_SWITCH = 'steward';
 export interface ControlPlaneOptions {
   readonly db: Database;
   readonly queue: JobQueue;
-  readonly publisher: KnowledgePublisher & Partial<ArticleRetirer>;
+  readonly publisher: KnowledgePublisher & Partial<ArticleRetirer> & { publishContribution?(worker: WorkerContext['principal'], id: string): Promise<PublishOutcome> };
   readonly clock: () => number;
   readonly config: Pick<StewardConfig, 'chatMessagesPerDay' | 'followUpsPerQuestion' | 'chatSpaces'>;
   /** Asset storage. Absent until a private store and a scanner are bound: uploads are refused. */
@@ -451,6 +451,34 @@ export class StewardControlPlane {
     if (retire === undefined) return fail(503, 'not_configured');
     await this.#write(worker, async () => undefined);
     return retire.call(this.options.publisher, { ...input, worker: worker.principal });
+  }
+
+  async suggestions(worker: WorkerContext) {
+    return this.#read(worker, async (tx) => {
+      const rows = await tx.query(`SELECT c.id, c.article_id AS "articleId", c.view_scope AS "viewScope",
+        c.proposed_audiences AS audiences, c.proposed_campuses AS campuses,
+        r.title, r.summary, r.blocks, r.note, r.base_revision_id AS "baseRevisionId"
+        FROM idk.contributions c JOIN idk.revisions r ON r.article_id = c.article_id AND r.id = c.revision_id
+        WHERE c.status = 'checking' ORDER BY c.created_at, c.id LIMIT 100`);
+      return { suggestions: rows.rows };
+    });
+  }
+
+  async publishSuggestion(worker: WorkerContext, id: string): Promise<PublishOutcome> {
+    const publish = this.options.publisher.publishContribution;
+    if (publish === undefined) return fail(503, 'not_configured');
+    await this.#write(worker, async () => undefined);
+    return publish.call(this.options.publisher, worker.principal, id);
+  }
+
+  async returnSuggestion(worker: WorkerContext, id: string, outcome: string) {
+    return this.#write(worker, async (tx) => {
+      const result = await tx.query(
+        `UPDATE idk.contributions SET status = 'returned', outcome = $2, updated_at = $3::timestamptz
+         WHERE id = $1 AND status = 'checking' RETURNING id`, [id, outcome, new Date(this.options.clock()).toISOString()]);
+      if (result.rows.length === 0) fail(404, 'not_found');
+      return { id, status: 'returned' };
+    });
   }
 
   // ------------------------------------------------------------------ sources

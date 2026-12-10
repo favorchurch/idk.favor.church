@@ -52,6 +52,7 @@ function answer<T>(result: Result<T>, success: (value: T) => Response): Response
     case 'invalid': return invalid(result.detail);
     case 'stale': return conflict('stale', result.detail);
     case 'already_decided': return conflict('already_decided', result.detail);
+    case 'rate_limit': return jsonResponse(429, { error: 'rate_limit', detail: result.detail });
     case 'switched_off': return jsonResponse(503, { error: 'switched_off', detail: result.detail });
   }
 }
@@ -305,8 +306,7 @@ export function createKnowledgeRoutes(deps: KnowledgeRouteDeps): RouteDefinition
       pattern: '/v1/knowledge/contributions',
       methods: {
         POST: route(async (request, _params, person) => {
-          if (!can(person, 'contribute')) return forbidden();
-          const body = await readJson(request, ARTICLE_BODY);
+          const body = await readJson(request, 64 * 1024);
           return answer(await inScope(person, (tx) => contribute(tx, readerOf(person), person.principal, body, now(), linkHosts)),
             (value) => jsonResponse(201, value));
         }),

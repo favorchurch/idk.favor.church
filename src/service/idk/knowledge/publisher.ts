@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import {
   anchorsOf, assetsNamed, describeIssue, LIMITS, movedAnchors, plainFieldProblem, plainText, validateBlocks, withHeadingIds,
 } from '../../../domain/idk/blocks.js';
-import { CAMPUSES, TIERS, edits, type ArticleScope, type Campus, type KnowledgeAccess, type Tier } from '../../../domain/idk/access-v2.js';
+import { CAMPUSES, TIERS, edits, parseView, withinView, type ArticleScope, type Campus, type KnowledgeAccess, type Tier } from '../../../domain/idk/access-v2.js';
 import type { Principal, Worker } from '../../../ports/idk/access.js';
 import type { ActorScope, Database, Queryable } from '../../../ports/idk/database.js';
 import type { ArticleState, Authorship, KnowledgePublisher, PublishInput, PublishOutcome, VariantSettings } from '../../../ports/idk/publisher.js';
@@ -408,12 +408,21 @@ export class PostgresKnowledgePublisher implements KnowledgePublisher {
    */
   async publishContribution(worker: Worker, contributionId: string): Promise<PublishOutcome> {
     return this.deps.db.transaction(workerScope(worker), async (tx) => {
-      const row = (await tx.query<RevisionText & { article_id: string; owner_id: string; status: string }>(
+      const row = (await tx.query<RevisionText & { article_id: string; owner_id: string; status: string;
+        view_scope: unknown; proposed_audiences: Tier[] | null; proposed_campuses: Campus[] | null;
+        current_kind: string; current_state: ArticleState }>(
         `SELECT c.article_id, c.owner_id, c.status, r.id, r.title, r.summary, r.blocks, r.author_kind, r.author_id,
-                r.ai_authored, r.version, r.base_revision_id, r.note
-         FROM idk.contributions c JOIN idk.revisions r ON r.article_id = c.article_id AND r.id = c.revision_id
+                r.ai_authored, r.version, r.base_revision_id, r.note, c.view_scope, c.proposed_audiences, c.proposed_campuses,
+                a.kind AS current_kind, a.state AS current_state
+         FROM idk.contributions c JOIN idk.articles a ON a.id = c.article_id JOIN idk.revisions r ON r.article_id = c.article_id AND r.id = c.revision_id
          WHERE c.id = $1 FOR UPDATE OF c`, [contributionId])).rows[0];
       if (row === undefined || row.status !== 'checking') return refuse('not-found', 'There is no contribution waiting.');
+      const scope = row.proposed_audiences === null || row.proposed_campuses === null
+        ? null : { audiences: row.proposed_audiences, campuses: row.proposed_campuses };
+      const view = parseView(row.view_scope);
+      if (view === null || (scope !== null && !withinView(view, scope))) {
+        return refuse('forbidden', 'The suggestion has no verified View scope for this change.');
+      }
       const sources = row.base_revision_id === null ? [] : await revisionSources(tx, row.article_id, row.base_revision_id);
       const outcome = await publishInTx(tx, {
         actor: worker,
@@ -427,6 +436,7 @@ export class PostgresKnowledgePublisher implements KnowledgePublisher {
         note: row.note,
         sources,
         writtenByAi: false,
+        ...(scope === null ? {} : { settings: { ...scope, kind: row.current_kind, state: row.current_state, authorship: 'human' } }),
       }, this.deps.now(), this.deps.linkHosts);
       if (!outcome.ok && outcome.reason === 'switched-off') return outcome;
       const words = outcome.ok ? `Published as version ${outcome.version}.`

@@ -38,6 +38,16 @@ export interface KnowledgeAccess extends ViewScope {
 
 export const EMPTY_VIEW: ViewScope = { pairs: [], signedInAll: false, bot: false };
 
+const allPairs: ReadonlySet<string> = new Set(CAMPUSES.flatMap((campus) => TIERS.map((tier) => `${campus}:${tier}`)));
+
+export function parseView(value: unknown): ViewScope | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const { pairs, signedInAll, bot } = value as Partial<ViewScope>;
+  if (!Array.isArray(pairs) || pairs.length > allPairs.size || new Set(pairs).size !== pairs.length ||
+    pairs.some((pair) => !allPairs.has(pair)) || typeof signedInAll !== 'boolean' || typeof bot !== 'boolean') return null;
+  return { pairs, signedInAll, bot };
+}
+
 export function accessScope(access: AccessV2): KnowledgeAccess {
   return {
     pairs: CAMPUSES.flatMap((campus) => [...tiersAt(access, campus)].map((tier): CampusTier => `${campus}:${tier}`)),

@@ -4,16 +4,18 @@
 // after finding it readable for them. Something they may not read answers like something missing.
 import { randomUUID } from 'node:crypto';
 import type { Block, Personal, Visibility } from '../../../contract/idk.js';
+import { parseView, withinView } from '../../../domain/idk/access-v2.js';
 import { checklistOf, withHeadingIds } from '../../../domain/idk/blocks.js';
 import type { Person } from '../../../ports/idk/access.js';
 import type { Queryable } from '../../../ports/idk/database.js';
 import { iso, SLUG } from './http.js';
-import { checkPublishable, publishInTx, revisionSources } from './publisher.js';
+import { checkPublishable, publishInTx, revisionSources, validScope } from './publisher.js';
 import { findActive, loadRevision, readableArticles, summaryOf, type Reader } from './read.js';
+import { AudienceSettings, CampusSettings } from './settings.js';
 import { B3, type ContributionView, type EscalationView, type MyKnowledge, type Preferences } from './types.js';
 
 export type Result<T> = { readonly ok: true; readonly value: T } |
-  { readonly ok: false; readonly error: 'not_found' | 'bad_request' | 'forbidden' | 'stale' | 'invalid' | 'switched_off' | 'already_decided'; readonly detail: string[] };
+  { readonly ok: false; readonly error: 'not_found' | 'bad_request' | 'forbidden' | 'stale' | 'invalid' | 'switched_off' | 'already_decided' | 'rate_limit'; readonly detail: string[] };
 
 const fail = <T>(error: Exclude<Result<T>, { ok: true }>['error'], ...detail: string[]): Result<T> => ({ ok: false, error, detail });
 const done = <T>(value: T): Result<T> => ({ ok: true, value });
@@ -268,7 +270,7 @@ async function contributionsOf(tx: Queryable, reader: Reader, readable: Readonly
  * publishes it (written by the person, published by B3) or returns it.
  */
 export async function contribute(tx: Queryable, reader: Reader, person: Person, body: Record<string, unknown>, at: number, linkHosts: readonly string[]): Promise<Result<ContributionView>> {
-  const { articleId, baseRevisionId, title, summary, blocks, note } = body;
+  const { articleId, baseRevisionId, title, summary, blocks, note, audiences, campuses } = body;
   if (typeof articleId !== 'string' || typeof baseRevisionId !== 'string' || typeof title !== 'string' ||
       (summary !== undefined && typeof summary !== 'string') || !Array.isArray(blocks) ||
       (note !== undefined && typeof note !== 'string')) {
@@ -279,14 +281,28 @@ export async function contribute(tx: Queryable, reader: Reader, person: Person, 
   if (article.published_revision_id !== baseRevisionId) {
     return fail('stale', 'The article changed since you opened it. Read the current version and write your correction again.');
   }
+  const view = parseView(reader.knowledge);
+  if (view === null) return fail('forbidden');
+  const scoped = audiences !== undefined || campuses !== undefined;
+  const proposedAudiences = AudienceSettings.safeParse(audiences ?? article.audiences);
+  const proposedCampuses = CampusSettings.safeParse(campuses ?? article.campuses);
+  if (!proposedAudiences.success || !proposedCampuses.success) return fail('bad_request', 'Choose valid View settings.');
+  const scope = { audiences: proposedAudiences.data, campuses: proposedCampuses.data };
+  if (!validScope(scope)) return fail('bad_request', 'Choose each setting once.');
+  if (scoped && !withinView(view, scope)) return fail('forbidden', 'Suggest changes within your own View.');
   const base = await loadRevision(tx, article.id, baseRevisionId);
   if (base === null) return fail('not_found');
   const sources = await revisionSources(tx, article.id, baseRevisionId);
   const normalized = withHeadingIds(blocks);
   const problems = await checkPublishable(tx, {
-    actor: person, articleId: article.id, scope: article, title, summary: summary ?? '', note: note ?? '', blocks: normalized, sources,
+    actor: person, articleId: article.id, scope, title, summary: summary ?? '', note: note ?? '', blocks: normalized, sources,
   }, linkHosts);
   if (problems.length > 0) return fail('invalid', ...problems);
+  await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('idk:suggest:' || $1, 0))", [person.id]);
+  const count = await tx.query<{ n: number }>(
+    'SELECT count(*)::int AS n FROM idk.contributions WHERE owner_id = $1 AND created_at >= $2::timestamptz',
+    [person.id, new Date(at - 24 * 60 * 60 * 1000).toISOString()]);
+  if ((count.rows[0]?.n ?? 0) >= 10) return fail('rate_limit', 'You can send up to 10 suggestions per day.');
   const revisionId = randomUUID();
   const id = randomUUID();
   const when = new Date(at).toISOString();
@@ -296,12 +312,10 @@ export async function contribute(tx: Queryable, reader: Reader, person: Person, 
      VALUES ($1, $2, $3, 1, $4::jsonb, 'person', $5, $6::timestamptz, $7, $8, 'contribution', $9, $10, false)`,
     [article.id, revisionId, title, JSON.stringify(normalized), person.id, when, base.version, summary ?? '', note ?? '', baseRevisionId]);
   await tx.query(
-    `INSERT INTO idk.contributions (id, owner_id, article_id, revision_id, status, created_at, updated_at)
-     VALUES ($1, $2, $3, $4, 'checking', $5::timestamptz, $5::timestamptz)`, [id, person.id, article.id, revisionId, when]);
-  await tx.query(
-    `INSERT INTO idk.jobs (id, kind, dedupe_key, payload, run_at, owner_kind, owner_id, created_at, updated_at)
-     VALUES ($1, 'knowledge.contribution', $2, $3::jsonb, $4::timestamptz, 'person', $5, $4::timestamptz, $4::timestamptz)`,
-    [randomUUID(), id, JSON.stringify({ contributionId: id }), when, person.id]);
+    `INSERT INTO idk.contributions (id, owner_id, article_id, revision_id, status, created_at, updated_at,
+        view_scope, proposed_audiences, proposed_campuses)
+     VALUES ($1, $2, $3, $4, 'checking', $5::timestamptz, $5::timestamptz, $6::jsonb, $7, $8)`,
+    [id, person.id, article.id, revisionId, when, JSON.stringify(view), scoped ? scope.audiences : null, scoped ? scope.campuses : null]);
   return done({ id, articleId: article.id, slug: article.slug, title, status: 'checking', outcome: null, from: base.version, at: when });
 }
 

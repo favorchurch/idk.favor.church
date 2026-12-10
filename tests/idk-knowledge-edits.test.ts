@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { PgliteDatabase } from '../src/adapters/postgres/pglite-database.js';
 import type { KnowledgeAccess } from '../src/domain/idk/access-v2.js';
+import { contribute } from '../src/service/idk/knowledge/personal.js';
 import { applyScope } from '../src/ports/idk/database.js';
 import { PostgresKnowledgePublisher, publishInTx, rollbackInTx } from '../src/service/idk/knowledge/publisher.js';
 
@@ -42,4 +43,28 @@ it('creates a variant and publishes and rolls back directly inside scoped Edit',
   }, Date.now(), []));
   expect(restored).toMatchObject({ ok: true, version: 3 });
   expect(await db.admin('SELECT state, kind FROM idk.articles WHERE id = $1', [variant])).toEqual([{ state: 'active', kind: 'setup notes' }]);
+});
+
+it('holds private suggestions for Bananabot and rate-limits each proposer', async () => {
+  const workerPublisher = new PostgresKnowledgePublisher({ db, now: () => Date.now(), linkHosts: [] });
+  const articleId = '20000000-0000-4000-8000-000000000002';
+  const first = await workerPublisher.publish({
+    ...text, actor: worker, articleId, baseRevisionId: null, change: 'published', settings,
+    create: { slug: 'scope-suggestion-example' },
+  });
+  if (!first.ok) throw new Error(JSON.stringify(first));
+  const knowledge = { ...access, editCampuses: [] };
+  const reader = { actorId: actor.id, audiences: ['staff'], knowledge };
+  const txn = { role: 'app', actorId: actor.id, audiences: ['staff'], knowledge } as const;
+  const suggestion = { ...text, articleId, baseRevisionId: first.revisionId, title: 'A private suggestion' };
+  const send = (body: Record<string, unknown>) =>
+    db.transaction(txn, (tx) => contribute(tx, reader, actor, body, Date.now(), []));
+  expect(await send({ ...suggestion, audiences: ['admins'] })).toMatchObject({ ok: false, error: 'forbidden' });
+  const initial = await send(suggestion);
+  if (!initial.ok) throw new Error(JSON.stringify(initial));
+  for (let n = 1; n < 10; n++) expect(await send(suggestion)).toMatchObject({ ok: true });
+  expect(await send(suggestion)).toMatchObject({ ok: false, error: 'rate_limit' });
+  expect(await db.transaction({ ...txn, actorId: 'person:preview:123' },
+    (tx) => tx.query("SELECT id FROM idk.revisions WHERE change = 'contribution'"))).toMatchObject({ rows: [] });
+  expect(await workerPublisher.publishContribution(worker, initial.value.id)).toMatchObject({ ok: true, version: 2 });
 });

@@ -1,7 +1,6 @@
 // Composes the idk application from the lanes (ADR 0019). Every adapter is passed in, so this
 // module imports none; `api/index.ts` builds them from the environment. Anything not yet bound
 // (object storage, secrets, a scanner, filing, delivery) is refused clearly, never faked.
-import type { Worker } from '../../ports/idk/access.js';
 import type { Database, Queryable } from '../../ports/idk/database.js';
 import type { FieldCipher } from '../../ports/idk/encryption.js';
 import type { FilingProvider, DelegatedAuthorizer, SecretStore } from '../../ports/idk/filing.js';
@@ -29,7 +28,6 @@ import type { StewardConfig } from './steward/config.js';
 // Dots bridge (OAuth + MCP for Bananabot's dot): docs/architecture/idk-dots-bridge.md.
 import { createDotsBridgeRoutes, type DotsBridge } from './oauth/index.js';
 
-export const CONTRIBUTION_JOB = 'knowledge.contribution';
 
 export interface IdkApplicationDependencies {
   readonly db: Database;
@@ -154,7 +152,6 @@ export function createIdkApplication(deps: IdkApplicationDependencies): IdkAppli
   const auth = identity.authenticator;
   const publisher = new PostgresKnowledgePublisher({ db: deps.db, now, linkHosts: deps.linkHosts });
   const { retriever, savedAnswers } = knowledgeForAsk(deps.db);
-  const stewardWorker: Worker = { kind: 'worker', id: deps.steward.stewardSubject };
   const objects = deps.objects;
   const sealer = new Sealer(deps.cipher);
   const modelSettings = deps.modelSettings ?? new ModelSettings({
@@ -180,14 +177,7 @@ export function createIdkApplication(deps: IdkApplicationDependencies): IdkAppli
     },
     // Bananabot's asset uploads: refused until both a private store and a scanner are bound.
     ...(deps.objects !== undefined && deps.scanner !== undefined ? { objects: deps.objects, scanner: deps.scanner } : {}),
-    handlers: {
-      // A person's correction runs through the same publisher validation as everything else.
-      [CONTRIBUTION_JOB]: async (lease) => {
-        const id = lease.payload['contributionId'];
-        if (typeof id !== 'string') throw new Error('A contribution job needs its contribution id.');
-        await publisher.publishContribution(stewardWorker, id);
-      },
-    },
+
   });
 
   const routes: RouteDefinition[] = [
