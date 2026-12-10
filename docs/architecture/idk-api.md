@@ -20,6 +20,10 @@ route decides access on the server before it reads, searches, ranks, counts or r
 
 ## Session and self (identity lane)
 
+Explicit capabilities are read from the Rock-owned access map, not the historical database grant
+table. Missing or unreadable map grants no explicit capability; policy capabilities remain separate.
+See [authorization](idk-authorization.md) for caching and activation requirements.
+
 | Method and path | What |
 |---|---|
 | `GET /auth/sign-in?return=/path` | Starts Rock Auth0 sign-in (code flow with PKCE) |

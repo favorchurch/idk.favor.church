@@ -26,7 +26,10 @@ beforeAll(async () => {
       embedOrigins: ['https://rock-preview.example.test'],
       signIn: { authorizeUrl: () => 'https://tenant.example.test/authorize', exchange: async () => ({ ok: false }) } as never,
       sessions: new InMemoryStateStore(),
-      grants: new PostgresCapabilityGrants(h.db),
+      grants: {
+        forEnvironment: async () => [],
+        killSwitchEngaged: (name, reader) => new PostgresCapabilityGrants(h.db).killSwitchEngaged(name, reader),
+      },
       memberships: { activeSecurityRoles: async () => new Set<number>() },
       workerTokens: { verify: () => Promise.resolve(null) },
     },

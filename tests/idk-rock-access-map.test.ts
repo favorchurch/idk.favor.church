@@ -12,22 +12,26 @@ describe('Rock access map', () => {
     const answers: Record<string, unknown[]> = {
       DefinedTypes: [{ Id: 7 }], EntityTypes: [{ Id: 8 }],
       Attributes: [{ Id: 9, Key: 'PrincipalKind' }, { Id: 10, Key: 'PrincipalGuid' }],
-      DefinedValues: [{ Id: 11, Value: 'read-leaders', IsActive: true }, { Id: 12, Value: 'operate', IsActive: false }, { Id: 13, Value: 'ask', IsActive: true }],
+      DefinedValues: [{ Id: 11, Value: 'read-leaders', IsActive: true }, { Id: 12, Value: 'operate', IsActive: false }, { Id: 13, Value: 'ask', IsActive: true }, { Id: 14, Value: 'operate', IsActive: true }, { Id: 15, Value: 'endorse', IsActive: true }, { Id: 16, Value: 'contribute', IsActive: true }],
       AttributeValues: [
         { AttributeId: 9, EntityId: 11, Value: 'GroupRole' }, { AttributeId: 10, EntityId: 11, Value: PRINCIPAL },
         { AttributeId: 9, EntityId: 13, Value: 'SecurityRole' }, { AttributeId: 10, EntityId: 13, Value: PRINCIPAL },
+        { AttributeId: 9, EntityId: 14, Value: 'SecurityRole' }, { AttributeId: 10, EntityId: 14, Value: PRINCIPAL },
+        { AttributeId: 9, EntityId: 15, Value: 'BadKind' }, { AttributeId: 10, EntityId: 15, Value: PRINCIPAL },
+        { AttributeId: 9, EntityId: 16, Value: 'GroupRole' }, { AttributeId: 10, EntityId: 16, Value: 'bad-guid' },
       ],
     };
-    const grants = createRockAccessMap({ apiUrl: 'https://rock.example.test/api', apiKey: 'synthetic', definedTypeGuid: TYPE,
+    const grants = createRockAccessMap({ apiUrl: 'https://rock.example.test/api', apiKey: 'synthetic', definedTypeGuid: TYPE, environment: 'preview',
       now: () => time, log: (message) => logs.push(message), killSwitchEngaged: async () => false,
       transport: async (url) => { reads++; return down ? new Response('', { status: 503 }) : new Response(JSON.stringify(answers[new URL(url).pathname.split('/').at(-1) ?? ''] ?? [])); },
     });
     const get = () => grants.forEnvironment('preview', READER);
-    expect(await get()).toEqual([{ capability: 'read-leaders', principalKind: 'GroupRole', principalGuid: PRINCIPAL }]);
-    expect(logs).toContain('Rock access map: dropped 1 invalid row(s).');
+    expect(await grants.forEnvironment('production', READER)).toEqual([]);
+    expect(await get()).toEqual([{ capability: 'read-leaders', principalKind: 'GroupRole', principalGuid: PRINCIPAL }, { capability: 'operate', principalKind: 'SecurityRole', principalGuid: PRINCIPAL }]);
+    expect(logs).toContain('Rock access map: dropped 3 invalid row(s).');
     const calls = reads; time = 299_999; await get(); expect(reads).toBe(calls);
     time = 300_000; down = true; expect(await get()).toEqual([]);
     expect(logs).toContain('Rock access map unavailable; grantable capabilities denied.');
-    down = false; expect(await get()).toHaveLength(1);
+    down = false; expect(await get()).toHaveLength(2);
   });
 });

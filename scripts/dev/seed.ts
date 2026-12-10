@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import type { DevDatabase } from './database.js';
 import type { MemoryObjectStore } from '../../src/adapters/storage/memory-object-store.js';
 import type { Worker } from '../../src/ports/idk/access.js';
+import type { Capability } from '../../src/ports/idk/request-context.js';
 import type { PostgresKnowledgePublisher } from '../../src/service/idk/knowledge/publisher.js';
 
 /** Synthetic Rock people. `groups` are synthetic Rock Security group ids; `internal` is Ask Rock's rule. */
@@ -17,7 +18,7 @@ export const PEOPLE = {
 export type Who = keyof typeof PEOPLE;
 export const personId = (who: Who) => `person:preview:${PEOPLE[who].rockId}`;
 
-const GRANTS: [capability: string, group: number][] = [
+export const GRANTS: [capability: Capability, group: number][] = [
   ['read-staff', 501], ['read-leaders', 502], ['contribute', 503], ['endorse', 504], ['decide-escalation', 504], ['operate', 505],
 ];
 
@@ -39,11 +40,6 @@ const p = (text: string) => ({ t: 'p', text });
 
 export async function seed(db: DevDatabase, publisher: PostgresKnowledgePublisher, objects: MemoryObjectStore, steward: Worker, now: number) {
   const at = new Date(now).toISOString();
-  for (const [capability, group] of GRANTS) {
-    await db.admin(`INSERT INTO idk.capability_grants (capability, rock_group_id, environment, note, added_by, added_at)
-      VALUES ($1, $2, 'preview', 'Synthetic development grant.', 'dev-seed', $3)`, [capability, group, at]);
-  }
-
   await db.admin(`INSERT INTO idk.taxonomy_nodes (id, kind, parent_id, name, summary, position, owner_person_id) VALUES
     ('work-with-tech', 'category', NULL, 'work with Tech', 'Asking Tech for things, and what happens next.', 1, NULL),
     ('requests', 'section', 'work-with-tech', 'requests', 'Which template, what Tech needs, and when.', 1, $1),

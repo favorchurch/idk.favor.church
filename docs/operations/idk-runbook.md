@@ -26,6 +26,16 @@ Preview and production never share credentials, schemas, buckets, cron secrets o
 `IDK_STEWARD_DELIVERY`, Auth0 client settings from PR 43 (see `.env.example`), and the object
 store binding once chosen. `IDK_DATABASE_MIGRATOR_URL` is never set on Vercel.
 
+### Rock access map
+
+Rock-security owns the mapping and publishes each environment's Defined Type and active values.
+After that lane verifies its fixed Guid and the required least-privilege GET permissions, an approved
+operator may set `IDK_ROCK_ACCESS_MAP_GUID` for that environment only. Missing or unreadable map:
+no grantable capabilities, with a log message; signed-in and Ask Rock policies remain separate.
+Apply migration 0019 only under the normal migration gate; it retains historical rows but revokes
+runtime reads. The map reader and extra Rock permissions have not yet been verified live. Map cache
+is up to five minutes plus an existing per-person decision cache of up to one minute.
+
 ## Keys for private content
 
 Conversations, messages, request drafts, questions sent to B3, operator answers, file names and

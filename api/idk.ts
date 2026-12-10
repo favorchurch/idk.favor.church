@@ -105,7 +105,7 @@ export function createIdkFromEnv(
   const switches = new PostgresCapabilityGrants(db);
   const grants = createRockAccessMap({
     apiUrl: rockUrl, apiKey: rockKey, transport: (url, init) => fetch(url, init),
-    definedTypeGuid: env['IDK_ROCK_ACCESS_MAP_GUID']?.trim() ?? '',
+    definedTypeGuid: env['IDK_ROCK_ACCESS_MAP_GUID']?.trim() ?? '', environment: grantEnvironment,
     killSwitchEngaged: (name, reader) => switches.killSwitchEngaged(name, reader), now, log,
   });
 

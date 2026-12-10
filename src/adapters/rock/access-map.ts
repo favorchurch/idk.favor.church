@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { isGrantableCapability } from '../../domain/idk/authorization.js';
-import type { CapabilityGrant, CapabilityGrants } from '../../ports/idk/identity.js';
+import type { CapabilityGrant, CapabilityGrants, GrantEnvironment } from '../../ports/idk/identity.js';
 import { createRockGet, idBatches, type RockReaderOptions } from './rest.js';
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -13,6 +13,7 @@ const MAX_AGE = 300_000;
 /** Reads the Rock-owned map; unreadable configuration grants nothing and is never cached. */
 export function createRockAccessMap(options: RockReaderOptions & {
   readonly definedTypeGuid: string;
+  readonly environment: GrantEnvironment;
   readonly killSwitchEngaged: CapabilityGrants['killSwitchEngaged'];
   readonly log: (message: string) => void;
   readonly now?: () => number;
@@ -34,13 +35,15 @@ export function createRockAccessMap(options: RockReaderOptions & {
     const kinds = attrs.filter((a) => a.Key === 'PrincipalKind');
     const guids = attrs.filter((a) => a.Key === 'PrincipalGuid');
     if (kinds.length !== 1 || guids.length !== 1 || !kinds[0] || !guids[0] || kinds[0].Id === guids[0].Id) throw new Error('access map attributes unreadable');
+    const kindId = kinds[0].Id;
+    const guidId = guids[0].Id;
     const values = await get('DefinedValues', { $filter: `DefinedTypeId eq ${typeId}`, $select: 'Id,Value,IsActive', $top: '101' }, Value);
     if (values.length >= 101) throw new Error('access map exceeds limit');
     const active = values.filter((v) => v.IsActive);
     const attributes = (await Promise.all(idBatches(active.map((v) => v.Id)).map(async (ids) => {
       const entityFilter = ids.map((id) => `EntityId eq ${id}`).join(' or ');
       const rows = await get('AttributeValues', {
-        $filter: `(AttributeId eq ${kinds[0]!.Id} or AttributeId eq ${guids[0]!.Id}) and (${entityFilter})`,
+        $filter: `(AttributeId eq ${kindId} or AttributeId eq ${guidId}) and (${entityFilter})`,
         $select: 'AttributeId,EntityId,Value', $top: '41',
       }, AttributeValue);
       if (rows.length >= 41) throw new Error('access map attributes exceed limit');
@@ -49,8 +52,8 @@ export function createRockAccessMap(options: RockReaderOptions & {
     const rows: CapabilityGrant[] = [];
     let dropped = 0;
     for (const value of active) {
-      const kind = attributes.filter((a) => a.EntityId === value.Id && a.AttributeId === kinds[0]!.Id);
-      const guid = attributes.filter((a) => a.EntityId === value.Id && a.AttributeId === guids[0]!.Id);
+      const kind = attributes.filter((a) => a.EntityId === value.Id && a.AttributeId === kindId);
+      const guid = attributes.filter((a) => a.EntityId === value.Id && a.AttributeId === guidId);
       if (!isGrantableCapability(value.Value) || kind.length !== 1 || guid.length !== 1 ||
           (kind[0]?.Value !== 'SecurityRole' && kind[0]?.Value !== 'GroupRole') ||
           typeof guid[0]?.Value !== 'string' || !GUID.test(guid[0].Value)) { dropped++; continue; }
@@ -60,7 +63,11 @@ export function createRockAccessMap(options: RockReaderOptions & {
     return rows;
   }
   return {
-    async forEnvironment() {
+    async forEnvironment(environment) {
+      if (environment !== options.environment) {
+        options.log('Rock access map environment mismatch; grantable capabilities denied.');
+        return [];
+      }
       const at = now();
       if (cache && at >= cache.at && at - cache.at < MAX_AGE) return cache.rows;
       cache = undefined;

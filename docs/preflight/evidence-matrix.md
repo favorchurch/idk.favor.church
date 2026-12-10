@@ -263,6 +263,13 @@ nothing here duplicates one.
 | idk refuses to mount without a valid `IDK_DATA_KEYS` and never logs key material | `tests/idk-application.test.ts` | **Verified offline** |
 | Sealing works against Supabase, Vercel Secrets and a real object store | Nothing is provisioned | **Not tested** |
 
+## Rock access-map change (2026-12-10, access lane)
+
+The Rock-owned access-map adapter and principal membership reader are tested with synthetic fakes
+only. Migration 0019 retains the old table but revokes runtime reads. The Defined Type, attribute
+response shapes, extra least-privilege GET grants, hosted migration and real memberships remain
+**unverified**; do not set `IDK_ROCK_ACCESS_MAP_GUID` until the rock-security lane and judge approve.
+
 ## idk preview database provisioned (2026-12-10, issue #61)
 
 | Claim | How it was checked | Result |

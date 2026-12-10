@@ -42,7 +42,7 @@ import { StewardControlPlane } from '../../src/service/idk/steward/control-plane
 import { InMemoryStateStore } from '../../src/testing/in-memory-state-store.js';
 import { DevDatabase } from './database.js';
 import { DevModel } from './model.js';
-import { ARTICLE, PEOPLE, rockPerson, seed } from './seed.js';
+import { ARTICLE, GRANTS, PEOPLE, rockPerson, seed } from './seed.js';
 
 const args = new Set(process.argv.slice(2));
 const PORT = Number(process.env['IDK_DEV_PORT'] ?? 5199);
@@ -128,7 +128,10 @@ const app = createIdkApplication({
     serviceOrigin: ORIGIN,
     signIn,
     sessions: new InMemoryStateStore(),
-    grants: new PostgresCapabilityGrants(db),
+    grants: {
+      forEnvironment: async () => GRANTS.map(([capability, rockGroupId]) => ({ capability, rockGroupId })),
+      killSwitchEngaged: (name, reader) => new PostgresCapabilityGrants(db).killSwitchEngaged(name, reader),
+    },
     memberships: {
       activeSecurityRoles: (rockId, candidates) =>
         Promise.resolve(new Set((rockPerson(rockId)?.groups ?? []).filter((group) => candidates.has(group)))),

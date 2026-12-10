@@ -1,9 +1,9 @@
 # idk identity and authorization
 
-Status: **built, tested offline, and the Rock half run live on Rock Preview** (2026-12-10). The
-access policy is the founder's (idk #55, #62, #63, 2026-12-10). The group mapping below is a
-**proposal**: its preview rows are in migration 0011, its production rows are a commented, gated
-block. Nothing has run against a real Auth0 tenant or the hosted database. Read with
+Status: **Rock-owned access map implemented, offline verification only** (2026-12-10). The
+access policy is the founder's; rock-security owns the mapping and publishes it into each Rock
+instance. The new map, required permissions and migration 0019 have not been verified on hosted
+Rock or the hosted database. Earlier 0011 rows are historical, not the active source. Read with
 [ADR 0019](../adr/0019-idk-application-runtime.md) section 6,
 [ADR 0003](../adr/0003-identity-and-delegated-authorization.md) and the [API map](idk-api.md).
 
@@ -16,8 +16,8 @@ block. Nothing has run against a real Auth0 tenant or the hosted database. Read 
 | Sessions, decisions, worker credential, browser policy, `createIdentity` | `src/service/idk/identity/` |
 | Auth0 code flow bound to an idk environment | `src/adapters/auth0/idk.ts` (wraps PR 43's provider and verifier, unchanged) |
 | Rock readers, one least-privilege key: person standing, Ask Rock's internal-Rock rule, tier memberships | `src/adapters/rock/idk.ts` (`createIdkRockReaders`), `person-standing.ts`, `internal-access.ts` (PR 43's, reused), `group-memberships.ts` |
-| `idk.capability_grants` and `idk.kill_switches` reader | `src/adapters/postgres/identity-grants.ts` |
-| Grant-table constraint and proposed preview rows | `db/migrations/0011_capability_grants_proposed.sql` |
+| Rock access map, memberships and database kill switch | `src/adapters/rock/access-map.ts`, `principal-memberships.ts`, `src/adapters/postgres/identity-grants.ts` |
+| Retired grant table (historical rows retained) | `db/migrations/0019_retire_capability_grants.sql` |
 | Tests | `tests/idk-identity.test.ts`, `tests/idk-identity-adapters.test.ts` |
 
 ## Person sessions
@@ -59,8 +59,8 @@ nothing                                   unless Rock holds the person as Active
 read-signed-in                            every such person, with no group (never anonymous)
 ask, request                              Ask Rock's rule, unchanged: Rock would let them view internal
                                           Rock (Internal Homepage, Page 12, then the Rock RMS site, Site 1)
-read-leaders, read-staff,                 a row in idk.capability_grants for this environment naming a
-contribute, endorse,                      Rock Security role the person is an active member of now
+read-leaders, read-staff,                 a Rock Access Map row naming a SecurityRole group Guid or
+contribute, endorse,                      GroupRole Guid for an active membership of an active group
 decide-escalation, operate
 audiences = ranked from read-*: read-staff -> signed-in, leaders, staff
                                 read-leaders -> signed-in, leaders
@@ -83,26 +83,23 @@ audiences = ranked from read-*: read-staff -> signed-in, leaders, staff
   `createRockInternalAccess` unchanged in meaning. (PR 43's handoff also noted that the Ask Rock
   page itself, Page 1200 under Page 1071, was narrower than internal Rock; the founder's stated rule
   is internal Rock, and that is what idk follows.)
-- **Explicit grants stay explicit.** Grant rows give only `read-leaders`, `read-staff`,
-  `contribute`, `endorse`, `decide-escalation` and `operate`. Migration 0011 refuses a row for
-  `read-signed-in`, `ask` or `request`, and the reader treats one as drift (deny), so the policy
-  capabilities cannot be widened or narrowed by a table edit. No tier implies an explicit grant.
+- **Explicit grants stay explicit.** Rock Access Map rows give only `read-leaders`, `read-staff`,
+  `contribute`, `endorse`, `decide-escalation` and `operate`. Invalid rows are dropped and counted;
+  policy capabilities cannot be granted by a map row. No tier implies an explicit grant.
 - **`operate` sees what was given to it, not chats.** Operators see knowledge gaps people chose to
   submit; a conversation stays private to its person (the gaps and Ask lanes' policies).
-- **Memberships counted:** active (`GroupMemberStatus` 1) and unarchived memberships of groups that
-  are active, unarchived and `IsSecurityRole`, and only among the groups the grant table names,
-  asked in batches of 20 ids (below). No grant rows: Rock is not asked about groups at all.
-- **Decision cache:** per Rock person, at most 60 seconds (configuration cannot raise it), per
-  function instance. A person made inactive, a removed membership or a removed grant row stops
-  working within 60 seconds. Sign-out drops the person's cached decision. Ask Rock's View rules are
-  cached 5 minutes inside `InternalRockAccess`; membership is never cached there.
-- **Fails closed:** an error from any source (person standing, internal Rock, memberships, the grant
-  table, the session store), a timeout or an unreadable answer is `unavailable`: null for every
-  caller, `503` from `/v1/me`. It also drops any cached decision, so an outage never extends an old
-  allow. A missing person-standing reader in configuration means nobody is active; a missing
-  internal-Rock reader means nobody may ask or request.
-- The grant table is read as `idk_app` with the person as actor; 0005 lets that role SELECT only.
-  Tested: the runtime cannot insert a grant or lift a kill switch.
+- **Memberships counted:** active, unarchived memberships of active, unarchived groups. A
+  SecurityRole principal also requires a security group; a GroupRole principal requires the named
+  role and matching group type. Queries are bounded and batched. No map rows: no principal read.
+- **Caches:** the Rock map is cached at most five minutes and each person's complete decision at most
+  60 seconds, so a removed map row can take up to six minutes to disappear from a cached decision.
+  Sign-out drops the person's decision. Ask Rock's View rules have a separate five-minute cache.
+- **Fails closed:** an unreadable map yields no grantable capabilities and logs a diagnostic; a
+  membership or standing failure makes the whole decision unavailable. Missing map Guid grants no
+  explicit capability. A missing person-standing reader means nobody is active; missing internal
+  access means nobody may ask or request.
+- Migration 0019 revokes runtime reads of the historical grant table. Kill switches remain in
+  Postgres; the runtime cannot lift them.
 - **Rock's OData limit.** Rock refuses a filter of more than 100 nodes (`HTTP 400`, "node count
   limit"), which is about 24 `Id eq N` terms; measured on rock-preview, 2026-12-10. The internal-Rock
   chain names 31 groups there, so PR 43's reader, run live for the first time here, refused
@@ -148,7 +145,12 @@ in that runtime's secret store; idk holds only the public key.
 - Vercel preview hash URLs (`*.vercel.app`) are cross-site to Rock; framing them will not carry a
   session, by design.
 
-## Capability to Rock group mapping (proposal, idk #55 and #63)
+## Historical capability mapping research (superseded)
+
+The table below records historical 0011 research, not the current map. Rock-security owns
+`data/idk_access_map.csv`; it publishes fixed-Guid SecurityRole and GroupRole principals into Rock.
+Connect Group Leader and Assistant Leader roles can grant `read-leaders`; `decide-escalation` has no
+initial mapping. Names or numeric IDs below must not be used as runtime grant keys.
 
 Evidence, all read on 2026-12-10:
 
@@ -182,8 +184,8 @@ Ids are the same in both environments except where marked; never copy one across
 | `decide-escalation` | Explicit: proposed new role `GLB \| idk Operators` | none yet | none yet |
 | `operate` | Explicit: proposed new role `GLB \| idk Operators`, Marco only | none yet | none yet |
 
-All production ids were read active on 2026-12-10. Preview rows are inserted by 0011; production
-rows are its commented block, applied only by a new reviewed migration at production activation.
+All production ids were read active on 2026-12-10. Migration 0011's rows are historical and
+migration 0019 removes the runtime's ability to read them.
 
 **Deliberately left out** (fail closed; each still gets `ask` and `request` when Rock lets them see
 internal Rock): `RSR - Rock Administration` (2: superadmins and service accounts, not a staff
@@ -197,6 +199,11 @@ roles (functional access, not a reading tier), and the inactive `X | Finance` an
 `read-leaders`, not `read-staff`. Production memberships were not read.
 
 ## Rock read credential (idk #63)
+
+The six permissions below describe the old reader only. The new access map also needs least-privilege
+GET access to `DefinedTypes`, `DefinedValues`, `Attributes`, `AttributeValues` and `GroupTypeRoles`.
+Those additional grants and real response shapes are **not verified**; rock-security must provision
+and verify them before activation. Do not widen the key to an administrator or reuse a maintainer key.
 
 **Rock Preview: created and verified, 2026-12-10.** REST account `API - idk.favor.church`
 (person 23500, alias 35712, RecordType RestUser, Active), one Database-provider API login (UserLogin
@@ -268,6 +275,9 @@ script's `--revoke`), then clear the preview cache from the Cache Manager; lock 
 
 ## What still needs an owner
 
+The following older checklist predates the Rock-owned access map and the current tenant decision;
+use the access-map runbook and current handover for activation instead of these historical steps.
+
 1. **Founder:** the two mapping questions below, and creating or naming the explicit roles.
 2. **rock-security owner:** the `GLB | idk Contributors`, `GLB | idk Endorsers` and
    `GLB | idk Operators` roles if agreed (both environments, ids recorded), and the production key
@@ -292,7 +302,7 @@ const identity = createIdentity({
   embedOrigins: split(process.env.IDK_EMBED_ORIGINS),      // proposed name
   signIn: createIdkSignInFromEnv(process.env, environment, fetch),
   sessions: store,                                          // the env-prefixed StateStore
-  grants: new PostgresCapabilityGrants(database),
+  grants: rockAccessMap, // createRockAccessMap; kill switch remains in Postgres
   // rock = createIdkRockReaders({ apiUrl, apiKey, transport: fetch }): one least-privilege key
   // (IDK_ROCK_API_URL, IDK_ROCK_API_KEY) for all three Rock readers.
   memberships: rock.memberships,
@@ -323,14 +333,14 @@ const identity = createIdentity({
   one that will not open is simply signed out.
 - The decision cache is per function instance. Each instance honours the 60-second bound; there is
   no cross-instance invalidation, so sign-out drops the cache only on the instance that served it.
-- Connect Group and section leaders hold no Rock security role, so the grant table cannot place
-  them in the internal tier (see the questions below).
+- Connect Group leaders need their GroupRole Guids published in the Rock access map; until then
+  this route grants no leader capability.
 - Section ownership (who may `endorse` or `decide-escalation` in which section) is not modelled
   here; capability is necessary, not sufficient.
 - No `AccessAuthority` implementation is provided; `PersonContext.capabilities` and `audiences` are
   what other lanes decide from.
 
-## Questions for the founder (genuine mapping ambiguity only)
+## Historical questions (superseded by the Rock-owned access-map contract)
 
 1. **Connect Group and section leaders.** Rock Security gives them no security role (leader access
    is group-role security, rock-security §1.5), so the proposal's internal tier holds ministry-team

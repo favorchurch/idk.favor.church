@@ -219,7 +219,8 @@ describe('the grant table and kill switches in Postgres', () => {
   afterAll(async () => db.close());
 
   it('retains historical grant rows but refuses runtime reads after retirement', async () => {
-    await expect(new PostgresCapabilityGrants(db).forEnvironment('preview', app)).rejects.toThrow(/permission denied/);
+    await expect(db.transaction({ role: 'app', actorId: app.id, audiences: [] }, (tx) =>
+      tx.query('SELECT * FROM idk.capability_grants'))).rejects.toThrow(/permission denied/);
     const rows = await db.admin('SELECT count(*) AS count FROM idk.capability_grants');
     expect(Number(rows[0]?.['count'])).toBeGreaterThan(0);
   });
