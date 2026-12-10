@@ -10,7 +10,7 @@ import { ModelPage } from '../src/pages/Model';
 import { getState, update } from '../src/store/store';
 import { render, settle } from './helpers';
 
-const KEY = 'sk-synthetic-0123456789abcdef0123456789abcdef';
+const KEY = `sk-synthetic-${crypto.randomUUID()}`;
 
 interface Sent { method: string; path: string; body: unknown }
 
@@ -87,8 +87,9 @@ describe('the model page', () => {
     asOperator(true);
     const { el, unmount } = await render(<ModelPage />);
     await settle(4);
-    const field = el.querySelector<HTMLInputElement>('input[name="idk-model-key"]');
+    const field = el.querySelector<HTMLInputElement>('input[type="password"]');
     expect(field?.type).toBe('password');
+    expect(field?.name).toBe(''); // the browser must never include this field in a native form submission
     expect(field?.getAttribute('autocomplete')).toBe('off');
     if (!field) throw new Error('no key field');
     expect(el.textContent).toContain('No key is saved yet.');
@@ -114,7 +115,7 @@ describe('the model page', () => {
     asOperator(true);
     const { el, unmount } = await render(<ModelPage />);
     await settle(4);
-    const field = el.querySelector<HTMLInputElement>('input[name="idk-model-key"]');
+    const field = el.querySelector<HTMLInputElement>('input[type="password"]');
     if (!field) throw new Error('no key field');
     await type(el, field, 'not a key');
     await click(buttonNamed(el, /save the key/));
@@ -135,7 +136,7 @@ describe('the model page', () => {
     expect(toggle()?.getAttribute('aria-checked')).toBe('false');
     expect(el.textContent).toContain('Save a key to be able to turn this on.');
 
-    const field = el.querySelector<HTMLInputElement>('input[name="idk-model-key"]');
+    const field = el.querySelector<HTMLInputElement>('input[type="password"]');
     if (!field) throw new Error('no key field');
     await type(el, field, KEY);
     await click(buttonNamed(el, /save the key/));
@@ -150,7 +151,7 @@ describe('the model page', () => {
     await settle(4);
     expect(toggle()?.getAttribute('aria-checked')).toBe('true');
     expect(el.textContent).toContain('On');
-    expect(el.textContent).toContain('US$12.50 of US$120 spent this month. It starts again on Dec 23.');
+    expect(el.textContent).toContain('US$12.50 of US$120 used or reserved this month. It starts again on Dec 23.');
 
     await click(toggle());
     await settle(4);

@@ -30,14 +30,14 @@ function said(error: unknown): string {
     if (error.code === 'invalid_request') return 'That does not look like an API key. It is one line, with no spaces.';
     if (error.code === 'origin_not_allowed') return 'idk would not take that from this page. Reload it and try again.';
   }
-  return 'That did not go through. Nothing changed. Try again in a moment.';
+  return 'idk could not confirm that change. Reload this page to check the settings before trying again.';
 }
 
 export function ModelPage() {
   const operator = useStore((s) => s.capabilities.includes('operate'));
   const viewer = useViewer();
   const [got, setGot] = useState<{ settings: ModelSettings | null; failed: boolean }>({ settings: null, failed: false });
-  const [key, setKey] = useState('');
+  const [hasInput, setHasInput] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
   const [asking, setAsking] = useState<Asking>(null);
@@ -72,9 +72,12 @@ export function ModelPage() {
   }
 
   function save() {
-    const typed = key.trim();
-    // The field is emptied now, before the answer: the key is not kept on this page.
-    setKey('');
+    const input = field.current;
+    if (input === null || input.value === '') return;
+    // Keep the key out of React state and clear the DOM before awaiting anything.
+    const typed = input.value;
+    input.value = '';
+    setHasInput(false);
     if (!LOOKS_LIKE_A_KEY.test(typed)) {
       setNote('That does not look like an API key. It is one line, with no spaces.');
       field.current?.focus();
@@ -151,7 +154,7 @@ export function ModelPage() {
               autoComplete="off"
               onSubmit={(ev) => {
                 ev.preventDefault();
-                if (!busy && key.trim() !== '') save();
+                if (!busy) save();
               }}
             >
               <p className="quiet">
@@ -163,8 +166,8 @@ export function ModelPage() {
               <input
                 id={keyId}
                 ref={field}
-                name="idk-model-key"
                 type="password"
+                disabled={busy}
                 autoComplete="off"
                 autoCapitalize="off"
                 autoCorrect="off"
@@ -172,8 +175,7 @@ export function ModelPage() {
                 data-1p-ignore="true"
                 data-lpignore="true"
                 className="mono"
-                value={key}
-                onChange={(ev) => setKey(ev.target.value)}
+                onChange={(ev) => setHasInput(ev.target.value !== '')}
                 aria-describedby={helpId}
               />
               <p className="help" id={helpId}>
@@ -181,7 +183,7 @@ export function ModelPage() {
                 Anthropic: a wrong key shows up as the first answer that fails.
               </p>
               <div className="acts">
-                <button className="btn btn--ink" disabled={busy || key.trim() === ''}>
+                <button className="btn btn--ink" disabled={busy || !hasInput}>
                   save the key
                 </button>
                 {s.credential.set && (
@@ -198,11 +200,10 @@ export function ModelPage() {
               the budget
             </Title>
             <p>
-              {usd(s.budget.spentUsd)} of {usd(s.budget.limitUsd)} spent this month. It starts again on {fmtDate(s.budget.resetsOn)}.
+              {usd(s.budget.spentUsd)} of {usd(s.budget.limitUsd)} used or reserved this month. It starts again on {fmtDate(s.budget.resetsOn)}.
             </p>
             <p className="quiet">
-              idk stops answering with the model before it passes the limit, and says so to the person asking. Anthropic’s own
-              console limit is the one that counts; this is a second, earlier stop.
+              idk checks the budget before each call. The final cost can be higher than the amount set aside, so keep a spend limit in Anthropic too.
             </p>
           </section>
         </>
@@ -238,7 +239,11 @@ export function ModelPage() {
             void run(() => api.clearModelKey(), 'The key is cleared, and live answers are off.');
           }}
         >
-          <p>idk forgets the key and goes back to answering with the mock. To use the model again, save a key and turn live answers on.</p>
+          <p>
+            {s?.stopped
+              ? 'idk forgets the key, but stays stopped. To answer live again, save a key and check spend before turning live answers on.'
+              : 'idk forgets the key and goes back to answering with the mock. To use the model again, save a key and turn live answers on.'}
+          </p>
         </Confirm>
       )}
     </div>
