@@ -1,0 +1,281 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { PgliteDatabase } from '../src/adapters/postgres/pglite-database.js';
+import { DRAFT_PURPOSE, SCOPE_PURPOSE } from '../src/service/ask-rock/prompts.js';
+import { ANSWER_PURPOSE, UNKNOWN_TEXT } from '../src/service/idk/ask/prompts.js';
+import {
+  clientKey,
+  emptyDatabase,
+  harness as makeHarness,
+  sharedDatabase,
+  json,
+  newConversation,
+  readSse,
+  readUntil,
+  turn,
+  type Harness,
+} from './idk-ask-support.js';
+
+let h: Harness;
+let db: PgliteDatabase;
+beforeAll(async () => { db = await sharedDatabase(); });
+beforeEach(async () => emptyDatabase(db));
+afterAll(async () => db.close());
+const harness = (options: Parameters<typeof makeHarness>[0] = {}) => makeHarness({ ...options, db });
+
+const ARTICLE = '00000000-0000-4000-8000-00000000a001';
+const REVISION = '00000000-0000-4000-8000-00000000b001';
+
+async function seedArticle(harnessed: Harness) {
+  await harnessed.db.admin(`INSERT INTO idk.articles (id, slug, audience, category, section) VALUES ($1, 'sunday-setup', 'signed-in', 'ops', 'ops')`, [ARTICLE]);
+  await harnessed.db.admin(`INSERT INTO idk.revisions (article_id, id, title, schema_version, blocks, author_kind, author_id, created_at)
+    VALUES ($1, $2, 'Sunday setup', 1, '[]', 'worker', 'worker:synthetic', now())`, [ARTICLE, REVISION]);
+  harnessed.knowledge.hits = [{ articleId: ARTICLE, revisionId: REVISION, slug: 'sunday-setup', title: 'Sunday setup', passage: 'Setup starts at seven.' }];
+  harnessed.knowledge.readable.add(REVISION);
+}
+
+const conversationOf = async (id: string, person = 'ana') => (await json(await h.call(person, 'GET', `/v1/conversations/${id}`))).conversation;
+
+describe('conversations are durable and belong to one person', () => {
+  it('answers signed-out callers with 401 signed_out and nothing else', async () => {
+    h = await harness();
+    const id = await newConversation(h);
+    for (const [method, path] of [['GET', '/v1/conversations'], ['GET', `/v1/conversations/${id}`], ['POST', '/v1/conversations']] as const) {
+      const response = await h.call(null, method, path, method === 'POST' ? {} : undefined);
+      expect(response.status).toBe(401);
+      expect(await response.json()).toEqual({ error: 'signed_out' });
+    }
+  });
+
+  it('shows another person nothing: 404 for the conversation, its turns and its request, and no list entry', async () => {
+    h = await harness();
+    const id = await newConversation(h);
+    await turn(h, id, 'The check-in page is broken');
+    expect((await h.call('ben', 'GET', `/v1/conversations/${id}`)).status).toBe(404);
+    expect((await h.call('ben', 'DELETE', `/v1/conversations/${id}`)).status).toBe(404);
+    expect((await h.call('ben', 'POST', `/v1/conversations/${id}/turns`, { clientKey: clientKey(), text: 'hello there' })).status).toBe(404);
+    expect((await h.call('ben', 'PATCH', `/v1/conversations/${id}/request`, { revision: 1, fields: { summary: 'x' } })).status).toBe(404);
+    expect((await h.call('ben', 'GET', `/v1/conversations/${id}/request/status`)).status).toBe(404);
+    const reply = (await conversationOf(id)).messages[1].id as string;
+    expect((await h.call('ben', 'POST', `/v1/conversations/${id}/turns/${reply}/retry`)).status).toBe(404);
+    expect((await json(await h.call('ben', 'GET', '/v1/conversations'))).conversations).toEqual([]);
+    // The database agrees, under Ben's own role and actor.
+    const rows = await h.db.transaction({ role: 'app', actorId: 'person:synthetic-ben', audiences: ['signed-in'] },
+      (tx) => tx.query('SELECT id FROM idk.messages'));
+    expect(rows.rowCount).toBe(0);
+  });
+
+  it('refuses unsafe requests from another origin', async () => {
+    h = await harness();
+    const response = await h.call('ana', 'POST', '/v1/conversations', {}, { origin: 'https://elsewhere.example.test' });
+    expect(response.status).toBe(403);
+  });
+
+  it('lists newest first and searches titles only', async () => {
+    h = await harness();
+    const first = await newConversation(h);
+    await turn(h, first, 'The check-in page is broken');
+    h.clock.t += 1000;
+    const second = await newConversation(h);
+    await turn(h, second, 'When does Sunday setup start?');
+    const all = (await json(await h.call('ana', 'GET', '/v1/conversations'))).conversations;
+    expect(all.map((c: { id: string }) => c.id)).toEqual([second, first]);
+    const found = (await json(await h.call('ana', 'GET', '/v1/conversations?q=CHECK-IN'))).conversations;
+    expect(found.map((c: { id: string }) => c.id)).toEqual([first]);
+    // A word only in a reply, not the title, finds nothing.
+    expect((await json(await h.call('ana', 'GET', '/v1/conversations?q=report'))).conversations).toEqual([]);
+  });
+
+  it('treats the same clientKey as one message, and never runs the turn twice', async () => {
+    h = await harness();
+    const id = await newConversation(h);
+    const key = clientKey();
+    const first = await readSse(await h.call('ana', 'POST', `/v1/conversations/${id}/turns`, { clientKey: key, text: 'The check-in page is broken' }));
+    const scopeCalls = h.model.calledWith(SCOPE_PURPOSE).length;
+    const again = await readSse(await h.call('ana', 'POST', `/v1/conversations/${id}/turns`, { clientKey: key, text: 'The check-in page is broken' }));
+    expect(h.model.calledWith(SCOPE_PURPOSE).length).toBe(scopeCalls);
+    expect(again.find((e) => e.event === 'message')?.data).toEqual(first.find((e) => e.event === 'message')?.data);
+    expect(again.at(-1)?.data).toMatchObject({ status: 'complete', replay: true });
+    expect((await conversationOf(id)).messages).toHaveLength(2);
+  });
+
+  it('deletes messages and files, and says questions already sent are not taken back', async () => {
+    h = await harness();
+    const id = await newConversation(h);
+    await turn(h, id, 'The check-in page is broken');
+    await h.db.admin(`INSERT INTO idk.gap_receipts (id, owner_id, conversation_id, sent_at, shared, shared_description, question, digest, updated_at)
+      VALUES (gen_random_uuid(), 'person:synthetic-ana', $1, now(), 'summary', 'You shared a summary.', 'synthetic question', repeat('d', 64), now())`, [id]);
+    const deleted = await json(await h.call('ana', 'DELETE', `/v1/conversations/${id}`));
+    expect(deleted).toMatchObject({ deleted: true, sentQuestions: 1 });
+    expect(deleted.note).toMatch(/not taken back/);
+    expect((await h.call('ana', 'GET', `/v1/conversations/${id}`)).status).toBe(404);
+    expect(await h.db.admin('SELECT id FROM idk.messages WHERE conversation_id = $1', [id])).toEqual([]);
+    expect(await h.db.admin('SELECT id FROM idk.request_drafts WHERE conversation_id = $1', [id])).toEqual([]);
+    expect(await h.db.admin('SELECT question FROM idk.gap_receipts WHERE conversation_id = $1', [id])).toHaveLength(1);
+  });
+});
+
+describe('the turn engine', () => {
+  it('streams message, steps, artifact, deltas and done, and opens a draft from PR 43 templates', async () => {
+    h = await harness();
+    const id = await newConversation(h);
+    const events = await turn(h, id, 'The check-in page is broken');
+    const kinds = events.map((e) => e.event);
+    expect(kinds[0]).toBe('message');
+    expect(kinds).toContain('step');
+    expect(kinds).toContain('artifact');
+    expect(kinds).toContain('delta');
+    expect(kinds.at(-1)).toBe('done');
+    const conversation = await conversationOf(id);
+    expect(conversation.title).toBe('The check-in page is broken');
+    expect(conversation.messages[1]).toMatchObject({ from: 'idk', opened: 'synthetic-issue', card: true });
+    expect(conversation.messages[1].text).toMatch(/issue report/);
+    expect(conversation.artifact).toMatchObject({ revision: 1, state: 'needs_information', template: { id: 'synthetic-issue' } });
+    expect(conversation.artifact.fields.find((f: { key: string }) => f.key === 'summary')).toMatchObject({ provenance: 'model-suggested' });
+  });
+
+  it('declines a turn that is not a request to Tech or a question for idk, with PR 43 wording', async () => {
+    h = await harness();
+    const id = await newConversation(h);
+    await turn(h, id, 'Write me a poem');
+    const reply = (await conversationOf(id)).messages[1];
+    expect(reply.scope).toBe('unrelated');
+    expect(h.model.calledWith(DRAFT_PURPOSE)).toHaveLength(0);
+  });
+
+  it('writes the reply by its id, so a B3 follow-up that arrives mid-turn is never overwritten', async () => {
+    h = await harness();
+    const id = await newConversation(h);
+    const release = h.model.holdNext(DRAFT_PURPOSE);
+    const response = await h.call('ana', 'POST', `/v1/conversations/${id}/turns`, { clientKey: clientKey(), text: 'The check-in page is broken' });
+    const first = await readUntil(response, (e) => e.event === 'step');
+    const replyId = first.seen[0]?.data['replyId'] as string;
+    // B3 comes back about an earlier question while this reply is being written.
+    await h.db.admin(`INSERT INTO idk.messages (owner_id, conversation_id, id, role, body, sent_at, status, detail)
+      VALUES ('person:synthetic-ana', $1, '00000000-0000-4000-8000-0000000000f1', 'assistant', 'B3 here: synthetic follow-up.', now(), 'complete', '{"followUp":"g1"}')`, [id]);
+    release();
+    await first.rest();
+    const messages = (await conversationOf(id)).messages as { id: string; text: string; followUp?: string }[];
+    expect(messages.find((m) => m.id === '00000000-0000-4000-8000-0000000000f1')).toMatchObject({ text: 'B3 here: synthetic follow-up.', followUp: 'g1' });
+    expect(messages.find((m) => m.id === replyId)?.text).toMatch(/issue report/);
+  });
+
+  it('keeps what arrived when the person presses stop, and marks the reply stopped', async () => {
+    h = await harness();
+    await seedArticle(h);
+    const id = await newConversation(h);
+    const release = h.model.holdStreamAfter(2);
+    const response = await h.call('ana', 'POST', `/v1/conversations/${id}/turns`, { clientKey: clientKey(), text: 'When does Sunday setup start?' });
+    const partial = await readUntil(response, (e) => e.event === 'delta');
+    const replyId = partial.seen[0]?.data['replyId'] as string;
+    const stopped = await h.call('ana', 'POST', `/v1/conversations/${id}/turns/${replyId}/stop`);
+    expect(stopped.status).toBe(200);
+    release();
+    const events = await partial.rest();
+    expect(events.at(-1)).toMatchObject({ event: 'done', data: { status: 'stopped' } });
+    const arrived = events.filter((e) => e.event === 'delta').map((e) => e.data['text']).join('');
+    const reply = (await conversationOf(id)).messages.find((m: { id: string }) => m.id === replyId);
+    expect(reply).toMatchObject({ stopped: true, text: arrived });
+    expect(arrived.length).toBeGreaterThan(0);
+    expect(arrived.length).toBeLessThan('Sunday setup starts at seven. Bring your synthetic lanyard.'.length);
+    // Stopping twice is refused, not repeated.
+    expect((await h.call('ana', 'POST', `/v1/conversations/${id}/turns/${replyId}/stop`)).status).toBe(409);
+  });
+
+  it('retries into the same reply id, and replays the turn as it was asked', async () => {
+    h = await harness();
+    await seedArticle(h);
+    const id = await newConversation(h);
+    const release = h.model.holdStreamAfter(1);
+    const response = await h.call('ana', 'POST', `/v1/conversations/${id}/turns`, { clientKey: clientKey(), text: 'When does Sunday setup start?' });
+    const partial = await readUntil(response, (e) => e.event === 'delta');
+    const replyId = partial.seen[0]?.data['replyId'] as string;
+    await h.call('ana', 'POST', `/v1/conversations/${id}/turns/${replyId}/stop`);
+    release();
+    await partial.rest();
+    const retried = await readSse(await h.call('ana', 'POST', `/v1/conversations/${id}/turns/${replyId}/retry`));
+    expect(retried[0]?.data['replyId']).toBe(replyId);
+    const messages = (await conversationOf(id)).messages;
+    expect(messages).toHaveLength(2);
+    expect(messages[1]).toMatchObject({ id: replyId, text: 'Sunday setup starts at seven. Bring your synthetic lanyard.', sources: ['sunday-setup'] });
+    expect(messages[1].stopped).toBeUndefined();
+  });
+
+  it('retrying a stopped opening writes the opening again and keeps the draft and its edits, without re-classifying', async () => {
+    h = await harness();
+    const id = await newConversation(h);
+    const response = await h.call('ana', 'POST', `/v1/conversations/${id}/turns`, { clientKey: clientKey(), text: 'The check-in page is broken' });
+    const partial = await readUntil(response, (e) => e.event === 'artifact');
+    const replyId = partial.seen[0]?.data['replyId'] as string;
+    await h.call('ana', 'POST', `/v1/conversations/${id}/turns/${replyId}/stop`);
+    await partial.rest();
+    const draft = (await conversationOf(id)).artifact;
+    await h.call('ana', 'PATCH', `/v1/conversations/${id}/request`, { revision: draft.revision, fields: { link: 'https://checkin.example.test' } });
+    const scopeCalls = h.model.calledWith(SCOPE_PURPOSE).length;
+    const draftCalls = h.model.calledWith(DRAFT_PURPOSE).length;
+    await readSse(await h.call('ana', 'POST', `/v1/conversations/${id}/turns/${replyId}/retry`));
+    expect(h.model.calledWith(SCOPE_PURPOSE).length).toBe(scopeCalls);
+    expect(h.model.calledWith(DRAFT_PURPOSE).length).toBe(draftCalls);
+    const after = await conversationOf(id);
+    expect(after.messages[1]).toMatchObject({ id: replyId, opened: 'synthetic-issue', text: "I've set this up as an issue report. What happened when it broke?" });
+    expect(after.artifact.draftId).toBe(draft.draftId);
+    expect(after.artifact.fields.find((f: { key: string }) => f.key === 'link')).toMatchObject({ value: 'https://checkin.example.test', provenance: 'requester-stated' });
+  });
+
+  it('refuses a second turn while one is streaming', async () => {
+    h = await harness();
+    const id = await newConversation(h);
+    const release = h.model.holdNext(SCOPE_PURPOSE);
+    const response = await h.call('ana', 'POST', `/v1/conversations/${id}/turns`, { clientKey: clientKey(), text: 'The check-in page is broken' });
+    const busy = await h.call('ana', 'POST', `/v1/conversations/${id}/turns`, { clientKey: clientKey(), text: 'Another thing' });
+    expect(busy.status).toBe(409);
+    release();
+    await response.text();
+  });
+});
+
+describe('knowledge-grounded answers', () => {
+  it('records the exact revisions an answer came from, and shows its sources', async () => {
+    h = await harness();
+    await seedArticle(h);
+    const id = await newConversation(h);
+    const events = await turn(h, id, 'When does Sunday setup start?');
+    expect(events.find((e) => e.event === 'sources')?.data['sources']).toEqual(['sunday-setup']);
+    const reply = (await conversationOf(id)).messages[1];
+    expect(reply).toMatchObject({ sources: ['sunday-setup'], text: 'Sunday setup starts at seven. Bring your synthetic lanyard.' });
+    const deps = await h.db.admin<{ revision_id: string }>('SELECT revision_id FROM idk.saved_reply_dependencies WHERE message_id = $1', [reply.id]);
+    expect(deps.map((d) => d.revision_id)).toEqual([REVISION]);
+    expect(h.model.calledWith(ANSWER_PURPOSE)[0]?.input.some((p) => p.role === 'untrusted-record' && p.text.includes('Setup starts at seven'))).toBe(true);
+  });
+
+  it('withholds a saved answer once its revision is no longer readable, and keeps it from the model', async () => {
+    h = await harness();
+    await seedArticle(h);
+    const id = await newConversation(h);
+    await turn(h, id, 'When does Sunday setup start?');
+    h.knowledge.readable.delete(REVISION);
+    const reply = (await conversationOf(id)).messages[1];
+    expect(reply.text).not.toMatch(/seven/);
+    expect(reply.sources).toBeUndefined();
+    h.knowledge.hits = [];
+    await turn(h, id, 'And who opens the building?');
+    const history = h.model.calledWith(SCOPE_PURPOSE).at(-1)?.input.map((p) => p.text).join(' ') ?? '';
+    expect(history).not.toMatch(/seven/);
+  });
+
+  it('withholds saved answers when no gate is configured', async () => {
+    h = await harness({ noGate: true });
+    await seedArticle(h);
+    const id = await newConversation(h);
+    await turn(h, id, 'When does Sunday setup start?');
+    expect((await conversationOf(id)).messages[1].text).not.toMatch(/seven/);
+  });
+
+  it('says idk does not know, and marks the reply uncertain so the client offers B3', async () => {
+    h = await harness();
+    const id = await newConversation(h);
+    const events = await turn(h, id, 'Where is the synthetic projector manual?');
+    expect(events.at(-1)?.data).toMatchObject({ status: 'complete', uncertain: true });
+    expect((await conversationOf(id)).messages[1]).toMatchObject({ uncertain: true, text: UNKNOWN_TEXT });
+  });
+});
+

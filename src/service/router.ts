@@ -4,7 +4,7 @@ import type { StateStore } from '../ports/state-store.js';
 /** The whole service, as a function on web-standard types. Any host can call it. */
 export type ServiceHandler = (request: Request) => Promise<Response>;
 
-export type RouteMethod = 'GET' | 'POST' | 'PATCH';
+export type RouteMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 /** Values taken from `:name` segments of a route pattern, already URI-decoded. */
 export type RouteParams = Readonly<Record<string, string>>;
