@@ -20,6 +20,12 @@ create a repository with it. The Vercel project, the `RI_*` variables and the
   (`vercel deploy`, never `--prod`). That project is **not** connected to this repository, so a push
   deploys nothing there, and every one of its deployments is behind Vercel sign-in. It has no
   environment variables and must never get the service's.
+- **idk application project:** `idk-favor-church` in Favor's Vercel team (created 2026-12-10,
+  issue #60), **not** connected to Git, nothing deployed yet. Preview variables only (names in
+  `.env.example`; database URLs, `IDK_DATA_KEYS`, `IDK_CRON_SECRET` and the Rock key are write-only).
+  Its database is the `idk` schema in Supabase `shared-apps-favor-church` (preview, provisional per
+  #56/#60), reached only through the `idk_app`, `idk_worker` and `idk_system` logins; the migrator
+  login and the preview passwords live outside the repository. Production is not created.
 - **Merge to main auto-deploys prod:** no. There is no production. A merge does
   not deploy the preview either: Vercel blocks every deployment whose commit
   author is not on its team, including ones started by a deploy hook, and

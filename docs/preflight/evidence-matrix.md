@@ -262,3 +262,15 @@ nothing here duplicates one.
 | Rotation rewraps without decrypting content, and the old key can then be retired | `tests/idk-sealed-storage.test.ts`, "key rotation" | **Verified offline.** Bodies and stored objects byte-identical before and after; everything opens with the new key alone |
 | idk refuses to mount without a valid `IDK_DATA_KEYS` and never logs key material | `tests/idk-application.test.ts` | **Verified offline** |
 | Sealing works against Supabase, Vercel Secrets and a real object store | Nothing is provisioned | **Not tested** |
+
+## idk preview database provisioned (2026-12-10, issue #61)
+
+| Claim | How it was checked | Result |
+|---|---|---|
+| No collision in `shared-apps-favor-church` | Read-only readback as the project administrator (URL pulled once from a consuming project's Vercel settings with the founder's approval, used for provisioning only, deleted after) | **Verified.** PostgreSQL 17.6; database 69 MB; 19 of 60 connections; no `idk*` schema or role existed. Other schemas listed by name only; none opened |
+| Roles are least-privilege | `pg_roles` after creation | **Verified.** `idk_migrator` (login, `BYPASSRLS`, no superuser, no `CREATEROLE`, `CREATE` on the database only); `idk_app`, `idk_worker`, `idk_system` (login, `NOINHERIT`, no `BYPASSRLS`); no idk role is a member of any role |
+| Migrations 0001 to 0015 apply on the hosted project | `pnpm run db:migrate --dry-run`, then applied, as `idk_migrator` over the pooler with TLS verified against Supabase's pinned root CA | **Verified.** First run stopped at 0011 (forced RLS bound the owner); fixed by `BYPASSRLS` on the migrator only and reproduced in tests; second run applied 0011 to 0015 |
+| Supabase's API roles cannot reach idk | `has_schema_privilege` for `anon`, `authenticated`, `service_role`, `authenticator` | **Verified.** None has `USAGE` on `idk` |
+| Each runtime login is confined to `idk` | Logged in as `idk_app`, `idk_worker`, `idk_system` over the transaction pooler (`verify-full`) | **Verified.** Each has `USAGE` on no other application schema and can read 0 `public` tables; `hr` refused; with no actor set, `idk_app` sees 0 conversations |
+| What isolation does not stop | Privacy audit | **By design, documented.** The project administrator, holders of the shared admin credentials and backups can read the `idk` schema's tables; private content in them is ciphertext (0013). Admin reads of content through idk itself are traced; a direct database read with the key is not |
+| A dedicated Vercel project exists for idk | `vercel project add idk-favor-church` (no duplicate found) | **Verified.** Not connected to Git; preview variables only, all write-only; nothing deployed yet |
