@@ -13,7 +13,7 @@ const settings = { audiences: ['staff'], campuses: ['MNL'], kind: 'setup notes',
 const text = { title: 'Synthetic title', summary: 'Synthetic summary', note: 'Reason for change', sources: [],
   blocks: [{ t: 'p', text: 'A synthetic paragraph.' }] };
 let db: PgliteDatabase;
-beforeAll(async () => { db = await PgliteDatabase.create(); }, 30_000);
+beforeAll(async () => { db = await PgliteDatabase.create(); });
 afterAll(() => db.close());
 
 it('creates a variant and publishes and rolls back directly inside scoped Edit', async () => {

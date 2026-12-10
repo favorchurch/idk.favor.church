@@ -30,7 +30,7 @@ beforeAll(async () => {
   await db.admin(`INSERT INTO idk.assets
     (id, kind, media_type, size_bytes, sha256, object_key, created_by_kind, created_by_id, created_at, state, article_id)
     VALUES ('synthetic-hidden-image','image','image/png',1,repeat('b',64),'hidden.png','worker','worker:test',now(),'approved',$1)`, [second]);
-}, 30_000);
+});
 afterAll(() => db.close());
 
 describe('View for variants', () => {
