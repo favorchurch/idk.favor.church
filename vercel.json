@@ -12,7 +12,7 @@
       "headers": [
         {
           "key": "content-security-policy",
-          "value": "frame-ancestors 'none'"
+          "value": "frame-ancestors https://rock-preview.favor.church https://rock.favor.church"
         },
         {
           "key": "x-content-type-options",

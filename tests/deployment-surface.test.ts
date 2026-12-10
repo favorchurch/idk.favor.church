@@ -39,9 +39,12 @@ describe('what a deployment can serve', () => {
     for (const path of ['/v1/me', '/auth/sign-in', '/internal/jobs/run', '/health', '/api']) expect(toApp.test(path)).toBe(false);
   });
 
-  it('never frames the app, and leaves the function’s own headers alone', () => {
+  it('allows only the two Rock origins to frame the app, and leaves the function’s own headers alone', () => {
     const rule = config().headers?.[0];
-    expect(rule?.headers).toContainEqual({ key: 'content-security-policy', value: "frame-ancestors 'none'" });
+    expect(rule?.headers).toContainEqual({
+      key: 'content-security-policy',
+      value: 'frame-ancestors https://rock-preview.favor.church https://rock.favor.church',
+    });
     expect(new RegExp(`^${rule?.source ?? ''}$`).test('/v1/me')).toBe(false);
   });
 
