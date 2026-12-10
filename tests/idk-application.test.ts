@@ -154,3 +154,15 @@ describe('mounting in a deployment', () => {
     expect(said.join(' ')).toMatch(/live model calls/);
   });
 });
+
+describe('one connection per read', () => {
+  // PGlite is one connection and queues transactions: if the gate opened a second transaction while
+  // this one is open, it would wait for itself and this test would time out. It finishing is the proof.
+  it("checks a saved answer inside the caller's transaction when one is open", async () => {
+    const { savedAnswers } = knowledgeForAsk(h.db);
+    const revision = await h.current(A.guide);
+    const ok = await h.db.transaction({ role: 'app', actorId: people.ana.principal.id, audiences: [...people.ana.audiences] },
+      (tx) => savedAnswers.readable({ person: people.ana, dependencies: [{ articleId: A.guide, revisionId: revision }], tx }));
+    expect(ok).toBe(true);
+  }, 20_000);
+});

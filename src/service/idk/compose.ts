@@ -2,7 +2,7 @@
 // module imports none; `api/index.ts` builds them from the environment. Anything not yet bound
 // (object storage, secrets, a scanner, filing, delivery) is refused clearly, never faked.
 import type { Worker } from '../../ports/idk/access.js';
-import type { Database } from '../../ports/idk/database.js';
+import type { Database, Queryable } from '../../ports/idk/database.js';
 import type { FieldCipher } from '../../ports/idk/encryption.js';
 import type { FilingProvider, DelegatedAuthorizer, SecretStore } from '../../ports/idk/filing.js';
 import type { ObjectStore, UploadScanner } from '../../ports/idk/object-store.js';
@@ -115,18 +115,20 @@ export function knowledgeForAsk(db: Database): {
       },
     },
     savedAnswers: {
-      async readable({ person, dependencies }) {
+      async readable({ person, dependencies, tx }) {
         if (dependencies.length === 0) return false;
-        return db.transaction(personScope(person), async (tx) => {
-          // Row policies drop articles outside the person's audiences; each dependency must still
-          // be the published text of an active article they may read now.
-          const rows = await tx.query<{ n: number }>(
+        // Row policies drop articles outside the person's audiences; each dependency must still be
+        // the published text of an active article they may read now. Runs in the caller's
+        // transaction when there is one (same person and audiences), so a read holds one connection.
+        const check = async (q: Queryable) => {
+          const rows = await q.query<{ n: number }>(
             `SELECT count(*)::int AS n FROM unnest($1::text[], $2::text[]) AS d(article_id, revision_id)
              JOIN idk.articles a ON a.id::text = d.article_id
              WHERE a.state = 'active' AND a.published_revision_id::text = d.revision_id`,
             [dependencies.map((d) => d.articleId), dependencies.map((d) => d.revisionId)]);
           return rows.rows[0]?.n === dependencies.length;
-        });
+        };
+        return tx === undefined ? db.transaction(personScope(person), check) : check(tx);
       },
     },
   };

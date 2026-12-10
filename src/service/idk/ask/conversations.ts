@@ -181,6 +181,7 @@ export async function savedAnswerReadable(
     return (await deps.savedAnswers.readable({
       person,
       dependencies: rows.rows.map((row) => ({ articleId: row.article_id, revisionId: row.revision_id })),
+      tx,
     })) === true;
   } catch {
     return false;

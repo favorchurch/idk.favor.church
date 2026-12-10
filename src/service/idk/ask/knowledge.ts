@@ -1,3 +1,4 @@
+import type { Queryable } from '../../../ports/idk/database.js';
 import type { PersonContext } from '../../../ports/idk/request-context.js';
 
 /**
@@ -32,5 +33,10 @@ export interface SavedAnswerGate {
   readable(input: {
     readonly person: PersonContext;
     readonly dependencies: readonly { readonly articleId: string; readonly revisionId: string }[];
+    /**
+     * The caller's open transaction, already scoped to this person and their audiences. When given,
+     * the check runs in it: one connection per request, never a second transaction nested inside.
+     */
+    readonly tx?: Queryable;
   }): Promise<boolean>;
 }
