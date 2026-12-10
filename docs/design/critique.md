@@ -213,7 +213,7 @@ Asked a fourth time (request `fr-14aeac6d`), it found four more:
 
 All four have tests. After this pass the services were also searched for the same three kinds of
 fault (an outcome announced without checking the result, the signed-in person read after a wait,
-work that does not survive a reload) and no more were found. 
+work that does not survive a reload) and no more were found.
 
 ## Favor Review on commit 903ef9f
 
