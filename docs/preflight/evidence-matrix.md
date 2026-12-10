@@ -215,8 +215,8 @@ nothing here duplicates one.
 
 | Claim | How it was checked | Result |
 |---|---|---|
-| The new contracts preserve the existing offline service behavior | Root pinned pnpm check: typecheck, ESLint, boundaries, Vitest, build | 372 tests in 19 files; 9 new synthetic foundation tests. Local only, not CI. |
-| The proposed migrations enforce SQL-level constraints | PostgreSQL 17 on a disposable local Unix socket; `sh db/check-local.sh` | Both apply; tests cover no ungranted role access, RLS default deny, cross-article revision/owner FK, default-off preference and attachment expiry. No live application role/policy tested. |
+| The new contracts preserve the existing offline service behavior | Root pinned pnpm check: typecheck, ESLint, boundaries, Vitest, build | 373 tests in 19 files; 10 new synthetic foundation tests. Local only, not CI. |
+| The proposed migrations enforce SQL-level constraints | PostgreSQL 17 on a disposable local Unix socket; `sh db/check-local.sh` | All three apply; tests cover no ungranted role access, RLS default deny, cross-article revision/owner FKs (including reply provenance), default-off preference and attachment expiry. No live application role/policy tested. |
 | No secrets or formatting defects in the change | `gitleaks dir . --config .gitleaks.toml --redact`; Git diff check | No leaks; whitespace check passed. |
 | The previous design review route recovered | GitHub published Design #50 review `fr-efdd3031`, exact baseline/base | Canonical service worked; design findings remain open here. Engineering review tracked on the draft PR. |
 | Existing infrastructure is suitable for real data | Read repo history, public plan docs and verified GitHub metadata; account quotas, region and isolation unavailable | Recommendation only. No production readiness, external integration, vendor metrics or actual retention/delete guarantees verified. |

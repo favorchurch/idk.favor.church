@@ -1,5 +1,5 @@
 import type { Article, Revision, RevisionKey } from '../../domain/idk/knowledge.js';
-import { permitted, type AccessAuthority, type AccessTarget, type Principal } from '../../ports/idk/access.js';
+import { permitted, type AccessAuthority, type AccessTarget, type Person, type Principal } from '../../ports/idk/access.js';
 import type { KnowledgeIndex, KnowledgeStore } from '../../ports/idk/knowledge.js';
 
 export const articleTarget = (article: Article): AccessTarget => ({
@@ -50,6 +50,14 @@ export class Knowledge {
       }
     }
     return visible;
+  }
+
+  /** Recheck exact provenance without reading or showing any revision body. If a source has been
+   * superseded/replaced, the historical reply stays hidden until a separate safe refresh. */
+  async mayReadDependencies(actor: Person, keys: readonly RevisionKey[]): Promise<boolean> {
+    if (actor.kind !== 'person' || keys.length === 0) return false;
+    for (const key of keys) if (!await this.stillReadable(actor, key)) return false;
+    return true;
   }
 
   /** Interactive retrieval has exactly the reader's publication boundary. No service account proxy. */
