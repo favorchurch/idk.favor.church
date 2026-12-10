@@ -1,15 +1,34 @@
-# Proposed idk Postgres schema
+# The idk Postgres schema
 
-Three additive migration drafts. Apply only to a disposable local cluster with
-synthetic data. From the repository root, run `sh db/check-local.sh` with
-PostgreSQL tools installed (set `PG_BIN_DIR` if needed). The script creates a
-temporary socket-only cluster, applies the migrations and checks RLS,
-authorization defaults, ownership joins, retention and revision integrity.
-It removes the cluster on exit. It never reads a hosted connection URL.
+Five migrations, applied in order, once each. 0001 to 0003 are Sol's foundations; 0004 reconciles
+them with the gold-stamped design; 0005 adds the runtime roles and row policies. See
+[ADR 0019](../docs/adr/0019-idk-application-runtime.md).
 
-No production migration runner, indexes tuned with real data, policies,
-application roles, online restore or down migration are provided. Do not run
-these in a linked project. Forward-fix with a versioned migration once the
-schema has data; never use destructive rollback to recover a publication.
-See [boundaries](../docs/architecture/idk-foundations.md) for role and adapter
-work required before integration.
+## Where they run
+
+- **Tests:** every `pnpm run test` applies all five to an in-process PGlite database
+  (`src/adapters/postgres/pglite-database.ts`) and checks the policies under the real roles. No
+  network. PGlite is a newer Postgres than Supabase's 17, so migrations use nothing newer than 17.
+- **Optional local cluster:** `sh db/check-local.sh` with PostgreSQL 17 tools installed runs the
+  same files plus `tests/schema.synthetic.sql` on a socket-only throwaway cluster.
+- **Hosted:** the `idk` schema inside the Supabase project `shared-apps-favor-church` (the
+  founder's decision, ADR 0019). `IDK_DATABASE_MIGRATOR_URL=... pnpm run db:migrate --dry-run`, then
+  without `--dry-run`. The runner refuses a migration whose text changed after it was applied.
+
+## Provisioning the shared project (owner of `shared-apps-favor-church`, once)
+
+1. Read back first: region, Postgres version, disk used and free, connection limit, backup
+   schedule, and that no schema named `idk`, `idk_migrations` or role named `idk_*` exists.
+2. Create `idk_migrator` (LOGIN, owns `idk` and `idk_migrations`, no `BYPASSRLS`, not a member of
+   `postgres`, `service_role`, `authenticated` or `anon`).
+3. Run the migrations as `idk_migrator`. 0005 creates `idk_app` and `idk_worker` as NOLOGIN.
+4. Give each a login password from the secret store: `ALTER ROLE idk_app LOGIN PASSWORD ...`.
+   Set `IDK_DATABASE_APP_URL` and `IDK_DATABASE_WORKER_URL` (transaction pooler, port 6543) on the
+   Vercel preview target only. Never set the migrator URL on Vercel.
+5. Confirm from each login that it cannot read any other schema in the project.
+
+## Rules
+
+Forward-fix with a new migration. Never edit an applied one. Never restore the whole Supabase
+project to recover idk: other apps live there. Recover the `idk` schema from its own logical dump
+(see `docs/operations/idk-runbook.md`).
