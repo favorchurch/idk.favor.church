@@ -110,6 +110,8 @@ describe('nothing outside a live deployment can build the live provider', () => 
     expect(decideModelAccess({ ...DEPLOYED, RI_ENVIRONMENT: 'local' }).mode).toBe('mock');
     const real = decideModelAccess(DEPLOYED);
     if (real.mode !== 'live') throw new Error('expected live');
+    expect(() => createStoredKeyProviderFactory(KEY)({ ...DEPLOYED, VERCEL_REGION: undefined }, real))
+      .toThrow(/hosted Vercel Preview runtime/);
     expect(createStoredKeyProviderFactory(KEY)(DEPLOYED, real).kind).toBe('live');
   });
 

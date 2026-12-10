@@ -56,11 +56,6 @@ export function createStoredCredentialGateway(options: StoredCredentialGatewayOp
   if (access.mode !== 'live') {
     throw new ModelAccessError('Stored model credentials are used only where live model calls are enabled.');
   }
-  // A copied set of RI_* variables is not sufficient, and Vercel CLI dev uses "development".
-  if (options.env['VERCEL'] !== '1' || options.env['VERCEL_ENV'] !== 'preview' ||
-      !options.env['VERCEL_REGION'] || options.env['NODE_ENV'] === 'test') {
-    throw new ModelAccessError('Stored model credentials require the hosted Vercel Preview runtime.');
-  }
   // Fail at start, not at the first question: the settings every live call will need.
   assertStoredKeyConfiguration(options.env);
   const env: EnvSource = { ...options.env, [SPEND_ENV.armed]: 'postgres-model-calls-switch' };

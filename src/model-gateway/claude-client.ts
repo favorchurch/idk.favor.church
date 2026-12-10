@@ -207,6 +207,11 @@ export function createClaudeProviderFactory(deps: ClaudeClientDependencies = {})
 
 /** Also checked at startup, before asking the database for a credential. */
 export function assertStoredKeyConfiguration(env: EnvSource): void {
+  // A copied set of RI_* variables is not sufficient, and Vercel CLI dev uses "development".
+  if (env['VERCEL'] !== '1' || env['VERCEL_ENV'] !== 'preview' ||
+      !env['VERCEL_REGION'] || env['NODE_ENV'] === 'test') {
+    throw new ModelAccessError('Stored model credentials require the hosted Vercel Preview runtime.');
+  }
   refuseIfPresent(
     env,
     [CLAUDE_ENV.credential, CLAUDE_ENV.apiKey, CLAUDE_ENV.authToken, CLAUDE_ENV.profile, ...FEDERATION_NAMES, 'ANTHROPIC_CUSTOM_HEADERS'],
