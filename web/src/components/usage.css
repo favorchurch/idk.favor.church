@@ -1,0 +1,146 @@
+/* The shared-usage meter: one quiet line beside "use your own AI". Words carry the state; the bar
+   only echoes the number, in ink, so colour never says anything the words do not. */
+.usage {
+  position: relative;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s2);
+  color: var(--ink);
+  font-size: 0.875rem;
+  line-height: 1.3;
+}
+.usage__name {
+  font-weight: 700;
+}
+.usage__bar {
+  appearance: none;
+  inline-size: 72px;
+  block-size: 6px;
+  border: 0;
+  border-radius: var(--pill);
+  background: color-mix(in srgb, var(--ink) 16%, transparent);
+  overflow: hidden;
+  color: var(--ink);
+}
+.usage__bar::-webkit-progress-bar {
+  background: color-mix(in srgb, var(--ink) 16%, transparent);
+  border-radius: var(--pill);
+}
+.usage__bar::-webkit-progress-value {
+  background: var(--ink);
+  border-radius: var(--pill);
+}
+.usage__bar::-moz-progress-bar {
+  background: var(--ink);
+  border-radius: var(--pill);
+}
+.usage__num {
+  font-variant-numeric: tabular-nums;
+}
+.usage--near .usage__num {
+  font-weight: 700;
+}
+.usage__reset {
+  color: var(--ink-2);
+}
+.home .usage__reset {
+  color: var(--on-yellow-2);
+}
+
+/* (i): a 24px target around a 16px drawn icon. */
+.usage-tip {
+  display: inline-block;
+}
+.usage-tip > summary {
+  display: grid;
+  place-items: center;
+  inline-size: 24px;
+  block-size: 24px;
+  margin: -4px 0;
+  border-radius: var(--pill);
+  color: inherit;
+  cursor: pointer;
+  list-style: none;
+  transition: background-color var(--fast) var(--ease);
+}
+.usage-tip > summary::-webkit-details-marker {
+  display: none;
+}
+.usage-tip > summary:hover,
+.usage-tip[open] > summary {
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+}
+.usage-tip > summary:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.usage-tip__pop {
+  position: absolute;
+  z-index: 20;
+  inset-block-start: calc(100% + var(--s2));
+  inset-inline-start: 0;
+  inline-size: min(20rem, calc(100vw - 2 * var(--gutter)));
+  margin: 0;
+  padding: var(--s3) var(--s4);
+  border-radius: var(--r-m);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+  font-size: 0.875rem;
+  font-weight: 400;
+  line-height: 1.45;
+  text-align: start;
+  text-wrap: pretty;
+}
+.usage-tip__own--near {
+  font-weight: 700;
+}
+
+/* When the shared AI cannot answer, this sits where the composer was, in the composer's frame. */
+.outofusage {
+  display: grid;
+  justify-items: start;
+  gap: var(--s3);
+  padding: var(--s5);
+  border: 2px solid var(--ink);
+  border-radius: var(--r-l);
+  background: var(--surface);
+  color: var(--ink);
+  text-align: start;
+}
+.outofusage > h2 {
+  margin: 0;
+}
+.outofusage__body {
+  margin: 0;
+  max-width: 52ch;
+  font-family: var(--read);
+  font-size: 1.0625rem;
+  line-height: 1.45;
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+.outofusage__act {
+  margin-top: var(--s1);
+}
+
+/* Beside the own-AI link the meter is its own statement, set off by a hairline rather than
+   reading as part of "or file it with". On a phone it takes its own line instead. */
+@media (min-width: 641px) {
+  .starts__row--own > .usage {
+    padding-inline-start: var(--s4);
+    border-inline-start: 1px solid color-mix(in srgb, var(--ink) 28%, transparent);
+  }
+}
+
+/* The own-AI row wraps instead of scrolling sideways like the question row, so the meter and its
+   (i) are never clipped on a phone. */
+.starts__row--own {
+  gap: var(--s2) var(--s4);
+}
+@media (max-width: 640px) {
+  .starts__row--own > .usage {
+    justify-content: center;
+  }
+}

@@ -61,6 +61,8 @@ describe('who may reach it', () => {
     const addresses: [string, string, unknown?][] = [
       ['GET', '/v1/admin/model'], ['PUT', '/v1/admin/model/credential', { apiKey: KEY }],
       ['DELETE', '/v1/admin/model/credential'], ['POST', '/v1/admin/model/live', { on: true }],
+      ['PUT', '/v1/admin/model/admin-credential', { apiKey: 'sk-ant-admin-synthetic' }],
+      ['DELETE', '/v1/admin/model/admin-credential'],
     ];
     for (const [method, path, body] of addresses) {
       const out = await call(null, method, path, body);
@@ -151,6 +153,47 @@ describe('the key', () => {
     expect(await db.admin('SELECT 1 FROM idk.model_credential')).toEqual([]);
     expect(await db.admin('SELECT 1 FROM idk.kill_switches')).toEqual([]);
     expect((await audit()).map((a) => a.action)).toEqual(['model.credential-set', 'model.live-on', 'model.credential-cleared', 'model.live-off']);
+  });
+});
+
+describe('the separate admin key', () => {
+  it('seals and audits changes without returning or exposing the key to an operator', async () => {
+    const key = `sk-ant-admin-synthetic-${randomBytes(16).toString('hex')}`;
+    const { call, sealer } = setup();
+    const result = await call('ben', 'PUT', '/v1/admin/model/admin-credential', { apiKey: key });
+    expect(result.status).toBe(200);
+    const text = await result.text();
+    expect(text).not.toContain(key);
+    expect(JSON.parse(text).adminCredential.set).toBe(true);
+    const [row] = await db.admin<{ api_key_enc: Uint8Array }>('SELECT api_key_enc FROM idk.admin_credential');
+    if (!row) throw new Error('expected admin credential');
+    expect(Buffer.from(row.api_key_enc).includes(Buffer.from(key))).toBe(false);
+    expect(await sealer.openText(row.api_key_enc, at.adminCredential('preview'))).toBe(key);
+    await expect(sealer.openText(row.api_key_enc, at.modelCredential('preview'))).rejects.toThrow();
+    expect((await call('ben', 'DELETE', '/v1/admin/model/admin-credential')).status).toBe(200);
+    expect((await audit()).map((entry) => entry.action)).toEqual(['model.admin-credential-set', 'model.admin-credential-cleared']);
+    expect(JSON.stringify(await audit())).not.toContain(key);
+  });
+});
+
+describe('provider billing stop', () => {
+  it('persists until operator clear or the next budget period and audits the clear', async () => {
+    const { settings, clock, call } = setup();
+    await settings.setCredential(OPERATOR, KEY);
+    await settings.setLive(OPERATOR, true);
+    const mark = settings.runtime.markProviderExhausted;
+    if (!mark) throw new Error('missing provider exhaustion handler');
+    await mark();
+    expect((await settings.status(OPERATOR)).providerExhausted).toBe(true);
+    await expect(settings.runtime.read()).rejects.toThrow(/usage is exhausted/);
+    expect((await call('ana', 'DELETE', '/v1/admin/model/provider-exhaustion')).status).toBe(404);
+    expect((await call('ben', 'DELETE', '/v1/admin/model/provider-exhaustion')).status).toBe(200);
+    expect((await settings.status(OPERATOR)).providerExhausted).toBe(false);
+    expect(await audit('model.provider-exhaustion-cleared')).toHaveLength(1);
+    await mark();
+    clock.t = Date.parse('2026-12-23T00:00:00.000Z');
+    expect((await settings.status(OPERATOR)).providerExhausted).toBe(false);
+    expect((await settings.runtime.read()).on).toBe(true);
   });
 });
 

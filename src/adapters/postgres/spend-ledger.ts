@@ -58,6 +58,10 @@ export class PostgresSpendLedger implements SpendReservations {
           `INSERT INTO idk.spend_periods (period_start, limit_micros) VALUES ($1, $2)
            ON CONFLICT (period_start) DO UPDATE SET limit_micros = EXCLUDED.limit_micros`,
           [period.key, limitMicros]);
+        // The upsert locks the period row, serializing this repair with reservations and settlements.
+        // A refusal for a large reservation does not mean that the whole budget is exhausted.
+        await tx.query(`DELETE FROM idk.budget_exhaustion WHERE period_start = $1 AND EXISTS
+          (SELECT 1 FROM idk.spend_periods WHERE period_start = $1 AND settled_micros + reserved_micros < limit_micros)`, [period.key]);
         const amount = await this.#unknownCallMicros(tx, period.key, toMicros(price.unknownCallUsd));
         const updated = await tx.query<{ settled_micros: string }>(
           `UPDATE idk.spend_periods SET reserved_micros = reserved_micros + $2
@@ -66,6 +70,10 @@ export class PostgresSpendLedger implements SpendReservations {
         if (updated.rowCount === 0) {
           const spent = await tx.query<{ spent: string }>(
             `SELECT settled_micros + reserved_micros AS spent FROM idk.spend_periods WHERE period_start = $1`, [period.key]);
+          await tx.query(`INSERT INTO idk.budget_exhaustion (period_start, observed_at)
+            SELECT period_start, $2 FROM idk.spend_periods
+            WHERE period_start = $1 AND settled_micros + reserved_micros >= limit_micros
+            ON CONFLICT DO NOTHING`, [period.key, input.at.toISOString()]);
           return { kind: 'limit' as const, spentMicros: Number(spent.rows[0]?.spent ?? limitMicros) };
         }
         await tx.query(
@@ -125,6 +133,9 @@ export class PostgresSpendLedger implements SpendReservations {
           `UPDATE idk.spend_periods SET reserved_micros = greatest(reserved_micros - $2, 0),
              settled_micros = settled_micros + $3 WHERE period_start = $1`,
           [row.period_start, reserved, cost]);
+        // An in-flight reservation can settle for less; let the next reserve re-evaluate the budget.
+        await tx.query(`DELETE FROM idk.budget_exhaustion WHERE period_start = $1 AND EXISTS
+          (SELECT 1 FROM idk.spend_periods WHERE period_start = $1 AND settled_micros + reserved_micros < limit_micros)`, [row.period_start]);
         return true;
       });
       if (!settled) throw new LedgerRefused('not settled');

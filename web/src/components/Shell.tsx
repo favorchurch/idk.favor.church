@@ -3,6 +3,9 @@
 // what other people did.
 import { useEffect, useRef, useState, type ReactNode, type CSSProperties } from 'react';
 import { Link, navigate, useRoute } from '../app/router';
+import { adminUsage } from '../api/client';
+import type { OperatorUsage } from '../api/types';
+import { formatUsageReset } from './Usage';
 import { useTheme } from '../app/theme';
 import type { Conversation } from '../data/types';
 import { conversationsOf, escalationsFor, signedIn } from '../store/access';
@@ -164,6 +167,19 @@ function ConversationItem({ c, current }: { c: Conversation; current: boolean })
   );
 }
 
+function OperatorUsageCompact() {
+  const [reading, setReading] = useState<OperatorUsage | null>(null);
+  useEffect(() => {
+    let live = true;
+    const refresh = () => { void adminUsage().then((value) => { if (live) setReading(value); }).catch(() => {}); };
+    refresh();
+    const timer = window.setInterval(refresh, 60_000);
+    return () => { live = false; window.clearInterval(timer); };
+  }, []);
+  if (reading?.percent == null) return null;
+  return <Link to="/knowledge/model" className="side__link">Our usage · {reading.percent}% · Resets {formatUsageReset(reading.resetsAt)}</Link>;
+}
+
 function Sidebar({ onClose, embed, theme }: { onClose: () => void; embed: boolean; theme: ReturnType<typeof useTheme> }) {
   const route = useRoute();
   const viewer = useViewer();
@@ -226,6 +242,7 @@ function Sidebar({ onClose, embed, theme }: { onClose: () => void; embed: boolea
             model
           </Link>
         )}
+        {operator && <OperatorUsageCompact />}
       </div>
 
       <div className="side__scroll">

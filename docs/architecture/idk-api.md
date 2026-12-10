@@ -119,14 +119,19 @@ Outdated variants remain eligible for Ask, which alerts the reader when it uses 
 `operate` only: a signed-in person without it gets `404` as if the address did not exist, signed
 out gets `401`, an unsafe method from another origin gets `403`. Every answer, refusals included,
 is `no-store`. **No answer carries the key, any part of it, or a fingerprint of it.** Nothing here
-calls the vendor: the shape check is local, and a wrong key shows up as the first answer that fails.
+validates a saved Messages key with the vendor: its shape check is local. Usage reads may contact the vendor only in the hosted live-enabled Preview runtime.
 
 | Method and path | What |
 |---|---|
-| `GET /v1/admin/model` | `{ credential: { set, setAt, setBy }, live, stopped, available, budget: { limitUsd, spentUsd, resetsOn }, model, effort }`. `live` is true only while the deployment is eligible, the `model-calls` switch is armed, and a key is stored. `stopped` is `{ reason, since }` when idk's own latch has engaged (a ledger failure): every turn is refused until live answers are turned on again. `available` is false where the deployment is set to `RI_MODEL_CALLS=mock`. `budget` is the decided US$120, what is reserved or settled this period, and the date it resets (the 23rd, UTC) |
+| `GET /v1/admin/model` | `{ credential: { set, setAt, setBy }, adminCredential: { set, setAt, setBy }, providerExhausted, live, stopped, available, budget: { limitUsd, spentUsd, resetsOn }, model, effort }`. `live` is true only while the deployment is eligible, the `model-calls` switch is armed, and a key is stored. `stopped` is `{ reason, since }` when idk's own latch has engaged (a ledger failure): every turn is refused until live answers are turned on again. `available` is false where the deployment is set to `RI_MODEL_CALLS=mock`. `budget` is the decided US$120, what is reserved or settled this period, and the date it resets (the 23rd, UTC) |
 | `PUT /v1/admin/model/credential` | `{ apiKey }`, strict: one printable ASCII token of 8 to 512 characters, nothing else (`400 invalid_request`, with no echo; JSON body capped at 4 KiB). Seals it under the environment key and replaces any earlier one. Answers the new status. Live answers keep their state |
 | `DELETE /v1/admin/model/credential` | Removes the key, and turns live answers off with it (a stopped switch is left stopped). Answers the new status |
+| `PUT /v1/admin/model/admin-credential` / `DELETE` | Set or clear a separate sealed admin key; no key or fingerprint is returned. Database audit actions are `model.admin-credential-set` and `model.admin-credential-cleared` |
+| `DELETE /v1/admin/model/provider-exhaustion` | Clear the durable provider billing stop, audited as `model.provider-exhaustion-cleared`. It does not clear the ledger-failure latch |
+| `GET /v1/admin/model/usage` / `PUT` | Operator details and settings. PUT takes `{ limitUsd, resetDay, resetHour, resetMinute }`, in UTC. Admin cost data is cached across instances; a refresh does not bypass the five-minute throttle |
 | `POST /v1/admin/model/live` | `{ on }`. `on: true` needs a stored key (`409 key_not_set`) and a deployment that may answer live (`409 live_not_available`); it arms the `model-calls` switch, and re-arms one idk stopped. `on: false` removes the arming, so turns are answered by the mock again; it does not release a stopped switch. Answers the new status |
+
+`GET /v1/usage` requires `ask` and returns only `{ percent, resetsAt, updatedAt }` (`percent` and `updatedAt` may be null when unknown). `GET /v1/usage/availability` also requires `ask` and returns `{ reason, resetsAt }`, where reason is `budget`, `provider`, `paused`, or null. The meter's reset is always the enforced idk ledger reset, even when the organisation cost period differs. Admin costs are before credits and lag; an admin read never blocks answers. When no admin key is set the meter uses idk's ledger. Errors keep the last value when available. All responses are private and no-store.
 
 Where the key lives and who can read it: `idk.model_credential` (one row per environment), sealed with
 `IDK_DATA_KEYS` and bound to its table, column and environment. The operator path (`idk_worker` acting

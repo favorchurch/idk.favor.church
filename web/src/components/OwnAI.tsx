@@ -4,25 +4,61 @@
 // model is not involved, nothing is sent from here, and the person's own app files the request,
 // as them, after they say yes in that app.
 //
-// Shown only to someone who may file requests (`request`); the service refuses anyone else.
+// Request templates remain `request`-only. Ask-only people can copy their own question locally.
 import { useEffect, useId, useRef, useState } from 'react';
 import * as api from '../api/client';
 import type { OwnAgent } from '../api/types';
-import { useViewer } from '../store/store';
+import { useStore } from '../store/store';
 import { Icon } from './ui';
 
 /** A secondary way to the same request. `className` is the look of the place it sits in. */
-export function OwnAIButton({ className = 'textbtn', label = 'use your own AI' }: { className?: string; label?: string }) {
-  const viewer = useViewer();
+export function OwnAIButton({ className = 'textbtn', label = 'use your own AI', question = '' }: { className?: string; label?: string; question?: string }) {
+  const capabilities = useStore((s) => s.capabilities);
   const [open, setOpen] = useState(false);
-  if (!viewer.idkRock) return null;
+  if (!capabilities.includes('ask') && !capabilities.includes('request')) return null;
   return (
     <>
       <button type="button" className={className} onClick={() => setOpen(true)} aria-haspopup="dialog">
         {label}
       </button>
-      {open && <OwnAISheet onClose={() => setOpen(false)} />}
+      {open && (capabilities.includes('request')
+        ? <OwnAISheet onClose={() => setOpen(false)} />
+        : <OwnQuestionSheet question={question} onClose={() => setOpen(false)} />)}
     </>
+  );
+}
+
+/** Ask-only: the prompt contains only text supplied by this person, never request templates. */
+function OwnQuestionSheet({ question, onClose }: { question: string; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const id = useId();
+  const [text, setText] = useState(question);
+  const [said, setSaid] = useState<'copied' | 'manual' | null>(null);
+  useEffect(() => { if (ref.current && !ref.current.open) ref.current.showModal(); }, []);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      setSaid('copied');
+    } catch {
+      setSaid('manual');
+    }
+  }
+  return (
+    <dialog ref={ref} className="ask gapsheet ownai" aria-labelledby={id} onClose={onClose}>
+      <div className="ask__in">
+        <h2 id={id} className="title title--s">use your own AI.</h2>
+        <div className="ask__body">
+          <p>Copy your question into your own ChatGPT or Claude. Your AI provider will see what you paste.</p>
+          <label htmlFor={`${id}-question`}>Your question or conversation</label>
+          <textarea id={`${id}-question`} value={text} onChange={(event) => { setText(event.target.value); setSaid(null); }} />
+          <p role="status">{said === 'copied' ? 'Copied. Paste it into your own AI.' : said === 'manual' ? 'Your browser could not copy it. Select and copy your text above.' : ''}</p>
+        </div>
+        <div className="ask__acts">
+          <button type="button" className="btn btn--line" onClick={() => ref.current?.close()}>close</button>
+          <button type="button" className="btn btn--ink" disabled={!text.trim()} onClick={() => void copy()}>copy prompt</button>
+        </div>
+      </div>
+    </dialog>
   );
 }
 

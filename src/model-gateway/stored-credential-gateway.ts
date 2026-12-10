@@ -1,6 +1,6 @@
 import type { EnvSource } from '../config/environment.js';
 import { assertStoredKeyConfiguration, createStoredKeyProviderFactory, parseEffort, type ClaudeClientDependencies } from './claude-client.js';
-import { ModelAccessError } from './errors.js';
+import { ModelAccessError, ModelProviderError } from './errors.js';
 import { createModelGateway, decideModelAccess, type ModelGateway, type ModelGatewayOptions } from './gateway.js';
 import { parseSpendLimitConfig, SPEND_ENV, type SpendLimitConfig } from './spend-guard.js';
 import type { SpendReservations } from './spend-reservations.js';
@@ -14,6 +14,7 @@ import type { ModelRequest, ModelResult, ModelStreamOptions } from './types.js';
  */
 export interface StoredCredentialSource {
   read(): Promise<{ readonly on: false } | { readonly on: true; readonly apiKey: string }>;
+  markProviderExhausted?(): Promise<void>;
 }
 
 export interface StoredCredentialGatewayOptions {
@@ -91,15 +92,24 @@ export function createStoredCredentialGateway(options: StoredCredentialGatewayOp
     });
   };
 
+  async function recordBilling<T>(work: () => Promise<T>): Promise<T> {
+    try { return await work(); } catch (error) {
+      if (error instanceof ModelProviderError && error.failure === 'billing' && error.status === 402) {
+        await options.source.markProviderExhausted?.();
+      }
+      throw error;
+    }
+  }
   return {
     access,
     async complete(request: ModelRequest): Promise<ModelResult> {
-      return (await choose()).complete(request);
+      return recordBilling(async () => (await choose()).complete(request));
     },
     async stream(request: ModelRequest, streamOptions: ModelStreamOptions): Promise<ModelResult> {
-      const gateway = await choose();
-      // `createModelGateway` always provides `stream`.
-      return gateway.stream === undefined ? gateway.complete(request) : gateway.stream(request, streamOptions);
+      return recordBilling(async () => {
+        const gateway = await choose();
+        return gateway.stream === undefined ? gateway.complete(request) : gateway.stream(request, streamOptions);
+      });
     },
   };
 }

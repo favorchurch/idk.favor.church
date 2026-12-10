@@ -77,6 +77,10 @@ export const SEALED_TABLES: readonly SealedTable[] = [
     table: 'model_credential', key: ['environment'],
     packed: { api_key_enc: (r) => at.modelCredential(s(r, 'environment')) },
   },
+  {
+    table: 'admin_credential', key: ['environment'],
+    packed: { api_key_enc: (r) => at.adminCredential(s(r, 'environment')) },
+  },
 ];
 
 export interface RewrapSummary {

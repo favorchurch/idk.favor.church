@@ -16,7 +16,7 @@ interface Sent { method: string; path: string; body: unknown }
 
 function service(initial: Partial<ModelSettings> = {}) {
   let state: ModelSettings = {
-    credential: { set: false, setAt: null, setBy: null }, live: false, stopped: null, available: true,
+    credential: { set: false, setAt: null, setBy: null }, adminCredential: { set: false, setAt: null, setBy: null }, providerExhausted: false, live: false, stopped: null, available: true,
     budget: { limitUsd: 120, spentUsd: 12.5, resetsOn: '2026-12-23' }, model: 'claude-sonnet-5-5', effort: 'medium', ...initial,
   };
   const sent: Sent[] = [];
@@ -36,6 +36,14 @@ function service(initial: Partial<ModelSettings> = {}) {
     if (input === '/v1/admin/model/credential' && method === 'DELETE') {
       stored = null;
       state = { ...state, live: false, credential: { set: false, setAt: null, setBy: null } };
+      return answer(200, state);
+    }
+    if (input === '/v1/admin/model/admin-credential' && method === 'PUT') {
+      state = { ...state, adminCredential: { set: true, setAt: '2026-12-10T08:00:00.000Z', setBy: 'person:synthetic-oli' } };
+      return answer(200, state);
+    }
+    if (input === '/v1/admin/model/admin-credential' && method === 'DELETE') {
+      state = { ...state, adminCredential: { set: false, setAt: null, setBy: null } };
       return answer(200, state);
     }
     if (input === '/v1/admin/model/live') {
@@ -71,6 +79,22 @@ const buttonNamed = (el: HTMLElement, name: RegExp) => [...el.querySelectorAll('
 afterEach(() => update((s) => ({ ...s, capabilities: [] })));
 
 describe('the model page', () => {
+  it('sends the separate admin key once and clears the password field', async () => {
+    const { sent } = service();
+    asOperator(true);
+    const { el, unmount } = await render(<ModelPage />);
+    await settle();
+    const adminLabel = [...el.querySelectorAll('label')].find((label) => label.textContent === 'Anthropic Admin API key')!;
+    const admin = el.querySelector<HTMLInputElement>(`input[id="${adminLabel.htmlFor}"]`)!;
+    const key = 'sk-ant-admin-synthetic-token';
+    await type(el, admin, key);
+    await click(buttonNamed(el, /^save admin key$/));
+    await settle();
+    expect(admin.value).toBe('');
+    expect(sent.find((entry) => entry.path.endsWith('/admin-credential'))?.body).toEqual({ apiKey: key });
+    expect(el.textContent).not.toContain(key);
+    await unmount();
+  });
   it('is the page of an address that does not exist for anyone without operate, and asks nothing', async () => {
     const { sent } = service();
     asOperator(false);

@@ -5,6 +5,12 @@ export class ModelAccessError extends Error {
   override readonly name: string = 'ModelAccessError';
 }
 
+/** A durable provider billing exhaustion blocks further calls until cleared or the period resets. */
+export class ModelUsageExhaustedError extends ModelAccessError {
+  override readonly name = 'ModelUsageExhaustedError';
+  constructor() { super('The shared model usage is exhausted. No model was called.'); }
+}
+
 /**
  * The month's model spend has reached its limit, so the gateway refused before
  * calling. Staff should be told they can file by hand. Carries amounts and

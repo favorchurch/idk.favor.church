@@ -20,6 +20,8 @@ import type {
   IndexResponse,
   MeResponse,
   ModelSettings,
+  UsageReading,
+  OperatorUsage,
   MyKnowledgeResponse,
   OwnAgent,
   PathsResponse,
@@ -289,9 +291,16 @@ export const adminAnswer = (id: string, body: { body: string; links: string[] })
 // ----- The operator's model settings (`operate` only; 404 for anyone else) -----
 // The key goes out once, in `saveModelKey`, and never comes back: no answer carries any part of it.
 
+export const usage = () => api<UsageReading>('/v1/usage');
+export const adminUsage = () => api<OperatorUsage>('/v1/admin/model/usage');
+export const configureUsage = (settings: { limitUsd: number; resetDay: number; resetHour: number; resetMinute: number }) => api<OperatorUsage>('/v1/admin/model/usage', { method: 'PUT', body: settings });
 export const adminModel = () => api<ModelSettings>('/v1/admin/model');
 export const saveModelKey = (apiKey: string) => api<ModelSettings>('/v1/admin/model/credential', { method: 'PUT', body: { apiKey } });
 export const clearModelKey = () => api<ModelSettings>('/v1/admin/model/credential', { method: 'DELETE' });
+export const saveAdminKey = (apiKey: string) => api<ModelSettings>('/v1/admin/model/admin-credential', { method: 'PUT', body: { apiKey } });
+export const clearAdminKey = () => api<ModelSettings>('/v1/admin/model/admin-credential', { method: 'DELETE' });
+export const clearProviderExhaustion = () => api<ModelSettings>('/v1/admin/model/provider-exhaustion', { method: 'DELETE' });
+export const usageAvailability = () => api<{ reason: 'budget' | 'provider' | 'paused' | null; resetsAt: string }>('/v1/usage/availability');
 export const setModelLive = (on: boolean) => api<ModelSettings>('/v1/admin/model/live', { method: 'POST', body: { on } });
 
 // ----- B3 -----

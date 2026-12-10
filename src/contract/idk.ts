@@ -377,6 +377,7 @@ export interface Message {
    */
   opened?: string;
   failed?: boolean;
+  failureCode?: string;
   /** The asker pressed stop. What had arrived is kept. */
   stopped?: boolean;
   streaming?: boolean;

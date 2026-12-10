@@ -270,7 +270,7 @@ export type TurnEvent =
   | { event: 'offer'; data: { replyId: string; offer: RequestOffer } }
   | { event: 'sources'; data: { replyId: string; sources: string[]; help?: string[] } }
   | { event: 'done'; data: { replyId: string; status: 'complete' | 'stopped' | 'failed' | 'streaming'; uncertain?: boolean } }
-  | { event: 'error'; data: { replyId?: string; error: string; message?: string } };
+  | { event: 'error'; data: { replyId?: string; error: string; message?: string; reason?: 'budget' | 'provider' | 'paused'; resetsAt?: string } };
 
 export type { Escalation };
 
@@ -278,8 +278,22 @@ export type { Escalation };
  * GET /v1/admin/model (and what each change answers with). `operate` only. There is no field for
  * the key, or any part of it: the service never sends one back.
  */
+export interface UsageReading {
+  percent: number | null;
+  resetsAt: string;
+  updatedAt: string | null;
+}
+export interface OperatorUsage extends UsageReading {
+  source: 'admin' | 'ledger';
+  spentUsd: number | null;
+  limitUsd: number;
+  failed: boolean;
+  settings: { limitUsd: number; resetDay: number; resetHour: number; resetMinute: number };
+}
 export interface ModelSettings {
   credential: { set: boolean; setAt: string | null; setBy: string | null };
+  adminCredential: { set: boolean; setAt: string | null; setBy: string | null };
+  providerExhausted: boolean;
   /** Live answers are on: the stored key is used and idk answers with the model. */
   live: boolean;
   /** idk stopped itself (its spend latch). No turn is answered until an operator turns live answers on again. */

@@ -9,6 +9,8 @@ import { AttachmentChip, Composer } from '../components/Composer';
 import { RequestPanel, STATE_LABEL, STATE_TONE } from '../components/RequestPanel';
 import { GapReceipt, GapSheet } from '../components/Gap';
 import { OwnAIButton } from '../components/OwnAI';
+import { OutOfUsage, UsageMeter } from '../components/Usage';
+import { useUsage } from '../services/usage';
 import { ago, BasecampMark, Dots, Icon, Prose, Stripe } from '../components/ui';
 import { contextOf, REQUEST_OPENER, retry, runTurn, startConversation, STARTERS, stopTurn, takeOffer } from '../services/ask';
 import { conversationsOf, readable, stampState } from '../store/access';
@@ -24,6 +26,8 @@ export function HomePage() {
   const viewer = useViewer();
   const state = useStore((s) => s);
   const canAsk = state.capabilities.includes('ask');
+  const { reading: usage, availability } = useUsage(canAsk);
+  const nearLimit = usage?.percent !== null && usage?.percent !== undefined && usage.percent >= 90;
   // "Ask idk about this" on an article starts the message for you. Only for an article you may read.
   const query = useRoute().query;
   const about = readable(state, viewer, query.get('about') ?? '');
@@ -120,7 +124,7 @@ export function HomePage() {
             ? 'Tell idk what you need from Tech and it drafts the Basecamp request with you. Or ask how anything works at Favor.'
             : 'Ask how anything works at Favor. idk answers from what B3 has checked, and says so when it does not know.'}
         </p>
-        <Composer
+        {availability?.reason ? <OutOfUsage reason={availability.reason} resetsAt={availability.resetsAt} action={<OwnAIButton className="btn btn--ink" label="use your own AI" question={text} />} /> : <Composer
           value={text}
           onChange={setText}
           onSend={send}
@@ -130,7 +134,7 @@ export function HomePage() {
           placeholder={viewer.idkRock ? 'Say what you need, or ask a question' : 'Ask how something works at Favor'}
           hint={trouble || (viewer.idkRock ? 'Nothing is filed until you confirm it.' : 'idk says so when it does not know.')}
           {...(protectedNew ? { noFiles: PRIVACY.noFiles } : {})}
-        />
+        />}
         <PrivacyLine device={protectedNew} />
         <div className="starts">
           <div className="starts__req" role="group" aria-labelledby="starts-req">
@@ -144,15 +148,17 @@ export function HomePage() {
                   </button>
                 ))}
               </div>
-              <div className="starts__row starts__row--quiet">
+              <div className={viewer.idkRock ? 'starts__row starts__row--own' : 'starts__row starts__row--quiet'}>
                 {viewer.idkRock ? <>
                   <span className="starts__or">or file it with</span>
-                  <OwnAIButton className="asklink" label="your own AI" />
+                  <OwnAIButton className={nearLimit && !availability?.reason ? 'btn btn--ink' : 'asklink'} label="your own AI" />
+                  {usage?.percent != null && <UsageMeter percent={usage.percent} resetsAt={usage.resetsAt} />}
                 </> : state.basecampAvailable
                   ? <button className="asklink" onClick={connectBasecamp}>Connect Basecamp</button>
                   : <span className="starts__or">Requests need a Basecamp connection.</span>}
               </div>
             </div>
+          {!viewer.idkRock && <div className="starts__row starts__row--own"><OwnAIButton className={nearLimit && !availability?.reason ? 'btn btn--ink' : 'asklink'} label="use your own AI" question={text} />{usage?.percent != null && <UsageMeter percent={usage.percent} resetsAt={usage.resetsAt} />}</div>}
           <div className="starts__row starts__row--quiet" role="group" aria-label={viewer.idkRock ? 'Or ask a question' : 'Things to ask'}>
             {viewer.idkRock && <span className="starts__or">or ask</span>}
             {questions.map((s) => (
@@ -324,6 +330,7 @@ function Reply({
   carriesCard,
   onFill,
   onOpenRequest,
+  usageExhausted,
 }: {
   m: Message;
   conv: Conversation;
@@ -331,6 +338,7 @@ function Reply({
   carriesCard: boolean;
   onFill: (t: string) => void;
   onOpenRequest: () => void;
+  usageExhausted: boolean;
 }) {
   const viewer = useViewer();
   const state = useStore((s) => s);
@@ -389,7 +397,7 @@ function Reply({
           </ol>
         </details>
       )}
-      {m.text && (
+      {m.text && !(usageExhausted && m.failed && m.failureCode === 'usage_exhausted') && (
         <div className="msg__text" aria-busy={m.streaming || undefined} data-streaming={m.streaming || undefined}>
           <Prose text={m.text} />
         </div>
@@ -469,7 +477,7 @@ function Reply({
         </p>
       )}
 
-      {m.failed && (
+      {m.failed && !usageExhausted && (
         <p className="msg__note" role="alert">
           The reply stopped before it finished. Nothing was filed or changed.
         </p>
@@ -491,7 +499,7 @@ function Reply({
               {copied ? 'copied' : 'copy'}
             </button>
           )}
-          {last && !conv.busy && (
+          {last && !conv.busy && !usageExhausted && (
             <button className="tool" onClick={() => void retry(conv.id)}>
               <Icon name="retry" size={15} />
               {m.failed || m.stopped ? 'try again' : 'retry'}
@@ -536,6 +544,8 @@ function OpenConversation({ id }: { id: string }) {
   const viewer = useViewer();
   const conv = useStore((s) => s.conversations.find((c) => c.id === id));
   const unsaved = useStore((s) => Boolean(s.unsealed[id]));
+  const canAsk = useStore((s) => s.capabilities.includes('ask'));
+  const { availability } = useUsage(canAsk);
   const [text, setText] = useState('');
   const hasArtifact = Boolean(conv?.artifact);
   // Confirming is only ever true while the service's answer to "what would be filed" is on screen.
@@ -638,13 +648,14 @@ function OpenConversation({ id }: { id: string }) {
                 carriesCard={m === cardOn}
                 onFill={fill}
                 onOpenRequest={() => setPanel(true)}
+                usageExhausted={availability?.reason != null}
               />
             ),
           )}
         </ol>
         <div className="talk__dock">
           <div className="talk__slot" ref={slot} />
-          <Composer
+          {availability?.reason && !conv.busy ? <OutOfUsage reason={availability.reason} resetsAt={availability.resetsAt} action={<OwnAIButton className="btn btn--ink" label="use your own AI" question={text || conv.messages.findLast((message) => message.from === 'you')?.text || ''} />} /> : <Composer
             value={text}
             onChange={setText}
             onSend={(t, files) => void runTurn(conv.id, t, files)}
@@ -662,7 +673,7 @@ function OpenConversation({ id }: { id: string }) {
                   : 'idk says so when it does not know.'
             }
             {...(conv.protection === 'device' ? { noFiles: PRIVACY.noFiles } : {})}
-          />
+          />}
           {unsaved && (
             <p className="composer__privacy" role="alert">
               <strong>{PRIVACY.unsaved}</strong>

@@ -185,7 +185,7 @@ export function mapMessage(message: ClaudeMessage): ModelResult {
 
 function failureForStatus(status: number): { failure: ModelProviderFailure; retryable: boolean } {
   if (status === 401) return { failure: 'authentication', retryable: false };
-  if (status === 402) return { failure: 'billing', retryable: false };
+  if (status === 402) return { failure: 'invalid_request', retryable: false };
   if (status === 403) return { failure: 'permission', retryable: false };
   if (status === 408) return { failure: 'timeout', retryable: true };
   if (status === 429) return { failure: 'rate_limited', retryable: true };
@@ -215,7 +215,9 @@ export function toProviderError(error: unknown): ModelProviderError {
     return new ModelProviderError('connection', true);
   }
   if (error instanceof APIError && typeof error.status === 'number') {
-    const { failure, retryable } = failureForStatus(error.status);
+    const { failure, retryable } = error.status === 402 && error.type === 'billing_error'
+      ? { failure: 'billing' as const, retryable: false }
+      : failureForStatus(error.status);
     return new ModelProviderError(failure, retryable, error.status, error.requestID ?? null);
   }
   return new ModelProviderError('unknown', false);

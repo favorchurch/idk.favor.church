@@ -8,7 +8,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import * as api from '../api/client';
 import { ApiError } from '../api/http';
-import type { ModelSettings } from '../api/types';
+import type { ModelSettings, OperatorUsage } from '../api/types';
+import { UsageMeter } from '../components/Usage';
 import { Confirm, fmtDate, Switch, Title } from '../components/ui';
 import { setCorner } from '../store/layout';
 import { useStore, useViewer } from '../store/store';
@@ -37,11 +38,17 @@ export function ModelPage() {
   const operator = useStore((s) => s.capabilities.includes('operate'));
   const viewer = useViewer();
   const [got, setGot] = useState<{ settings: ModelSettings | null; failed: boolean }>({ settings: null, failed: false });
+  const [usage, setUsage] = useState<OperatorUsage | null>(null);
+  const [usageError, setUsageError] = useState(false);
+  const [usageConfig, setUsageConfig] = useState({ limitUsd: 120, resetDay: 23, resetHour: 0, resetMinute: 0 });
   const [hasInput, setHasInput] = useState(false);
+  const [hasAdminInput, setHasAdminInput] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
   const [asking, setAsking] = useState<Asking>(null);
   const field = useRef<HTMLInputElement>(null);
+  const adminField = useRef<HTMLInputElement>(null);
+  const adminId = useId();
   const keyId = useId();
   const helpId = useId();
 
@@ -52,6 +59,12 @@ export function ModelPage() {
       .adminModel()
       .then((settings) => setGot({ settings, failed: false }))
       .catch(() => setGot({ settings: null, failed: true }));
+  }, [operator]);
+  useEffect(() => {
+    if (!operator) return;
+    api.adminUsage().then((value) => { setUsage(value); setUsageConfig(value.settings); }).catch(() => setUsageError(true));
+    const timer = window.setInterval(() => { void api.adminUsage().then(setUsage).catch(() => setUsageError(true)); }, 60_000);
+    return () => window.clearInterval(timer);
   }, [operator]);
   if (!operator) return <NotFound />;
 
@@ -84,6 +97,20 @@ export function ModelPage() {
       return;
     }
     void run(() => api.saveModelKey(typed), 'Saved. idk keeps it sealed and will not show it again.');
+  }
+
+  function saveAdmin() {
+    const input = adminField.current;
+    if (!input || !input.value) return;
+    const typed = input.value;
+    input.value = '';
+    setHasAdminInput(false);
+    if (!/^sk-ant-admin[\x21-\x7e]{1,500}$/.test(typed)) {
+      setNote('That does not look like an Anthropic Admin API key.');
+      input.focus();
+      return;
+    }
+    void run(() => api.saveAdminKey(typed), 'Admin key saved. idk will not show it again.');
   }
 
   const who = (by: string | null) => (by === null ? '' : by === viewer.id ? 'you' : 'another operator');
@@ -145,6 +172,11 @@ export function ModelPage() {
             </div>
           </section>
 
+          {s.providerExhausted && <section className="callout" aria-label="Provider billing stopped">
+            <p>The provider reported a billing problem. Check the organisation's billing before clearing this stop.</p>
+            <button type="button" className="btn btn--line" disabled={busy} onClick={() => void run(() => api.clearProviderExhaustion(), 'The provider billing stop is cleared.')}>clear billing stop</button>
+          </section>}
+
           <section aria-labelledby="model-key">
             <Title as="h2" className="title--m" id="model-key">
               the key
@@ -192,6 +224,41 @@ export function ModelPage() {
                   </button>
                 )}
               </div>
+            </form>
+          </section>
+
+          <section aria-labelledby="model-admin-key">
+            <Title as="h2" className="title--m" id="model-admin-key">organisation usage key</Title>
+            <form className="form" autoComplete="off" onSubmit={(event) => { event.preventDefault(); if (!busy) saveAdmin(); }}>
+              <p className="quiet">{s.adminCredential.set ? 'An admin key is saved. idk cannot show it again.' : 'No admin key is saved yet.'}</p>
+              <label htmlFor={adminId}>Anthropic Admin API key</label>
+              <input id={adminId} ref={adminField} type="password" disabled={busy} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} data-1p-ignore="true" data-lpignore="true" className="mono" onChange={(event) => setHasAdminInput(event.target.value !== '')} />
+              <div className="acts">
+                <button className="btn btn--ink" disabled={busy || !hasAdminInput}>save admin key</button>
+                {s.adminCredential.set && <button type="button" className="btn btn--line" disabled={busy} onClick={() => void run(() => api.clearAdminKey(), 'The admin key is cleared.')}>clear admin key</button>}
+              </div>
+            </form>
+          </section>
+
+          <section aria-labelledby="model-usage">
+            <Title as="h2" className="title--m" id="model-usage">our usage</Title>
+            {!s.adminCredential.set && <p className="quiet">Add an admin key to see organisation usage.</p>}
+            {usage?.percent != null && <UsageMeter percent={usage.percent} resetsAt={usage.resetsAt} />}
+            {usage && <>
+              <p>{usage.source === 'admin' ? 'Organisation usage' : 'idk usage ledger'}: {usage.spentUsd === null ? 'not available' : `${usd(usage.spentUsd)} of ${usd(usage.limitUsd)}`}</p>
+              {usage.updatedAt && <p className="quiet">Updated {new Date(usage.updatedAt).toLocaleString()}</p>}
+              {usage.failed && <p className="quiet" role="status">The latest update failed. Showing the last available reading.</p>}
+            </>}
+            {usageError && <p role="status">Usage is not available right now.</p>}
+            <button type="button" className="btn btn--line" onClick={() => void api.adminUsage().then((value) => { setUsage(value); setUsageError(false); }).catch(() => setUsageError(true))}>refresh usage</button>
+            <form className="form" onSubmit={(event) => {
+              event.preventDefault();
+              void api.configureUsage(usageConfig).then((value) => { setUsage(value); setUsageConfig(value.settings); setUsageError(false); }).catch(() => setUsageError(true));
+            }}>
+              <label>Monthly organisation limit (US$)<input type="number" min="0.01" max="1000000" step="0.01" value={usageConfig.limitUsd} onChange={(event) => setUsageConfig({ ...usageConfig, limitUsd: Number(event.target.value) })} /></label>
+              <label>Reset day (UTC)<input type="number" min="1" max="31" step="1" value={usageConfig.resetDay} onChange={(event) => setUsageConfig({ ...usageConfig, resetDay: Number(event.target.value) })} /></label>
+              <label>Reset time (UTC)<input type="time" value={`${String(usageConfig.resetHour).padStart(2, '0')}:${String(usageConfig.resetMinute).padStart(2, '0')}`} onChange={(event) => { const [hour, minute] = event.target.value.split(':').map(Number); if (hour !== undefined && minute !== undefined) setUsageConfig({ ...usageConfig, resetHour: hour, resetMinute: minute }); }} /></label>
+              <button className="btn btn--line">save usage settings</button>
             </form>
           </section>
 
