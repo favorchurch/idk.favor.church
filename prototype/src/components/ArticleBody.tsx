@@ -313,7 +313,7 @@ export function ArticleBody({ blocks, sources = [], share, inert }: Props) {
           case 'h2':
             return (
               <h2 key={i} id={anchor(b.text)} data-section={b.text}>
-                <span>{b.text}.</span>
+                <span>{/[.?!]$/.test(b.text) ? b.text : `${b.text}.`}</span>
                 {share && <CopyLink to={share(anchor(b.text))} section={b.text} />}
               </h2>
             );

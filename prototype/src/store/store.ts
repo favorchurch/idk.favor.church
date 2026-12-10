@@ -692,7 +692,11 @@ export const actions = {
 
   // ----- A writer's own work -----
 
-  saveContribution(by: string, slug: string, draft: Draft, id?: string): string {
+  /**
+   * `from` is the version the writer had open. A correction is a whole article, so publishing one
+   * written against an older version would undo whatever was published in between.
+   */
+  saveContribution(by: string, slug: string, draft: Draft, id?: string, from?: number): string {
     const article = state.articles[slug];
     const cid = id ?? uid('contrib');
     update((s) => {
@@ -705,13 +709,14 @@ export const actions = {
         topic: article?.topic ?? 'requests',
         visibility: article?.visibility ?? 'staff',
         isNew: !article,
+        from: from ?? article?.version,
         ...draft,
       };
       const exists = s.contributions.some((c) => c.id === cid && c.by === by);
       return {
         ...s,
         contributions: exists
-          ? s.contributions.map((c) => (c.id === cid && c.by === by ? { ...c, ...draft, at: today(), status: 'draft', outcome: undefined } : c))
+          ? s.contributions.map((c) => (c.id === cid && c.by === by ? { ...c, ...draft, from: from ?? c.from, at: today(), status: 'draft', outcome: undefined } : c))
           : [base, ...s.contributions],
       };
     });
@@ -728,6 +733,12 @@ export const actions = {
     update((s) => {
       const c = s.contributions.find((x) => x.id === id);
       if (!c) return s;
+      const current = s.articles[c.slug];
+      if (current && c.from !== undefined && current.version !== c.from) {
+        // Somebody published in between. This goes back to its writer instead of erasing that.
+        const outcome = `Not published. The article moved on to version ${current.version} while this was being written, and publishing this would undo that change. Read the new version, bring your correction across, and send it again.`;
+        return { ...s, contributions: s.contributions.map((x) => (x.id === id ? { ...x, status: 'returned', outcome } : x)) };
+      }
       const next = publishVersion(
         s,
         c.slug,

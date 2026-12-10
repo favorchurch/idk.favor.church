@@ -146,6 +146,8 @@ export function EditorPage({ slug }: { slug?: string }) {
   const [topic, setTopic] = useState<string>(from?.topic ?? TOPICS[0]!);
   const [visibility, setVisibility] = useState<Visibility>(from?.visibility ?? 'staff');
   const [sending, setSending] = useState(false);
+  // The version on screen when the writer started. What they send is a correction to that one.
+  const [opened] = useState(() => article?.version);
   useEffect(() => setCorner({ context: slug ? `article:${slug}` : 'knowledge', slot: null, inset: 0, pose: null }), [slug]);
 
   if (slug && !article && !draft) return <NotFound />;
@@ -169,6 +171,7 @@ export function EditorPage({ slug }: { slug?: string }) {
         note: note.trim(),
       },
       draft?.id,
+      opened,
     );
     if (!article) actions.patchContribution(id, { topic, visibility, isNew: true });
     return id;

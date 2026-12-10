@@ -207,6 +207,8 @@ export interface Contribution {
   visibility: Visibility;
   topic: string;
   isNew?: boolean;
+  /** The version of the article the writer had in front of them. Absent for a new article. */
+  from?: number;
   status: 'draft' | 'checking' | 'published' | 'escalated' | 'returned';
   /** What B3's check said, in words. */
   outcome?: string;

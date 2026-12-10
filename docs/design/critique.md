@@ -150,7 +150,7 @@ ledger came out narrower than the sheet (they share one column); a category name
 did not fit on one line (the count sits under the name).
 
 Checked by this session only: desktop and phone screenshots of Explore, My knowledge, a category,
-and an article; "Copy link" and "Not useful" pressed in a capture; 110 tests. A copied section link was also opened cold in a separate headless Chrome. That caught a real
+and an article; "Copy link" and "Not useful" pressed in a capture; 113 tests. A copied section link was also opened cold in a separate headless Chrome. That caught a real
 fault: the page reached the section, then fonts arrived and pushed the heading off the top of the
 screen. The page now lands once more when fonts and pictures are in, and the heading sits under
 the bars (measured on two sections and on the question at the end). Not checked: a real phone, a
@@ -181,7 +181,26 @@ and found two more, again in the prototype's code:
    same id on the page being left could be found instead. Fixed: landing waits for the
    destination.
 
-Both have tests. The review has been asked for a third time, on the commit that holds them.
+Both have tests.
+
+## Favor Review on commit 3d0a0e2
+
+Asked a third time (request `fr-ad1724a6`), it found four more, in parts of the diff the earlier
+passes had not read:
+
+7. A correction could erase an update published while it was being written. Fixed: a correction
+   records the version it was written against, and a stale one goes back to its writer.
+8. A question sent to B3 was marked answered even when publishing failed. Fixed: it stays with B3
+   and the asker is told there is no article yet.
+9. Saving a correction removed the closing period from headings. Fixed: headings come back
+   exactly as written.
+10. A vendored Impeccable agent tells an agent to generate images with a model, against the hard
+    limit on model calls. Fixed by a rule in `AGENTS.md`; the vendored file stays identical to
+    upstream, as `AGENTS.md` requires.
+
+Three have tests and one is a rule. The review has been asked for a fourth time. Every pass so
+far has read a different part of a diff of about 48,000 lines and found something new, so this
+record does not claim the code is clean. It claims that what was found is fixed.
 
 # Second pass, 2026-12-10
 

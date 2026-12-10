@@ -148,6 +148,26 @@ describe('a writer’s own work', () => {
     expect(getState().contributions.find((c) => c.id === id)!.status).toBe('published');
   });
 
+  it('does not let a correction written against an older version erase what was published since', () => {
+    const before = article('running-check-in');
+    const draft = { title: before.title, summary: before.summary, blocks: corrected, sources: before.sources, note: 'Fixed a step.' };
+    const id = actions.saveContribution('writer', 'running-check-in', draft);
+    expect(getState().contributions.find((c) => c.id === id)!.from).toBe(before.version);
+    // B3 publishes an update while the correction is still being written.
+    const between = [...before.blocks, { t: 'p' as const, text: 'Added in between.' }];
+    expect(actions.autoUpdate('running-check-in', between, 'A source changed.', before.version)).toBe(true);
+    actions.publishContribution(id);
+    expect(article('running-check-in').version).toBe(before.version + 1);
+    expect(article('running-check-in').blocks).toEqual(between);
+    const returned = getState().contributions.find((c) => c.id === id)!;
+    expect(returned.status).toBe('returned');
+    expect(returned.outcome).toMatch(/moved on to version/);
+    // Sent again by a writer who has the new version open, it is published as the next one.
+    actions.saveContribution('writer', 'running-check-in', draft, id, before.version + 1);
+    actions.publishContribution(id);
+    expect(article('running-check-in')).toMatchObject({ version: before.version + 2, writtenBy: 'writer' });
+  });
+
   it('keeps a draft away from readers', () => {
     actions.saveContribution('writer', 'basecamp-101', {
       title: 'Basecamp 101',

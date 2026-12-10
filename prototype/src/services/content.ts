@@ -442,9 +442,11 @@ export function fromText(text: string, kept: Block[] = []): Block[] {
       const holder = HOLDER.exec(chunk);
       const original = holder ? kept[Number(holder[2]) - 1] : undefined;
       if (original && !typed(original)) return original;
-      if (chunk.startsWith('#### ')) return { t: 'h4', text: chunk.slice(5).replace(/\.$/, '') };
-      if (chunk.startsWith('### ')) return { t: 'h3', text: chunk.slice(4).replace(/\.$/, '') };
-      if (chunk.startsWith('## ')) return { t: 'h2', text: chunk.slice(3).replace(/\.$/, '') };
+      // A heading comes back exactly as it was written. Saving a correction to one paragraph must
+      // not reword a heading somewhere else. The page adds a section heading's closing period itself.
+      if (chunk.startsWith('#### ')) return { t: 'h4', text: chunk.slice(5) };
+      if (chunk.startsWith('### ')) return { t: 'h3', text: chunk.slice(4) };
+      if (chunk.startsWith('## ')) return { t: 'h2', text: chunk.slice(3) };
       if (chunk.startsWith('> ')) return { t: 'note', text: chunk.slice(2) };
       if (lines.every((l) => l.startsWith('- '))) return { t: 'ul', items: lines.map((l) => l.slice(2)) };
       if (lines.every((l) => /^\d+\.\s/.test(l))) return { t: 'ol', items: lines.map((l) => l.replace(/^\d+\.\s/, '')) };

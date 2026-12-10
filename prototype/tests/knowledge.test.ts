@@ -50,6 +50,22 @@ describe('what an article may contain', () => {
     }
   });
 
+  it('gives every heading back exactly as it was written when the editor text is not changed', () => {
+    const blocks = [
+      { t: 'h2', text: 'before you start' },
+      { t: 'h2', text: 'what about Sundays?' },
+      { t: 'h3', text: 'Doors open at 9 a.m.' },
+      { t: 'h3', text: 'at your campus' },
+      { t: 'h4', text: 'Ortigas, etc.' },
+      { t: 'p', text: 'A paragraph.' },
+    ] as Block[];
+    expect(fromText(toText(blocks), blocks)).toEqual(blocks);
+    for (const a of ARTICLES) {
+      const headings = (list: Block[]) => list.filter((b) => b.t === 'h2' || b.t === 'h3' || b.t === 'h4');
+      expect(headings(fromText(toText(a.blocks), a.blocks))).toEqual(headings(a.blocks));
+    }
+  });
+
   it('refuses markup in text, anywhere in a block', () => {
     expect(blockProblem({ t: 'p', text: 'Hello <script>alert(1)</script>' }, { sources: [] })).not.toBeNull();
     expect(blockProblem({ t: 'ul', items: ['fine', { text: 'nested', items: ['<img src=x onerror=1>'] }] }, { sources: [] })).not.toBeNull();
@@ -423,6 +439,23 @@ describe('a question idk could not answer', () => {
     // B3 writes its own words. It never copies what the asker said into shared knowledge.
     expect(JSON.stringify(written.blocks)).not.toContain('A question.');
     expect(conv('c-question').messages.at(-1)).toMatchObject({ followUp: id, sources: [gap.article] });
+  });
+
+  it('never says an answer was published when it was not', async () => {
+    const refuse = vi.spyOn(actions, 'autoUpdate').mockReturnValue(false);
+    try {
+      const { id, gap } = await play('knowledge');
+      expect(refuse).toHaveBeenCalledTimes(2);
+      expect(gap.status).toBe('researching');
+      expect(gap.article).toBeUndefined();
+      expect(gap.outcome).toMatch(/could not publish it yet/);
+      const told = conv('c-question').messages.at(-1)!;
+      expect(told).toMatchObject({ followUp: id });
+      expect(told.sources).toBeUndefined();
+      expect(told.text).not.toMatch(/wrote it down|published it\./);
+    } finally {
+      refuse.mockRestore();
+    }
   });
 
   it('work for a person becomes B3’s own item, never a request filed as the asker', async () => {

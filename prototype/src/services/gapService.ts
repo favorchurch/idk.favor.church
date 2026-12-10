@@ -146,20 +146,42 @@ async function work(id: string) {
     await wait(1600);
     if (!stillOpen(id)) return stop(context);
     // What B3 adds is its own writing, from its sources. It never quotes the asker or names them.
-    const published = actions.autoUpdate(
-      home.slug,
-      [
-        ...home.blocks,
-        { t: 'h2', text: 'added after a reader asked' },
-        { t: 'p', text: 'This section was added in a simulated answer to a question a reader sent to B3. A real one would hold the answer, from a source.' },
-      ],
-      'A reader’s question showed something was missing. Added a section that answers it.',
-      home.version,
-    );
-    if (published) article = home.slug;
+    // Written against the article as it is now. If it changed while B3 was drafting, B3 reads it
+    // again and tries once more, and never says it published when it did not.
+    for (let tries = 0; tries < 2 && !article; tries += 1) {
+      const now = readable(getState(), viewer, home.slug);
+      if (!now) break;
+      const published = actions.autoUpdate(
+        now.slug,
+        [
+          ...now.blocks,
+          { t: 'h2', text: 'added after a reader asked' },
+          { t: 'p', text: 'This section was added in a simulated answer to a question a reader sent to B3. A real one would hold the answer, from a source.' },
+        ],
+        'A reader’s question showed something was missing. Added a section that answers it.',
+        now.version,
+      );
+      if (published) article = now.slug;
+    }
   }
 
-  if (triage === 'knowledge') {
+  if ((triage === 'knowledge' || triage === 'both') && !article) {
+    // Nothing reached readers, so this is not answered. It stays with B3, and the asker is told the truth.
+    const item_ = triage === 'both' ? item : undefined;
+    actions.patchGap(id, {
+      status: 'researching',
+      workItem: item_,
+      outcome: item_
+        ? 'B3 has the answer and could not publish it yet. It will try again. B3 opened a work item for the rest under its own name.'
+        : 'B3 has the answer and could not publish it yet. It will try again.',
+    });
+    say(
+      `B3 found the answer and could not publish it yet, so there is no article to show you. It is still with B3, and you will hear here when it is out.${
+        item_ ? '\n\nPart of this needs a person, so B3 opened a work item for Tech **under its own name**. That is B3’s to-do, not a request from you.' : ''
+      }`,
+    );
+    stop(context);
+  } else if (triage === 'knowledge') {
     actions.patchGap(id, { status: 'answered', article, outcome: 'B3 found the answer and wrote it into an article, so the next person finds it.' });
     say('B3 found the answer, and wrote it down so the next person who asks gets it straight away.\n\nIt is in the article below. B3 checked it against its sources and published it. No person has stamped it.', {
       sources: article ? [article] : undefined,
