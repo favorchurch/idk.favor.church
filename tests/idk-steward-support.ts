@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { PgliteDatabase } from '../src/adapters/postgres/pglite-database.js';
 import type { Audience, Capability, PersonContext, RequestAuthenticator, WorkerContext } from '../src/ports/idk/request-context.js';
 import type { KnowledgePublisher, PublishOutcome } from '../src/ports/idk/publisher.js';
-import type { PersonAccessDirectory } from '../src/ports/idk/steward-runtime.js';
+import type { ArticleRetirer, PersonAccessDirectory } from '../src/ports/idk/steward-runtime.js';
 import { createService } from '../src/service/router.js';
 import { createSteward, type StewardDependencies } from '../src/service/idk/steward/index.js';
 import type { StewardConfig } from '../src/service/idk/steward/config.js';
@@ -15,6 +15,7 @@ export const CRON_SECRET = 'synthetic-cron-'.repeat(3);
 export const ANA = 'person:synthetic-ana';
 export const BEN = 'person:synthetic-ben';
 export const BOT = 'worker:synthetic-bananabot';
+export const MARCO = 'person:synthetic-marco';
 
 export const OPEN_ARTICLE = '00000000-0000-4000-8000-00000000a001';
 export const STAFF_ARTICLE = '00000000-0000-4000-8000-00000000a002';
@@ -35,6 +36,9 @@ export const ANA_PRIVATE = 'Synthetic private detail that Ana never chose to sha
 const PEOPLE: Record<string, { name: string; audiences: Audience[]; capabilities: Capability[] }> = {
   [ANA]: { name: 'Ana Synthetic', audiences: ['signed-in'], capabilities: ['read-signed-in', 'ask'] },
   [BEN]: { name: 'Ben Synthetic', audiences: ['signed-in', 'leaders', 'staff'], capabilities: ['read-signed-in', 'read-leaders', 'read-staff', 'ask'] },
+  // An operator: the only capability that opens the admin view of questions sent to B3.
+  [MARCO]: { name: 'Marco Synthetic', audiences: ['signed-in', 'leaders', 'staff'],
+    capabilities: ['read-signed-in', 'read-leaders', 'read-staff', 'operate'] },
 };
 
 /** Person sessions come from `x-test-person`; worker credentials from `authorization: Bearer worker:<scopes>`. */
@@ -88,6 +92,10 @@ export class FakePublisher implements KnowledgePublisher {
     this.calls.push(`rollback:${input.articleId}`);
     return { ok: false, reason: 'stale', detail: [] };
   }
+  async deprecate(input: Parameters<ArticleRetirer['deprecate']>[0]): Promise<PublishOutcome> {
+    this.calls.push(`deprecate:${input.articleId}:${input.worker.id}`);
+    return { ok: false, reason: 'stale', detail: ['synthetic'] };
+  }
 }
 
 export interface World {
@@ -138,19 +146,21 @@ export async function seed(db: PgliteDatabase, nowMs: number): Promise<void> {
     BEN_CONVERSATION]);
 }
 
-type Overrides = Partial<StewardConfig> & Partial<Pick<StewardDependencies, 'notices' | 'workItems'>>;
+type Overrides = Partial<StewardConfig> & Partial<Pick<StewardDependencies, 'chat' | 'objects' | 'scanner'>>;
 
 /** Builds the steward lane over `w.db` with these settings. Cheap: no new database. */
 export function configure(w: World, overrides: Overrides = {}): void {
-  const { notices, workItems, ...config } = overrides;
+  const { chat, objects, scanner, ...config } = overrides;
   w.steward = createSteward({
     db: w.db, auth: fakeAuth, publisher: w.publisher, people: w.people, clock: w.clock, cronSecret: CRON_SECRET,
     config: {
-      serviceOrigin: ORIGIN, gapSendsPerDay: 10, noticesPerDay: 5, deliveryEnabled: false,
+      serviceOrigin: ORIGIN, gapSendsPerDay: 10, gapMaxPayloadBytes: 131_072, chatMessagesPerDay: 5,
+      followUpsPerQuestion: 10, operatorAnswersPerDay: 50, deliveryEnabled: false, chatSpaces: ['synthetic-tech'],
       stewardSubject: BOT, runnerActor: 'runner:steward', ...config,
     },
-    ...(notices !== undefined ? { notices } : {}),
-    ...(workItems !== undefined ? { workItems } : {}),
+    ...(chat !== undefined ? { chat } : {}),
+    ...(objects !== undefined ? { objects } : {}),
+    ...(scanner !== undefined ? { scanner } : {}),
   });
   w.handler = createService({ environment: 'test', modelMode: 'mock', routes: w.steward.routes });
 }

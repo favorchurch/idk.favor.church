@@ -103,7 +103,9 @@ describe('questions sent to Bananabot', () => {
       const first = await sendSummary(w);
       const again = await sendSummary(w);
       expect(again.receipt.id).toBe(first.receipt.id);
-      expect(await w.db.admin('SELECT * FROM idk.jobs WHERE kind = $1', ['steward.gap'])).toHaveLength(1);
+      // Nothing is queued for Bananabot: it finds questions through its control plane, on its own schedule.
+      expect(await w.db.admin('SELECT * FROM idk.jobs')).toEqual([]);
+      expect(await w.db.admin('SELECT count(*)::int AS n FROM idk.gap_cases')).toEqual([{ n: 1 }]);
       const mine = await json<{ gaps: { id: string; sharedDescription: string }[] }>(await w.handler(asPerson(ANA, 'GET', '/v1/me/gaps')));
       expect(mine.gaps.map((g) => g.id)).toEqual([first.receipt.id]);
       expect(mine.gaps[0]?.sharedDescription).toBe('You shared a summary you approved, and 1 file.');
@@ -117,6 +119,30 @@ describe('questions sent to Bananabot', () => {
       const choice = { shared: 'summary', summary: 'Synthetic summary two.', attachmentIds: [] };
       const { digest } = await json<{ digest: string }>(await preview(ANA, choice));
       expect((await send(ANA, { ...choice, digest })).status).toBe(429);
+    });
+
+    it('refuses a payload larger than the configured limit', async () => {
+      configure(w, { gapMaxPayloadBytes: 400 });
+      const response = await preview(ANA, { shared: 'conversation', attachmentIds: [] });
+      expect(response.status).toBe(413);
+      expect(await json(response)).toMatchObject({ error: 'payload_too_large' });
+    });
+
+    it('tells the asker the question is kept until they take it back, whatever happens to the conversation', async () => {
+      const { receipt, caseId } = await sendSummary(w);
+      expect(receipt).toMatchObject({ retention: { kept: true, note: expect.stringContaining('Deleting the conversation does not take it back') } });
+      // The asker deletes the conversation (the ask lane empties it and keeps its row while a receipt points at it).
+      await w.db.admin('DELETE FROM idk.messages WHERE conversation_id = $1', [ANA_CONVERSATION]);
+      await w.db.admin('UPDATE idk.conversations SET deleted_at = now(), title = $2 WHERE id = $1', [ANA_CONVERSATION, '']);
+      expect((await w.handler(asWorker('GET', `/v1/steward/gaps/${caseId}`))).status).toBe(200);
+      const mine = await json<{ gaps: { status: string; retention: { kept: boolean } }[] }>(await w.handler(asPerson(ANA, 'GET', '/v1/me/gaps')));
+      expect(mine.gaps[0]).toMatchObject({ status: 'received', retention: { kept: true } });
+      // A follow-up has nowhere to go and writes nothing; withdrawing still works.
+      await w.handler(asWorker('POST', `/v1/steward/gaps/${caseId}/follow-ups`, { key: 'k' }));
+      await cron('gap.follow-up');
+      expect(await messages()).toEqual([]);
+      const withdrawn = await w.handler(asPerson(ANA, 'POST', `/v1/me/gaps/${receipt.id}/withdraw`));
+      expect(await json(withdrawn)).toMatchObject({ receipt: { status: 'withdrawn', retention: { kept: false } } });
     });
 
     it('puts a receipt message in the conversation and moves it to the top', async () => {
@@ -135,19 +161,26 @@ describe('questions sent to Bananabot', () => {
       const kase = await caseRow(caseId);
       expect(kase).toMatchObject({ payload: null, attachment_ids: [], status: 'withdrawn' });
       expect(kase?.cleared_at).not.toBeNull();
-      expect(await w.db.admin('SELECT state FROM idk.jobs')).toEqual([{ state: 'cancelled' }]);
-
-      // Bananabot can no longer read, lease or change anything about it.
+      // Bananabot can no longer read, list the content of, or change anything about it.
       expect((await w.handler(asWorker('GET', `/v1/steward/gaps/${caseId}`))).status).toBe(404);
-      expect(await json(await w.handler(asWorker('GET', '/v1/steward/work')))).toEqual({ jobs: [] });
-      const update = await w.handler(asWorker('POST', `/v1/steward/gaps/${caseId}/status`, { status: 'closed' }));
+      const listed = await json<{ cases: { kept: boolean; status: string }[] }>(await w.handler(asWorker('GET', '/v1/steward/gaps')));
+      expect(listed.cases).toEqual([expect.objectContaining({ status: 'withdrawn', kept: false })]);
+      const update = await w.handler(asWorker('POST', `/v1/steward/gaps/${caseId}/outcome`, { resolution: 'closed' }));
       expect(update.status).toBe(409);
       expect(await w.db.admin('SELECT * FROM idk.jobs WHERE kind = $1', ['gap.follow-up'])).toEqual([]);
     });
 
-    it('cannot take back a question that was answered', async () => {
+    it('can take back a question that was answered, deleting the submission; the article stays', async () => {
       const { receipt, caseId } = await sendSummary(w);
-      await w.handler(asWorker('POST', `/v1/steward/gaps/${caseId}/status`, { status: 'answered', articleId: OPEN_ARTICLE }));
+      await w.handler(asWorker('POST', `/v1/steward/gaps/${caseId}/outcome`, { resolution: 'resolved', articleId: OPEN_ARTICLE }));
+      expect((await w.handler(asPerson(ANA, 'POST', `/v1/me/gaps/${receipt.id}/withdraw`))).status).toBe(200);
+      expect(await caseRow(caseId)).toMatchObject({ payload: null, status: 'withdrawn' });
+      expect(await w.db.admin('SELECT state FROM idk.articles WHERE id = $1', [OPEN_ARTICLE])).toEqual([{ state: 'active' }]);
+    });
+
+    it('cannot take back a question B3 already closed and deleted', async () => {
+      const { receipt, caseId } = await sendSummary(w);
+      await w.handler(asWorker('POST', `/v1/steward/gaps/${caseId}/outcome`, { resolution: 'closed' }));
       expect((await w.handler(asPerson(ANA, 'POST', `/v1/me/gaps/${receipt.id}/withdraw`))).status).toBe(409);
     });
 
@@ -157,61 +190,73 @@ describe('questions sent to Bananabot', () => {
     });
   });
 
-  describe('the follow-up', () => {
-    it('is written as the asker, into the same conversation, linking an article they may read', async () => {
+  describe('follow-ups B3 chooses to send', () => {
+    const followUp = (caseId: string, body: unknown) => w.handler(asWorker('POST', `/v1/steward/gaps/${caseId}/follow-ups`, body));
+
+    it('writes B3’s own words as the asker’s idk thread, in the same conversation, linking an article they may read', async () => {
       const { receipt, caseId } = await sendSummary(w);
-      const status = await w.handler(asWorker('POST', `/v1/steward/gaps/${caseId}/status`,
-        { status: 'answered', triage: 'knowledge', articleId: OPEN_ARTICLE }));
-      expect(status.status).toBe(200);
+      await w.handler(asWorker('POST', `/v1/steward/gaps/${caseId}/outcome`, { resolution: 'resolved', articleId: OPEN_ARTICLE }));
+      const words = 'Synthetic: the roster lives in the volunteer guide now. B3 added a step for the north campus.';
+      expect((await followUp(caseId, { key: 'answer', text: words, articleId: OPEN_ARTICLE })).status).toBe(201);
+      expect((await followUp(caseId, { key: 'answer', text: words })).status).toBe(200);
       w.now.ms += 1000;
       const run = await json<{ result: { done: number } }>(await cron('gap.follow-up'));
       expect(run.result.done).toBe(1);
       const last = (await messages()).at(-1);
-      expect(last).toMatchObject({ body: FOLLOW_UP_TEXT.answered, detail: { followUp: receipt.id, sources: ['synthetic-open-guide'] } });
+      expect(last).toMatchObject({ body: words, detail: { followUp: receipt.id, sources: ['synthetic-open-guide'] } });
       const [conversation] = await w.db.admin<{ updated_at: Date }>('SELECT updated_at FROM idk.conversations WHERE id = $1', [ANA_CONVERSATION]);
       expect(conversation?.updated_at.getTime()).toBe(w.now.ms);
-      const [receiptRow] = await w.db.admin<{ status: string; article_id: string }>('SELECT status, article_id FROM idk.gap_receipts WHERE id = $1', [receipt.id]);
-      expect(receiptRow).toEqual({ status: 'answered', article_id: OPEN_ARTICLE });
-      // Running again writes nothing twice.
       await cron('gap.follow-up');
       expect((await messages()).filter((m) => m.detail['followUp'] === receipt.id)).toHaveLength(1);
     });
 
-    it('never names an article the asker may not read', async () => {
+    it('uses idk’s standard sentence when B3 gives none, and never names an article the asker may not read', async () => {
       const { caseId } = await sendSummary(w);
-      await w.handler(asWorker('POST', `/v1/steward/gaps/${caseId}/status`, { status: 'answered', articleId: STAFF_ARTICLE }));
+      await w.handler(asWorker('POST', `/v1/steward/gaps/${caseId}/outcome`, { resolution: 'resolved', articleId: STAFF_ARTICLE }));
+      await followUp(caseId, { key: 'k' });
       await cron('gap.follow-up');
       const last = (await messages()).at(-1);
-      expect(last?.body).toBe(FOLLOW_UP_TEXT.answeredUnreadable);
+      expect(last?.body).toBe(FOLLOW_UP_TEXT.resolvedUnreadable);
       expect(JSON.stringify(last)).not.toContain('synthetic-staff-guide');
       const mine = await json<{ gaps: { article?: string }[] }>(await w.handler(asPerson(ANA, 'GET', '/v1/me/gaps')));
       expect(mine.gaps[0]?.article).toBeUndefined();
     });
 
+    it('says so plainly when B3 found too little', async () => {
+      const { caseId } = await sendSummary(w);
+      await w.handler(asWorker('POST', `/v1/steward/gaps/${caseId}/outcome`, { resolution: 'insufficient-evidence' }));
+      await followUp(caseId, { key: 'k' });
+      await cron('gap.follow-up');
+      expect((await messages()).at(-1)?.body).toBe(FOLLOW_UP_TEXT['insufficient-evidence']);
+    });
+
     it('waits, rather than guessing, when the asker’s access cannot be confirmed', async () => {
       const { caseId } = await sendSummary(w);
-      await w.handler(asWorker('POST', `/v1/steward/gaps/${caseId}/status`, { status: 'closed', triage: 'neither' }));
+      await w.handler(asWorker('POST', `/v1/steward/gaps/${caseId}/outcome`, { resolution: 'closed', triage: 'neither' }));
+      await followUp(caseId, { key: 'k' });
       w.people.unknown.add(ANA);
       const run = await json<{ result: { retried: number } }>(await cron('gap.follow-up'));
       expect(run.result.retried).toBe(1);
       expect((await messages()).some((m) => m.body === FOLLOW_UP_TEXT.closed)).toBe(false);
     });
 
-    it('closing deletes what was shared from Bananabot’s side and tells the asker so', async () => {
+    it('is capped per question, and refused once the question is taken back', async () => {
+      configure(w, { followUpsPerQuestion: 1 });
       const { caseId, receipt } = await sendSummary(w);
-      await w.handler(asWorker('POST', `/v1/steward/gaps/${caseId}/status`, { status: 'closed', triage: 'neither' }));
-      expect(await caseRow(caseId)).toMatchObject({ payload: null, attachment_ids: [], status: 'closed' });
-      await cron('gap.follow-up');
-      expect((await messages()).at(-1)).toMatchObject({ body: FOLLOW_UP_TEXT.closed, detail: { followUp: receipt.id } });
+      expect((await followUp(caseId, { key: 'one' })).status).toBe(201);
+      expect((await followUp(caseId, { key: 'two' })).status).toBe(429);
+      await w.handler(asPerson(ANA, 'POST', `/v1/me/gaps/${receipt.id}/withdraw`));
+      expect(await w.db.admin(`SELECT state FROM idk.jobs WHERE kind = 'gap.follow-up'`)).toEqual([{ state: 'cancelled' }]);
+      expect((await followUp(caseId, { key: 'three' })).status).toBe(409);
     });
 
-    it('writes nothing into a conversation whose question was taken back after the outcome was queued', async () => {
+    it('writes nothing into a conversation whose question was taken back after the follow-up was queued', async () => {
       const { caseId, receipt } = await sendSummary(w);
       await w.handler(asWorker('POST', `/v1/steward/gaps/${caseId}/status`, { status: 'researching', triage: 'knowledge' }));
-      // A follow-up job is queued directly for a stale outcome, then the asker takes the question back.
+      // A follow-up job is queued directly with a payload that withdrawal will not find, then the asker takes the question back.
       await w.db.admin(`INSERT INTO idk.jobs (id, kind, dedupe_key, payload, run_at, owner_kind, owner_id, created_at, updated_at)
         VALUES (gen_random_uuid(), 'gap.follow-up', 'synthetic-late', $1::jsonb, now(), 'person', $2, now(), now())`,
-      [JSON.stringify({ receiptId: receipt.id, caseId: 'not-this-case', status: 'answered', articleId: OPEN_ARTICLE }), ANA]);
+      [JSON.stringify({ receiptId: receipt.id, caseId: 'not-this-case', text: 'Synthetic late words.' }), ANA]);
       await w.handler(asPerson(ANA, 'POST', `/v1/me/gaps/${receipt.id}/withdraw`));
       const before = (await messages()).length;
       await cron('gap.follow-up');

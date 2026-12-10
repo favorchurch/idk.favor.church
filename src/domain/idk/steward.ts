@@ -43,41 +43,43 @@ export type GapStatus = typeof gapStatuses[number];
 export const gapTriages = ['knowledge', 'operational', 'both', 'neither'] as const;
 export type GapTriage = typeof gapTriages[number];
 
-/** Statuses Bananabot may set. It never withdraws (only the asker does) and never goes back to received. */
-export const stewardSettableStatuses = ['researching', 'answered', 'working', 'closed'] as const;
-export type StewardSettableStatus = typeof stewardSettableStatuses[number];
+/**
+ * How Bananabot reports what came of a question (founder decision #58). `working` stays in the
+ * status enum for schema and contract compatibility only: B3 no longer opens work items in a work tracker
+ * (decision #59), so nothing sets it, and migration 0010 refuses it for new rows.
+ *
+ * - `resolved`: answered in a published article (status `answered`). The submission is kept until
+ *   the asker withdraws it.
+ * - `insufficient-evidence`: B3 looked and could not settle it (status `closed`). The submission is
+ *   kept, so B3 (or an operator's answer) can come back to it, until the asker withdraws it.
+ * - `closed`: not something the knowledge base covers (status `closed`). What was shared is
+ *   deleted from B3's side at once, as before.
+ */
+export const gapResolutions = ['resolved', 'insufficient-evidence', 'closed'] as const;
+export type GapResolution = typeof gapResolutions[number];
 
-/** Nothing moves a question out of these. */
-export function gapIsFinal(status: GapStatus): boolean {
-  return status === 'closed' || status === 'withdrawn';
+/** The status a resolution puts the question in. */
+export function statusForResolution(resolution: GapResolution): GapStatus {
+  return resolution === 'resolved' ? 'answered' : 'closed';
 }
 
-/** The asker may take a question back until it is answered or closed. */
-export function gapIsWithdrawable(status: GapStatus): boolean {
-  return status === 'received' || status === 'researching' || status === 'working';
+/** Only a `closed` resolution deletes the submission. Everything else is kept until withdrawn. */
+export function resolutionPurges(resolution: GapResolution): boolean {
+  return resolution === 'closed';
 }
 
-/** Outcomes the asker hears about in their conversation. */
-export function gapNeedsFollowUp(status: GapStatus): boolean {
-  return status === 'answered' || status === 'working' || status === 'closed';
+/** Nothing moves a question out of these: the asker took it back, or B3 closed and deleted it. */
+export function gapIsFinal(status: GapStatus, resolution: GapResolution | null = null): boolean {
+  return status === 'withdrawn' || (status === 'closed' && resolution !== 'insufficient-evidence');
 }
-
-/** The three exceptions on which Bananabot stops for a person. Nothing else escalates. */
-export const escalationReasons = ['conflict', 'restricted-source', 'policy'] as const;
-export type EscalationReason = typeof escalationReasons[number];
-
-/** Shown to every reader of the article while a person decides. Never the detail. */
-export const escalationWatchReason: Record<EscalationReason, string> = {
-  conflict: 'Two sources disagree, so B3 did not pick one. A person is deciding. You are reading the published version, unchanged.',
-  'restricted-source': 'The only source for a change is more restricted than this article’s readers. A person is deciding. You are reading the published version, unchanged.',
-  policy: 'This is a subject where a person decides changes. You are reading the published version, unchanged.',
-};
 
 /**
- * PROPOSED, pending Marco (road-to-gold handover, section 6): subjects on which Bananabot asks a
- * person before publishing. Used conservatively: when unsure whether a change touches one, it does.
+ * The asker may take a question back for as long as B3 keeps what they shared: while it is open,
+ * once it is answered, and when B3 found too little to settle it.
  */
-export const proposedSensitiveCategories = ['safeguarding', 'money', 'legal', 'people-matters', 'pastoral-care'] as const;
+export function gapIsWithdrawable(status: GapStatus, resolution: GapResolution | null = null): boolean {
+  return !gapIsFinal(status, resolution);
+}
 
 function count(n: number, one: string, many: string): string {
   return n === 0 ? `no ${many}` : n === 1 ? `1 ${one}` : `${n} ${many}`;

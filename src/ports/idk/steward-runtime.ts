@@ -1,8 +1,11 @@
+import type { Worker } from './access.js';
+import type { PublishOutcome } from './publisher.js';
 import type { Audience } from './request-context.js';
 
 /**
- * Ports the stewardship runtime depends on. Provider-neutral: the chat and work-tracking bindings
- * live in adapters, take an injected transport, and are composed only when delivery is enabled.
+ * Ports idk's stewardship tools depend on. Bananabot itself runs in Dots (founder decision #64):
+ * nothing here schedules, orchestrates or calls a model. Delivery bindings live in adapters, take
+ * an injected transport, and are composed only when delivery is enabled.
  */
 
 /** A delivery whose result is unknown (a timeout after sending). Never retried by guessing. */
@@ -15,15 +18,27 @@ export class RejectedDeliveryError extends Error {
   override readonly name = 'RejectedDeliveryError';
 }
 
-/** A short notice from Bananabot to the founder, in Bananabot's own words. */
-export interface StewardNoticeChannel {
-  send(notice: { readonly idempotencyKey: string; readonly text: string }): Promise<{ readonly deliveryRef: string }>;
+/**
+ * Who a chat message from B3 goes to. `person` is the asker of a question, resolved by idk
+ * at delivery time; Bananabot never names a person. `space` is a configured space key.
+ */
+export type ChatRecipient =
+  | { readonly kind: 'person'; readonly personId: string }
+  | { readonly kind: 'space'; readonly space: string };
+
+/** A message B3 chose to send, in its own words, carrying no conversation by default. */
+export interface StewardChatChannel {
+  send(message: { readonly idempotencyKey: string; readonly recipient: ChatRecipient; readonly text: string }):
+    Promise<{ readonly deliveryRef: string }>;
 }
 
-/** A work item Bananabot opens under its own identity. Never a request filed as a person. */
-export interface StewardWorkItemChannel {
-  open(item: { readonly idempotencyKey: string; readonly title: string; readonly body: string }):
-    Promise<{ readonly reference: string; readonly url: string | null }>;
+/**
+ * Retiring an article, against the version the writer read. The knowledge lane's publisher
+ * implements it; the shared `KnowledgePublisher` port does not declare it yet.
+ */
+export interface ArticleRetirer {
+  deprecate(input: { worker: Worker; articleId: string; expectedRevisionId: string; replacementId: string | null;
+    reason: string }): Promise<PublishOutcome>;
 }
 
 /**

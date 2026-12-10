@@ -1,9 +1,11 @@
-# Runtime
+# Runtime client
 
-- [client.ts](client.ts): a dependency-free client for `/v1/steward/*` with Bananabot's worker
-  credential.
-- [loop.ts](loop.ts): `runOnce(plane, agent)`, the lease, handle, settle loop with fences, the kill
-  switch and stale leases handled. The agent is whatever a future runtime supplies.
+[client.ts](client.ts) is a dependency-free, typed client for `/v1/steward/*` (version 1, see
+[../API.md](../API.md)). It is for whatever bridge connects Dots to idk, or for tests.
 
-Nothing here calls a model or runs on a schedule. Tested against the real control-plane routes on
-an in-process database in `tests/idk-steward-runtime.cases.ts` (run by `tests/idk-steward.test.ts`).
+There is deliberately no loop, scheduler, queue or model here. Bananabot runs in Dots and decides
+what to call and when (founder decision #64). The earlier provider-neutral loop skeleton was
+removed.
+
+Tested against the real control-plane routes on an in-process database in
+`tests/idk-steward-runtime.cases.ts` (run by `tests/idk-steward.test.ts`).

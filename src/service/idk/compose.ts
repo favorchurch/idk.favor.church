@@ -135,6 +135,8 @@ export function createIdkApplication(deps: IdkApplicationDependencies): IdkAppli
     config: deps.steward,
     cronSecret: deps.cronSecret,
     clock: now,
+    // Bananabot's asset uploads: refused until both a private store and a scanner are bound.
+    ...(deps.objects !== undefined && deps.scanner !== undefined ? { objects: deps.objects, scanner: deps.scanner } : {}),
     handlers: {
       // A person's correction runs through the same publisher validation as everything else.
       [CONTRIBUTION_JOB]: async (lease) => {

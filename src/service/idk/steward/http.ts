@@ -57,19 +57,26 @@ export function personRoute(auth: RequestAuthenticator, serviceOrigin: string | 
   };
 }
 
-/** A control-plane route: a worker credential holding `scope`. A person session gets `401`. */
-export function workerRoute(auth: RequestAuthenticator, scope: string,
+/**
+ * A control-plane route: a worker credential holding `scope`. A person session gets `401`. A null
+ * scope means the handler checks it with `requireScope` once it knows which one applies.
+ */
+export function workerRoute(auth: RequestAuthenticator, scope: string | null,
   handle: (worker: WorkerContext, request: Request, params: RouteParams) => Promise<Response>): RouteHandler {
   return async (request, params) => {
     try {
       const worker = await auth.worker(request);
       if (worker === null) return jsonResponse(401, { error: 'unauthorized' });
-      if (!worker.scopes.has(scope)) return jsonResponse(403, { error: 'forbidden' });
+      if (scope !== null && !worker.scopes.has(scope)) return jsonResponse(403, { error: 'forbidden' });
       return await handle(worker, request, params);
     } catch (error) {
       return respond(error);
     }
   };
+}
+
+export function requireScope(worker: WorkerContext, scope: string): void {
+  if (!worker.scopes.has(scope)) fail(403, 'forbidden');
 }
 
 export function personScope(person: PersonContext): ActorScope {

@@ -1,46 +1,80 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { b3Kinds, maxActivityTtlMs, activityFutureSkewMs, type B3Kind } from '../../../domain/idk/activity.js';
 import {
-  carriesSharedText, escalationWatchReason, gapIsFinal, gapNeedsFollowUp,
-  type EscalationReason, type GapStatus, type GapTriage, type StewardSettableStatus,
+  carriesSharedText, gapIsFinal, resolutionPurges, statusForResolution,
+  type GapResolution, type GapStatus, type GapTriage,
 } from '../../../domain/idk/steward.js';
 import type { Database, Queryable } from '../../../ports/idk/database.js';
+import type { ObjectStore, UploadScanner } from '../../../ports/idk/object-store.js';
 import type { KnowledgePublisher, PublishInput, PublishOutcome } from '../../../ports/idk/publisher.js';
 import type { WorkerContext } from '../../../ports/idk/request-context.js';
+import type { ArticleRetirer } from '../../../ports/idk/steward-runtime.js';
 import { FOLLOW_UP_KIND } from '../gaps/follow-up.js';
-import type { JobQueue, Lease } from '../jobs/queue.js';
+import type { JobQueue } from '../jobs/queue.js';
 import type { StewardConfig } from './config.js';
 import { fail, iso, workerScope } from './http.js';
+import { CHAT_KIND, type StoredRecipient } from './outbox.js';
 
 /**
- * Bananabot's control plane (ADR 0019, section 9). Everything Bananabot's runtime does to idk
- * goes through here, with its worker credential, under the `idk_worker` role: lease work, read a
- * question's confirmed payload, report outcomes, publish through the one publisher, raise one of
- * the three exceptions, read anonymous signals, emit B3 activity, and queue its own notices and
- * work items. The `steward` kill switch stops every write. Outcomes are recorded from what was
- * written, never from what was asked for.
+ * Bananabot's control plane: the tools idk gives the steward, and the guardrails it keeps whatever
+ * the steward decides (founder decisions #57, #58, #59, #64). Bananabot runs in Dots and owns its
+ * own queues, schedules, priorities and procedures; nothing here leases work to it, schedules it
+ * or tells it what to do next. What idk keeps: permissions (one scope per tool), confidentiality
+ * (only what a person chose to send, never their conversation), provenance and revision history
+ * (every write through the one publisher, against the version read), rollback, an audit row per
+ * write, and the `steward` kill switch, which stops every write.
  */
 
-/** Job kinds Bananabot's runtime leases. The scheduled runner handles the rest. */
-export const STEWARD_JOB_KINDS = ['steward.gap', 'steward.freshness'] as const;
 export const KILL_SWITCH = 'steward';
-
-export const WORK_ITEM_FOOTER = 'Opened by B3 (Bananabot) under its own name. This is B3’s own work item, not a request from a person, and nothing was filed as anyone.';
 
 export interface ControlPlaneOptions {
   readonly db: Database;
   readonly queue: JobQueue;
-  readonly publisher: KnowledgePublisher;
+  readonly publisher: KnowledgePublisher & Partial<ArticleRetirer>;
   readonly clock: () => number;
-  readonly config: Pick<StewardConfig, 'noticesPerDay'>;
+  readonly config: Pick<StewardConfig, 'chatMessagesPerDay' | 'followUpsPerQuestion' | 'chatSpaces'>;
+  /** Asset storage. Absent until a private store and a scanner are bound: uploads are refused. */
+  readonly objects?: ObjectStore | undefined;
+  readonly scanner?: UploadScanner | undefined;
 }
 
-export interface GapUpdate {
-  readonly status: StewardSettableStatus;
+export interface GapFilter {
+  readonly status?: readonly GapStatus[] | undefined;
+  readonly resolution?: GapResolution | undefined;
+  readonly hasAnswers?: boolean | undefined;
+  /** Only cases changed after this instant (exclusive), oldest change first. */
+  readonly updatedAfter?: string | undefined;
+  readonly limit: number;
+}
+
+export interface ProgressUpdate {
+  readonly status?: 'researching' | undefined;
+  readonly triage?: GapTriage | undefined;
+  readonly outcome?: string | undefined;
+  /** When Bananabot expects to come back, its own choice. Null clears it. */
+  readonly expectedBy?: string | null | undefined;
+}
+
+export interface Resolution {
+  readonly resolution: GapResolution;
   readonly triage?: GapTriage | undefined;
   readonly outcome?: string | undefined;
   readonly articleId?: string | undefined;
-  readonly workItemId?: string | undefined;
+}
+
+export interface FollowUpInput {
+  /** Bananabot's own idempotency key. The same key again returns the first follow-up. */
+  readonly key: string;
+  /** Bananabot's own words. Absent: idk's standard sentence for where the question stands. */
+  readonly text?: string | undefined;
+  readonly articleId?: string | undefined;
+}
+
+export interface ChatInput {
+  readonly key: string;
+  readonly recipient: { readonly kind: 'asker'; readonly caseId: string } |
+    { readonly kind: 'space'; readonly space: string; readonly caseId?: string | undefined };
+  readonly text: string;
 }
 
 export interface ActivityInput {
@@ -54,28 +88,44 @@ export interface ActivityInput {
   readonly revisionId?: string | undefined;
 }
 
-export interface EscalationInput {
-  readonly articleId: string;
-  readonly reason: EscalationReason;
-  readonly summary: string;
-  readonly why: string;
-  readonly evidence: readonly { readonly source: string; readonly kind: string; readonly says: string }[];
-  readonly proposalRevisionId?: string | undefined;
+export interface SourceInput {
+  /** The version Bananabot read, or null for a new source. A mismatch is `409 stale`. */
+  readonly expectedVersion: string | null;
+  readonly version: string;
+  readonly enabled: boolean;
+  readonly audienceKeys: readonly ('signed-in' | 'leaders' | 'staff')[];
+  readonly campusKeys: readonly string[];
+  readonly coversCentral: boolean;
+  readonly connectorKey: string;
+  readonly details: Readonly<Record<string, unknown>>;
+}
+
+export interface AssetInput {
+  readonly id: string;
+  readonly kind: 'image' | 'file';
+  readonly mediaType: string;
+  readonly audience: 'signed-in' | 'leaders' | 'staff';
+  readonly bytesBase64: string;
+  readonly width?: number | undefined;
+  readonly height?: number | undefined;
 }
 
 const at = (ms: number) => new Date(ms).toISOString();
 
-const DEFAULT_OUTCOME: Record<StewardSettableStatus, string> = {
+const DEFAULT_OUTCOME: Record<GapResolution | 'researching', string> = {
   researching: 'B3 is looking into it.',
-  answered: 'B3 found the answer and wrote it into an article, so the next person finds it.',
-  working: 'This needed a person, so B3 opened a work item for Tech under its own name.',
-  closed: 'B3 looked, and this is not something Favor’s knowledge base or Tech covers. Nothing was written or opened.',
+  resolved: 'B3 found the answer and wrote it into an article, so the next person finds it.',
+  'insufficient-evidence': 'B3 looked, but could not find enough to answer this with confidence. It keeps your question and may come back to it.',
+  closed: 'B3 looked, and this is not something Favor’s knowledge base covers. What you shared has been deleted from B3’s side.',
 };
+
+export const ASSET_MEDIA_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'application/pdf'] as const;
 
 interface CaseRow {
   id: string;
   receipt_id: string;
   status: GapStatus;
+  resolution: GapResolution | null;
   payload: { summary?: string; messages?: { text: string }[] } | null;
   cleared_at: string | Date | null;
 }
@@ -95,164 +145,256 @@ export class StewardControlPlane {
     return this.options.db.transaction(workerScope(worker), work);
   }
 
-  // ------------------------------------------------------------------ work
+  // ------------------------------------------------------------------ what is waiting
 
-  async lease(worker: WorkerContext, limit: number): Promise<Lease[]> {
-    const { queue } = this.options;
-    return this.#write(worker, async (tx) => {
-      const leases = await queue.lease(tx, { kinds: STEWARD_JOB_KINDS, holder: worker.principal.id, limit });
-      const live: Lease[] = [];
-      for (const lease of leases) {
-        const caseId = lease.payload['caseId'];
-        if (lease.kind === 'steward.gap' && typeof caseId === 'string') {
-          const found = await tx.query<{ status: GapStatus; cleared: boolean }>(
-            'SELECT status, cleared_at IS NOT NULL AS cleared FROM idk.gap_cases WHERE id = $1', [caseId]);
-          const row = found.rows[0];
-          if (row === undefined || row.cleared || gapIsFinal(row.status)) {
-            // Taken back or closed: the work stops here and is never handed out.
-            await tx.query(`UPDATE idk.jobs SET state = 'cancelled', lease_holder = NULL, lease_until = NULL,
-              last_error = 'the question is no longer open', updated_at = $2::timestamptz WHERE id = $1`,
-            [lease.id, at(queue.now())]);
-            continue;
-          }
-        }
-        live.push(lease);
-      }
-      return live;
+  /**
+   * A read-only summary of what is waiting, for Bananabot's own schedules in Dots to look at. It
+   * leases nothing and orders nothing: priorities are Bananabot's.
+   */
+  async waiting(worker: WorkerContext) {
+    const now = this.options.clock();
+    return this.#read(worker, async (tx) => {
+      const byState = await tx.query<{ status: GapStatus; resolution: GapResolution | null; n: number | string;
+        oldest: string | Date }>(
+        `SELECT status, resolution, count(*) AS n, min(updated_at) AS oldest FROM idk.gap_cases
+         WHERE cleared_at IS NULL GROUP BY status, resolution ORDER BY status, resolution`);
+      const answered = await tx.query<{ n: number | string }>(
+        `SELECT count(DISTINCT a.case_id) AS n FROM idk.gap_answers a JOIN idk.gap_cases c ON c.id = a.case_id
+         WHERE c.cleared_at IS NULL`);
+      const due = await tx.query<{ n: number | string }>(
+        `SELECT count(*) AS n FROM idk.articles a
+         LEFT JOIN LATERAL (SELECT review_due_at FROM idk.validation_receipts
+           WHERE article_id = a.id AND revision_id = a.published_revision_id ORDER BY checked_at DESC LIMIT 1) v ON true
+         WHERE a.state = 'active' AND a.published_revision_id IS NOT NULL
+           AND (v.review_due_at IS NULL OR v.review_due_at <= $1::timestamptz)`, [at(now)]);
+      return {
+        questions: byState.rows.map((r) => ({ status: r.status, resolution: r.resolution, count: Number(r.n),
+          oldestUpdate: iso(r.oldest) })),
+        questionsWithOperatorAnswers: Number(answered.rows[0]?.n ?? 0),
+        articlesDueForReview: Number(due.rows[0]?.n ?? 0),
+      };
     });
-  }
-
-  async complete(worker: WorkerContext, jobId: string, fence: number): Promise<void> {
-    const ok = await this.#write(worker, (tx) =>
-      this.options.queue.complete(tx, { id: jobId, fence, holder: worker.principal.id }));
-    if (!ok) fail(409, 'stale_lease');
-  }
-
-  async fail(worker: WorkerContext, jobId: string, fence: number, error: string, retryable: boolean): Promise<'retry' | 'dead'> {
-    const result = await this.#write(worker, (tx) =>
-      this.options.queue.fail(tx, { id: jobId, fence, holder: worker.principal.id }, error, { retryable }));
-    if (result === 'stale') return fail(409, 'stale_lease');
-    return result;
   }
 
   // ------------------------------------------------------------------ questions
 
-  /** The confirmed payload, and only while it exists. A cleared record answers like none. */
-  async readGap(worker: WorkerContext, caseId: string) {
+  /** Cases, newest change last, without their content. Read one to see what was shared. */
+  async listGaps(worker: WorkerContext, filter: GapFilter) {
     return this.#read(worker, async (tx) => {
-      const found = await tx.query<{ id: string; status: GapStatus; triage: GapTriage | null; payload: unknown;
-        attachment_ids: string[]; created_at: string | Date }>(
-        `SELECT id, status, triage, payload, attachment_ids, created_at FROM idk.gap_cases
-         WHERE id = $1 AND cleared_at IS NULL AND payload IS NOT NULL`, [caseId]);
-      const row = found.rows[0];
-      if (row === undefined) return fail(404, 'not_found');
-      return { id: row.id, status: row.status, triage: row.triage, payload: row.payload,
-        attachmentIds: row.attachment_ids, createdAt: iso(row.created_at) };
+      const rows = await tx.query<{ id: string; status: GapStatus; resolution: GapResolution | null; triage: GapTriage | null;
+        cleared: boolean; created_at: string | Date; updated_at: string | Date; expected_by: string | Date | null;
+        answers: number | string }>(
+        `SELECT c.id, c.status, c.resolution, c.triage, c.cleared_at IS NOT NULL AS cleared, c.created_at, c.updated_at,
+           c.expected_by, (SELECT count(*) FROM idk.gap_answers a WHERE a.case_id = c.id) AS answers
+         FROM idk.gap_cases c
+         WHERE ($1::text[] IS NULL OR c.status = ANY ($1::text[]))
+           AND ($2::text IS NULL OR c.resolution = $2)
+           AND ($3::timestamptz IS NULL OR c.updated_at > $3::timestamptz)
+           AND ($4::boolean IS NULL OR EXISTS (SELECT 1 FROM idk.gap_answers a WHERE a.case_id = c.id) = $4)
+         ORDER BY c.updated_at, c.id LIMIT $5`,
+        [filter.status === undefined ? null : [...filter.status], filter.resolution ?? null, filter.updatedAfter ?? null,
+          filter.hasAnswers ?? null, filter.limit]);
+      const cases = rows.rows.map((r) => ({
+        id: r.id, status: r.status, resolution: r.resolution, triage: r.triage, kept: !r.cleared,
+        createdAt: iso(r.created_at), updatedAt: iso(r.updated_at), expectedBy: iso(r.expected_by), answers: Number(r.answers),
+      }));
+      const last = cases.at(-1);
+      return { cases, next: cases.length === filter.limit && last !== undefined ? last.updatedAt : null };
     });
   }
 
-  async updateGap(worker: WorkerContext, caseId: string, update: GapUpdate) {
-    const { queue, clock } = this.options;
+  /** The confirmed payload and any operator answers, only while the submission is kept. */
+  async readGap(worker: WorkerContext, caseId: string) {
+    return this.#read(worker, async (tx) => {
+      const found = await tx.query<{ id: string; status: GapStatus; resolution: GapResolution | null; triage: GapTriage | null;
+        payload: unknown; attachment_ids: string[]; created_at: string | Date; updated_at: string | Date;
+        expected_by: string | Date | null }>(
+        `SELECT id, status, resolution, triage, payload, attachment_ids, created_at, updated_at, expected_by FROM idk.gap_cases
+         WHERE id = $1 AND cleared_at IS NULL AND payload IS NOT NULL`, [caseId]);
+      const row = found.rows[0];
+      if (row === undefined) return fail(404, 'not_found');
+      const answers = await tx.query<{ id: string; contributor_id: string; body: string; links: string[]; created_at: string | Date }>(
+        'SELECT id, contributor_id, body, links, created_at FROM idk.gap_answers WHERE case_id = $1 ORDER BY created_at, id', [caseId]);
+      return {
+        id: row.id, status: row.status, resolution: row.resolution, triage: row.triage, payload: row.payload,
+        attachmentIds: row.attachment_ids, createdAt: iso(row.created_at), updatedAt: iso(row.updated_at),
+        expectedBy: iso(row.expected_by),
+        operatorAnswers: answers.rows.map((a) => ({ id: a.id, contributorId: a.contributor_id, body: a.body, links: a.links,
+          createdAt: iso(a.created_at) })),
+      };
+    });
+  }
+
+  /** Progress: researching, a triage, a short outcome line, and Bananabot's own expected timing. */
+  async updateGap(worker: WorkerContext, caseId: string, update: ProgressUpdate) {
+    const { clock } = this.options;
+    return this.#write(worker, async (tx) => {
+      const kase = await lockCase(tx, caseId);
+      const now = at(clock());
+      const status: GapStatus = update.status ?? kase.status;
+      // Picking a question up again clears the earlier resolution.
+      const resolution = update.status === 'researching' ? null : kase.resolution;
+      const expectedBy = update.expectedBy === undefined ? undefined : update.expectedBy;
+      await tx.query(`UPDATE idk.gap_cases SET status = $2, resolution = $3, triage = coalesce($4, triage),
+          expected_by = CASE WHEN $5::boolean THEN $6::timestamptz ELSE expected_by END, updated_at = $7::timestamptz
+        WHERE id = $1`,
+      [caseId, status, resolution, update.triage ?? null, expectedBy !== undefined, expectedBy ?? null, now]);
+      const outcome = update.outcome ?? (update.status === 'researching' ? DEFAULT_OUTCOME.researching : undefined);
+      // The worker may write these receipt columns but not read them back, so only named values are set.
+      const sets = ['status = $2', 'resolution = $3', 'updated_at = $4::timestamptz'];
+      const values: unknown[] = [kase.receipt_id, status, resolution, now];
+      if (outcome !== undefined) { values.push(outcome.slice(0, 600)); sets.push(`outcome = $${values.length}`); }
+      if (expectedBy !== undefined) { values.push(expectedBy); sets.push(`expected_by = $${values.length}::timestamptz`); }
+      const receipt = await tx.query<{ owner_id: string }>(
+        `UPDATE idk.gap_receipts SET ${sets.join(', ')} WHERE id = $1 AND status <> 'withdrawn' RETURNING owner_id`, values);
+      if (receipt.rows[0] === undefined) return fail(409, 'case_closed');
+      await audit(tx, worker, now, 'gap.progress', 'gap_case', caseId,
+        { status, triage: update.triage ?? null, expectedBy: expectedBy ?? null });
+      return { id: caseId, status, resolution, expectedBy: expectedBy ?? null };
+    });
+  }
+
+  /**
+   * What came of it. `resolved` needs an active article with a published version; `closed`
+   * deletes what was shared at once; `insufficient-evidence` keeps it. Nothing is said to the
+   * asker beyond their receipt unless Bananabot also posts a follow-up.
+   */
+  async resolve(worker: WorkerContext, caseId: string, input: Resolution) {
+    const { clock } = this.options;
     return this.#write(worker, async (tx) => {
       const kase = await lockCase(tx, caseId);
       const now = at(clock());
       let articleId: string | null = null;
-      if (update.status === 'answered') {
-        // "Answered" needs a published version to point at.
-        if (update.articleId === undefined) fail(400, 'article_required');
+      if (input.resolution === 'resolved') {
+        if (input.articleId === undefined) fail(400, 'article_required');
         const article = await tx.query(
           `SELECT id FROM idk.articles WHERE id = $1 AND state = 'active' AND published_revision_id IS NOT NULL`,
-          [update.articleId]);
+          [input.articleId]);
         if (article.rows.length !== 1) fail(409, 'not_published');
-        articleId = update.articleId ?? null;
+        articleId = input.articleId ?? null;
+      } else if (input.articleId !== undefined) {
+        fail(400, 'article_only_when_resolved');
       }
-      if (update.status === 'working') {
-        if (update.workItemId === undefined) fail(400, 'work_item_required');
-        const item = await tx.query<{ state: string }>(
-          'SELECT state FROM idk.steward_work_items WHERE id = $1 AND gap_case_id = $2', [update.workItemId, caseId]);
-        const state = item.rows[0]?.state;
-        if (state === undefined) fail(409, 'no_work_item');
-        // Only an item that was really opened can be announced as opened.
-        if (state !== 'opened') fail(409, 'work_item_not_opened');
-      }
-      const outcome = (update.outcome ?? DEFAULT_OUTCOME[update.status]).slice(0, 600);
-      if (update.status === 'closed') {
-        // Closing deletes what was shared from Bananabot's side. The asker keeps their receipt.
-        await tx.query(`UPDATE idk.gap_cases SET status = 'closed', triage = coalesce($2, triage), payload = NULL,
-          attachment_ids = '{}', cleared_at = $3::timestamptz, updated_at = $3::timestamptz WHERE id = $1`,
-        [caseId, update.triage ?? null, now]);
-      } else {
-        await tx.query(`UPDATE idk.gap_cases SET status = $2, triage = coalesce($3, triage), updated_at = $4::timestamptz
-          WHERE id = $1`, [caseId, update.status, update.triage ?? null, now]);
-      }
-      // The worker may set the article link but not read it back (0005 grants it four columns).
+      const status = statusForResolution(input.resolution);
+      const purge = resolutionPurges(input.resolution);
+      await tx.query(`UPDATE idk.gap_cases SET status = $2, resolution = $3, triage = coalesce($4, triage),
+          payload = CASE WHEN $5::boolean THEN NULL ELSE payload END,
+          attachment_ids = CASE WHEN $5::boolean THEN '{}'::uuid[] ELSE attachment_ids END,
+          cleared_at = CASE WHEN $5::boolean THEN $6::timestamptz ELSE cleared_at END,
+          expected_by = NULL, updated_at = $6::timestamptz
+        WHERE id = $1`, [caseId, status, input.resolution, input.triage ?? null, purge, now]);
+      const outcome = (input.outcome ?? DEFAULT_OUTCOME[input.resolution]).slice(0, 600);
+      // The worker may set the article link but not read it back (0005 grants it named columns).
       const receipt = await tx.query<{ owner_id: string }>(articleId === null
-        ? `UPDATE idk.gap_receipts SET status = $2, outcome = $3, updated_at = $4::timestamptz
-           WHERE id = $1 AND status NOT IN ('withdrawn', 'closed') RETURNING owner_id`
-        : `UPDATE idk.gap_receipts SET status = $2, outcome = $3, updated_at = $4::timestamptz, article_id = $5
-           WHERE id = $1 AND status NOT IN ('withdrawn', 'closed') RETURNING owner_id`,
-      [kase.receipt_id, update.status, outcome, now, ...(articleId === null ? [] : [articleId])]);
+        ? `UPDATE idk.gap_receipts SET status = $2, resolution = $3, outcome = $4, expected_by = NULL, updated_at = $5::timestamptz
+           WHERE id = $1 AND status <> 'withdrawn' RETURNING owner_id`
+        : `UPDATE idk.gap_receipts SET status = $2, resolution = $3, outcome = $4, expected_by = NULL, updated_at = $5::timestamptz,
+             article_id = $6 WHERE id = $1 AND status <> 'withdrawn' RETURNING owner_id`,
+      [kase.receipt_id, status, input.resolution, outcome, now, ...(articleId === null ? [] : [articleId])]);
+      if (receipt.rows[0] === undefined) return fail(409, 'case_closed');
+      await audit(tx, worker, now, 'gap.resolve', 'gap_case', caseId,
+        { resolution: input.resolution, triage: input.triage ?? null, articleId, deleted: purge });
+      return { id: caseId, status, resolution: input.resolution, kept: !purge };
+    });
+  }
+
+  /**
+   * A message into the asker's own conversation, written by idk as the asker's idk thread, when
+   * Bananabot chooses to send one. It links an article only if the asker may read it then.
+   */
+  async followUp(worker: WorkerContext, caseId: string, input: FollowUpInput) {
+    const { clock, queue, config } = this.options;
+    return this.#write(worker, async (tx) => {
+      const found = await tx.query<{ receipt_id: string; status: GapStatus; resolution: GapResolution | null }>(
+        'SELECT receipt_id, status, resolution FROM idk.gap_cases WHERE id = $1 FOR UPDATE', [caseId]);
+      const kase = found.rows[0];
+      if (kase === undefined) return fail(404, 'not_found');
+      if (kase.status === 'withdrawn') return fail(409, 'case_closed');
+      const receipt = await tx.query<{ owner_id: string }>('SELECT owner_id FROM idk.gap_receipts WHERE id = $1', [kase.receipt_id]);
       const owner = receipt.rows[0]?.owner_id;
       if (owner === undefined) return fail(409, 'case_closed');
-      if (gapNeedsFollowUp(update.status)) {
-        await queue.enqueue(tx, {
-          kind: FOLLOW_UP_KIND,
-          dedupeKey: `${kase.receipt_id}:${update.status}`,
-          payload: { receiptId: kase.receipt_id, caseId, status: update.status, articleId },
-          owner: { kind: 'person', id: owner },
-        });
+      if (input.articleId !== undefined) {
+        const article = await tx.query(`SELECT 1 FROM idk.articles WHERE id = $1 AND state = 'active'
+          AND published_revision_id IS NOT NULL`, [input.articleId]);
+        if (article.rows.length === 0) fail(409, 'not_published');
       }
-      await audit(tx, worker, now, 'gap.status', 'gap_case', caseId, { status: update.status, triage: update.triage ?? null });
-      return { id: caseId, status: update.status, followUp: gapNeedsFollowUp(update.status) };
+      const sent = await tx.query<{ n: number | string }>(
+        `SELECT count(*) AS n FROM idk.jobs WHERE kind = $1 AND payload->>'receiptId' = $2`, [FOLLOW_UP_KIND, kase.receipt_id]);
+      const { id, created } = await queue.enqueue(tx, {
+        kind: FOLLOW_UP_KIND,
+        dedupeKey: `${kase.receipt_id}:${input.key}`,
+        payload: { receiptId: kase.receipt_id, caseId, text: input.text ?? null, articleId: input.articleId ?? null,
+          status: kase.status, resolution: kase.resolution },
+        owner: { kind: 'person', id: owner },
+      });
+      if (created && Number(sent.rows[0]?.n ?? 0) >= config.followUpsPerQuestion) fail(429, 'too_many');
+      if (created) {
+        await audit(tx, worker, at(clock()), 'gap.follow-up', 'gap_case', caseId, { job: id, ownWords: input.text !== undefined });
+      }
+      return { id, queued: created };
     });
   }
 
-  /** Bananabot's own work item, queued for delivery under its own identity. */
-  async openWorkItem(worker: WorkerContext, caseId: string, item: { title: string; body: string }) {
-    const { clock } = this.options;
-    return this.#write(worker, async (tx) => {
-      const kase = await lockCase(tx, caseId);
-      if (carriesSharedText(`${item.title}\n${item.body}`, (kase.payload?.messages ?? []).map((m) => m.text))) {
-        fail(422, 'carries_conversation', ['Write the work item in B3’s own words. Do not paste the conversation.']);
-      }
-      const id = randomUUID();
-      const now = at(clock());
-      await tx.query(`INSERT INTO idk.steward_work_items (id, gap_case_id, title, state, created_at)
-        VALUES ($1, $2, $3, 'proposed', $4::timestamptz)`, [id, caseId, item.title, now]);
-      await tx.query(`INSERT INTO idk.steward_outbox (idempotency_key, kind, record_id, next_attempt_at, payload, gap_case_id, created_at)
-        VALUES ($1, 'steward-work-item', $2, $3::timestamptz, $4::jsonb, $5, $3::timestamptz)`,
-      [`work-item:${id}`, id, now, JSON.stringify({ title: item.title, body: `${item.body}\n\n${WORK_ITEM_FOOTER}` }), caseId]);
-      await audit(tx, worker, now, 'work-item.propose', 'steward_work_item', id, { caseId });
-      return { id, state: 'proposed' as const };
-    });
-  }
-
-  /** A notice to the founder, in Bananabot's own words, never carrying a person's conversation. */
-  async notice(worker: WorkerContext, input: { text: string; caseId?: string | undefined }) {
+  /**
+   * A Google Chat message B3 chose to send: to the asker of a question (addressed by idk at
+   * delivery, never named here) or to a configured space. In B3's own words: a message carrying
+   * a run of what a person shared is refused. Delivery stays off until configured.
+   */
+  async chat(worker: WorkerContext, input: ChatInput) {
     const { clock, config } = this.options;
+    if (input.recipient.kind === 'space' && !config.chatSpaces.includes(input.recipient.space)) fail(400, 'unknown_space');
     return this.#write(worker, async (tx) => {
       const now = clock();
-      if (input.caseId !== undefined) {
-        const kase = await lockCase(tx, input.caseId);
+      const key = `chat:${input.key}`;
+      const existing = await tx.query<{ state: string; record_id: string }>(
+        'SELECT state, record_id FROM idk.steward_outbox WHERE idempotency_key = $1', [key]);
+      const before = existing.rows[0];
+      if (before !== undefined) return { id: before.record_id, state: before.state, created: false };
+      const caseId = input.recipient.caseId ?? null;
+      if (caseId !== null) {
+        const found = await tx.query<CaseRow>(
+          'SELECT id, receipt_id, status, resolution, payload, cleared_at FROM idk.gap_cases WHERE id = $1', [caseId]);
+        const kase = found.rows[0];
+        if (kase === undefined) return fail(404, 'not_found');
+        if (kase.status === 'withdrawn') return fail(409, 'case_closed');
         const shared = [kase.payload?.summary ?? '', ...(kase.payload?.messages ?? []).map((m) => m.text)];
         if (carriesSharedText(input.text, shared)) {
-          fail(422, 'carries_conversation', ['A notice is in B3’s own words. It never passes on what a person shared.']);
+          fail(422, 'carries_conversation', ['A message from B3 is in its own words. It does not pass on what a person shared.']);
         }
       }
       const recent = await tx.query<{ n: number | string }>(
-        `SELECT count(*) AS n FROM idk.steward_outbox WHERE kind = 'steward-notice' AND created_at > $1::timestamptz`,
-        [at(now - 24 * 3_600_000)]);
-      if (Number(recent.rows[0]?.n ?? 0) >= config.noticesPerDay) fail(429, 'too_many');
+        `SELECT count(*) AS n FROM idk.steward_outbox WHERE kind = $2 AND created_at > $1::timestamptz`,
+        [at(now - 24 * 3_600_000), CHAT_KIND]);
+      if (Number(recent.rows[0]?.n ?? 0) >= config.chatMessagesPerDay) fail(429, 'too_many');
       const id = randomUUID();
+      const recipient: StoredRecipient = input.recipient.kind === 'asker'
+        ? { kind: 'asker', caseId: input.recipient.caseId } : { kind: 'space', space: input.recipient.space };
       await tx.query(`INSERT INTO idk.steward_outbox (idempotency_key, kind, record_id, next_attempt_at, payload, gap_case_id, created_at)
-        VALUES ($1, 'steward-notice', $2, $3::timestamptz, $4::jsonb, $5, $3::timestamptz)`,
-      [`notice:${id}`, id, at(now), JSON.stringify({ text: input.text }), input.caseId ?? null]);
-      await audit(tx, worker, at(now), 'notice.queue', 'steward_notice', id, { caseId: input.caseId ?? null });
-      return { id, state: 'pending' as const };
+        VALUES ($1, $2, $3, $4::timestamptz, $5::jsonb, $6, $4::timestamptz)`,
+      [key, CHAT_KIND, id, at(now), JSON.stringify({ text: input.text, recipient }), caseId]);
+      await audit(tx, worker, at(now), 'chat.queue', 'steward_chat', id, { recipient: recipient.kind, caseId });
+      return { id, state: 'pending', created: true };
     });
   }
 
   // ------------------------------------------------------------------ knowledge
+
+  /** Every article, whatever its audience: Bananabot is the steward. */
+  async searchArticles(worker: WorkerContext, input: { q: string; state: 'active' | 'deprecated' | 'superseded' | 'all';
+    limit: number; offset: number }) {
+    return this.#read(worker, async (tx) => {
+      const rows = await tx.query<Record<string, unknown>>(
+        `SELECT a.id, a.slug, a.audience, a.kind, a.state, a.published_revision_id AS "publishedRevisionId",
+           a.current_version AS "currentVersion", r.title, r.summary
+         FROM idk.articles a LEFT JOIN idk.revisions r ON r.article_id = a.id AND r.id = a.published_revision_id
+         WHERE ($1 = 'all' OR a.state = $1)
+           AND ($2 = '' OR r.search_document @@ websearch_to_tsquery('english', $2))
+         ORDER BY CASE WHEN $2 = '' THEN 0 ELSE ts_rank(r.search_document, websearch_to_tsquery('english', $2)) END DESC,
+           a.slug, a.id
+         LIMIT $3 OFFSET $4`, [input.state, input.q, input.limit, input.offset]);
+      return { articles: rows.rows.map((r) => ({ ...r, currentVersion: Number(r['currentVersion']) })) };
+    });
+  }
 
   async article(worker: WorkerContext, articleId: string) {
     return this.#read(worker, async (tx) => {
@@ -282,31 +424,97 @@ export class StewardControlPlane {
     return this.options.publisher.rollback({ ...input, actor: worker.principal });
   }
 
-  /** One of the three exceptions. The article says so to every reader, without the detail. */
-  async escalate(worker: WorkerContext, input: EscalationInput) {
+  async deprecate(worker: WorkerContext, input: { articleId: string; expectedRevisionId: string; replacementId: string | null;
+    reason: string }): Promise<PublishOutcome> {
+    const retire = this.options.publisher.deprecate;
+    if (retire === undefined) return fail(503, 'not_configured');
+    await this.#write(worker, async () => undefined);
+    return retire.call(this.options.publisher, { ...input, worker: worker.principal });
+  }
+
+  // ------------------------------------------------------------------ sources
+
+  async sources(worker: WorkerContext) {
+    return this.#read(worker, async (tx) => {
+      const rows = await tx.query<{ id: string; version: string; enabled: boolean; audience_keys: string[]; campus_keys: string[];
+        covers_central: boolean; connector_key: string; details: Record<string, unknown>; updated_by: string | null;
+        updated_at: string | Date | null }>(
+        `SELECT id, version, enabled, audience_keys, campus_keys, covers_central, connector_key, details, updated_by, updated_at
+         FROM idk.source_registry ORDER BY id`);
+      return { sources: rows.rows.map((r) => ({ id: r.id, version: r.version, enabled: r.enabled, audienceKeys: r.audience_keys,
+        campusKeys: r.campus_keys, coversCentral: r.covers_central, connectorKey: r.connector_key, details: r.details,
+        updatedBy: r.updated_by, updatedAt: iso(r.updated_at) })) };
+    });
+  }
+
+  /** Registers or changes a source, against the version read. Sources are disabled, never deleted. */
+  async putSource(worker: WorkerContext, id: string, input: SourceInput) {
     const { clock } = this.options;
     return this.#write(worker, async (tx) => {
-      const found = await tx.query<{ audience: 'signed-in' | 'leaders' | 'staff'; node_id: string | null }>(
-        'SELECT audience, node_id FROM idk.articles WHERE id = $1 FOR UPDATE', [input.articleId]);
-      const article = found.rows[0];
-      if (article === undefined) return fail(404, 'not_found');
-      const id = randomUUID();
+      const found = await tx.query<{ version: string }>('SELECT version FROM idk.source_registry WHERE id = $1 FOR UPDATE', [id]);
+      const current = found.rows[0]?.version ?? null;
+      if (current !== input.expectedVersion) return fail(409, 'stale', ['The source changed since it was read.']);
+      if (current !== null && current === input.version) fail(400, 'version_unchanged', ['A change needs a new version.']);
       const now = at(clock());
-      await tx.query(`INSERT INTO idk.escalations (id, article_id, node_id, audience, reason, summary, why, evidence,
-          proposal_revision_id, raised_at)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10::timestamptz)`,
-      [id, input.articleId, article.node_id, article.audience, input.reason, input.summary, input.why,
-        JSON.stringify(input.evidence), input.proposalRevisionId ?? null, now]);
-      await tx.query(`UPDATE idk.articles SET watch_state = 'escalated', watch_reason = $2 WHERE id = $1`,
-        [input.articleId, escalationWatchReason[input.reason]]);
-      await audit(tx, worker, now, 'escalation.raise', 'escalation', id, { articleId: input.articleId, reason: input.reason });
-      return { id, status: 'open' as const };
+      await tx.query(`INSERT INTO idk.source_registry (id, version, enabled, audience_keys, campus_keys, covers_central,
+          connector_key, details, updated_by, updated_at)
+        VALUES ($1, $2, $3, $4::text[], $5::text[], $6, $7, $8::jsonb, $9, $10::timestamptz)
+        ON CONFLICT (id) DO UPDATE SET version = excluded.version, enabled = excluded.enabled,
+          audience_keys = excluded.audience_keys, campus_keys = excluded.campus_keys, covers_central = excluded.covers_central,
+          connector_key = excluded.connector_key, details = excluded.details, updated_by = excluded.updated_by,
+          updated_at = excluded.updated_at`,
+      [id, input.version, input.enabled, [...input.audienceKeys], [...input.campusKeys], input.coversCentral, input.connectorKey,
+        JSON.stringify(input.details), worker.principal.id, now]);
+      await audit(tx, worker, now, 'source.put', 'source', id,
+        { from: current, to: input.version, enabled: input.enabled, audienceKeys: input.audienceKeys });
+      return { id, version: input.version, created: current === null };
     });
+  }
+
+  // ------------------------------------------------------------------ assets
+
+  /**
+   * A picture or file for an article. Refused until a private object store and a scanner are
+   * bound. Scanned before it is stored; stored before it is recorded; never given a public address.
+   */
+  async uploadAsset(worker: WorkerContext, input: AssetInput) {
+    const { objects, scanner, clock } = this.options;
+    if (objects === undefined || scanner === undefined) return fail(503, 'storage_unbound');
+    if (input.kind === 'image' && !input.mediaType.startsWith('image/')) fail(400, 'invalid_media_type');
+    if (input.kind === 'file' && input.mediaType.startsWith('image/')) fail(400, 'invalid_media_type');
+    const bytes = new Uint8Array(Buffer.from(input.bytesBase64, 'base64'));
+    if (bytes.length === 0) fail(400, 'empty');
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    const existing = await this.#read(worker, async (tx) =>
+      (await tx.query<{ sha256: string; state: string }>('SELECT sha256, state FROM idk.assets WHERE id = $1', [input.id])).rows[0]);
+    if (existing !== undefined) {
+      if (existing.sha256 !== sha256) fail(409, 'asset_exists');
+      return { id: input.id, state: existing.state, created: false };
+    }
+    await this.#write(worker, async () => undefined);
+    if ((await scanner.scan({ bytes, declaredType: input.mediaType })) !== 'clean') fail(422, 'rejected');
+    const key = `assets/${randomUUID()}`;
+    await objects.put(key, bytes, input.mediaType);
+    try {
+      return await this.#write(worker, async (tx) => {
+        const now = at(clock());
+        await tx.query(`INSERT INTO idk.assets (id, kind, media_type, size_bytes, sha256, object_key, audience, width, height,
+            created_by_kind, created_by_id, created_at, state)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'worker', $10, $11::timestamptz, 'approved')`,
+        [input.id, input.kind, input.mediaType, bytes.length, sha256, key, input.audience, input.width ?? null,
+          input.height ?? null, worker.principal.id, now]);
+        await audit(tx, worker, now, 'asset.upload', 'asset', input.id, { sha256, audience: input.audience });
+        return { id: input.id, state: 'approved', created: true };
+      });
+    } catch (error) {
+      await objects.remove(key).catch(() => undefined);
+      throw error;
+    }
   }
 
   // ------------------------------------------------------------------ signals
 
-  /** Counts and anonymous notes, freshness due, question volume. Never who. */
+  /** Counts and anonymous notes, reader flags, freshness due, question volume. Never who. */
   async signals(worker: WorkerContext) {
     const now = this.options.clock();
     return this.#read(worker, async (tx) => {
@@ -318,6 +526,9 @@ export class StewardControlPlane {
         `SELECT n.article_id AS "articleId", n.version, n.note, n.answered_on AS "answeredOn"
          FROM idk.helpfulness_notes n JOIN idk.articles a ON a.id = n.article_id AND a.current_version = n.version
          ORDER BY n.answered_on DESC LIMIT 200`);
+      const flags = await tx.query<{ articleId: string; status: string; n: number | string }>(
+        `SELECT article_id AS "articleId", status, count(*) AS n FROM idk.contributions
+         WHERE updated_at > $1::timestamptz GROUP BY article_id, status ORDER BY article_id, status`, [at(now - 90 * 86_400_000)]);
       const due = await tx.query<{ articleId: string; revisionId: string; reviewDueAt: string | Date | null }>(
         `SELECT a.id AS "articleId", a.published_revision_id AS "revisionId", v.review_due_at AS "reviewDueAt"
          FROM idk.articles a
@@ -326,14 +537,16 @@ export class StewardControlPlane {
          WHERE a.state = 'active' AND a.published_revision_id IS NOT NULL
            AND (v.review_due_at IS NULL OR v.review_due_at <= $1::timestamptz)
          ORDER BY v.review_due_at NULLS FIRST, a.id LIMIT 500`, [at(now)]);
-      const gaps = await tx.query<{ status: GapStatus; triage: GapTriage | null; n: number | string }>(
-        `SELECT status, triage, count(*) AS n FROM idk.gap_cases
-         WHERE created_at > $1::timestamptz GROUP BY status, triage ORDER BY status, triage`, [at(now - 30 * 86_400_000)]);
+      const gaps = await tx.query<{ status: GapStatus; resolution: GapResolution | null; triage: GapTriage | null; n: number | string }>(
+        `SELECT status, resolution, triage, count(*) AS n FROM idk.gap_cases
+         WHERE created_at > $1::timestamptz GROUP BY status, resolution, triage ORDER BY status, resolution, triage`,
+        [at(now - 30 * 86_400_000)]);
       return {
         helpfulness: helpfulness.rows.map((r) => ({ ...r, useful: Number(r.useful), notUseful: Number(r.notUseful) })),
         notes: notes.rows.map((r) => ({ ...r, answeredOn: iso(r.answeredOn) })),
+        contributions: flags.rows.map((r) => ({ articleId: r.articleId, status: r.status, count: Number(r.n) })),
         freshnessDue: due.rows.map((r) => ({ ...r, reviewDueAt: iso(r.reviewDueAt) })),
-        questionsLast30Days: gaps.rows.map((r) => ({ status: r.status, triage: r.triage, count: Number(r.n) })),
+        questionsLast30Days: gaps.rows.map((r) => ({ status: r.status, resolution: r.resolution, triage: r.triage, count: Number(r.n) })),
       };
     });
   }
@@ -384,6 +597,7 @@ export class StewardControlPlane {
 
   // ------------------------------------------------------------------ health
 
+  /** idk's own jobs (follow-ups, outbox), the outbox, and the kill switches. Bananabot's queues are in Dots. */
   async health(worker: WorkerContext) {
     const { queue } = this.options;
     return this.#read(worker, async (tx) => {
@@ -407,13 +621,13 @@ export async function switchedOff(tx: Queryable, name = KILL_SWITCH): Promise<bo
   return found.rows[0]?.engaged === true;
 }
 
-/** An open question, locked. Taken back or closed answers 409: nothing more is written about it. */
+/** A kept question, locked. Taken back, or closed and deleted, answers 409: nothing more is written. */
 async function lockCase(tx: Queryable, caseId: string): Promise<CaseRow> {
   const found = await tx.query<CaseRow>(
-    'SELECT id, receipt_id, status, payload, cleared_at FROM idk.gap_cases WHERE id = $1 FOR UPDATE', [caseId]);
+    'SELECT id, receipt_id, status, resolution, payload, cleared_at FROM idk.gap_cases WHERE id = $1 FOR UPDATE', [caseId]);
   const row = found.rows[0];
   if (row === undefined) return fail(404, 'not_found');
-  if (row.cleared_at !== null || gapIsFinal(row.status)) return fail(409, 'case_closed');
+  if (row.cleared_at !== null || gapIsFinal(row.status, row.resolution)) return fail(409, 'case_closed');
   return row;
 }
 

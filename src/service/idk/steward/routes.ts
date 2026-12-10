@@ -1,44 +1,62 @@
 import { z } from 'zod';
 import { b3Kinds } from '../../../domain/idk/activity.js';
-import { escalationReasons, gapTriages, stewardSettableStatuses } from '../../../domain/idk/steward.js';
+import { gapResolutions, gapStatuses, gapTriages } from '../../../domain/idk/steward.js';
 import type { PublishOutcome } from '../../../ports/idk/publisher.js';
 import type { RequestAuthenticator } from '../../../ports/idk/request-context.js';
 import { jsonResponse, type RouteDefinition } from '../../router.js';
-import type { StewardControlPlane } from './control-plane.js';
-import { fail, readJson, uuidParam, workerRoute } from './http.js';
+import { ASSET_MEDIA_TYPES, type StewardControlPlane } from './control-plane.js';
+import { fail, readJson, requireScope, uuidParam, workerRoute } from './http.js';
 
 /**
- * `/v1/steward/*`: the control plane's HTTP face. Worker credential only, one scope per route;
- * a person session is refused before anything is read. docs/architecture/idk-steward.md lists the
- * scopes and what each route writes.
+ * `/v1/steward/*`: Bananabot's control plane, version 1. Worker credential only, one scope per
+ * route; a person session is refused before anything is read. steward/API.md is the reference.
+ *
+ * The scopes are the identity lane's `WORKER_SCOPES` (src/domain/idk/authorization.ts): a scope
+ * the credential verifier does not know is dropped from every real token, so a route must never
+ * need one. A test holds the two lists together.
  */
 export const STEWARD_SCOPES = {
-  work: 'steward:work',
   gapsRead: 'gaps:read',
   gapsWrite: 'gaps:write',
   knowledgeRead: 'knowledge:read',
   knowledgePublish: 'knowledge:publish',
-  escalate: 'escalations:raise',
+  /** A message to a Google Chat space: B3's lightweight, discretionary way to ask for help. */
+  ask: 'escalations:write',
   signals: 'signals:read',
-  activity: 'activity:emit',
-  notices: 'notices:send',
+  activity: 'activity:write',
   health: 'health:read',
 } as const;
 
+export const CONTROL_PLANE_VERSION = 1;
+
 const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
 const text = (max: number) => z.string().trim().min(1).max(max);
+const key = z.string().regex(/^[A-Za-z0-9:._-]{1,128}$/);
+const slugId = z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/).max(120);
+const audience = z.enum(['signed-in', 'leaders', 'staff']);
+const instant = z.string().datetime({ offset: true });
 
-const Fence = z.object({ fence: z.number().int().positive() }).strict();
-const Failure = Fence.extend({ error: text(500), retryable: z.boolean().default(true) }).strict();
-const GapStatusBody = z.object({
-  status: z.enum(stewardSettableStatuses),
+const Progress = z.object({
+  status: z.literal('researching').optional(),
+  triage: z.enum(gapTriages).optional(),
+  outcome: text(600).optional(),
+  expectedBy: instant.nullable().optional(),
+}).strict();
+const Resolve = z.object({
+  resolution: z.enum(gapResolutions),
   triage: z.enum(gapTriages).optional(),
   outcome: text(600).optional(),
   articleId: uuid.optional(),
-  workItemId: uuid.optional(),
 }).strict();
-const WorkItem = z.object({ title: text(120), body: text(4000) }).strict();
-const Notice = z.object({ text: text(1000), caseId: uuid.optional() }).strict();
+const FollowUp = z.object({ key, text: text(2000).optional(), articleId: uuid.optional() }).strict();
+const Chat = z.object({
+  key,
+  recipient: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('asker'), caseId: uuid }).strict(),
+    z.object({ kind: z.literal('space'), space: slugId, caseId: uuid.optional() }).strict(),
+  ]),
+  text: text(2000),
+}).strict();
 const Publish = z.object({
   articleId: uuid,
   baseRevisionId: uuid.nullable(),
@@ -50,13 +68,26 @@ const Publish = z.object({
   sources: z.array(z.object({ sourceId: text(120), sourceVersion: text(120), evidenceId: text(200) }).strict()).max(50),
 }).strict();
 const Rollback = z.object({ articleId: uuid, expectedRevisionId: uuid, reason: text(600) }).strict();
-const Escalation = z.object({
-  articleId: uuid,
-  reason: z.enum(escalationReasons),
-  summary: text(600),
-  why: text(1200),
-  evidence: z.array(z.object({ source: text(200), kind: text(60), says: text(1200) }).strict()).max(20),
-  proposalRevisionId: uuid.optional(),
+const Deprecate = z.object({ articleId: uuid, expectedRevisionId: uuid, replacementId: uuid.nullable().default(null),
+  reason: text(600) }).strict();
+const Source = z.object({
+  expectedVersion: text(120).nullable(),
+  version: text(120),
+  enabled: z.boolean(),
+  audienceKeys: z.array(audience).min(1).max(3),
+  campusKeys: z.array(slugId).max(50),
+  coversCentral: z.boolean(),
+  connectorKey: slugId,
+  details: z.record(z.string(), z.unknown()).default({}),
+}).strict();
+const Asset = z.object({
+  id: slugId,
+  kind: z.enum(['image', 'file']),
+  mediaType: z.enum(ASSET_MEDIA_TYPES),
+  audience,
+  bytesBase64: z.string().regex(/^[A-Za-z0-9+/]+={0,2}$/).max(2_800_000),
+  width: z.number().int().positive().max(20_000).optional(),
+  height: z.number().int().positive().max(20_000).optional(),
 }).strict();
 const Activity = z.object({
   eventId: z.string().regex(/^[A-Za-z0-9:._-]{1,128}$/),
@@ -84,39 +115,45 @@ function published(outcome: PublishOutcome): Response {
   });
 }
 
+function intParam(url: URL, name: string, fallback: number, max: number): number {
+  const raw = url.searchParams.get(name);
+  const value = raw === null ? fallback : Number(raw);
+  return Number.isInteger(value) && value >= 0 ? Math.min(value, max) : fallback;
+}
+
+function gapFilter(url: URL) {
+  const statuses = (url.searchParams.get('status') ?? '').split(',').filter((s) => s !== '');
+  if (statuses.some((s) => !(gapStatuses as readonly string[]).includes(s))) fail(400, 'invalid_request', ['status']);
+  const resolution = url.searchParams.get('resolution');
+  if (resolution !== null && !(gapResolutions as readonly string[]).includes(resolution)) fail(400, 'invalid_request', ['resolution']);
+  const after = url.searchParams.get('updatedAfter');
+  if (after !== null && Number.isNaN(Date.parse(after))) fail(400, 'invalid_request', ['updatedAfter']);
+  const answers = url.searchParams.get('hasAnswers');
+  return {
+    status: statuses.length === 0 ? undefined : statuses as typeof gapStatuses[number][],
+    resolution: (resolution ?? undefined) as typeof gapResolutions[number] | undefined,
+    updatedAfter: after === null ? undefined : new Date(after).toISOString(),
+    hasAnswers: answers === null ? undefined : answers === 'true',
+    limit: Math.max(1, intParam(url, 'limit', 50, 200)),
+  };
+}
+
 export function stewardRoutes({ auth, plane }: { auth: RequestAuthenticator; plane: StewardControlPlane }): RouteDefinition[] {
   const S = STEWARD_SCOPES;
   return [
     {
+      // What is waiting. Read-only: it leases nothing. Bananabot's queues and schedules live in Dots.
       pattern: '/v1/steward/work',
       methods: {
-        GET: workerRoute(auth, S.work, async (worker, request) => {
-          const raw = Number(new URL(request.url).searchParams.get('limit') ?? '5');
-          const limit = Number.isInteger(raw) && raw > 0 ? Math.min(raw, 20) : 5;
-          const jobs = await plane.lease(worker, limit);
-          return jsonResponse(200, { jobs: jobs.map(({ id, kind, payload, fence, attempts, leaseUntil }) =>
-            ({ id, kind, payload, fence, attempts, leaseUntil })) });
-        }),
+        GET: workerRoute(auth, S.gapsRead, async (worker) =>
+          jsonResponse(200, { version: CONTROL_PLANE_VERSION, ...(await plane.waiting(worker)) })),
       },
     },
     {
-      pattern: '/v1/steward/jobs/:id/complete',
+      pattern: '/v1/steward/gaps',
       methods: {
-        POST: workerRoute(auth, S.work, async (worker, request, params) => {
-          const { fence } = await body(request, Fence);
-          await plane.complete(worker, uuidParam(params, 'id'), fence);
-          return jsonResponse(200, { state: 'done' });
-        }),
-      },
-    },
-    {
-      pattern: '/v1/steward/jobs/:id/fail',
-      methods: {
-        POST: workerRoute(auth, S.work, async (worker, request, params) => {
-          const input = await body(request, Failure);
-          const state = await plane.fail(worker, uuidParam(params, 'id'), input.fence, input.error, input.retryable);
-          return jsonResponse(200, { state });
-        }),
+        GET: workerRoute(auth, S.gapsRead, async (worker, request) =>
+          jsonResponse(200, await plane.listGaps(worker, gapFilter(new URL(request.url))))),
       },
     },
     {
@@ -130,21 +167,49 @@ export function stewardRoutes({ auth, plane }: { auth: RequestAuthenticator; pla
       pattern: '/v1/steward/gaps/:caseId/status',
       methods: {
         POST: workerRoute(auth, S.gapsWrite, async (worker, request, params) =>
-          jsonResponse(200, await plane.updateGap(worker, uuidParam(params, 'caseId'), await body(request, GapStatusBody)))),
+          jsonResponse(200, await plane.updateGap(worker, uuidParam(params, 'caseId'), await body(request, Progress)))),
       },
     },
     {
-      pattern: '/v1/steward/gaps/:caseId/work-items',
+      pattern: '/v1/steward/gaps/:caseId/outcome',
       methods: {
         POST: workerRoute(auth, S.gapsWrite, async (worker, request, params) =>
-          jsonResponse(201, await plane.openWorkItem(worker, uuidParam(params, 'caseId'), await body(request, WorkItem)))),
+          jsonResponse(200, await plane.resolve(worker, uuidParam(params, 'caseId'), await body(request, Resolve)))),
       },
     },
     {
-      pattern: '/v1/steward/notices',
+      pattern: '/v1/steward/gaps/:caseId/follow-ups',
       methods: {
-        POST: workerRoute(auth, S.notices, async (worker, request) =>
-          jsonResponse(201, await plane.notice(worker, await body(request, Notice)))),
+        POST: workerRoute(auth, S.gapsWrite, async (worker, request, params) => {
+          const result = await plane.followUp(worker, uuidParam(params, 'caseId'), await body(request, FollowUp));
+          return jsonResponse(result.queued ? 201 : 200, result);
+        }),
+      },
+    },
+    {
+      pattern: '/v1/steward/chat-messages',
+      methods: {
+        // The scope depends on the recipient: `gaps:write` for the asker, `escalations:write` for a space.
+        POST: workerRoute(auth, null, async (worker, request) => {
+          const input = await body(request, Chat);
+          requireScope(worker, input.recipient.kind === 'space' ? S.ask : S.gapsWrite);
+          const result = await plane.chat(worker, input);
+          return jsonResponse(result.created ? 201 : 200, result);
+        }),
+      },
+    },
+    {
+      pattern: '/v1/steward/articles',
+      methods: {
+        GET: workerRoute(auth, S.knowledgeRead, async (worker, request) => {
+          const url = new URL(request.url);
+          const state = url.searchParams.get('state') ?? 'active';
+          if (!['active', 'deprecated', 'superseded', 'all'].includes(state)) fail(400, 'invalid_request', ['state']);
+          return jsonResponse(200, await plane.searchArticles(worker, {
+            q: (url.searchParams.get('q') ?? '').slice(0, 200), state: state as 'active',
+            limit: Math.max(1, intParam(url, 'limit', 25, 100)), offset: intParam(url, 'offset', 0, 10_000),
+          }));
+        }),
       },
     },
     {
@@ -176,10 +241,36 @@ export function stewardRoutes({ auth, plane }: { auth: RequestAuthenticator; pla
       },
     },
     {
-      pattern: '/v1/steward/escalations',
+      pattern: '/v1/steward/deprecate',
       methods: {
-        POST: workerRoute(auth, S.escalate, async (worker, request) =>
-          jsonResponse(201, await plane.escalate(worker, await body(request, Escalation, 65_536)))),
+        POST: workerRoute(auth, S.knowledgePublish, async (worker, request) =>
+          published(await plane.deprecate(worker, await body(request, Deprecate)))),
+      },
+    },
+    {
+      pattern: '/v1/steward/sources',
+      methods: {
+        GET: workerRoute(auth, S.knowledgeRead, async (worker) => jsonResponse(200, await plane.sources(worker))),
+      },
+    },
+    {
+      pattern: '/v1/steward/sources/:sourceId',
+      methods: {
+        PUT: workerRoute(auth, S.knowledgePublish, async (worker, request, params) => {
+          const id = slugId.safeParse(params['sourceId'] ?? '');
+          if (!id.success) fail(404, 'not_found');
+          const result = await plane.putSource(worker, id.data, await body(request, Source));
+          return jsonResponse(result.created ? 201 : 200, result);
+        }),
+      },
+    },
+    {
+      pattern: '/v1/steward/assets',
+      methods: {
+        POST: workerRoute(auth, S.knowledgePublish, async (worker, request) => {
+          const result = await plane.uploadAsset(worker, await body(request, Asset, 3_000_000));
+          return jsonResponse(result.created ? 201 : 200, result);
+        }),
       },
     },
     {
@@ -201,7 +292,8 @@ export function stewardRoutes({ auth, plane }: { auth: RequestAuthenticator; pla
     {
       pattern: '/v1/steward/health',
       methods: {
-        GET: workerRoute(auth, S.health, async (worker) => jsonResponse(200, await plane.health(worker))),
+        GET: workerRoute(auth, S.health, async (worker) =>
+          jsonResponse(200, { version: CONTROL_PLANE_VERSION, ...(await plane.health(worker)) })),
       },
     },
   ];
