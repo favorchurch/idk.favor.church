@@ -6,4 +6,4 @@
   switch and stale leases handled. The agent is whatever a future runtime supplies.
 
 Nothing here calls a model or runs on a schedule. Tested against the real control-plane routes on
-an in-process database in `tests/idk-steward-runtime.test.ts`.
+an in-process database in `tests/idk-steward-runtime.cases.ts` (run by `tests/idk-steward.test.ts`).
