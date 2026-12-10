@@ -160,7 +160,7 @@ Ids are the same in both environments except where marked; never copy one across
 | `operate` | Explicit: proposed new role `GLB \| idk Operators`, Marco only | none yet | none yet |
 
 All production ids were read active on 2026-12-10. Migration 0011's rows are historical and
-migration 0019 removes the runtime's ability to read them.
+migration 0020 removes the runtime's ability to read them.
 
 **Deliberately left out** (fail closed; each still gets `ask` and `request` when Rock lets them see
 internal Rock): `RSR - Rock Administration` (2: superadmins and service accounts, not a staff

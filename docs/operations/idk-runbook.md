@@ -32,7 +32,7 @@ Rock-security owns the mapping and publishes each environment's Defined Type and
 After that lane verifies its fixed Guid and the required least-privilege GET permissions, an approved
 operator may set `IDK_ROCK_ACCESS_MAP_GUID` for that environment only. Missing or unreadable map:
 no grantable capabilities, with a log message; signed-in and Ask Rock policies remain separate.
-Apply migration 0019 only under the normal migration gate; it retains historical rows but revokes
+Apply migration 0020 only under the normal migration gate; it retains historical rows but revokes
 runtime reads. The map reader and extra Rock permissions have not yet been verified live. Map cache
 is up to five minutes plus an existing per-person decision cache of up to one minute.
 

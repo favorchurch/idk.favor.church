@@ -266,7 +266,7 @@ nothing here duplicates one.
 ## Rock access-map change (2026-12-10, access lane)
 
 The Rock-owned access-map adapter and principal membership reader are tested with synthetic fakes
-only. Migration 0019 retains the old table but revokes runtime reads. The Defined Type, attribute
+only. Migration 0020 retains the old table but revokes runtime reads. The Defined Type, attribute
 response shapes, extra least-privilege GET grants, hosted migration and real memberships remain
 **unverified**; do not set `IDK_ROCK_ACCESS_MAP_GUID` until the rock-security lane and judge approve.
 
