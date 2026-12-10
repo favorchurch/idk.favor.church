@@ -1,6 +1,6 @@
 # idk privacy and storage audit
 
-Status: **Recommendation** (2026-12-10). Answers [#56](https://github.com/favorchurch/idk.favor.church/issues/56)
+Status: **Recommendation** (2026-12-10); option B **implemented** in code (section 6). Answers [#56](https://github.com/favorchurch/idk.favor.church/issues/56)
 and feeds [#60](https://github.com/favorchurch/idk.favor.church/issues/60),
 [#61](https://github.com/favorchurch/idk.favor.church/issues/61),
 [#66](https://github.com/favorchurch/idk.favor.church/issues/66) and
@@ -17,7 +17,9 @@ not checked against Favor's account; **unknown** means neither, and is never rea
    bodies and details, conversation titles, request-draft titles and fields, questions sent to
    Bananabot, attachment names and attachment bytes are sealed with AES-256-GCM under a fresh data
    key per value, wrapped by a per-environment key held in Vercel as a Secret, never in Supabase.
-   A tested proof is in `src/ports/idk/encryption.ts` and `src/adapters/crypto/aes-gcm-envelope.ts`.
+   **Implemented** (section 6, "Implementation status"): migration 0013 and the service seal every
+   one of these before it reaches the database or the object store; idk refuses to mount without
+   the key.
 2. **Preview:** the `idk` schema in `shared-apps-favor-church`, as the founder accepted, with option
    B switched on from the first deployment, and attachments in a private Supabase Storage bucket
    only through a credential proved narrower than the project (section 9.1); otherwise no
@@ -183,8 +185,9 @@ measured, `sin1` regional prices not confirmed.
   **body** (nonce, tag, ciphertext: 29 bytes overhead). Rotation rewrites headers only.
 - Refusals are typed: `unauthentic` (tampered or wrong binding), `unknown-key`,
   `wrong-environment`, `malformed`. Nothing partial is ever returned.
-- Keys load from `IDK_ENCRYPTION_KEYS` (`id:base64,…`) and `IDK_ENCRYPTION_ACTIVE_KEY`; error
-  messages never contain key material.
+- Keys load from `IDK_DATA_KEYS`, one JSON value per environment
+  (`{ "activeKeyId": "...", "keys": { "<id>": "<base64 of 32 bytes>" } }`); error messages never
+  contain key material.
 - Tests (`tests/idk-encryption.test.ts`, 9 cases): round trip without plaintext in stored bytes;
   fresh randomness; tamper refusal on header and body; refusal when moved to another owner, record,
   column or table; header/body swap refusal; wrong-environment refusal even with a reused key id,
@@ -192,7 +195,98 @@ measured, `sin1` regional prices not confirmed.
   retirement and `unknown-key` for unrotated headers; body unreadable once its header is gone;
   keyring parsing.
 
-Not wired into any service. No migration was written (numbers are reserved for other lanes).
+### Implementation status (2026-12-10, encryption lane)
+
+Wired, in every environment, from the first deployment. Verified by tests over the real migrations
+on PGlite and, for the migrations alone, on a local PostgreSQL 17.12 (`db/check-local.sh`). Not
+verified against Supabase: nothing is provisioned.
+
+**What is sealed** (one envelope per value; `key_id` on every row names the oldest key it needs):
+
+| Table | Sealed column (replaces) | Bound to (owner / record) |
+|---|---|---|
+| `conversations` | `title_enc` (`title`) | owner / conversation |
+| `messages` | `body_enc` (`body`), `detail_enc` (`detail`, all of it) | owner / conversation + message |
+| `attachments` | `name_enc` (`name`); `bytes_header` (the file's wrapped key; the object store holds only the body) | owner / file |
+| `request_drafts` | `title_enc`, `fields_enc`, `unknowns_enc` | owner / draft |
+| `gap_receipts` | `question_enc` (`question`), `shared_files_enc` (`shared_files`, the file names) | asker / receipt |
+| `gap_cases` | `payload_enc` (`payload`) | asker (the receipt's owner) / case |
+| `gap_answers` | `body_enc` (`body`, Marco's answer) | operator / case + answer |
+
+Every binding also names the table and column, so a value copied to another column, row, owner,
+parent or environment does not open. A value that does not open is **withheld**: the row is left
+out of lists and reads as not found, never shown in part and never a crash.
+
+**Left in clear, on purpose:** `gap_receipts.shared_description` (built from counts only),
+`request_drafts.problem` and `destination` (idk's own wording and the template's target),
+`attachments.media_type`, `size_bytes`, `kind`, `sha256` (now the digest of the stored ciphertext,
+not of the file), all timestamps, statuses and ids, and the metadata tables in the table above
+(reading history, stars, helpfulness). `delegated_grants.secret_ref` and
+`delegated_grant_starts.verifier_ref` are references into the secret store, not secrets, and
+`delegated_grants.display_name` is the connected account's name; none is sealed.
+
+**Migration 0013** is the expand step: it adds the sealed columns and `key_id`, makes the
+plaintext columns nullable, drops the title index (a sealed title cannot be indexed), rewrites the
+`gap_cases` emptiness checks to cover both forms, grants `idk_app` the two new `gap_cases` columns
+it writes, and adds `idk.sealing_policy` with a `sealed_only` trigger on each table that refuses
+any non-null plaintext while sealing is required (a CHECK cannot read a policy row, so it is a
+trigger; it refuses the superuser too). It turns sealing on, and refuses to run if any plaintext
+private row exists (there is none: nothing is deployed). The **contract** step, a later migration,
+drops the plaintext columns, the triggers and `idk.refuse_plaintext()`.
+
+**Service:** `src/service/idk/sealing.ts` (the `Sealer`, the bindings) is threaded through Ask
+(conversations, messages, drafts, attachments), questions to Bananabot (receipts, cases,
+follow-ups), the operator's view and Bananabot's control plane. Bananabot never holds the key:
+idk opens a kept payload for the one tool call that reads it. Streaming replies are held in memory
+and the whole reply is sealed again at every flush. Owner title search opens the owner's own most
+recent 2,000 titles in the application and matches there, titles only. The saved-answer gate is
+unchanged (it reads ids and provenance only). `api/idk.ts` builds the cipher from
+`IDK_DATA_KEYS`; missing or invalid, idk is not mounted and the log says which, without key
+material.
+
+**Deletion and shredding:** deleting a conversation deletes its messages and drafts (their
+ciphertext with them), nulls its title, and removes its files. Removing a file, or the 30-day
+purge, first nulls `attachments.bytes_header` in its own transaction, then deletes the object:
+from that moment any copy of the object, in the store, a cache or a backup, is unreadable, even if
+deleting the object itself fails and is retried. A purged row must have no key (CHECK).
+
+**Rotation:** new values use the active key; reads accept every configured key. The `data.rewrap`
+batch (`src/service/idk/sealing-rewrap.ts`, run by the internal cron route as `system`) rewraps
+the headers of rows whose `key_id` is not active, a row at a time and whole, without decrypting
+content or rewriting any body or stored object. Rows that fail (a missing key, a tampered value)
+are counted and left as they were.
+
+**Tests** (`tests/idk-sealed-storage.test.ts`, `tests/idk-database.test.ts`,
+`tests/idk-application.test.ts`, `tests/idk-encryption.test.ts`): after sending a message with a
+file, a draft and an edit, a streamed knowledge answer, a question to Bananabot and Marco's answer,
+the superuser's dump of every `idk` table contains none of the private words and every plaintext
+column is NULL, while the owner, the operator and Bananabot read everything back through the
+service; mid-stream the stored reply is ciphertext that opens to exactly what arrived; a title,
+message, payload or file moved to another owner, record or case is withheld (lists stay 200);
+plaintext is refused in every private column from every role; rotation reads under both keys,
+rewraps without changing any body or object, and then works with the new key alone; a tampered row
+fails the rewrap alone; the 30-day purge shreds the key even while the store is down; missing or
+invalid `IDK_DATA_KEYS` refuses to mount and never echoes a key.
+
+**Performance** (measured locally, Node 22, Apple silicon): sealing a 4 KB reply takes about 32 µs
+and opening it about 15 µs; a title search that opens 2,000 titles takes about 17 ms; sealing a
+10 MB file about 6 ms. Each sealed value is about 99 bytes larger than its plaintext. A streamed
+reply rewrites the whole sealed body at each flush, so a reply of n pieces writes O(n²) bytes in
+total (about 170 KB of writes for a 4,000-character reply in 48-character pieces); coalescing
+flushes is a possible later change if the database shows it.
+
+**Remaining gaps:**
+
+- **Not sealed:** Bananabot's own words in `idk.jobs.payload` (a follow-up's text, before it is
+  written into the conversation, sealed there) and `idk.steward_outbox.payload` (a Google Chat
+  message B3 chose to send, which idk refuses if it carries what a person shared). Both are
+  Bananabot's, not the asker's; sealing them needs a decision on whose binding they take.
+- **The `system` login** that runs `attachments.purge` and `data.rewrap` (`IDK_DATABASE_SYSTEM_URL`)
+  is not provisioned; every `idk` table forces RLS, so it needs a role decision in #61. Until it
+  exists those batches answer `batch_failed`, and expiry is still enforced at every read.
+- **Key escrow** (who holds the offline copy) is Marco's decision, section 10.
+- Metadata stays visible to administrators, as section 6 says: who, when, how many, sizes, and
+  reading history's article ids.
 
 ### Where the keys live
 
