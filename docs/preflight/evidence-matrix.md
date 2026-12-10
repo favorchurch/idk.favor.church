@@ -233,3 +233,12 @@ nothing here duplicates one.
 | No secrets or formatting defects in the change | `gitleaks dir . --config .gitleaks.toml --redact`; Git diff check | No leaks; whitespace check passed. |
 | The previous design review route recovered | GitHub published Design #50 review `fr-efdd3031`, exact baseline/base | Canonical service worked; design findings remain open here. Engineering review tracked on the draft PR. |
 | Existing infrastructure is suitable for real data | Read repo history, public plan docs and verified GitHub metadata; account quotas, region and isolation unavailable | Recommendation only. No production readiness, external integration, vendor metrics or actual retention/delete guarantees verified. |
+
+## idk integration (2026-12-10)
+
+| Claim | How it was checked | Result |
+|---|---|---|
+| Migrations 0001 to 0009 apply on Supabase's major version | `sh db/check-local.sh` with Homebrew PostgreSQL 17.12, socket-only throwaway cluster, synthetic fixture | **Verified locally.** All apply; Sol's constraint checks pass; the one non-forced RLS table (`helpfulness`, for counts-only views) is named in the check |
+| The `idk` schema can be backed up and restored on its own, without restoring a whole shared project | `sh db/restore-drill.sh 500 120`: 60,000 messages, 12,000 revisions, 5,000 conversations, synthetic; `pg_dump --schema=idk --format=custom`, `pg_restore` into a second cluster that had only the two runtime roles | **Verified locally, at this size.** Schema 143 MB, dump 4.5 MB, dump 2.4 s, restore 5.1 s. Row counts match; row policies still enforced after restore. Not measured on Supabase or over a network; hosted RTO and RPO are unknown |
+| A deletion is undone by restoring an older dump | Same drill: a person's conversations deleted after the dump were still in it | **Verified.** A restore must replay deletions made after the dump (see the runbook); a dump keeps deleted data until it ages out |
+| No idk route answers a signed-out visitor with data | `tests/idk-application.test.ts` sweeps every mounted route of the composed application | **Verified offline.** Every route answers 4xx with no title, count or metadata |

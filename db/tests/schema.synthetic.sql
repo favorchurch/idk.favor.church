@@ -1,7 +1,7 @@
 BEGIN;
 INSERT INTO idk.articles (id, slug, audience, category, section) VALUES
-  ('00000000-0000-0000-0000-000000000001', 'synthetic-one', 'fixture-audience', 'test', 'test'),
-  ('00000000-0000-0000-0000-000000000002', 'synthetic-two', 'fixture-audience', 'test', 'test');
+  ('00000000-0000-0000-0000-000000000001', 'synthetic-one', 'signed-in', 'test', 'test'),
+  ('00000000-0000-0000-0000-000000000002', 'synthetic-two', 'signed-in', 'test', 'test');
 INSERT INTO idk.revisions (article_id, id, title, schema_version, blocks, author_kind, author_id, created_at)
   VALUES ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000003',
     'Synthetic title', 1, '[]', 'worker', 'synthetic-agent', now());
@@ -16,7 +16,10 @@ INSERT INTO idk.saved_reply_dependencies (owner_id, conversation_id, message_id,
 DO $$
 BEGIN
   IF EXISTS (SELECT FROM pg_class WHERE relnamespace = 'idk'::regnamespace AND relkind = 'r'
-    AND NOT (relrowsecurity AND relforcerowsecurity)) THEN
+    AND NOT (relrowsecurity AND relforcerowsecurity)
+    -- The one exception (0005): helpfulness keeps RLS for every role but is not forced on its
+    -- owner, so the counts-only views can read it. No runtime role owns it.
+    AND NOT (relname = 'helpfulness' AND relrowsecurity)) THEN
     RAISE EXCEPTION 'An idk table does not force RLS';
   END IF;
   IF (SELECT rock_usage_personalization FROM idk.preferences WHERE owner_id = 'synthetic-one') THEN
