@@ -149,9 +149,10 @@ them, in screenshots at desktop and phone sizes, and by the prototype's tests.
 ## 3b. What Favor Review found, and what changed
 
 Favor Review read commit `7fadffb` and asked for changes, with four findings. It read `c818f4c`
-and found two more, then `3d0a0e2` and found four more. All ten were real. Nine are fixed in the
-prototype with a test each, and one is a rule added to `AGENTS.md`. Each pass reads a different
-part of a very large diff, so a later pass may find more. They matter to engineering because the real service needs the same
+and found two more, then `3d0a0e2` and found four more, then `c131ce7` and found four more. All
+fourteen were real. Thirteen are fixed in the prototype with tests, and one is a rule added to
+`AGENTS.md`. Each pass reads a different part of a very large diff, so a later pass may find
+more. They matter to engineering because the real service needs the same
 rules.
 
 | Finding | Fix in the prototype | Rule for the real build |
@@ -162,10 +163,14 @@ rules.
 | The block registry accepted inherited names such as "constructor" | Only the registry's own names count, and a kind with no rule is refused | Look block kinds up in a closed list, never with a test that follows inheritance |
 | Files expired only when a saved conversation was restored. A tab left open past the date still offered the file and could file it | The 30 days are applied each minute, on coming back to the tab, before a turn, and at the moment of filing. A file that expires comes off an unfiled draft, the draft says so, and a filing that was confirmed before that is not sent | Check expiry on the server at the moment of filing, whatever the browser believes. A confirmation covers one revision of the request and nothing else |
 | Landing on a section started before the destination page had rendered, so a section with the same id on the page being left could be found instead | Landing waits until the destination has rendered | Resolve a fragment against the destination document only |
-| A correction carried no base version, so publishing it could erase an update published while it was being written | A correction records the version its writer had open. If the article has moved on, it is not published and goes back to its writer with the reason | Every write names the version it was written against, and a stale one is rejected or rebased. The same holds when an owner publishes a proposal from an escalation: show what changed since it was written. The prototype does not do that part |
+| A correction carried no base version, so publishing it could erase an update published while it was being written | A correction records the version its writer had open. If the article has moved on, it is not published and goes back to its writer with the reason | Every write names the version it was written against, and a stale one is rejected or rebased. The same holds when an owner publishes a proposal from an escalation (next rows) |
 | A question was marked answered, with "published", even when publishing had failed | B3 reads the article again and tries once more. If nothing was published, the question stays with B3 and the asker is told there is no article yet | Report an outcome only from what actually happened. "Answered" needs a published version to point at |
 | Saving a correction removed the closing period from headings it did not touch | Headings come back from the editor exactly as written | A round trip through the editor changes nothing the writer did not change |
 | The vendored `impeccable-asset-producer` agent tells an agent to generate images with a model, against the hard limit on model calls | `AGENTS.md` says Impeccable's image steps do not run here and that agent is not started. The vendored file is left identical to upstream | Keep that rule when Impeccable is updated |
+| An owner could publish an escalated proposal over a version published while it waited | A proposal records the version it was written against. The owner is told the article has moved on, their tick is cleared when it changes, and the store publishes only when the owner had the current version on screen | A decision names the version the decider saw. If that is not the current one, nothing is decided and they look again |
+| A correction that went back to its writer was still announced as published | The store says whether it published, and B3 announces it only then | Announce an outcome from the result of the write, never from having asked for it |
+| A question sent just before a reload waited for ever, because its timers went with the page | Questions still with B3 are picked up when the app starts, once each | Work in progress lives in a queue that survives a restart, not in a browser timer |
+| B3's work on a question used whoever was signed in when it finished, not the person who asked | The asker is read from the question for the whole of the work | A background job carries its owner's identity and access with it. It never reads "the current user" |
 
 ## 4. Impeccable
 
@@ -201,7 +206,7 @@ scope.
 
 **Verified by running it**
 
-- `pnpm run check` in `prototype/`: typecheck, 113 tests, build.
+- `pnpm run check` in `prototype/`: typecheck, 116 tests, build.
 - `pnpm run check` at the root: typecheck, lint, boundaries, 363 tests, build. It does not cover
   `prototype/`.
 - `gitleaks dir . --config .gitleaks.toml --redact`: no leaks. `git diff --check`: clean.

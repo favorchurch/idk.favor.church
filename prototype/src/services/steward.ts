@@ -109,6 +109,7 @@ export async function runCheck(slug: string, outcome: CheckOutcome, viewerMaySee
       blocks: withUpdate(article.blocks),
       sources: article.sources,
       writtenBy: 'b3',
+      from: article.version,
     },
   });
   stop(context);
@@ -152,13 +153,14 @@ export async function checkContribution(id: string) {
       summary: `Publish a correction to “${c.title}”.`,
       why: 'The correction says one thing and a source B3 treats as authoritative says another. B3 does not choose between them.',
       evidence: c.sources.map((src) => ({ source: src.title, kind: src.kind, says: 'Says something different from the correction. (simulated)' })),
-      proposal: { title: c.title, summary: c.summary, blocks: c.blocks, sources: c.sources, writtenBy: c.by },
+      proposal: { title: c.title, summary: c.summary, blocks: c.blocks, sources: c.sources, writtenBy: c.by, from: c.from },
       contributionId: c.id,
       isNew: c.isNew,
     });
     stop(context);
     return;
   }
-  actions.publishContribution(id);
-  publish(context, 'published', { ttl: 4500 });
+  // "Published" is said only when something was. A correction that went back to its writer is not.
+  if (actions.publishContribution(id)) publish(context, 'published', { ttl: 4500 });
+  else stop(context);
 }

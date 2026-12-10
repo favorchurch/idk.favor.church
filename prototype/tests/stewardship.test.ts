@@ -156,7 +156,8 @@ describe('a writer’s own work', () => {
     // B3 publishes an update while the correction is still being written.
     const between = [...before.blocks, { t: 'p' as const, text: 'Added in between.' }];
     expect(actions.autoUpdate('running-check-in', between, 'A source changed.', before.version)).toBe(true);
-    actions.publishContribution(id);
+    // False is what stops B3 announcing "published" for it.
+    expect(actions.publishContribution(id)).toBe(false);
     expect(article('running-check-in').version).toBe(before.version + 1);
     expect(article('running-check-in').blocks).toEqual(between);
     const returned = getState().contributions.find((c) => c.id === id)!;
@@ -164,8 +165,46 @@ describe('a writer’s own work', () => {
     expect(returned.outcome).toMatch(/moved on to version/);
     // Sent again by a writer who has the new version open, it is published as the next one.
     actions.saveContribution('writer', 'running-check-in', draft, id, before.version + 1);
-    actions.publishContribution(id);
+    expect(actions.publishContribution(id)).toBe(true);
     expect(article('running-check-in')).toMatchObject({ version: before.version + 2, writtenBy: 'writer' });
+  });
+
+  it('carries the version a proposal was written against to the owner who decides', () => {
+    const before = article('running-check-in');
+    const id = actions.saveContribution('writer', 'running-check-in', {
+      title: before.title,
+      summary: before.summary,
+      blocks: corrected,
+      sources: before.sources,
+      note: 'Fixed a step.',
+    });
+    const c = getState().contributions.find((x) => x.id === id)!;
+    actions.escalate({
+      slug: c.slug,
+      topic: c.topic,
+      visibility: c.visibility,
+      reason: 'conflict',
+      summary: 'Publish a correction.',
+      why: 'Two sources disagree.',
+      evidence: [],
+      proposal: { title: c.title, summary: c.summary, blocks: c.blocks, sources: c.sources, writtenBy: c.by, from: c.from },
+      contributionId: c.id,
+    });
+    actions.autoUpdate('running-check-in', [...before.blocks, { t: 'p', text: 'Added in between.' }], 'A source changed.', before.version);
+    const waiting = getState().escalations.find((e) => e.contributionId === id)!;
+    // The page compares these two numbers and tells the owner the article has moved on.
+    expect(waiting.proposal!.from).toBe(before.version);
+    expect(article('running-check-in').version).toBe(before.version + 1);
+
+    // An owner who has not seen the version readers see today cannot publish over it.
+    actions.decide(waiting.id, 'owner', 'publish', '', false);
+    actions.decide(waiting.id, 'owner', 'publish', '', false, before.version);
+    expect(article('running-check-in').version).toBe(before.version + 1);
+    expect(getState().escalations.find((e) => e.id === waiting.id)!.status).toBe('open');
+    // With that version in front of them, the decision is theirs and it is recorded.
+    actions.decide(waiting.id, 'owner', 'publish', '', false, before.version + 1);
+    expect(article('running-check-in')).toMatchObject({ version: before.version + 2, publishedBy: 'owner' });
+    expect(getState().escalations.find((e) => e.id === waiting.id)!.status).toBe('decided');
   });
 
   it('keeps a draft away from readers', () => {

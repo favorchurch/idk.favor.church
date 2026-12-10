@@ -382,6 +382,9 @@ export function EscalationPage({ id }: { id: string }) {
   const [stamp, setStamp] = useState(false);
   const [checked, setChecked] = useState(false);
   useEffect(() => setCorner({ context: 'knowledge', slot: null, inset: 0, pose: null }), []);
+  // If the article changes while the owner is deciding, what they ticked was about another version.
+  const onScreen = e ? state.articles[e.slug]?.version : undefined;
+  useEffect(() => setChecked(false), [onScreen]);
 
   if (!e) return <NotFound />;
   const article = state.articles[e.slug];
@@ -393,6 +396,8 @@ export function EscalationPage({ id }: { id: string }) {
         )
       : [];
   const decided = e.status === 'decided';
+  // The article can change while a proposal waits. The owner decides knowing that.
+  const movedOn = !decided && article && e.proposal?.from !== undefined && article.version !== e.proposal.from ? e.proposal.from : null;
   const stampedNow = decided && article?.stamp?.by === viewer.id && article.stamp.version === article.version;
 
   return (
@@ -403,6 +408,16 @@ export function EscalationPage({ id }: { id: string }) {
         <span>{REASON[e.reason]}</span>
       </nav>
       <Title className="title--l">{decided ? 'decided' : 'this one needs you'}</Title>
+      {movedOn !== null && article && (
+        <p className="callout callout--warn" role="note">
+          <Icon name="retry" size={18} />
+          <span>
+            <strong>This article has changed since this was proposed.</strong> It was version {movedOn} then, and readers see
+            version {article.version} now. The comparison below is against what readers see today, so publishing this replaces
+            that version.
+          </span>
+        </p>
+      )}
 
       <dl className="ledger">
         <div className="ledger__row">
@@ -512,7 +527,7 @@ export function EscalationPage({ id }: { id: string }) {
           className="decide"
           onSubmit={(ev) => {
             ev.preventDefault();
-            actions.decide(e.id, viewer.id, choice, note.trim(), choice === 'publish' && stamp);
+            actions.decide(e.id, viewer.id, choice, note.trim(), choice === 'publish' && stamp, article?.version);
           }}
         >
           <Title as="h2" className="title--s">
@@ -543,7 +558,9 @@ export function EscalationPage({ id }: { id: string }) {
             <>
               <label className="check">
                 <input type="checkbox" checked={checked} onChange={(ev) => setChecked(ev.target.checked)} />
-                I looked at what the sources say, above.
+                {movedOn !== null && article
+                  ? `I looked at what the sources say, and at the comparison with version ${article.version}, which readers see today.`
+                  : 'I looked at what the sources say, above.'}
               </label>
               <label className="check">
                 <input type="checkbox" checked={stamp} onChange={(ev) => setStamp(ev.target.checked)} />

@@ -150,7 +150,7 @@ ledger came out narrower than the sheet (they share one column); a category name
 did not fit on one line (the count sits under the name).
 
 Checked by this session only: desktop and phone screenshots of Explore, My knowledge, a category,
-and an article; "Copy link" and "Not useful" pressed in a capture; 113 tests. A copied section link was also opened cold in a separate headless Chrome. That caught a real
+and an article; "Copy link" and "Not useful" pressed in a capture; 116 tests. A copied section link was also opened cold in a separate headless Chrome. That caught a real
 fault: the page reached the section, then fonts arrived and pushed the heading off the top of the
 screen. The page now lands once more when fonts and pictures are in, and the heading sits under
 the bars (measured on two sections and on the question at the end). Not checked: a real phone, a
@@ -198,9 +198,25 @@ passes had not read:
     limit on model calls. Fixed by a rule in `AGENTS.md`; the vendored file stays identical to
     upstream, as `AGENTS.md` requires.
 
-Three have tests and one is a rule. The review has been asked for a fourth time. Every pass so
-far has read a different part of a diff of about 48,000 lines and found something new, so this
-record does not claim the code is clean. It claims that what was found is fixed.
+Three have tests and one is a rule.
+
+## Favor Review on commit c131ce7
+
+Asked a fourth time (request `fr-14aeac6d`), it found four more:
+
+11. An owner could publish an escalated proposal over a newer version. Fixed: the owner is told,
+    and nothing is published unless they had the current version on screen.
+12. A correction that went back to its writer was still announced as published. Fixed.
+13. A question sent just before a reload waited for ever. Fixed: it is picked up on start.
+14. B3's work on a question used whoever was signed in when it finished. Fixed: it uses the
+    person who asked.
+
+All four have tests. After this pass the services were also searched for the same three kinds of
+fault (an outcome announced without checking the result, the signed-in person read after a wait,
+work that does not survive a reload) and no more were found. The review has been asked for a
+fifth time. Every pass so far has read a different part of a diff of about 48,000 lines and found
+something new, so this record does not claim the code is clean. It claims that what was found is
+fixed.
 
 # Second pass, 2026-12-10
 

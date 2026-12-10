@@ -230,7 +230,8 @@ export interface Escalation {
   /** Why it stopped. */
   why: string;
   evidence: { source: string; kind: Source['kind']; says: string }[];
-  proposal: { title: string; summary: string; blocks: Block[]; sources: Source[]; writtenBy: string } | null;
+  /** `from` is the version the proposal was written against, so the owner can be told if the article has moved on. */
+  proposal: { title: string; summary: string; blocks: Block[]; sources: Source[]; writtenBy: string; from?: number } | null;
   contributionId?: string;
   isNew?: boolean;
   status: 'open' | 'decided';

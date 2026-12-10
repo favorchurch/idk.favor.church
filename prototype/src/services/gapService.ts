@@ -11,6 +11,7 @@
 //     the asker, and it is never filed in the asker's name.
 import type { Attachment, Conversation, Gap, GapTriage, Message } from '../data/types';
 import { readable } from '../store/access';
+import { person } from '../data/people';
 import { actions, getState, uid, viewerOf } from '../store/store';
 import { publish, stop } from './activity';
 import { contextOf, shorten } from './askService';
@@ -99,12 +100,37 @@ const TRIAGE_WORDS: Record<GapTriage, string> = {
   neither: 'B3 is checking whether this is something Favor’s knowledge or Tech covers.',
 };
 
+/** Questions B3 is working on right now, so one is never worked twice at once. */
+const working = new Set<string>();
+
+/**
+ * Picks up questions that were with B3 when the page closed. Their timers went with the page, so
+ * without this a question sent just before a reload would wait for ever. One B3 passed to a
+ * person is left alone: it is waiting for that person, not for a timer.
+ */
+export function resumeGaps() {
+  for (const g of getState().gaps) {
+    if ((g.status === 'received' || g.status === 'researching') && !g.toldFounder) void work(g.id, true);
+  }
+}
+
 /** Plays B3's side: received, triaged, then one of the endings. */
-async function work(id: string) {
+async function work(id: string, resumed = false) {
+  if (working.has(id)) return;
+  working.add(id);
+  try {
+    await play(id, resumed);
+  } finally {
+    working.delete(id);
+  }
+}
+
+async function play(id: string, resumed: boolean) {
   const first = stillOpen(id);
   if (!first) return;
   const context = contextOf(first.conversationId);
-  const next = getState().nextGap;
+  // A question picked up again keeps the kind of answer it was already heading for.
+  const next = resumed && first.triage ? first.triage : getState().nextGap;
   const triage: GapTriage = next === 'founder' ? 'knowledge' : next;
 
   publish(context, 'reading', { ttl: 9000 * PACE });
@@ -117,7 +143,9 @@ async function work(id: string) {
   if (!gap) return stop(context);
 
   const s = getState();
-  const viewer = viewerOf(s);
+  // The person who asked, whoever is signed in by the time B3 finishes. What B3 may point them
+  // to, and what it may offer them, is decided by their access and nobody else's.
+  const viewer = person(gap.owner);
   const say = (text: string, extra: Partial<Message> = {}) =>
     actions.patchConversation(gap.conversationId, (c) => ({
       ...c,

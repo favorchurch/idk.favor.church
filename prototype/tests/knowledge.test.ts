@@ -10,7 +10,7 @@ import { CATEGORIES, COLLECTIONS, placeOf, SECTION_NAMES } from '../src/data/tax
 import type { Block } from '../src/data/types';
 import { complete, editField, locked } from '../src/services/askService';
 import { blockProblem, BLOCK_TYPES, fromText, parseInline, safeHref, toText, validateArticle } from '../src/services/content';
-import { offerFor, sendToB3, withdraw } from '../src/services/gapService';
+import { offerFor, resumeGaps, sendToB3, withdraw } from '../src/services/gapService';
 import { runCheck, runRollBack } from '../src/services/steward';
 import { gapFor, gapsOf, narrow, readable, recordFor, stampState, suggestionsFor, visibleArticles } from '../src/store/access';
 import { actions, getState, restore } from '../src/store/store';
@@ -439,6 +439,47 @@ describe('a question idk could not answer', () => {
     // B3 writes its own words. It never copies what the asker said into shared knowledge.
     expect(JSON.stringify(written.blocks)).not.toContain('A question.');
     expect(conv('c-question').messages.at(-1)).toMatchObject({ followUp: id, sources: [gap.article] });
+  });
+
+  it('picks a question up again after a reload, instead of leaving it waiting for ever', async () => {
+    vi.useFakeTimers();
+    const now = new Date().toISOString();
+    // As it comes back from storage: with B3, and no timer running for it.
+    actions.sendGap({
+      id: 'gap-reloaded',
+      owner: 'staff',
+      conversationId: 'c-question',
+      sentAt: now,
+      question: 'A question.',
+      shared: 'summary',
+      summary: 'A question.',
+      messages: 0,
+      files: [],
+      status: 'researching',
+      triage: 'operational',
+      updatedAt: now,
+    });
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(gapFor(getState(), person('staff'), 'gap-reloaded')!.status).toBe('researching');
+    resumeGaps();
+    resumeGaps();
+    await vi.advanceTimersByTimeAsync(30000);
+    const gap = gapFor(getState(), person('staff'), 'gap-reloaded')!;
+    // It ends the way it was already heading, and it was worked once, not twice.
+    expect(gap).toMatchObject({ status: 'working', triage: 'operational' });
+    expect(conv('c-question').messages.filter((m) => m.followUp === 'gap-reloaded')).toHaveLength(1);
+  });
+
+  it('answers the person who asked, by their access, whoever is signed in when B3 finishes', async () => {
+    vi.useFakeTimers();
+    actions.setNextGap('operational');
+    const id = sendToB3('c-question', { shared: 'summary', summary: 'A question.', files: [] })!;
+    actions.signIn('member');
+    await vi.advanceTimersByTimeAsync(30000);
+    // Staff may file requests and a member may not. The offer follows the asker.
+    expect(person('staff').idkRock).toBe(true);
+    expect(person('member').idkRock).toBeFalsy();
+    expect(conv('c-question').messages.at(-1)).toMatchObject({ followUp: id, offerRequest: 'issue' });
   });
 
   it('never says an answer was published when it was not', async () => {

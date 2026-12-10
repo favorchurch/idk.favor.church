@@ -7,6 +7,7 @@ import { StagePage } from '../pages/Stage';
 import { SignIn } from '../pages/States';
 import { EditorPage, EscalationPage, EscalationsPage, YoursPage } from '../pages/Stewardship';
 import { YouPage } from '../pages/You';
+import { resumeGaps } from '../services/gapService';
 import { signedIn } from '../store/access';
 import { actions } from '../store/store';
 import { useViewer } from '../store/store';
@@ -62,6 +63,9 @@ export function App() {
   useEffect(() => {
     document.title = 'idk.favor.church · design prototype';
   }, [route.path]);
+
+  // Questions that were with B3 when the page closed are picked up again.
+  useEffect(() => resumeGaps(), []);
 
   // A tab left open past a file's 30 days must not go on offering it. Dates turn once a day, so a
   // look each minute, and one on coming back to the tab, is plenty.

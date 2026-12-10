@@ -609,12 +609,18 @@ export const actions = {
    * A section's owner decides something B3 would not. Publishing here is a person's act, and it
    * is recorded as theirs. A stamp is a separate choice: deciding is not endorsing.
    */
-  decide(id: string, by: string, choice: 'publish' | 'keep', note: string, stamp: boolean) {
+  decide(id: string, by: string, choice: 'publish' | 'keep', note: string, stamp: boolean, seen?: number) {
     update((s) => {
       const e = s.escalations.find((x) => x.id === id);
       if (!e || e.status !== 'open') return s;
       let next: State = s;
       if (choice === 'publish' && e.proposal) {
+        // `seen` is the version the owner had in front of them. A proposal never replaces a
+        // version its decider has not seen: not one published while the proposal waited, and not
+        // one published while the owner was reading. Nothing is decided, and they look again.
+        const current = s.articles[e.slug];
+        const stale = e.proposal.from !== undefined && current?.version !== e.proposal.from;
+        if (current && (seen === undefined ? stale : seen !== current.version)) return s;
         next = publishVersion(
           s,
           e.slug,
@@ -728,8 +734,12 @@ export const actions = {
   deleteContribution(by: string, id: string) {
     update((s) => ({ ...s, contributions: s.contributions.filter((c) => !(c.id === id && c.by === by && c.status === 'draft')) }));
   },
-  /** B3's check passed and the section allows it, so the correction is published without a person. */
-  publishContribution(id: string) {
+  /**
+   * B3's check passed and the section allows it, so the correction is published without a
+   * person. True only when a new version reached readers.
+   */
+  publishContribution(id: string): boolean {
+    let published = false;
     update((s) => {
       const c = s.contributions.find((x) => x.id === id);
       if (!c) return s;
@@ -753,6 +763,7 @@ export const actions = {
         return { ...s, contributions: s.contributions.map((x) => (x.id === id ? { ...x, status: 'returned', outcome: sayProblems(issues) } : x)) };
       }
       const count = c.sources.length;
+      published = true;
       return {
         ...next,
         contributions: next.contributions.map((x) =>
@@ -766,6 +777,7 @@ export const actions = {
         ),
       };
     });
+    return published;
   },
 };
 
