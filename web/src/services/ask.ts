@@ -43,9 +43,12 @@ export function shorten(text: string, max: number): string {
   return `${clean.slice(0, max).replace(/\s+\S*$/, '')}…`;
 }
 
-/** Starts a conversation on the service. Its title is the person's first words, cut at a word. */
+/**
+ * Starts a conversation on the service. Its title is the person's first words, cut at a word. With
+ * nothing said yet (a file added first), the service titles it from the first message instead.
+ */
 export async function startConversation(text: string, files: Pick<Attachment, 'name'>[] = []): Promise<string> {
-  const conv = await api.startConversation(shorten(text || files[0]?.name || 'A new conversation', 64));
+  const conv = await api.startConversation(shorten(text || files[0]?.name || '', 64));
   actions.putConversation({ ...conv, messages: conv.messages ?? [], busy: false });
   return conv.id;
 }

@@ -107,6 +107,7 @@ if (location.hash) {
     frame: (fn) => requestAnimationFrame(fn),
     fontsReady: document.fonts?.ready,
     onLoad: (fn) => window.addEventListener('load', fn, { once: true }),
+    onFonts: (fn) => document.fonts?.addEventListener('loadingdone', fn),
     onInput: (fn) => {
       for (const kind of ['wheel', 'touchstart', 'keydown', 'pointerdown'] as const) {
         window.addEventListener(kind, fn, { once: true, passive: true });

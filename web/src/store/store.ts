@@ -11,7 +11,7 @@ import { ApiError } from '../api/http';
 import type { ArticleResponse, ArticleSummary, Capability, ChangeEntry, ConversationItem, MyKnowledgeResponse, Preferences, StewardEscalation } from '../api/types';
 import { forgetPeople, person, remember, VISITOR } from '../data/people';
 import { topicName } from '../data/taxonomy';
-import type { Article, Attachment, Block, Contribution, Conversation, Escalation, Flag, Gap, Person, Personal, Signal, Source } from '../data/types';
+import type { Article, Artifact, Attachment, Block, Contribution, Conversation, Escalation, Flag, Gap, Person, Personal, Signal, Source } from '../data/types';
 import { release } from '../services/attachments';
 
 /** `no-access`: signed in, but Rock does not hold the person as active, so idk has nothing for them. */
@@ -43,6 +43,8 @@ export interface State {
   loaded: Record<string, boolean>;
   /** File counts per conversation, from the list, for "what idk knows about you". */
   files: Record<string, { kept: number; expired: number }>;
+  /** The state of each conversation's request, from the list, until the conversation is read. */
+  requestStates: Record<string, Artifact['state']>;
   gaps: Gap[];
   basecampConnected: boolean;
   /** Set when connecting Basecamp is not offered here, in the service's words. */
@@ -108,6 +110,7 @@ function blank(phase: Phase): State {
     conversations: [],
     loaded: {},
     files: {},
+    requestStates: {},
     gaps: [],
     basecampConnected: false,
     basecampUnavailable: null,
@@ -350,7 +353,7 @@ export function setPersonal(mk: MyKnowledgeResponse, prefs: Preferences) {
 
 /** A conversation item from the list. Its messages stay as loaded, if they were. */
 export function fromItem(item: ConversationItem, had?: Conversation): Conversation {
-  const { files: _files, ...rest } = item;
+  const { files: _files, requestState: _state, ...rest } = item;
   // The list does not carry the request; what was read with the conversation stays until it is read again.
   return { ...rest, artifact: had?.artifact ?? rest.artifact ?? null, messages: had?.messages ?? [], busy: had?.busy ?? false };
 }
@@ -366,6 +369,7 @@ export function setConversations(items: ConversationItem[]) {
         return had?.busy ? had : fromItem(i, had);
       }),
       files: Object.fromEntries(items.filter((i) => i.files).map((i) => [i.id, i.files!])),
+      requestStates: Object.fromEntries(items.flatMap((i) => (i.requestState ? [[i.id, i.requestState]] : []))),
     };
   });
 }

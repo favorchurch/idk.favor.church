@@ -104,13 +104,18 @@ export function createAskRoutes(deps: AskDependencies, options: AskRouteOptions 
         GET: person('ask', async (request, _params, who) => {
           const q = (new URL(request.url).searchParams.get('q') ?? '').trim().toLowerCase().slice(0, 120);
           const pattern = `%${q.replace(/[\\%_]/g, (match) => `\\${match}`)}%`;
-          const rows = await deps.db.transaction(scopeOf(who), (tx) => tx.query<{ id: string; title: string; started_at: Date; updated_at: Date }>(
-            `SELECT id, title, started_at, updated_at FROM idk.conversations
-             WHERE owner_id = $1 AND deleted_at IS NULL AND ($2 = '' OR lower(title) LIKE $3)
-             ORDER BY updated_at DESC, id LIMIT 200`, [who.principal.id, q, pattern]));
+          const rows = await deps.db.transaction(scopeOf(who), (tx) => tx.query<{ id: string; title: string; started_at: Date; updated_at: Date; request_state: string | null }>(
+            `SELECT c.id, c.title, c.started_at, c.updated_at,
+               -- The request's state only, for the list's one-word label; the same draft currentDraft() reads.
+               (SELECT d.state FROM idk.request_drafts d WHERE d.owner_id = c.owner_id AND d.conversation_id = c.id
+                 ORDER BY (d.state = 'submitted'), d.updated_at DESC LIMIT 1) AS request_state
+             FROM idk.conversations c
+             WHERE c.owner_id = $1 AND c.deleted_at IS NULL AND ($2 = '' OR lower(c.title) LIKE $3)
+             ORDER BY c.updated_at DESC, c.id LIMIT 200`, [who.principal.id, q, pattern]));
           return jsonResponse(200, {
             conversations: rows.rows.map((row) => ({
               id: row.id, title: row.title, startedAt: new Date(row.started_at).toISOString(), updatedAt: new Date(row.updated_at).toISOString(),
+              ...(row.request_state === null ? {} : { requestState: row.request_state }),
             })),
           });
         }),

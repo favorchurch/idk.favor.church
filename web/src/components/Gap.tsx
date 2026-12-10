@@ -50,7 +50,7 @@ const open = (g: Gap) => g.status !== 'withdrawn' && !(g.status === 'closed' && 
 
 /** Its label: "not enough evidence yet" is a closing that keeps the question, so it says so. */
 const statusOf = (g: Gap) =>
-  g.resolution === 'insufficient-evidence' ? { label: 'Not enough to go on yet', tone: undefined } : STATUS[g.status];
+  g.status === 'closed' && g.resolution === 'insufficient-evidence' ? { label: 'Not enough to go on yet', tone: undefined } : STATUS[g.status];
 
 /** What deleting the conversation does to a sent question: nothing. Every receipt says so. */
 const KEPT_NOTE = 'Deleting the conversation does not take this back. Only “take it back” does.';
@@ -262,7 +262,7 @@ function Outcome({ gap }: { gap: Gap }) {
   return (
     <>
       {gap.outcome && <p className="gap__outcome">{gap.outcome}</p>}
-      {gap.resolution === 'insufficient-evidence' && (
+      {gap.resolution === 'insufficient-evidence' && gap.status === 'closed' && (
         <p className="gap__line">
           <Icon name="info" size={18} />
           <span>

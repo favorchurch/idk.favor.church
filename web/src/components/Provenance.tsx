@@ -94,29 +94,32 @@ export function Provenance({ article, newer }: { article: Article; newer?: Newer
       </div>
       <div className="ledger__row">
         <dt>Checked</dt>
-        <dd role="status">
-          {newer ? (
-            <span>
-              <Stripe>B3</Stripe> published version {newer.version} just now.{' '}
-              <button className="textbtn" onClick={newer.show}>
-                show the new version
-              </button>
-            </span>
-          ) : checking ? (
-            <span>
-              <Stripe live>{doing || 'B3 is checking this article'}</Stripe>{' '}
-              You are reading the published version.
-            </span>
-          ) : article.check ? (
-            <span>
-              <Stripe>B3</Stripe> checked it automatically <span className="nb">{ago(article.check.at)}:</span>{' '}
-              {checkWords(article)}.
-            </span>
-          ) : (
-            <span>
-              <Stripe>B3</Stripe> has not checked it against its sources yet.
-            </span>
-          )}
+        <dd>
+          {/* The live region sits inside the dd, so the list keeps its dt/dd structure. */}
+          <div role="status">
+            {newer ? (
+              <span>
+                <Stripe>B3</Stripe> published version {newer.version} just now.{' '}
+                <button className="textbtn" onClick={newer.show}>
+                  show the new version
+                </button>
+              </span>
+            ) : checking ? (
+              <span>
+                <Stripe live>{doing || 'B3 is checking this article'}</Stripe>{' '}
+                You are reading the published version.
+              </span>
+            ) : article.check ? (
+              <span>
+                <Stripe>B3</Stripe> checked it automatically <span className="nb">{ago(article.check.at)}:</span>{' '}
+                {checkWords(article)}.
+              </span>
+            ) : (
+              <span>
+                <Stripe>B3</Stripe> has not checked it against its sources yet.
+              </span>
+            )}
+          </div>
         </dd>
       </div>
       <div className="ledger__row" data-stamp={stamp}>

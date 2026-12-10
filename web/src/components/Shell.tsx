@@ -81,7 +81,9 @@ function ConversationItem({ c, current }: { c: Conversation; current: boolean })
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState(c.title);
   const [deleting, setDeleting] = useState(false);
-  const filed = c.artifact?.state === 'submitted';
+  // The request as read with the conversation, or as the list named it before that.
+  const requestState = useStore((s) => c.artifact?.state ?? s.requestStates[c.id]);
+  const filed = requestState === 'submitted';
 
   function save() {
     actions.renameConversation(viewer.id, c.id, name);
@@ -107,10 +109,10 @@ function ConversationItem({ c, current }: { c: Conversation; current: boolean })
         <>
           <Link to={`/ask/${c.id}`} aria-current={current ? 'page' : undefined}>
             <span className="conv__title">{c.title}</span>
-            {c.artifact && (
+            {requestState && (
               <span className="conv__state">
                 <span className="sr">, request </span>
-                {REQUEST_WORD[c.artifact.state]}
+                {REQUEST_WORD[requestState]}
               </span>
             )}
           </Link>
@@ -250,6 +252,7 @@ function Sidebar({ onClose, embed }: { onClose: () => void; embed: boolean }) {
         <div className="side__foot">
           <Menu
             label="Your account"
+            named
             className="me"
             side="above"
             head={
@@ -270,7 +273,7 @@ function Sidebar({ onClose, embed }: { onClose: () => void; embed: boolean }) {
           >
             <Avatar name={viewer.name} />
             <span className="me__text">
-              <strong>{viewer.name}</strong>
+              <strong>{viewer.name}</strong>{' '}
               <span>{viewer.role}</span>
             </span>
             <Icon name="more" size={18} />

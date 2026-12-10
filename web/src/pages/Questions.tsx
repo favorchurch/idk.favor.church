@@ -26,7 +26,7 @@ const STATUS: Record<AdminGap['status'], string> = {
   closed: 'Closed',
   withdrawn: 'Taken back',
 };
-const statusWord = (g: AdminGap) => (g.resolution === 'insufficient-evidence' ? 'Not enough to go on yet' : STATUS[g.status]);
+const statusWord = (g: AdminGap) => (g.status === 'closed' && g.resolution === 'insufficient-evidence' ? 'Not enough to go on yet' : STATUS[g.status]);
 
 /** What was shared, in a line. Never more than the asker sent. */
 function gist(g: AdminGap): string {

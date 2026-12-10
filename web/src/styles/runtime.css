@@ -18,6 +18,9 @@ img.drawing {
 }
 
 /* Bring your own AI: the prompt reads as text a person copies, so its lines wrap. */
+.ownai .ab-code {
+  margin-top: var(--s2);
+}
 .ownai pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

@@ -785,7 +785,8 @@ export function createFakeApi(opts: FakeOptions = {}) {
             .filter((h) => MAINTAINED.includes(h.action))
             .map((h) => ({ article: { id: articleId(a.slug), slug: a.slug, title: a.title }, version: h.version, at: h.at, by: h.by, action: h.action, note: h.note })),
         );
-        return json({ entries, next: null } satisfies WireChanges);
+        // Names, which the service does not send yet; the page shows "Someone" without them.
+        return json({ entries, next: null, people: refs(entries.map((e) => e.by)) } satisfies WireChanges);
       }
       if (x === 'assets' && y && method === 'GET') {
         const svg = opts.drawAsset?.(y);
@@ -921,11 +922,12 @@ export function createFakeApi(opts: FakeOptions = {}) {
         // The service keys the corner by canonical slug, and leaves out what the person can no longer read.
         const keep = (slug: string) => Boolean(readable(p, slug));
         const kept = <T,>(r: Record<string, T>) => Object.fromEntries(Object.entries(r).filter(([x]) => keep(x)));
-        void SIGNALS;
         const out: WireMyKnowledge = {
           personal: { ...me, stars: me.stars.filter(keep), reading: kept(me.reading), useful: kept(me.useful), ticks: kept(me.ticks) },
           articles: {},
           contributions: p.canWrite ? db.contributions.filter((c) => c.by === p.id).map(wireContribution) : [],
+          // The design's proposed signals. The service sends none; the client shows none then.
+          signals: SIGNALS[p.id] ?? [],
         };
         return json(out);
       }
@@ -960,7 +962,7 @@ export function createFakeApi(opts: FakeOptions = {}) {
           .filter((c) => c.owner === p.id && (c.messages.length > 0 || c.artifact))
           .filter((c) => !q.length || q.some((t) => c.title.toLowerCase().includes(t)))
           .sort((a, b2) => b2.updatedAt.localeCompare(a.updatedAt))
-          .map((c): WireConversationItem => ({ id: c.id, title: c.title, startedAt: c.startedAt, updatedAt: c.updatedAt }));
+          .map((c): WireConversationItem => ({ id: c.id, title: c.title, startedAt: c.startedAt, updatedAt: c.updatedAt, ...(c.artifact ? { requestState: c.artifact.state } : {}) }));
         return json({ conversations: list });
       }
       if (!x && method === 'POST') {

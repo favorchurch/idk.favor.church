@@ -56,3 +56,20 @@ describe('renaming a conversation', () => {
     expect((await h.call('ana', 'PATCH', `/v1/conversations/${id}`, { title: 'Back again' })).status).toBe(404);
   });
 });
+
+describe('the conversation list', () => {
+  let h: AskHarness;
+  beforeAll(async () => { h = await askHarness(); });
+  afterAll(async () => h.db.close());
+
+  it('names the state of a conversation’s request, and nothing else about it', async () => {
+    const plain = await newConversation(h);
+    const withRequest = await newConversation(h);
+    await h.db.admin(`INSERT INTO idk.request_drafts (id, owner_id, conversation_id, state, template_id, template_version, destination, created_at, updated_at)
+      VALUES ('00000000-0000-4000-8000-00000000e001', 'person:synthetic-ana', $1, 'ready_for_review', 'synthetic-issue', '1', '{}', now(), now())`, [withRequest]);
+    const list = (await json(await h.call('ana', 'GET', '/v1/conversations'))).conversations as Record<string, unknown>[];
+    expect(list.find((c) => c.id === withRequest)).toMatchObject({ requestState: 'ready_for_review' });
+    expect(list.find((c) => c.id === plain)).not.toHaveProperty('requestState');
+    expect(Object.keys(list.find((c) => c.id === withRequest) ?? {}).sort()).toEqual(['id', 'requestState', 'startedAt', 'title', 'updatedAt']);
+  });
+});

@@ -16,6 +16,7 @@ import type {
   Gap,
   Personal,
   Revision,
+  Signal,
   Source,
   Visibility,
 } from '@contract/idk';
@@ -31,6 +32,7 @@ import type {
   GapPreview,
   MyKnowledgeResponse,
   PathsResponse,
+  PersonRef,
   StewardEscalation,
   TreeResponse,
   TurnEvent,
@@ -99,6 +101,8 @@ export interface WirePaths {
 export interface WireChanges {
   entries: { article: { id: string; slug: string; title: string }; version: number; at: string; by: string; action: Revision['action']; note: string }[];
   next: string | null;
+  /** Not sent by the service yet: it has no directory of names. Without it, people show as "Someone". */
+  people?: PersonRef[];
 }
 
 export interface WireContribution {
@@ -117,6 +121,8 @@ export interface WireMyKnowledge {
   personal: Personal;
   articles: Record<string, WireSummary>;
   contributions: WireContribution[];
+  /** PROPOSED, and not sent by the service: no Rock signal is known to exist yet. Absent means none. */
+  signals?: Signal[];
 }
 
 /** GET /v1/knowledge/escalations */
@@ -144,6 +150,8 @@ export interface WireConversationItem {
   title: string;
   startedAt: string;
   updatedAt: string;
+  /** The state of its request, when it has one. The request itself is read with the conversation. */
+  requestState?: Artifact['state'];
 }
 
 export type WireArtifact = Artifact & { fingerprint: string };
@@ -266,6 +274,7 @@ export const fromPaths = (w: WirePaths): PathsResponse => ({
 export const fromChanges = (w: WireChanges): ChangesResponse => ({
   changes: w.entries.map((e) => ({ slug: e.article.slug, entry: { version: e.version, at: e.at, by: e.by, action: e.action, note: e.note } })),
   before: w.next,
+  ...(w.people ? { people: w.people } : {}),
 });
 
 export function fromContribution(w: WireContribution, by: string): Contribution {
@@ -294,6 +303,7 @@ export function fromMyKnowledge(w: WireMyKnowledge, by: string): MyKnowledgeResp
     ticks: w.personal.ticks,
     useful: w.personal.useful,
     contributions: w.contributions.map((c) => fromContribution(c, by)),
+    ...(w.signals ? { signals: w.signals } : {}),
   };
 }
 
@@ -335,6 +345,7 @@ export const fromItem = (w: WireConversationItem, owner: string): ConversationIt
   startedAt: w.startedAt,
   updatedAt: w.updatedAt,
   artifact: null,
+  ...(w.requestState ? { requestState: w.requestState } : {}),
 });
 
 /** One event of a turn, in the shape the page applies. An event of a kind not known here is dropped. */

@@ -84,13 +84,11 @@ function OwnAISheet({ onClose }: { onClose: () => void }) {
                   <Icon name="chev" size={14} />
                   See the prompt
                 </summary>
-                <div className="why__body">
-                  <figure className="ab-code">
-                    <pre tabIndex={0} aria-label="The prompt">
-                      <code>{agent.prompt}</code>
-                    </pre>
-                  </figure>
-                </div>
+                <figure className="ab-code">
+                  <pre tabIndex={0} aria-label="The prompt">
+                    {agent.prompt}
+                  </pre>
+                </figure>
               </details>
               <p className="quiet">
                 <small>Prompt version {agent.version}</small>

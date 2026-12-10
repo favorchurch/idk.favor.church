@@ -140,6 +140,8 @@ export interface Preferences {
 /** A conversation in the sidebar list. Messages are read when it is opened. */
 export type ConversationItem = Omit<Conversation, 'messages' | 'busy'> & {
   files?: { kept: number; expired: number };
+  /** The state of its request, for the list's one-word label. */
+  requestState?: Artifact['state'];
 };
 export interface ConversationsResponse {
   conversations: ConversationItem[];
