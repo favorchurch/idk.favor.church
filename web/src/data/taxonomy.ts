@@ -111,3 +111,7 @@ export const KIND: Record<ArticleKind, { name: string; plural: string; about: st
   reference: { name: 'Reference', plural: 'Reference', about: 'Look-up material.' },
   onboarding: { name: 'Onboarding', plural: 'Onboarding', about: 'A path through your first weeks.' },
 };
+
+export function kindDetails(kind: ArticleKind) {
+  return Object.hasOwn(KIND, kind) ? KIND[kind]! : { name: kind, plural: kind, about: '' };
+}

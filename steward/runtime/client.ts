@@ -19,7 +19,15 @@ export interface ControlPlaneOptions {
 export type GapStatus = 'received' | 'researching' | 'answered' | 'working' | 'closed' | 'withdrawn';
 export type GapResolution = 'resolved' | 'insufficient-evidence' | 'closed';
 export type GapTriage = 'knowledge' | 'operational' | 'both' | 'neither';
-export type Audience = 'signed-in' | 'leaders' | 'staff';
+export type Audience = 'signed-in' | 'leaders' | 'staff' | 'admins';
+export type Campus = 'MNL' | 'BNE' | 'SEL';
+export type VariantState = 'active' | 'inactive' | 'proposed' | 'outdated';
+
+export interface ViewScope {
+  readonly pairs: readonly `${Campus}:${Audience}`[];
+  readonly signedInAll: boolean;
+  readonly bot: boolean;
+}
 
 export interface GapSummary {
   readonly id: string;
@@ -39,6 +47,7 @@ export interface GapCase {
   readonly status: GapStatus;
   readonly resolution: GapResolution | null;
   readonly triage: GapTriage | null;
+  readonly viewScope: ViewScope | null;
   readonly payload: {
     readonly version: 1;
     readonly from: string;
@@ -57,6 +66,16 @@ export interface GapCase {
 
 export interface PublishInput {
   readonly articleId: string;
+  readonly gapCaseId?: string;
+  readonly create?: { readonly slug: string; readonly familyOf?: string; readonly nodeId?: string; readonly proposerId?: string };
+  readonly settings?: {
+    readonly campuses: readonly Campus[];
+    readonly audiences: readonly Audience[];
+    readonly kind: string;
+    readonly state: VariantState;
+    readonly authorship?: 'fully-ai' | 'partially-ai' | 'human' | null;
+    readonly agentVersion?: { readonly repo: 'favorchurch/favor-skills'; readonly path: string; readonly commit: string } | null;
+  };
   readonly baseRevisionId: string | null;
   readonly title: string;
   readonly summary: string;
@@ -150,7 +169,7 @@ export class ControlPlaneClient {
   }
 
   // ------------------------------------------------------------------ knowledge
-  searchArticles(input: { q?: string; state?: 'active' | 'deprecated' | 'superseded' | 'all'; limit?: number; offset?: number } = {}) {
+  searchArticles(input: { q?: string; state?: VariantState | 'all'; limit?: number; offset?: number } = {}) {
     const query = new URLSearchParams();
     for (const [name, value] of Object.entries(input)) if (value !== undefined) query.set(name, String(value));
     return this.#call<{ articles: Record<string, unknown>[] }>('GET', `/v1/steward/articles?${query.toString()}`);
@@ -170,9 +189,27 @@ export class ControlPlaneClient {
   deprecate(input: { articleId: string; expectedRevisionId: string; replacementId?: string | null; reason: string }) {
     return this.#call<Published>('POST', '/v1/steward/deprecate', input);
   }
-  uploadAsset(input: { id: string; kind: 'image' | 'file'; mediaType: string; audience: Audience; bytesBase64: string;
+  uploadAsset(input: { id: string; kind: 'image' | 'file'; mediaType: string; audiences?: readonly Audience[]; bytesBase64: string;
     width?: number; height?: number }) {
     return this.#call<{ id: string; state: string; created: boolean }>('POST', '/v1/steward/assets', input);
+  }
+
+  ageArticles() {
+    return this.#call<{ outdated: number }>('POST', '/v1/steward/age-articles', {});
+  }
+  confirmReview(articleId: string, revisionId: string) {
+    return this.#call<{ articleId: string; revisionId: string; reviewedAt: string }>(
+      'POST', `/v1/steward/articles/${articleId}/review`, { revisionId });
+  }
+  endorse(articleId: string, revisionId: string, withdraw = false) {
+    return this.#call<{ articleId: string; revisionId: string; changed: boolean }>(
+      'POST', `/v1/steward/articles/${articleId}/endorse`, { revisionId, withdraw });
+  }
+  suggestions() {
+    return this.#call<{ suggestions: Record<string, unknown>[] }>('GET', '/v1/steward/suggestions');
+  }
+  decideSuggestion(id: string, input: { action: 'publish' } | { action: 'reject' | 'follow-up'; note: string }) {
+    return this.#call<Published | { id: string; status: 'returned' }>('POST', `/v1/steward/suggestions/${id}`, input);
   }
 
   // ------------------------------------------------------------------ sources

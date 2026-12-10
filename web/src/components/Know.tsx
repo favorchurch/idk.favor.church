@@ -4,7 +4,7 @@
 // as far as you are allowed to read it.
 import type { ReactNode } from 'react';
 import { Link } from '../app/router';
-import { KIND, placeOf } from '../data/taxonomy';
+import { kindDetails, placeOf } from '../data/taxonomy';
 import type { Article } from '../data/types';
 import { isNew } from '../store/access';
 import { setSearching } from '../store/layout';
@@ -62,7 +62,7 @@ export function Crumbs({ trail, children }: { trail: Crumb[]; children?: ReactNo
 export const trailTo = (a: Pick<Article, 'topic' | 'sub'>): Crumb[] => [{ label: 'knowledge', to: '/knowledge/explore' }, ...placeOf(a)];
 
 export function KindTag({ a }: { a: Pick<Article, 'kind'> }) {
-  return <span className="tag">{KIND[a.kind].name}</span>;
+  return <span className="tag">{kindDetails(a.kind).name}</span>;
 }
 
 /** An article in a list. `where` adds the section it lives in, for lists that cross sections. */
@@ -81,7 +81,7 @@ export function ArticleRow({ a, note, where, meta }: { a: Article; note?: string
           {meta ?? (
             <>
               <span>
-                {KIND[a.kind].name}
+                {kindDetails(a.kind).name}
                 {a.campus ? `, ${a.campus}` : ''}
               </span>
               <span>{where ? a.topic : a.check ? `checked ${ago(a.check.at)}` : `updated ${ago(a.updatedAt)}`}</span>

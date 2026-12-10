@@ -246,7 +246,7 @@ function Sidebar({ onClose, embed, theme }: { onClose: () => void; embed: boolea
         )}
       </div>
 
-      {viewer.idkRock && (
+      {(viewer.idkRock || state.basecampAvailable) && (
         <Link to="/you#basecamp" className="side__bc">
           <BasecampMark size={16} />
           <span>

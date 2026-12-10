@@ -5,18 +5,18 @@
 //
 // PROPOSED: B3 publishes on its own what its sources settle, and stops for policy, for sources
 // that disagree, for a source more restricted than the article, and for anything people plan
-// around. A person's stamp is a separate, optional act: deciding is not endorsing. Opus
+// around. B3 may endorse separately. Opus
 // formalizes the rules; docs/design/stewardship.md has the proposal.
 import { useEffect, useState } from 'react';
 import { Link, navigate } from '../app/router';
-import { SECTION_NAMES as TOPICS } from '../data/taxonomy';
 import { person } from '../data/people';
-import type { Contribution, EscalationReason, Visibility } from '../data/types';
+import type { ArticleAuthorship, KnowledgeCampus, ViewTier, VariantState, Contribution, EscalationReason } from '../data/types';
+import { contribute, editVariant, myKnowledge, preferences, rollbackVariant } from '../api/client';
 import { ArticleBody, diffLines, fromText, plainLines, toText } from '../components/ArticleBody';
-import { ago, Byline, Confirm, fmtDate, Icon, Seal, Stripe, Title } from '../components/ui';
+import { ago, Byline, Confirm, fmtDate, Icon, Stripe, Title } from '../components/ui';
 import { contributionsOf, escalationFor, escalationsFor, readable, VISIBILITY_LABEL } from '../store/access';
 import { setCorner } from '../store/layout';
-import { actions, getState, loadArticle, loadEscalations, useStore, useViewer } from '../store/store';
+import { actions, getState, loadArticle, loadEscalations, setPersonal, useStore, useViewer } from '../store/store';
 import { NotAllowed, NotFound } from './States';
 
 const STATUS: Record<Contribution['status'], { word: string; tone: 'plain' | 'good' | 'warn' | 'bad' }> = {
@@ -123,67 +123,83 @@ export function YoursPage() {
   );
 }
 
-const slugify = (title: string) =>
-  title
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '')
-    .slice(0, 48);
+const AUDIENCES = ['signed-in', 'leaders', 'staff', 'admins'] as const;
+const AUDIENCE_LABEL: Record<ViewTier, string> = { 'signed-in': 'Signed in', leaders: 'Leaders', staff: 'Staff', admins: 'Admins' };
+const CAMPUS_LABEL: Record<KnowledgeCampus, string> = { MNL: 'Manila', BNE: 'Brisbane', SEL: 'Seoul' };
+const CAMPUS_CODES = ['MNL', 'BNE', 'SEL'] as const;
+const sameOptions = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((option) => b.includes(option));
 
-/** A correction starts from the article's full text, read from the service first. */
 export function EditorPage({ slug }: { slug?: string }) {
   const ready = useStore((s) => !slug || Boolean(s.full[slug]) || Boolean(s.missing[slug]));
   useEffect(() => {
     if (slug) void loadArticle(slug).catch(() => {});
   }, [slug]);
   if (!ready) return <div className="loading" aria-busy="true" />;
-  return <Editor slug={slug} />;
+  return slug ? <Editor key={slug} slug={slug} /> : <NotFound />;
 }
 
-function Editor({ slug }: { slug?: string }) {
+function Editor({ slug }: { slug: string }) {
   const viewer = useViewer();
   const state = useStore((s) => s);
-  const article = slug ? readable(state, viewer, slug) : null;
+  const article = readable(state, viewer, slug);
   const draftId = new URLSearchParams(location.search).get('draft');
-  // Only the writer's own draft is ever loaded.
   const draft = contributionsOf(state, viewer).find((c) => c.id === draftId && (c.status === 'draft' || c.status === 'returned'));
-  const from = draft ?? article;
+  const from = draft?.blocks.length ? draft : article;
   const [title, setTitle] = useState(from?.title ?? '');
   const [summary, setSummary] = useState(from?.summary ?? '');
   const [body, setBody] = useState(from ? toText(from.blocks) : '');
   const [note, setNote] = useState(draft?.note ?? '');
-  const [topic, setTopic] = useState<string>(from?.topic ?? TOPICS[0]!);
-  const [visibility, setVisibility] = useState<Visibility>(from?.visibility ?? 'staff');
+  const [audiences, setAudiences] = useState<readonly ViewTier[]>(article?.audiences ?? [article?.visibility ?? 'signed-in']);
+  const [campuses, setCampuses] = useState<readonly KnowledgeCampus[]>(article?.campuses ?? CAMPUS_CODES);
+  const [kind, setKind] = useState(article?.kind ?? 'guide');
+  const [articleState, setArticleState] = useState<VariantState>(article?.state ?? 'active');
+  const [authorship, setAuthorship] = useState<ArticleAuthorship | ''>(article?.authorship ?? '');
+  const [reason, setReason] = useState('');
   const [sending, setSending] = useState(false);
-  // The version on screen when the writer started. What they send is a correction to that one.
-  const [opened] = useState(() => article?.version);
-  useEffect(() => setCorner({ context: slug ? `article:${slug}` : 'knowledge', slot: null, inset: 0, pose: null }), [slug]);
+  const [error, setError] = useState('');
+  const [opened] = useState(article?.revisionId);
+  useEffect(() => setCorner({ context: `article:${slug}`, slot: null, inset: 0, pose: null }), [slug]);
 
-  if (slug && !article && !draft) return <NotFound />;
-  if (!viewer.canWrite) {
-    return <NotAllowed what="You can read this article, but not write to it." back={slug ? `/${slug}` : '/knowledge'} />;
+  if (!article) return <NotFound />;
+  const direct = article.canEdit === true;
+  const moved = !sameOptions(audiences, article.audiences ?? [article.visibility]) ||
+    !sameOptions(campuses, article.campuses ?? CAMPUS_CODES);
+  const changed = moved || title !== article.title || summary !== article.summary || body !== toText(article.blocks) ||
+    (direct && (kind !== article.kind || articleState !== article.state || authorship !== article.authorship));
+  const ready = Boolean(opened && title.trim() && summary.trim() && body.trim() && audiences.length && campuses.length &&
+    (!direct || (kind.trim() && authorship)) && changed);
+
+  function changeAudience(tier: ViewTier, checked: boolean) {
+    setAudiences((list) => checked
+      ? AUDIENCES.filter((item, index) => list.includes(item) || index >= AUDIENCES.indexOf(tier))
+      : list.filter((item) => item !== tier));
   }
 
-  const changed = !article || title !== article.title || summary !== article.summary || body !== toText(article.blocks);
-  const ready = Boolean(title.trim() && summary.trim() && body.trim() && note.trim() && changed);
-
-  function save(): string {
-    const target = slug ?? slugify(title);
-    const id = actions.saveContribution(
-      viewer.id,
-      target,
-      {
-        title: title.trim().replace(/\.$/, ''),
-        summary: summary.trim(),
-        blocks: fromText(body, from?.blocks),
-        sources: from?.sources ?? [],
-        note: note.trim(),
-      },
-      draft?.id,
-      opened,
-    );
-    if (!article) actions.patchContribution(id, { topic, visibility, isNew: true });
-    return id;
+  async function send(rollback = false) {
+    if (!opened || !article) return;
+    setSending(true);
+    setError('');
+    const text = { title: title.trim(), summary: summary.trim(), blocks: fromText(body, from?.blocks), note: note.trim() };
+    try {
+      if (rollback) {
+        await rollbackVariant(slug, opened, reason.trim());
+      } else if (direct && authorship) {
+        await editVariant(slug, { ...text, baseRevisionId: opened,
+          settings: { audiences, campuses, kind: kind.trim(), state: articleState, authorship } });
+      } else {
+        await contribute({ ...text, articleId: article.id, baseRevisionId: opened, ...(moved ? { audiences, campuses } : {}) }, viewer.id);
+      }
+      if (direct) await loadArticle(slug, true);
+      else {
+        const [mine, settings] = await Promise.all([myKnowledge(viewer.id), preferences()]);
+        setPersonal(mine, settings);
+      }
+      navigate(direct ? `/${slug}` : '/knowledge/yours');
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'The change did not save. Try again.');
+    } finally {
+      setSending(false);
+    }
   }
 
   return (
@@ -191,115 +207,79 @@ function Editor({ slug }: { slug?: string }) {
       <nav className="crumbs" aria-label="Breadcrumb">
         <Link to="/knowledge">my knowledge</Link>
         <Icon name="chev" size={14} />
-        {article ? <Link to={`/${article.slug}`}>{article.title}</Link> : <Link to="/knowledge/yours">your writing</Link>}
+        <Link to={`/${article.slug}`}>{article.title}</Link>
       </nav>
-      <Title className="title--l">{article ? 'write a correction' : 'write a new article'}</Title>
-      {draft?.status === 'returned' && draft.outcome && (
-        <p className="callout callout--warn" role="note">
-          <Icon name="retry" size={18} />
-          <span>{draft.outcome}</span>
-        </p>
-      )}
-      <p className="callout" role="note">
-        <Stripe>B3 checks it</Stripe>
-        <span>
-          When you send this, B3 checks it against its sources. If it passes, B3 publishes it. Nobody has to approve it
-          first. B3 only asks a person in the rare case it must not decide alone.
-        </span>
-      </p>
-
-      <form
-        className="form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (ready) setSending(true);
-        }}
-      >
+      <Title className="title--l">{direct ? 'Edit variant' : 'Suggest a change'}</Title>
+      {!direct && <p className="quiet">Your suggestion goes to Bananabot for review. You can follow it in Your writing.</p>}
+      {error && <p className="callout callout--warn" role="alert">{error}</p>}
+      <form className="form" onSubmit={(event) => { event.preventDefault(); if (ready) void send(); }}>
         <label htmlFor="e-title">Title</label>
-        <input id="e-title" value={title} onChange={(e) => setTitle(e.target.value)} required />
-
-        <label htmlFor="e-sum">One-line summary</label>
-        <input id="e-sum" value={summary} onChange={(e) => setSummary(e.target.value)} required />
-
-        {!article && (
-          <div className="form__pair">
-            <div>
-              <label htmlFor="e-topic">Section</label>
-              <select id="e-topic" value={topic} onChange={(e) => setTopic(e.target.value)}>
-                {TOPICS.map((t) => (
-                  <option key={t}>{t}</option>
-                ))}
-              </select>
+        <input id="e-title" value={title} onChange={(event) => setTitle(event.target.value)} required maxLength={200} />
+        <label htmlFor="e-sum">Summary</label>
+        <input id="e-sum" value={summary} onChange={(event) => setSummary(event.target.value)} required maxLength={600} />
+        <fieldset className="variant-settings">
+          <legend>View by audience</legend>
+          {AUDIENCES.map((tier) => (
+            <div key={tier} className="variant-settings__row">
+              <label><input type="checkbox" checked={audiences.includes(tier)} onChange={(event) => changeAudience(tier, event.target.checked)} /> {AUDIENCE_LABEL[tier]}</label>
+              <span className="variant-settings__hint">
+                <button type="button" aria-label={`Who can View as ${AUDIENCE_LABEL[tier]}?`} aria-describedby={`view-${tier}`}>ⓘ</button>
+                <span role="tooltip" id={`view-${tier}`}>
+                  {tier === 'signed-in' ? 'Active people signed in through Rock.' : state.viewRoles?.[tier]?.join(', ') || 'Roles from the Rock access map.'}
+                </span>
+              </span>
             </div>
-            <div>
-              <label htmlFor="e-vis">Who can read it</label>
-              <select id="e-vis" value={visibility} onChange={(e) => setVisibility(e.target.value as Visibility)}>
-                {(Object.keys(VISIBILITY_LABEL) as Visibility[]).map((v) => (
-                  <option key={v} value={v}>
-                    {VISIBILITY_LABEL[v]}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-        )}
+          ))}
+        </fieldset>
+        <fieldset className="variant-settings">
+          <legend>View by campus</legend>
+          {CAMPUS_CODES.map((campus) => (
+            <label key={campus}>
+              <input type="checkbox" checked={campuses.includes(campus)} onChange={(event) => {
+                const checked = event.target.checked;
+                setCampuses((list) => checked ? [...list, campus] : list.filter((item) => item !== campus));
+              }} /> {CAMPUS_LABEL[campus]}
+            </label>
+          ))}
+        </fieldset>
+
+        {direct && <>
+          <label htmlFor="e-kind">Kind</label>
+          <input id="e-kind" value={kind} onChange={(event) => setKind(event.target.value)} maxLength={64} required />
+          <label htmlFor="e-state">State</label>
+          <select id="e-state" value={articleState} onChange={(event) => setArticleState(event.target.value as VariantState)}>
+            <option value="active">Active</option>
+            <option value="inactive">Inactive</option>
+            {article.state === 'outdated' && <option value="outdated">Outdated</option>}
+          </select>
+          <label htmlFor="e-authorship">Authorship</label>
+          <select id="e-authorship" value={authorship} onChange={(event) => setAuthorship(event.target.value as ArticleAuthorship)} required>
+            <option value="" disabled>Choose authorship</option>
+            <option value="fully-ai">Fully AI generated</option>
+            <option value="partially-ai">Partially AI generated</option>
+            <option value="human">Fully human written</option>
+          </select>
+        </>}
 
         <label htmlFor="e-body">Article</label>
         <p className="help" id="e-body-help">
-          A stand-in editor. <code>## heading</code>, <code>- list</code>, <code>1. steps</code>, <code>&gt; note</code>,{' '}
-          <code>**bold**</code>. A line like <code>{'{{ steps #1 }}'}</code> stands for a richer component, such as steps with
-          pictures or a table. Leave it where it is and the component is kept as it was. The real editor is not decided.
+          You can use <code>## heading</code>, <code>- list</code>, and <code>**bold**</code>. A line such as <code>{'{{ steps #1 }}'}</code> keeps an existing block.
         </p>
-        <textarea id="e-body" className="mono" rows={16} value={body} onChange={(e) => setBody(e.target.value)} aria-describedby="e-body-help" required />
-
-        <label htmlFor="e-note">What changed, and where is it written?</label>
-        <p className="help" id="e-note-help">
-          B3 looks for your change in a source. Name the source, so it can find it.
-        </p>
-        <input id="e-note" value={note} onChange={(e) => setNote(e.target.value)} aria-describedby="e-note-help" required />
-
+        <textarea id="e-body" className="mono" rows={16} value={body} onChange={(event) => setBody(event.target.value)} aria-describedby="e-body-help" required />
+        <label htmlFor="e-note">What changed?</label>
+        <input id="e-note" value={note} onChange={(event) => setNote(event.target.value)} maxLength={1000} />
         <div className="acts">
-          <button className="btn btn--ink" disabled={!ready}>
-            send to B3
-          </button>
-          <button
-            type="button"
-            className="btn btn--line"
-            disabled={!title.trim()}
-            onClick={() => {
-              save();
-              navigate('/knowledge/yours');
-            }}
-          >
-            save as a draft
-          </button>
-          <Link className="btn btn--ghost" to={article ? `/${article.slug}` : '/knowledge/yours'}>
-            cancel
-          </Link>
+          <button className="btn btn--ink" disabled={!ready || sending}>{direct ? 'Publish edit' : 'Send suggestion'}</button>
+          <Link className="btn btn--ghost" to={`/${article.slug}`}>Cancel</Link>
         </div>
-        {!ready && <p className="quiet">Fill in every field, and say what changed, before sending.</p>}
       </form>
-
-      {sending && (
-        <Confirm
-          title="send this to B3?"
-          yes="yes, send it"
-          no="keep writing"
-          tone="go"
-          onClose={() => setSending(false)}
-          onYes={() => {
-            const id = save();
-            void actions.sendContribution(id);
-            navigate('/knowledge/yours');
-          }}
-        >
-          <p>
-            B3 checks “{title.trim()}” against its sources. If it passes and the section allows it,{' '}
-            <strong>it is published for {VISIBILITY_LABEL[article?.visibility ?? visibility].toLowerCase()} without anyone else reading it first</strong>,
-            with you named as its writer.
-          </p>
-          <p>B3 only stops for a person in a rare case, such as two sources that disagree. You will see that in your writing.</p>
-        </Confirm>
+      {direct && article.version > 1 && (
+        <details className="variant-settings">
+          <summary>Roll back to the previous version</summary>
+          <label htmlFor="e-reason">Reason for rollback</label>
+          <input id="e-reason" value={reason} maxLength={1000} onChange={(event) => setReason(event.target.value)} />
+          <button className="btn btn--line" disabled={sending || !reason.trim()} onClick={() => void send(true)}>Roll back</button>
+        </details>
       )}
     </div>
   );
@@ -388,7 +368,6 @@ export function EscalationPage({ id }: { id: string }) {
   const e = live ?? mine;
   const [choice, setChoice] = useState<'publish' | 'keep'>('publish');
   const [note, setNote] = useState('');
-  const [stamp, setStamp] = useState(false);
   const [checked, setChecked] = useState(false);
   useEffect(() => setCorner({ context: 'knowledge', slot: null, inset: 0, pose: null }), []);
   useEffect(() => void loadEscalations().catch(() => {}), []);
@@ -413,7 +392,6 @@ export function EscalationPage({ id }: { id: string }) {
   const decided = e.status === 'decided';
   // The article can change while a proposal waits. The owner decides knowing that.
   const movedOn = !decided && article && e.proposal?.from !== undefined && article.version !== e.proposal.from ? e.proposal.from : null;
-  const stampedNow = decided && article?.stamp?.by === viewer.id && article.stamp.version === article.version;
 
   return (
     <div className="page__in page page--narrow">
@@ -517,12 +495,10 @@ export function EscalationPage({ id }: { id: string }) {
 
       {decided ? (
         <div className="published" role="status">
-          {stampedNow && <Seal size={72} stamped />}
           <div>
             <p>
               <strong>{e.decision!.choice === 'publish' ? 'Published.' : 'Kept as it was.'}</strong> Recorded as your decision
-              on {fmtDate(e.decision!.at)}
-              {stampedNow ? ', with your stamp on that version' : '. You did not stamp it'}.
+              on {fmtDate(e.decision!.at)}.
             </p>
             <div className="acts">
               {article && readable(getState(), viewer, e.slug) && (
@@ -541,7 +517,7 @@ export function EscalationPage({ id }: { id: string }) {
           className="decide"
           onSubmit={(ev) => {
             ev.preventDefault();
-            void actions.decide(e.id, viewer.id, choice, note.trim(), choice === 'publish' && stamp, article?.revisionId).catch(() => {});
+            void actions.decide(e.id, viewer.id, choice, note.trim(), article?.revisionId).catch(() => {});
           }}
         >
           <Title as="h2" className="title--s">
@@ -576,11 +552,6 @@ export function EscalationPage({ id }: { id: string }) {
                   ? `I looked at what the sources say, and at the comparison with version ${article.version}, which readers see today.`
                   : 'I looked at what the sources say, above.'}
               </label>
-              <label className="check">
-                <input type="checkbox" checked={stamp} onChange={(ev) => setStamp(ev.target.checked)} />
-                Stamp it too. I read this whole version against its sources.
-              </label>
-              <p className="help">Deciding is not stamping. Without a stamp, the article says no person has stamped this version.</p>
             </>
           )}
 

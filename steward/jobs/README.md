@@ -12,7 +12,6 @@ with the cron secret.
 |---|---|---|
 | `gap.follow-up` | the asker (person) | Writes a follow-up Bananabot chose to send into the asker's conversation, as the asker, with their current access |
 | `steward.outbox` | (batch, no rows) | Delivers the chat messages Bananabot chose to send, or holds them pending with a reason |
-| `knowledge.contribution` | (registered by composition) | Publishes a person's correction through the knowledge publisher |
 
 Retired: `steward.gap` and `steward.freshness` (work handed to Bananabot) and
 `steward.freshness-scan`. Bananabot sees questions through `GET /v1/steward/gaps` and articles due

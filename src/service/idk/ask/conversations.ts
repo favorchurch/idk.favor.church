@@ -108,8 +108,10 @@ export async function sealMessage(
 export const WITHHELD_TEXT = 'This answer came from an article you can no longer read, so it is not shown.';
 export const NEW_TITLE = 'New conversation';
 
-export const scopeOf = (person: PersonContext): ActorScope =>
-  ({ role: 'app', actorId: person.principal.id, audiences: person.audiences });
+export const scopeOf = (person: PersonContext): ActorScope => ({
+  role: 'app', actorId: person.principal.id, audiences: person.audiences,
+  ...(person.knowledge === undefined ? {} : { knowledge: person.knowledge }),
+});
 
 const iso = (value: Date | string) => (value instanceof Date ? value : new Date(value)).toISOString();
 

@@ -32,7 +32,7 @@ const WORKER_ISS = 'https://steward.example.test';
 const WORKER_AUD = 'idk-preview:steward';
 
 class FakeGrants implements CapabilityGrants {
-  rows: (CapabilityGrant & { environment: 'preview' | 'production' })[] = [
+  rows: (Extract<CapabilityGrant, { rockGroupId: number }> & { environment: 'preview' | 'production' })[] = [
     { capability: 'read-staff', rockGroupId: STAFF_GROUP, environment: 'preview' },
     { capability: 'read-leaders', rockGroupId: LEADER_GROUP, environment: 'preview' },
     { capability: 'contribute', rockGroupId: CONTRIBUTE_GROUP, environment: 'preview' },
@@ -313,6 +313,17 @@ describe('authorization: standing, Ask Rock’s rule, and explicit grants (idk #
     expect(decide(true, false, [12])).toEqual(['read-signed-in', 'read-leaders', 'contribute']);
     expect(audiencesFrom(new Set(['read-leaders']))).toEqual(['signed-in', 'leaders']);
     expect(audiencesFrom(new Set(['ask', 'operate']))).toEqual([]);
+  });
+
+  it('matches grant principals by kind and Guid without granting policy capabilities', () => {
+    const guid = '11111111-1111-4111-8111-111111111111';
+    const grants = [
+      { capability: 'read-leaders', principalKind: 'GroupRole', principalGuid: guid },
+      { capability: 'operate', principalKind: 'SecurityRole', principalGuid: guid },
+      { capability: 'ask', principalKind: 'GroupRole', principalGuid: guid },
+    ] as const;
+    expect([...capabilitiesFrom(new Set(), grants, new Set([`GroupRole:${guid}`]))]).toEqual(['read-leaders']);
+    expect([...capabilitiesFrom(new Set(), grants, new Set([`SecurityRole:${guid}`]))]).toEqual(['operate']);
   });
 
   it('lets an active person with no security group and no internal Rock read signed-in knowledge, and nothing more', async () => {

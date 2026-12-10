@@ -1,3 +1,4 @@
+import { parseView, views, type ArticleScope, type Tier } from '../../../domain/idk/access-v2.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { b3Kinds, maxActivityTtlMs, activityFutureSkewMs, type B3Kind } from '../../../domain/idk/activity.js';
 import {
@@ -35,9 +36,9 @@ export const KILL_SWITCH = 'steward';
 export interface ControlPlaneOptions {
   readonly db: Database;
   readonly queue: JobQueue;
-  readonly publisher: KnowledgePublisher & Partial<ArticleRetirer>;
+  readonly publisher: KnowledgePublisher & Partial<ArticleRetirer> & { publishContribution?(worker: WorkerContext['principal'], id: string): Promise<PublishOutcome> };
   readonly clock: () => number;
-  readonly config: Pick<StewardConfig, 'chatMessagesPerDay' | 'followUpsPerQuestion' | 'chatSpaces'>;
+  readonly config: Pick<StewardConfig, 'chatMessagesPerDay' | 'followUpsPerQuestion' | 'chatSpaces'> & { readonly stewardSubject?: string };
   /** Asset storage. Absent until a private store and a scanner are bound: uploads are refused. */
   readonly objects?: ObjectStore | undefined;
   readonly scanner?: UploadScanner | undefined;
@@ -99,7 +100,7 @@ export interface SourceInput {
   readonly expectedVersion: string | null;
   readonly version: string;
   readonly enabled: boolean;
-  readonly audienceKeys: readonly ('signed-in' | 'leaders' | 'staff')[];
+  readonly audienceKeys: readonly ('signed-in' | 'leaders' | 'staff' | 'admins')[];
   readonly campusKeys: readonly string[];
   readonly coversCentral: boolean;
   readonly connectorKey: string;
@@ -110,7 +111,8 @@ export interface AssetInput {
   readonly id: string;
   readonly kind: 'image' | 'file';
   readonly mediaType: string;
-  readonly audience: 'signed-in' | 'leaders' | 'staff';
+  readonly audience?: 'signed-in' | 'leaders' | 'staff' | undefined;
+  readonly audiences?: readonly Tier[] | undefined;
   readonly bytesBase64: string;
   readonly width?: number | undefined;
   readonly height?: number | undefined;
@@ -132,6 +134,7 @@ interface CaseRow {
   receipt_id: string;
   status: GapStatus;
   resolution: GapResolution | null;
+  view_scope: unknown;
   cleared_at: string | Date | null;
 }
 
@@ -175,10 +178,9 @@ export class StewardControlPlane {
          WHERE c.cleared_at IS NULL`);
       const due = await tx.query<{ n: number | string }>(
         `SELECT count(*) AS n FROM idk.articles a
-         LEFT JOIN LATERAL (SELECT review_due_at FROM idk.validation_receipts
-           WHERE article_id = a.id AND revision_id = a.published_revision_id ORDER BY checked_at DESC LIMIT 1) v ON true
-         WHERE a.state = 'active' AND a.published_revision_id IS NOT NULL
-           AND (v.review_due_at IS NULL OR v.review_due_at <= $1::timestamptz)`, [at(now)]);
+         JOIN idk.revisions r ON r.article_id = a.id AND r.id = a.published_revision_id
+         WHERE a.state IN ('active','outdated')
+           AND greatest(r.created_at, a.reviewed_at) <= $1::timestamptz - interval '6 months'`, [at(now)]);
       return {
         questions: byState.rows.map((r) => ({ status: r.status, resolution: r.resolution, count: Number(r.n),
           oldestUpdate: iso(r.oldest) })),
@@ -219,10 +221,10 @@ export class StewardControlPlane {
   async readGap(worker: WorkerContext, caseId: string) {
     return this.#read(worker, async (tx) => {
       const found = await tx.query<{ id: string; status: GapStatus; resolution: GapResolution | null; triage: GapTriage | null;
-        payload_enc: Uint8Array | null; asker_id: string | null; attachment_ids: string[]; created_at: string | Date;
+        payload_enc: Uint8Array | null; asker_id: string | null; attachment_ids: string[]; created_at: string | Date; view_scope: unknown;
         updated_at: string | Date; expected_by: string | Date | null }>(
         `SELECT c.id, c.status, c.resolution, c.triage, c.payload_enc, r.owner_id AS asker_id, c.attachment_ids, c.created_at,
-           c.updated_at, c.expected_by
+           c.updated_at, c.expected_by, c.view_scope
          FROM idk.gap_cases c LEFT JOIN idk.gap_receipts r ON r.id = c.receipt_id
          WHERE c.id = $1 AND c.cleared_at IS NULL AND c.payload_enc IS NOT NULL`, [caseId]);
       const row = found.rows[0];
@@ -232,7 +234,7 @@ export class StewardControlPlane {
       const answers = await openAnswers(tx, this.options.sealer, caseId);
       return {
         id: row.id, status: row.status, resolution: row.resolution, triage: row.triage, payload,
-        attachmentIds: row.attachment_ids, createdAt: iso(row.created_at), updatedAt: iso(row.updated_at),
+        viewScope: parseView(row.view_scope), attachmentIds: row.attachment_ids, createdAt: iso(row.created_at), updatedAt: iso(row.updated_at),
         expectedBy: iso(row.expected_by),
         operatorAnswers: answers.map((a) => ({ id: a.id, contributorId: a.contributor_id, body: a.body, links: a.links,
           createdAt: iso(a.created_at) })),
@@ -282,10 +284,7 @@ export class StewardControlPlane {
       let articleId: string | null = null;
       if (input.resolution === 'resolved') {
         if (input.articleId === undefined) fail(400, 'article_required');
-        const article = await tx.query(
-          `SELECT id FROM idk.articles WHERE id = $1 AND state = 'active' AND published_revision_id IS NOT NULL`,
-          [input.articleId]);
-        if (article.rows.length !== 1) fail(409, 'not_published');
+        await checkGapArticle(tx, input.articleId, kase.view_scope);
         articleId = input.articleId ?? null;
       } else if (input.articleId !== undefined) {
         fail(400, 'article_only_when_resolved');
@@ -321,19 +320,15 @@ export class StewardControlPlane {
   async followUp(worker: WorkerContext, caseId: string, input: FollowUpInput) {
     const { clock, queue, config } = this.options;
     return this.#write(worker, async (tx) => {
-      const found = await tx.query<{ receipt_id: string; status: GapStatus; resolution: GapResolution | null }>(
-        'SELECT receipt_id, status, resolution FROM idk.gap_cases WHERE id = $1 FOR UPDATE', [caseId]);
+      const found = await tx.query<{ receipt_id: string; status: GapStatus; resolution: GapResolution | null; view_scope: unknown }>(
+        'SELECT receipt_id, status, resolution, view_scope FROM idk.gap_cases WHERE id = $1 FOR UPDATE', [caseId]);
       const kase = found.rows[0];
       if (kase === undefined) return fail(404, 'not_found');
       if (kase.status === 'withdrawn') return fail(409, 'case_closed');
       const receipt = await tx.query<{ owner_id: string }>('SELECT owner_id FROM idk.gap_receipts WHERE id = $1', [kase.receipt_id]);
       const owner = receipt.rows[0]?.owner_id;
       if (owner === undefined) return fail(409, 'case_closed');
-      if (input.articleId !== undefined) {
-        const article = await tx.query(`SELECT 1 FROM idk.articles WHERE id = $1 AND state = 'active'
-          AND published_revision_id IS NOT NULL`, [input.articleId]);
-        if (article.rows.length === 0) fail(409, 'not_published');
-      }
+      if (input.articleId !== undefined) await checkGapArticle(tx, input.articleId, kase.view_scope);
       const sent = await tx.query<{ n: number | string }>(
         `SELECT count(*) AS n FROM idk.jobs WHERE kind = $1 AND payload->>'receiptId' = $2`, [FOLLOW_UP_KIND, kase.receipt_id]);
       const { id, created } = await queue.enqueue(tx, {
@@ -401,14 +396,14 @@ export class StewardControlPlane {
   // ------------------------------------------------------------------ knowledge
 
   /** Every article, whatever its audience: Bananabot is the steward. */
-  async searchArticles(worker: WorkerContext, input: { q: string; state: 'active' | 'deprecated' | 'superseded' | 'all';
+  async searchArticles(worker: WorkerContext, input: { q: string; state: 'active' | 'inactive' | 'outdated' | 'proposed' | 'all';
     limit: number; offset: number }) {
     return this.#read(worker, async (tx) => {
       const rows = await tx.query<Record<string, unknown>>(
-        `SELECT a.id, a.slug, a.audience, a.kind, a.state, a.published_revision_id AS "publishedRevisionId",
+        `SELECT a.id, a.slug, a.family_id AS "familyId", a.kb_number AS "kbNumber", a.audiences, a.campuses, a.kind, a.state, a.published_revision_id AS "publishedRevisionId",
            a.current_version AS "currentVersion", r.title, r.summary
          FROM idk.articles a LEFT JOIN idk.revisions r ON r.article_id = a.id AND r.id = a.published_revision_id
-         WHERE ($1 = 'all' OR a.state = $1)
+         WHERE ($1 = 'all' OR a.state = $1 OR ($1 = 'active' AND a.state = 'outdated'))
            AND ($2 = '' OR r.search_document @@ websearch_to_tsquery('english', $2))
          ORDER BY CASE WHEN $2 = '' THEN 0 ELSE ts_rank(r.search_document, websearch_to_tsquery('english', $2)) END DESC,
            a.slug, a.id
@@ -420,7 +415,7 @@ export class StewardControlPlane {
   async article(worker: WorkerContext, articleId: string) {
     return this.#read(worker, async (tx) => {
       const found = await tx.query<Record<string, unknown>>(
-        `SELECT id, slug, audience, campus, kind, node_id AS "nodeId", state, published_revision_id AS "publishedRevisionId",
+        `SELECT id, slug, family_id AS "familyId", kb_number AS "kbNumber", audiences, campuses, kind, node_id AS "nodeId", state, published_revision_id AS "publishedRevisionId",
            current_version AS "currentVersion", generation, watch_state AS "watchState", watch_reason AS "watchReason"
          FROM idk.articles WHERE id = $1`, [articleId]);
       const article = found.rows[0];
@@ -451,6 +446,85 @@ export class StewardControlPlane {
     if (retire === undefined) return fail(503, 'not_configured');
     await this.#write(worker, async () => undefined);
     return retire.call(this.options.publisher, { ...input, worker: worker.principal });
+  }
+
+  async ageArticles(worker: WorkerContext) {
+    return this.#write(worker, async (tx) => {
+      const now = at(this.options.clock());
+      const result = await tx.query<{ id: string }>(
+        `UPDATE idk.articles a SET state = 'outdated' FROM idk.revisions r
+         WHERE r.article_id = a.id AND r.id = a.published_revision_id AND a.state = 'active'
+           AND greatest(r.created_at, a.reviewed_at) <= $1::timestamptz - interval '6 months' RETURNING a.id`, [now]);
+      for (const row of result.rows) await audit(tx, worker, now, 'knowledge.outdated', 'article', row.id, {});
+      return { outdated: result.rows.length };
+    });
+  }
+
+  async confirmReview(worker: WorkerContext, articleId: string, revisionId: string) {
+    return this.#write(worker, async (tx) => {
+      const now = at(this.options.clock());
+      const result = await tx.query(
+        `UPDATE idk.articles SET reviewed_at = $3::timestamptz, state = 'active'
+         WHERE id = $1 AND published_revision_id = $2 AND state IN ('active','outdated') RETURNING id`,
+        [articleId, revisionId, now]);
+      if (result.rows.length === 0) fail(409, 'stale');
+      await audit(tx, worker, now, 'knowledge.reviewed', 'article', articleId, { revisionId });
+      return { articleId, revisionId, reviewedAt: now };
+    });
+  }
+
+  async endorse(worker: WorkerContext, articleId: string, revisionId: string, withdraw = false) {
+    if (this.options.config.stewardSubject !== undefined && worker.principal.id !== this.options.config.stewardSubject) fail(403, 'forbidden');
+    return this.#write(worker, async (tx) => {
+      const current = await tx.query<{ published_revision_id: string }>(
+        `SELECT published_revision_id FROM idk.articles WHERE id = $1 AND state IN ('active','outdated') FOR SHARE`, [articleId]);
+      if (current.rows[0] === undefined) fail(404, 'not_found');
+      if (!withdraw && current.rows[0]?.published_revision_id !== revisionId) fail(409, 'stale');
+      const now = at(this.options.clock());
+      const result = await (withdraw ? tx.query(
+        `UPDATE idk.endorsements SET withdrawn_at = $4::timestamptz
+         WHERE article_id = $1 AND revision_id = $2 AND endorser_id = $3 AND endorser_kind = 'bot'
+           AND withdrawn_at IS NULL RETURNING revision_id`, [articleId, revisionId, worker.principal.id, now]) : tx.query(
+        `INSERT INTO idk.endorsements (article_id, revision_id, endorser_id, endorsed_at, endorser_kind)
+         VALUES ($1, $2, $3, $4::timestamptz, 'bot')
+         ON CONFLICT (article_id, revision_id, endorser_id) DO UPDATE SET withdrawn_at = NULL
+         WHERE idk.endorsements.endorser_kind = 'bot' AND idk.endorsements.withdrawn_at IS NOT NULL RETURNING revision_id`,
+        [articleId, revisionId, worker.principal.id, now]));
+      if (result.rows.length > 0) await audit(tx, worker, now,
+        withdraw ? 'knowledge.withdraw-endorsement' : 'knowledge.endorse', 'article', articleId, { revisionId });
+      return { articleId, revisionId, changed: result.rows.length > 0 };
+    });
+  }
+
+  async suggestions(worker: WorkerContext) {
+    if (this.options.config.stewardSubject !== undefined && worker.principal.id !== this.options.config.stewardSubject) fail(403, 'forbidden');
+    return this.#read(worker, async (tx) => {
+      const rows = await tx.query(`SELECT c.id, c.article_id AS "articleId", c.view_scope AS "viewScope",
+        c.proposed_audiences AS audiences, c.proposed_campuses AS campuses,
+        r.title, r.summary, r.blocks, r.note, r.base_revision_id AS "baseRevisionId"
+        FROM idk.contributions c JOIN idk.revisions r ON r.article_id = c.article_id AND r.id = c.revision_id
+        WHERE c.status = 'checking' ORDER BY c.created_at, c.id LIMIT 100`);
+      return { suggestions: rows.rows };
+    });
+  }
+
+  async publishSuggestion(worker: WorkerContext, id: string): Promise<PublishOutcome> {
+    if (this.options.config.stewardSubject !== undefined && worker.principal.id !== this.options.config.stewardSubject) fail(403, 'forbidden');
+    const publish = this.options.publisher.publishContribution;
+    if (publish === undefined) return fail(503, 'not_configured');
+    await this.#write(worker, async () => undefined);
+    return publish.call(this.options.publisher, worker.principal, id);
+  }
+
+  async returnSuggestion(worker: WorkerContext, id: string, outcome: string) {
+    if (this.options.config.stewardSubject !== undefined && worker.principal.id !== this.options.config.stewardSubject) fail(403, 'forbidden');
+    return this.#write(worker, async (tx) => {
+      const result = await tx.query(
+        `UPDATE idk.contributions SET status = 'returned', outcome = $2, updated_at = $3::timestamptz
+         WHERE id = $1 AND status = 'checking' RETURNING id`, [id, outcome, new Date(this.options.clock()).toISOString()]);
+      if (result.rows.length === 0) fail(404, 'not_found');
+      return { id, status: 'returned' };
+    });
   }
 
   // ------------------------------------------------------------------ sources
@@ -519,12 +593,12 @@ export class StewardControlPlane {
     try {
       return await this.#write(worker, async (tx) => {
         const now = at(clock());
-        await tx.query(`INSERT INTO idk.assets (id, kind, media_type, size_bytes, sha256, object_key, audience, width, height,
+        await tx.query(`INSERT INTO idk.assets (id, kind, media_type, size_bytes, sha256, object_key, audiences, width, height,
             created_by_kind, created_by_id, created_at, state)
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'worker', $10, $11::timestamptz, 'approved')`,
-        [input.id, input.kind, input.mediaType, bytes.length, sha256, key, input.audience, input.width ?? null,
-          input.height ?? null, worker.principal.id, now]);
-        await audit(tx, worker, now, 'asset.upload', 'asset', input.id, { sha256, audience: input.audience });
+          VALUES ($1, $2, $3, $4, $5, $6, coalesce($7::text[], idk.expand_audience($12::text), '{}'), $8, $9, 'worker', $10, $11::timestamptz, 'approved')`,
+        [input.id, input.kind, input.mediaType, bytes.length, sha256, key, input.audiences ?? null, input.width ?? null,
+          input.height ?? null, worker.principal.id, now, input.audience ?? null]);
+        await audit(tx, worker, now, 'asset.upload', 'asset', input.id, { sha256, audiences: input.audiences ?? [] });
         return { id: input.id, state: 'approved', created: true };
       });
     } catch (error) {
@@ -551,13 +625,12 @@ export class StewardControlPlane {
         `SELECT article_id AS "articleId", status, count(*) AS n FROM idk.contributions
          WHERE updated_at > $1::timestamptz GROUP BY article_id, status ORDER BY article_id, status`, [at(now - 90 * 86_400_000)]);
       const due = await tx.query<{ articleId: string; revisionId: string; reviewDueAt: string | Date | null }>(
-        `SELECT a.id AS "articleId", a.published_revision_id AS "revisionId", v.review_due_at AS "reviewDueAt"
+        `SELECT a.id AS "articleId", a.published_revision_id AS "revisionId", greatest(r.created_at, a.reviewed_at) + interval '6 months' AS "reviewDueAt"
          FROM idk.articles a
-         LEFT JOIN LATERAL (SELECT review_due_at FROM idk.validation_receipts
-           WHERE article_id = a.id AND revision_id = a.published_revision_id ORDER BY checked_at DESC LIMIT 1) v ON true
-         WHERE a.state = 'active' AND a.published_revision_id IS NOT NULL
-           AND (v.review_due_at IS NULL OR v.review_due_at <= $1::timestamptz)
-         ORDER BY v.review_due_at NULLS FIRST, a.id LIMIT 500`, [at(now)]);
+         JOIN idk.revisions r ON r.article_id = a.id AND r.id = a.published_revision_id
+         WHERE a.state IN ('active','outdated')
+           AND greatest(r.created_at, a.reviewed_at) <= $1::timestamptz - interval '6 months'
+         ORDER BY "reviewDueAt", a.id LIMIT 500`, [at(now)]);
       const gaps = await tx.query<{ status: GapStatus; resolution: GapResolution | null; triage: GapTriage | null; n: number | string }>(
         `SELECT status, resolution, triage, count(*) AS n FROM idk.gap_cases
          WHERE created_at > $1::timestamptz GROUP BY status, resolution, triage ORDER BY status, resolution, triage`,
@@ -593,7 +666,7 @@ export class StewardControlPlane {
       const found = await tx.query<{ state: string; published_revision_id: string | null }>(
         'SELECT state, published_revision_id FROM idk.articles WHERE id = $1', [input.articleId]);
       const article = found.rows[0];
-      if (article?.state !== 'active') return fail(404, 'not_found');
+      if (article?.state !== 'active' && article?.state !== 'outdated') return fail(404, 'not_found');
       if (input.kind === 'published' &&
         (article.published_revision_id === null || input.revisionId !== article.published_revision_id)) {
         fail(409, 'not_published');
@@ -642,10 +715,20 @@ export async function switchedOff(tx: Queryable, name = KILL_SWITCH): Promise<bo
   return found.rows[0]?.engaged === true;
 }
 
+async function checkGapArticle(tx: Queryable, articleId: string, snapshot: unknown): Promise<void> {
+  const article = (await tx.query<ArticleScope>(
+    `SELECT a.campuses, a.audiences FROM idk.articles a
+     JOIN idk.revisions r ON r.article_id = a.id AND r.id = a.published_revision_id
+     WHERE a.id = $1 AND a.state IN ('active','outdated') AND r.change <> 'contribution' FOR SHARE OF a`,
+    [articleId])).rows[0];
+  const view = parseView(snapshot);
+  if (article === undefined || view === null || !views(view, article)) fail(409, 'not_published');
+}
+
 /** A kept question, locked. Taken back, or closed and deleted, answers 409: nothing more is written. */
 async function lockCase(tx: Queryable, caseId: string): Promise<CaseRow> {
   const found = await tx.query<CaseRow>(
-    'SELECT id, receipt_id, status, resolution, cleared_at FROM idk.gap_cases WHERE id = $1 FOR UPDATE', [caseId]);
+    'SELECT id, receipt_id, status, resolution, cleared_at, view_scope FROM idk.gap_cases WHERE id = $1 FOR UPDATE', [caseId]);
   const row = found.rows[0];
   if (row === undefined) return fail(404, 'not_found');
   if (row.cleared_at !== null || gapIsFinal(row.status, row.resolution)) return fail(409, 'case_closed');
@@ -656,7 +739,9 @@ async function revisionOf(tx: Queryable, articleId: string, revisionId: string) 
   const found = await tx.query<Record<string, unknown>>(
     `SELECT id, version, title, summary, blocks, schema_version AS "schemaVersion", change, note,
        base_revision_id AS "baseRevisionId", rollback_of_revision_id AS "rollbackOfRevisionId",
-       author_kind AS "authorKind", ai_authored AS "aiAuthored", created_at AS "createdAt"
+       author_kind AS "authorKind", authorship, audiences, campuses, article_kind AS "kind", article_state AS "state",
+       CASE WHEN agent_path IS NULL THEN NULL ELSE jsonb_build_object('repo','favorchurch/favor-skills',
+         'path',agent_path,'commit',agent_commit) END AS "agentVersion", created_at AS "createdAt"
      FROM idk.revisions WHERE article_id = $1 AND id = $2`, [articleId, revisionId]);
   const row = found.rows[0];
   return row === undefined ? null : { ...row, createdAt: iso(row['createdAt'] as string | Date) };

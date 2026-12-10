@@ -56,6 +56,7 @@ export type FilingSettings =
 
 /** The person's delegated connection. Absent: connecting is not offered here. */
 export interface ConnectionSettings {
+  readonly accountRef?: string;
   readonly authorizer: DelegatedAuthorizer;
   /** This service's own callback address, registered with the provider. */
   readonly redirectUri: string;

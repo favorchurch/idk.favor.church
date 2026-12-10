@@ -108,7 +108,7 @@ describe('the MCP endpoint', () => {
     const tools = listed.result?.['tools'] as { name: string; annotations: { readOnlyHint: boolean };
       inputSchema: { type: string } }[];
     expect(tools.map((t) => t.name).sort()).toEqual(['idk_health', 'knowledge_read_article', 'knowledge_read_revision',
-      'knowledge_search', 'sources_list']);
+      'knowledge_search', 'knowledge_suggestions', 'sources_list']);
     expect(tools.every((t) => t.annotations.readOnlyHint && t.inputSchema.type === 'object')).toBe(true);
   });
 

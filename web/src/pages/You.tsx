@@ -110,7 +110,7 @@ export function YouPage() {
                 {[
                   viewer.idkRock && 'file requests to Tech',
                   viewer.canWrite && 'write and correct articles',
-                  viewer.owns.length > 0 && `stamp and decide in ${viewer.owns.join(' and ')}`,
+                  viewer.owns.length > 0 && `decide in ${viewer.owns.join(' and ')}`,
                 ]
                   .filter(Boolean)
                   .join(', ') || 'Nothing else yet.'}
@@ -368,7 +368,7 @@ export function YouPage() {
         </div>
       </section>
 
-      {viewer.idkRock && (
+      {(viewer.idkRock || state.basecampAvailable) && (
         <section aria-labelledby="basecamp">
           <Title as="h2" className="title--m" id="basecamp">
             Basecamp

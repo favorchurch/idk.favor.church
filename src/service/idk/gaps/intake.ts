@@ -1,3 +1,4 @@
+import { parseView } from '../../../domain/idk/access-v2.js';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   canonicalJson, gapIsFinal, gapIsWithdrawable, sharedDescription, type GapResolution, type GapStatus,
@@ -139,7 +140,8 @@ interface ReceiptRow {
 const RECEIPT_SELECT = `SELECT r.id, r.owner_id, r.conversation_id, r.sent_at, r.shared, r.shared_description, r.question_enc,
     r.status, r.resolution, r.expected_by, r.outcome, a.slug, r.work_item_reference, r.work_item_title, r.told_founder, r.shared_messages,
     r.shared_files_enc, r.updated_at
-  FROM idk.gap_receipts r LEFT JOIN idk.articles a ON a.id = r.article_id AND a.published_revision_id IS NOT NULL`;
+  FROM idk.gap_receipts r LEFT JOIN idk.articles a ON a.id = r.article_id AND a.state IN ('active','outdated')
+    AND idk.can_view(a.campuses, a.audiences) AND idk.revision_visible(a.id, a.published_revision_id)`;
 
 /** The receipt opened, or null when its sealed parts will not open: then it is withheld. */
 async function openReceipt(sealer: Sealer, row: StoredReceipt): Promise<ReceiptRow | null> {
@@ -263,10 +265,10 @@ export class GapIntake {
           await sealer.text(question, sealedAt.receipt('question', owner, receiptId)), built.digest, payload.messages.length,
           await sealer.json(payload.files.map((f) => f.name), sealedAt.receipt('shared_files', owner, receiptId)), sealer.keyId]);
       await tx.query(
-        `INSERT INTO idk.gap_cases (id, receipt_id, payload_enc, key_id, attachment_ids, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5::uuid[], $6::timestamptz, $6::timestamptz)`,
+        `INSERT INTO idk.gap_cases (id, receipt_id, payload_enc, key_id, attachment_ids, created_at, updated_at, view_scope)
+         VALUES ($1, $2, $3, $4, $5::uuid[], $6::timestamptz, $6::timestamptz, $7::jsonb)`,
         [caseId, receiptId, await sealer.json(payload, sealedAt.casePayload(owner, caseId)), sealer.keyId,
-          payload.files.map((f) => f.id), at(now)]);
+          payload.files.map((f) => f.id), at(now), JSON.stringify(parseView(person.knowledge))]);
       await tx.query(`UPDATE idk.conversations SET updated_at = $3::timestamptz WHERE owner_id = $1 AND id = $2`,
         [owner, conversationId, at(now)]);
       await tx.query(

@@ -2,16 +2,13 @@
 // claims.
 //   WRITTEN  who wrote this version. Editorial provenance.
 //   CHECKED  when B3 last compared it with its sources. Automated verification.
-//   STAMPED  whether a person put their name on this version. Human endorsement, and optional.
-// The seal is drawn solid only when a person stamped the version being read. Nothing here ever
-// says or implies that a person reviewed something they did not.
+//   STAMPED  whether B3 endorsed this version. Endorsement is optional.
 import { useState } from 'react';
 import { person } from '../data/people';
 import type { Article } from '../data/types';
-import { canStamp, stampState } from '../store/access';
-import { actions, useViewer } from '../store/store';
+import { stampState } from '../store/access';
 import { activityCaption, useActivity } from './B3';
-import { ago, Byline, Confirm, fmtDate, Icon, Seal, Stripe } from './ui';
+import { ago, Byline, fmtDate, Icon, Seal, Stripe } from './ui';
 
 export function checkWords(a: Pick<Article, 'check' | 'sources' | 'updatedAt' | 'version'>): string {
   const n = a.sources.length;
@@ -31,12 +28,7 @@ export function checkWords(a: Pick<Article, 'check' | 'sources' | 'updatedAt' | 
 type Newer = { version: number; show: () => void };
 
 export function Provenance({ article, newer }: { article: Article; newer?: Newer }) {
-  const viewer = useViewer();
   const stamp = stampState(article);
-  const [asking, setAsking] = useState<'stamp' | 'withdraw' | null>(null);
-  const [landed, setLanded] = useState(false);
-  // A stamp goes on the newest version. While an older one is on the page, there is nothing to stamp.
-  const may = canStamp(viewer, article) && !newer;
   const n = article.sources.length;
   const writer = person(article.writtenBy);
   const publisher = person(article.publishedBy);
@@ -47,9 +39,9 @@ export function Provenance({ article, newer }: { article: Article; newer?: Newer
   const checking = article.watch?.state === 'checking' || (kind !== null && kind !== 'published');
 
   // On a phone the three claims fold into one line, still three, and open on a tap. Anything that
-  // needs the reader's attention (a newer version, a check under way, a stamp to give) keeps it open.
+  // needs the reader's attention (a newer version or a check under way) keeps it open.
   const [unfolded, setUnfolded] = useState(false);
-  const open = unfolded || Boolean(newer) || checking || may;
+  const open = unfolded || Boolean(newer) || checking;
   const stampedBy = stamp === 'current' ? person(article.stamp!.by).name : null;
 
   return (
@@ -70,7 +62,7 @@ export function Provenance({ article, newer }: { article: Article; newer?: Newer
               </>
             )}
           </span>
-          <span>{stampedBy ? <><strong>{stampedBy}</strong> stamped it</> : 'no person stamped it'}</span>
+          <span>{stampedBy ? <><strong>{stampedBy}</strong> stamped it</> : 'not stamped yet'}</span>
         </span>
         <Icon name="down" size={16} />
         <span className="sr">{open ? 'Hide where this version came from' : 'Show where this version came from'}</span>
@@ -127,9 +119,9 @@ export function Provenance({ article, newer }: { article: Article; newer?: Newer
         <dd>
           {stamp === 'current' && (
             <span className="ledger__stamp">
-              <Seal size={44} stamped={landed} />
+              <Seal size={44} stamped />
               <span>
-                <strong>{person(article.stamp!.by).name}</strong> read this version and stamped it on{' '}
+                <strong>{person(article.stamp!.by).name}</strong> stamped this version on{' '}
                 <span className="nb">{fmtDate(article.stamp!.at)}.</span>
               </span>
             </span>
@@ -138,56 +130,13 @@ export function Provenance({ article, newer }: { article: Article; newer?: Newer
             <span className="ledger__none">
               <span>
                 {person(article.stamp!.by).name} stamped version {article.stamp!.version} on{' '}
-                <span className="nb">{fmtDate(article.stamp!.at)}.</span> This is version {article.version}. No person has
-                stamped it.
+                <span className="nb">{fmtDate(article.stamp!.at)}.</span> This is version {article.version}. It has not been stamped.
               </span>
             </span>
           )}
-          {stamp === 'none' && <span className="ledger__none">No person has stamped this version.</span>}
-          {may && stamp !== 'current' && (
-            <button className="btn btn--line btn--s" onClick={() => setAsking('stamp')}>
-              stamp this version
-            </button>
-          )}
-          {may && stamp === 'current' && article.stamp!.by === viewer.id && (
-            <button className="btn btn--ghost btn--s" onClick={() => setAsking('withdraw')}>
-              withdraw your stamp
-            </button>
-          )}
+          {stamp === 'none' && <span className="ledger__none">This version has not been stamped.</span>}
         </dd>
       </div>
-      {asking === 'stamp' && (
-        <Confirm
-          title="stamp this version?"
-          yes="stamp it"
-          onClose={() => setAsking(null)}
-          onYes={() => {
-            actions.stamp(article.slug, viewer.id);
-            setLanded(true);
-          }}
-        >
-          <p>
-            Your name and today’s date go on version {article.version} of “{article.title}”, for everyone who can read it.
-          </p>
-          <p>
-            A stamp says you read this version against its sources. If the article changes later, your stamp stays with
-            this version, and the article says so.
-          </p>
-        </Confirm>
-      )}
-      {asking === 'withdraw' && (
-        <Confirm
-          title="withdraw your stamp?"
-          yes="withdraw it"
-          onClose={() => setAsking(null)}
-          onYes={() => {
-            actions.withdrawStamp(article.slug, viewer.id);
-            setLanded(false);
-          }}
-        >
-          <p>The article stays published. It will say that no person has stamped this version.</p>
-        </Confirm>
-      )}
     </dl>
     </div>
   );

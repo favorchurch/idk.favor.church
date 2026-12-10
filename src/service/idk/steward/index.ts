@@ -26,7 +26,7 @@ import { stewardRoutes } from './routes.js';
  *
  * Bananabot runs in Dots and keeps its own queues and schedules there (founder decision #64). The
  * job queue here is only for idk's own deterministic work: follow-ups into a conversation, the
- * chat outbox, and job kinds other lanes register (`knowledge.contribution`). Chat delivery is
+ * chat outbox, and job kinds other lanes register. Chat delivery is
  * passed only when it is enabled and configured; otherwise the outbox holds every message as
  * pending, with its reason.
  */
@@ -44,7 +44,7 @@ export interface StewardDependencies {
   /** Asset storage for Bananabot's uploads. Absent: uploads answer `503 storage_unbound`. */
   readonly objects?: ObjectStore;
   readonly scanner?: UploadScanner;
-  /** Job kinds other lanes queue for the steward runner, such as `knowledge.contribution`. */
+  /** Job kinds other lanes queue for the steward runner. */
   readonly handlers?: Readonly<Record<string, JobHandler>>;
   /** Seals what a person sends and opens it for Bananabot and the operator. Required. */
   readonly sealer: Sealer;

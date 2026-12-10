@@ -3,17 +3,19 @@
 // Every function runs inside the person's own transaction (app role), and touches an article only
 // after finding it readable for them. Something they may not read answers like something missing.
 import { randomUUID } from 'node:crypto';
-import type { Block, Personal, Visibility } from '../../../contract/idk.js';
+import type { Block, Personal } from '../../../contract/idk.js';
+import { parseView, withinView, type Campus, type Tier } from '../../../domain/idk/access-v2.js';
 import { checklistOf, withHeadingIds } from '../../../domain/idk/blocks.js';
 import type { Person } from '../../../ports/idk/access.js';
 import type { Queryable } from '../../../ports/idk/database.js';
 import { iso, SLUG } from './http.js';
-import { checkPublishable, publishInTx, revisionSources } from './publisher.js';
-import { findActive, loadRevision, readableArticles, summaryOf, type Reader } from './read.js';
+import { checkPublishable, publishInTx, revisionSources, validScope } from './publisher.js';
+import { findActive, legacyVisibility, loadRevision, readableArticles, summaryOf, type Reader } from './read.js';
+import { AudienceSettings, CampusSettings } from './settings.js';
 import { B3, type ContributionView, type EscalationView, type MyKnowledge, type Preferences } from './types.js';
 
 export type Result<T> = { readonly ok: true; readonly value: T } |
-  { readonly ok: false; readonly error: 'not_found' | 'bad_request' | 'forbidden' | 'stale' | 'invalid' | 'switched_off' | 'already_decided'; readonly detail: string[] };
+  { readonly ok: false; readonly error: 'not_found' | 'bad_request' | 'forbidden' | 'stale' | 'invalid' | 'switched_off' | 'already_decided' | 'rate_limit'; readonly detail: string[] };
 
 const fail = <T>(error: Exclude<Result<T>, { ok: true }>['error'], ...detail: string[]): Result<T> => ({ ok: false, error, detail });
 const done = <T>(value: T): Result<T> => ({ ok: true, value });
@@ -21,7 +23,7 @@ const done = <T>(value: T): Result<T> => ({ ok: true, value });
 // ------------------------------------------------------------------ stars
 
 export async function star(tx: Queryable, reader: Reader, articleKey: string, at: number): Promise<Result<null>> {
-  const article = await findActive(tx, reader, articleKey);
+  const article = await findActive(tx, articleKey);
   if (article === null) return fail('not_found');
   await tx.query(
     `INSERT INTO idk.stars (owner_id, article_id, starred_at) VALUES ($1, $2, $3::timestamptz) ON CONFLICT DO NOTHING`,
@@ -51,7 +53,7 @@ export async function answerHelpfulness(tx: Queryable, reader: Reader, articleKe
   if (value !== 'not' && typeof note === 'string' && note.trim() !== '') {
     return fail('bad_request', 'A note goes only with "Not useful".');
   }
-  const article = await findActive(tx, reader, articleKey);
+  const article = await findActive(tx, articleKey);
   if (article === null) return fail('not_found');
   if (version !== article.current_version) return fail('stale', 'The article has changed. Read the current version first.');
   if (value === null) {
@@ -76,7 +78,7 @@ export async function setTicks(tx: Queryable, reader: Reader, articleKey: string
   if (!Array.isArray(items) || items.length > 200 || !items.every((n) => Number.isInteger(n) && (n as number) >= 0)) {
     return fail('bad_request', 'Send { items: number[] }.');
   }
-  const article = await findActive(tx, reader, articleKey);
+  const article = await findActive(tx, articleKey);
   if (article === null || article.published_revision_id === null) return fail('not_found');
   const revision = await loadRevision(tx, article.id, article.published_revision_id);
   const list = revision === null ? null : checklistOf(Array.isArray(revision.blocks) ? revision.blocks : [], checklistId);
@@ -105,7 +107,7 @@ export async function recordReading(tx: Queryable, reader: Reader, body: Record<
   }
   const prefs = await tx.query<{ history_paused: boolean }>('SELECT history_paused FROM idk.preferences WHERE owner_id = $1', [reader.actorId]);
   if (prefs.rows[0]?.history_paused === true) return done({ recorded: false });
-  const article = await findActive(tx, reader, articleId);
+  const article = await findActive(tx, articleId);
   if (article === null) return fail('not_found');
   if ((version as number) > article.current_version) return fail('bad_request', 'There is no such version.');
   await tx.query(
@@ -197,7 +199,7 @@ export async function updatePreferences(tx: Queryable, reader: Reader, body: Rec
  * read now: an article that stopped being theirs to read leaves without a trace.
  */
 export async function myKnowledge(tx: Queryable, reader: Reader): Promise<MyKnowledge> {
-  const readable = new Map((await readableArticles(tx, reader)).map((a) => [a.id, a]));
+  const readable = new Map((await readableArticles(tx)).map((a) => [a.id, a]));
   const prefs = await preferences(tx, reader);
   const stars = await tx.query<{ article_id: string }>(
     'SELECT article_id FROM idk.stars WHERE owner_id = $1 ORDER BY starred_at DESC', [reader.actorId]);
@@ -268,75 +270,53 @@ async function contributionsOf(tx: Queryable, reader: Reader, readable: Readonly
  * publishes it (written by the person, published by B3) or returns it.
  */
 export async function contribute(tx: Queryable, reader: Reader, person: Person, body: Record<string, unknown>, at: number, linkHosts: readonly string[]): Promise<Result<ContributionView>> {
-  const { articleId, baseRevisionId, title, summary, blocks, note } = body;
+  const { articleId, baseRevisionId, title, summary, blocks, note, audiences, campuses } = body;
   if (typeof articleId !== 'string' || typeof baseRevisionId !== 'string' || typeof title !== 'string' ||
       (summary !== undefined && typeof summary !== 'string') || !Array.isArray(blocks) ||
       (note !== undefined && typeof note !== 'string')) {
     return fail('bad_request', 'Send { articleId, baseRevisionId, title, summary, blocks, note }. New articles are not taken here yet.');
   }
-  const article = await findActive(tx, reader, articleId);
+  const article = await findActive(tx, articleId);
   if (article === null || article.published_revision_id === null) return fail('not_found');
   if (article.published_revision_id !== baseRevisionId) {
     return fail('stale', 'The article changed since you opened it. Read the current version and write your correction again.');
   }
+  const view = parseView(reader.knowledge);
+  if (view === null) return fail('forbidden');
+  const scoped = audiences !== undefined || campuses !== undefined;
+  const proposedAudiences = AudienceSettings.safeParse(audiences ?? article.audiences);
+  const proposedCampuses = CampusSettings.safeParse(campuses ?? article.campuses);
+  if (!proposedAudiences.success || !proposedCampuses.success) return fail('bad_request', 'Choose valid View settings.');
+  const scope = { audiences: proposedAudiences.data, campuses: proposedCampuses.data };
+  if (!validScope(scope)) return fail('bad_request', 'Choose each setting once.');
+  if (scoped && !withinView(view, scope)) return fail('forbidden', 'Suggest changes within your own View.');
   const base = await loadRevision(tx, article.id, baseRevisionId);
   if (base === null) return fail('not_found');
   const sources = await revisionSources(tx, article.id, baseRevisionId);
   const normalized = withHeadingIds(blocks);
   const problems = await checkPublishable(tx, {
-    actor: person, audience: article.audience, title, summary: summary ?? '', note: note ?? '', blocks: normalized, sources,
+    actor: person, articleId: article.id, scope, title, summary: summary ?? '', note: note ?? '', blocks: normalized, sources,
   }, linkHosts);
   if (problems.length > 0) return fail('invalid', ...problems);
+  await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('idk:suggest:' || $1, 0))", [person.id]);
+  const count = await tx.query<{ n: number }>(
+    'SELECT count(*)::int AS n FROM idk.contributions WHERE owner_id = $1 AND created_at >= $2::timestamptz',
+    [person.id, new Date(at - 24 * 60 * 60 * 1000).toISOString()]);
+  if ((count.rows[0]?.n ?? 0) >= 10) return fail('rate_limit', 'You can send up to 10 suggestions per day.');
   const revisionId = randomUUID();
   const id = randomUUID();
   const when = new Date(at).toISOString();
   await tx.query(
     `INSERT INTO idk.revisions (article_id, id, title, schema_version, blocks, author_kind, author_id, created_at, version,
-       summary, change, note, base_revision_id, ai_authored)
-     VALUES ($1, $2, $3, 1, $4::jsonb, 'person', $5, $6::timestamptz, $7, $8, 'contribution', $9, $10, false)`,
+       summary, change, note, base_revision_id)
+     VALUES ($1, $2, $3, 1, $4::jsonb, 'person', $5, $6::timestamptz, $7, $8, 'contribution', $9, $10)`,
     [article.id, revisionId, title, JSON.stringify(normalized), person.id, when, base.version, summary ?? '', note ?? '', baseRevisionId]);
   await tx.query(
-    `INSERT INTO idk.contributions (id, owner_id, article_id, revision_id, status, created_at, updated_at)
-     VALUES ($1, $2, $3, $4, 'checking', $5::timestamptz, $5::timestamptz)`, [id, person.id, article.id, revisionId, when]);
-  await tx.query(
-    `INSERT INTO idk.jobs (id, kind, dedupe_key, payload, run_at, owner_kind, owner_id, created_at, updated_at)
-     VALUES ($1, 'knowledge.contribution', $2, $3::jsonb, $4::timestamptz, 'person', $5, $4::timestamptz, $4::timestamptz)`,
-    [randomUUID(), id, JSON.stringify({ contributionId: id }), when, person.id]);
+    `INSERT INTO idk.contributions (id, owner_id, article_id, revision_id, status, created_at, updated_at,
+        view_scope, proposed_audiences, proposed_campuses)
+     VALUES ($1, $2, $3, $4, 'checking', $5::timestamptz, $5::timestamptz, $6::jsonb, $7, $8)`,
+    [id, person.id, article.id, revisionId, when, JSON.stringify(view), scoped ? scope.audiences : null, scoped ? scope.campuses : null]);
   return done({ id, articleId: article.id, slug: article.slug, title, status: 'checking', outcome: null, from: base.version, at: when });
-}
-
-// ------------------------------------------------------------------ stamps
-
-async function ownsArticle(tx: Queryable, articleId: string): Promise<boolean> {
-  return (await tx.query<{ owns: boolean }>('SELECT idk.owns_article($1) AS owns', [articleId])).rows[0]?.owns === true;
-}
-
-/**
- * Stamps the version the owner had on screen, which must be the current one. A stamp names its
- * version and is never carried forward, and is never a condition of publishing.
- */
-export async function endorse(tx: Queryable, reader: Reader, articleKey: string, body: Record<string, unknown>, at: number): Promise<Result<{ version: number }>> {
-  const article = await findActive(tx, reader, articleKey);
-  if (article === null || article.published_revision_id === null) return fail('not_found');
-  if (!await ownsArticle(tx, article.id)) return fail('forbidden');
-  if (typeof body.revisionId !== 'string') return fail('bad_request', 'Send { revisionId } of the version you read.');
-  if (body.revisionId !== article.published_revision_id) return fail('stale', 'The article changed since you read it. Read it again first.');
-  await tx.query(
-    `INSERT INTO idk.endorsements (article_id, revision_id, person_id, endorsed_at) VALUES ($1, $2, $3, $4::timestamptz)
-     ON CONFLICT (article_id, revision_id, person_id) DO UPDATE SET endorsed_at = EXCLUDED.endorsed_at, withdrawn_at = NULL`,
-    [article.id, article.published_revision_id, reader.actorId, new Date(at).toISOString()]);
-  await audit(tx, reader.actorId, 'knowledge.stamp', article.id, { revisionId: article.published_revision_id }, at);
-  return done({ version: article.current_version });
-}
-
-export async function withdrawStamp(tx: Queryable, reader: Reader, articleKey: string, at: number): Promise<Result<null>> {
-  const article = await findActive(tx, reader, articleKey);
-  if (article === null) return fail('not_found');
-  const updated = await tx.query(
-    `UPDATE idk.endorsements SET withdrawn_at = $3::timestamptz WHERE article_id = $1 AND person_id = $2 AND withdrawn_at IS NULL`,
-    [article.id, reader.actorId, new Date(at).toISOString()]);
-  if (updated.rowCount > 0) await audit(tx, reader.actorId, 'knowledge.stamp-withdrawn', article.id, {}, at);
-  return done(null);
 }
 
 async function audit(tx: Queryable, actorId: string, action: string, articleId: string, detail: object, at: number): Promise<void> {
@@ -349,16 +329,17 @@ async function audit(tx: Queryable, actorId: string, action: string, articleId: 
 // ------------------------------------------------------------------ escalations
 
 interface EscalationRow {
-  id: string; article_id: string; slug: string; node_id: string | null; audience: Visibility; raised_at: unknown;
+  id: string; article_id: string; slug: string; node_id: string | null; audiences: Tier[]; campuses: Campus[]; raised_at: unknown;
   reason: EscalationView['reason']; summary: string; why: string; evidence: unknown; proposal_revision_id: string | null;
   status: 'open' | 'decided'; published_revision_id: string | null; current_version: number;
 }
 
 const ESCALATION_SQL = `
-  SELECT e.id, e.article_id, a.slug, a.node_id, e.audience, e.raised_at, e.reason, e.summary, e.why, e.evidence,
+  SELECT e.id, e.article_id, a.slug, a.node_id, e.audiences, e.campuses, e.raised_at, e.reason, e.summary, e.why, e.evidence,
          e.proposal_revision_id, e.status, a.published_revision_id, a.current_version
   FROM idk.escalations e JOIN idk.articles a ON a.id = e.article_id
-  WHERE e.audience = ANY ($1::text[]) AND a.audience = ANY ($1::text[]) AND idk.owns_article(e.article_id)`;
+  WHERE a.state IN ('active','outdated') AND idk.can_view(e.campuses,e.audiences)
+    AND idk.can_view(a.campuses,a.audiences) AND idk.owns_article(e.article_id)`;
 
 async function viewOf(tx: Queryable, row: EscalationRow): Promise<EscalationView> {
   let proposal: EscalationView['proposal'] = null;
@@ -375,15 +356,16 @@ async function viewOf(tx: Queryable, row: EscalationRow): Promise<EscalationView
     }
   }
   return {
-    id: row.id, articleId: row.article_id, slug: row.slug, topic: row.node_id, visibility: row.audience, raisedAt: iso(row.raised_at),
+    id: row.id, articleId: row.article_id, slug: row.slug, topic: row.node_id, visibility: legacyVisibility(row.audiences),
+    audiences: row.audiences, campuses: row.campuses, raisedAt: iso(row.raised_at),
     reason: row.reason, summary: row.summary, why: row.why, evidence: Array.isArray(row.evidence) ? row.evidence : [],
     currentRevisionId: row.published_revision_id, currentVersion: row.current_version, proposal, status: row.status,
   };
 }
 
 /** Open escalations in sections this person owns, about articles they may read. Usually empty. */
-export async function escalations(tx: Queryable, reader: Reader): Promise<EscalationView[]> {
-  const rows = await tx.query<EscalationRow>(`${ESCALATION_SQL} AND e.status = 'open' ORDER BY e.raised_at`, [reader.audiences]);
+export async function escalations(tx: Queryable): Promise<EscalationView[]> {
+  const rows = await tx.query<EscalationRow>(`${ESCALATION_SQL} AND e.status = 'open' ORDER BY e.raised_at`);
   const out: EscalationView[] = [];
   for (const row of rows.rows) out.push(await viewOf(tx, row));
   return out;
@@ -399,7 +381,7 @@ export async function decideEscalation(tx: Queryable, reader: Reader, person: Pe
       (note !== undefined && (typeof note !== 'string' || note.length > 1000))) {
     return fail('bad_request', 'Send { choice: "publish" | "keep", sawRevisionId, note? }.');
   }
-  const row = (await tx.query<EscalationRow>(`${ESCALATION_SQL} AND e.id::text = $2 FOR UPDATE OF e`, [reader.audiences, id])).rows[0];
+  const row = (await tx.query<EscalationRow>(`${ESCALATION_SQL} AND e.id::text = $1 FOR UPDATE OF e`, [id])).rows[0];
   if (row === undefined) return fail('not_found');
   if (row.status !== 'open') return fail('already_decided', 'This was already decided.');
   if (row.published_revision_id !== sawRevisionId) {
@@ -408,13 +390,14 @@ export async function decideEscalation(tx: Queryable, reader: Reader, person: Pe
   let version = row.current_version;
   if (choice === 'publish') {
     if (row.proposal_revision_id === null) return fail('invalid', 'There is no proposal to publish.');
-    const proposal = (await tx.query<{ title: string; summary: string; blocks: unknown; author_kind: 'person' | 'worker'; author_id: string; ai_authored: boolean; note: string }>(
-      'SELECT title, summary, blocks, author_kind, author_id, ai_authored, note FROM idk.revisions WHERE article_id = $1 AND id = $2',
+    const proposal = (await tx.query<{ title: string; summary: string; blocks: unknown; author_kind: 'person' | 'worker'; author_id: string; authorship: string | null; note: string }>(
+      'SELECT title, summary, blocks, author_kind, author_id, authorship, note FROM idk.revisions WHERE article_id = $1 AND id = $2',
       [row.article_id, row.proposal_revision_id])).rows[0];
     if (proposal === undefined) return fail('not_found');
     const outcome = await publishInTx(tx, {
       actor: person,
-      author: { kind: proposal.author_kind, id: proposal.author_id },
+      author: person,
+      ...(reader.knowledge === undefined ? {} : { access: reader.knowledge }),
       articleId: row.article_id,
       baseRevisionId: sawRevisionId,
       title: proposal.title,
@@ -423,13 +406,17 @@ export async function decideEscalation(tx: Queryable, reader: Reader, person: Pe
       change: 'updated',
       note: typeof note === 'string' && note.trim() !== '' ? note : proposal.note,
       sources: await revisionSources(tx, row.article_id, row.proposal_revision_id),
-      writtenByAi: proposal.ai_authored || proposal.author_kind === 'worker',
+      writtenByAi: proposal.authorship === 'fully-ai' || proposal.authorship === 'partially-ai' || proposal.author_kind === 'worker',
     }, at, linkHosts);
     if (!outcome.ok) {
       const error = outcome.reason === 'stale' ? 'stale' : outcome.reason === 'switched-off' ? 'switched_off'
         : outcome.reason === 'invalid' ? 'invalid' : outcome.reason === 'forbidden' ? 'forbidden' : 'not_found';
       return fail(error, ...outcome.detail);
     }
+    await tx.query(
+      `INSERT INTO idk.revision_contributors (article_id, revision_id, contributor_kind, contributor_id)
+       VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
+      [row.article_id, outcome.revisionId, proposal.author_kind, proposal.author_id]);
     version = outcome.version;
   }
   // Clear the watch while the escalation is still open: the owner may write only while deciding.

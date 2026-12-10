@@ -1,10 +1,11 @@
+import { syntheticView } from '../src/testing/idk-view.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PgliteDatabase } from '../src/adapters/postgres/pglite-database.js';
 import type { ActorScope } from '../src/ports/idk/database.js';
 
 // Synthetic people and articles only.
-const ana: ActorScope = { role: 'app', actorId: 'person:synthetic-ana', audiences: ['signed-in'] };
-const ben: ActorScope = { role: 'app', actorId: 'person:synthetic-ben', audiences: ['signed-in', 'leaders', 'staff'] };
+const ana: ActorScope = { role: 'app', actorId: 'person:synthetic-ana', audiences: ['signed-in'], knowledge: syntheticView(['signed-in']) };
+const ben: ActorScope = { role: 'app', actorId: 'person:synthetic-ben', audiences: ['signed-in', 'leaders', 'staff'], knowledge: syntheticView(['signed-in', 'leaders', 'staff']) };
 const bananabot: ActorScope = { role: 'worker', actorId: 'worker:synthetic-steward', audiences: [] };
 const A1 = '00000000-0000-4000-8000-000000000001';
 const A2 = '00000000-0000-4000-8000-000000000002';
@@ -20,8 +21,7 @@ let db: PgliteDatabase;
 beforeAll(async () => {
   db = await PgliteDatabase.create();
   await db.admin(`INSERT INTO idk.taxonomy_nodes (id, kind, name) VALUES ('tech', 'category', 'Tech')`);
-  await db.admin(`INSERT INTO idk.articles (id, slug, audience, category, section, node_id)
-    VALUES ($1, 'open-guide', 'signed-in', 'tech', 'tech', 'tech'), ($2, 'staff-guide', 'staff', 'tech', 'tech', 'tech')`, [A1, A2]);
+  await db.admin(`INSERT INTO idk.articles (id, slug, category, section, node_id, audiences, campuses) VALUES ($1, 'open-guide', 'tech', 'tech', 'tech', idk.expand_audience('signed-in'), ARRAY['MNL','BNE','SEL']), ($2, 'staff-guide', 'tech', 'tech', 'tech', idk.expand_audience('staff'), ARRAY['MNL','BNE','SEL'])`, [A1, A2]);
   await db.admin(`INSERT INTO idk.conversations (owner_id, id, title_enc, key_id, updated_at) VALUES
     ('person:synthetic-ana', $1, ${SEALED}, ${KEY}, now()), ('person:synthetic-ben', $2, ${SEALED}, ${KEY}, now())`, [C1, C2]);
   await db.admin(`INSERT INTO idk.messages (owner_id, conversation_id, id, role, body_enc, detail_enc, key_id, sent_at)
@@ -51,8 +51,8 @@ describe('the gold schema, under the runtime roles', () => {
     expect(Number(forBen.rows[0]?.n)).toBe(2);
   });
 
-  it('gives a transaction with no audiences nothing', async () => {
-    const none = await db.transaction({ ...ana, audiences: [] }, (tx) => tx.query('SELECT id FROM idk.articles'));
+  it('gives a transaction with no View scope nothing', async () => {
+    const none = await db.transaction({ ...ana, audiences: [], knowledge: syntheticView([]) }, (tx) => tx.query('SELECT id FROM idk.articles'));
     expect(none.rowCount).toBe(0);
   });
 

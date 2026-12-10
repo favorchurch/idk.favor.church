@@ -18,6 +18,26 @@ describe('the control plane', () => {
     { method: 'POST', headers: { authorization: `Bearer ${CRON_SECRET}` } }));
   const engage = () => w.db.admin(`INSERT INTO idk.kill_switches (name, engaged, reason, set_by, set_at)
     VALUES ('steward', true, 'synthetic drill', 'person:synthetic-operator', now())`);
+  it('ages a variant after six months, then confirms a review and endorses as the worker', async () => {
+    const age = () => w.handler(asWorker('POST', '/v1/steward/age-articles', {}));
+    const review = '/v1/steward/articles/' + OPEN_ARTICLE + '/review';
+    const endorse = '/v1/steward/articles/' + OPEN_ARTICLE + '/endorse';
+    await w.db.admin(`UPDATE idk.revisions SET created_at = $2::timestamptz WHERE id = $1`,
+      [OPEN_REVISION, new Date(w.now.ms - 220 * 86_400_000).toISOString()]);
+    expect(await json(await age())).toEqual({ outdated: 1 });
+    expect(await json(await age())).toEqual({ outdated: 0 });
+    expect((await w.handler(asPerson(ANA, 'POST', endorse, { revisionId: OPEN_REVISION }))).status).toBe(401);
+    expect((await w.handler(asWorker('POST', endorse, { revisionId: STAFF_ARTICLE }))).status).toBe(409);
+    expect(await json(await w.handler(asWorker('POST', endorse, { revisionId: OPEN_REVISION })))).toMatchObject({ changed: true });
+    expect(await json(await w.handler(asWorker('POST', endorse, { revisionId: OPEN_REVISION })))).toMatchObject({ changed: false });
+    expect(await json(await w.handler(asWorker('POST', endorse, { revisionId: OPEN_REVISION, withdraw: true })))).toMatchObject({ changed: true });
+    expect(await json(await w.handler(asWorker('POST', endorse, { revisionId: OPEN_REVISION, withdraw: true })))).toMatchObject({ changed: false });
+    expect(await json(await w.handler(asWorker('POST', endorse, { revisionId: OPEN_REVISION })))).toMatchObject({ changed: true });
+    expect((await w.db.admin<{ withdrawn_at: unknown }>('SELECT withdrawn_at FROM idk.endorsements WHERE article_id = $1 AND revision_id = $2', [OPEN_ARTICLE, OPEN_REVISION]))[0]?.withdrawn_at).toBeNull();
+    expect((await w.handler(asWorker('POST', review, { revisionId: OPEN_REVISION }))).status).toBe(200);
+    expect(await json(await age())).toEqual({ outdated: 0 });
+  });
+
   const caseRow = async (id: string) => {
     const row = (await w.db.admin<{ status: string; resolution: string | null; cleared_at: Date | null }>(
       'SELECT status, resolution, cleared_at FROM idk.gap_cases WHERE id = $1', [id]))[0];
@@ -106,6 +126,7 @@ describe('the control plane', () => {
       expect(draft.status).toBe(409);
       expect(await json(draft)).toEqual({ error: 'not_published' });
       expect((await outcome(caseId, { resolution: 'resolved' })).status).toBe(400);
+      expect(await json(await outcome(caseId, { resolution: 'resolved', articleId: STAFF_ARTICLE }))).toEqual({ error: 'not_published' });
       const ok = await outcome(caseId, { resolution: 'resolved', articleId: OPEN_ARTICLE });
       expect(await json(ok)).toEqual({ id: caseId, status: 'answered', resolution: 'resolved', kept: true });
       expect(await caseRow(caseId)).toMatchObject({ status: 'answered', resolution: 'resolved', cleared_at: null });
@@ -342,7 +363,7 @@ describe('the control plane', () => {
       expect(signals['contributions']).toEqual([{ articleId: OPEN_ARTICLE, status: 'checking', count: 1 }]);
       expect(JSON.stringify(signals)).not.toContain(ANA);
       expect(JSON.stringify(signals)).not.toContain('Synthetic summary');
-      expect(signals['freshnessDue']).toHaveLength(2);
+      expect(signals['freshnessDue']).toHaveLength(0);
       expect(signals['questionsLast30Days']).toEqual([{ status: 'received', resolution: null, triage: null, count: 1 }]);
     });
   });

@@ -1,3 +1,4 @@
+import { syntheticView } from '../src/testing/idk-view.js';
 // A synthetic knowledge base on in-process Postgres with the real migrations, roles and policies.
 // Every person, campus, source, asset and article here is made up.
 import { PgliteDatabase } from '../src/adapters/postgres/pglite-database.js';
@@ -24,7 +25,7 @@ export const steward: Worker = { kind: 'worker', id: 'worker:synthetic-steward' 
 function person(id: string, first: string, audiences: Audience[], capabilities: Capability[]): PersonContext {
   return {
     kind: 'person', principal: { kind: 'person', id }, displayName: `${first} Synthetic`, firstName: first,
-    capabilities: new Set(capabilities), audiences,
+    capabilities: new Set(capabilities), audiences, knowledge: syntheticView(audiences, capabilities.includes('contribute')),
   };
 }
 
@@ -78,17 +79,17 @@ export async function knowledgeHarness(): Promise<Harness> {
   await db.admin(`INSERT INTO idk.source_registry (id, version, enabled, audience_keys, campus_keys, connector_key, title, kind) VALUES
     ('synthetic-sop', '1', true, '{}', '{}', 'synthetic', 'The synthetic request SOP', 'Decision record'),
     ('synthetic-staff-source', '1', true, '{staff}', '{}', 'synthetic', 'A staff-only synthetic source', 'A person')`);
-  await db.admin(`INSERT INTO idk.assets (id, kind, media_type, size_bytes, sha256, object_key, audience, created_by_kind,
-      created_by_id, created_at, state) VALUES
-    ('synthetic-screenshot', 'image', 'image/png', 10, repeat('a', 64), 'objects/synthetic-screenshot', 'signed-in', 'worker', 'worker:synthetic-steward', now(), 'approved'),
-    ('synthetic-staff-picture', 'image', 'image/png', 10, repeat('b', 64), 'objects/synthetic-staff-picture', 'staff', 'worker', 'worker:synthetic-steward', now(), 'approved'),
-    ('synthetic-template', 'file', 'text/plain', 10, repeat('c', 64), 'objects/synthetic-template', 'signed-in', 'worker', 'worker:synthetic-steward', now(), 'approved')`);
-  await db.admin(`INSERT INTO idk.articles (id, slug, audience, campus, category, section, node_id, kind) VALUES
-    ($1, 'weekend-email', 'signed-in', NULL, 'work-with-tech', 'requests', 'email-requests', 'sop'),
-    ($2, 'how-requests-work', 'signed-in', 'synthetic-north', 'work-with-tech', 'requests', 'requests', 'guide'),
-    ($3, 'payroll-dates', 'staff', NULL, 'people-matters', 'payroll', 'payroll', 'policy'),
-    ($4, 'leader-notes', 'leaders', NULL, 'work-with-tech', 'requests', 'requests', 'reference'),
-    ($5, 'spare-article', 'signed-in', NULL, 'work-with-tech', 'requests', 'requests', 'tutorial')`,
+  await db.admin(`INSERT INTO idk.assets (id, kind, media_type, size_bytes, sha256, object_key, created_by_kind,
+      created_by_id, created_at, state, audiences) VALUES
+    ('synthetic-screenshot', 'image', 'image/png', 10, repeat('a', 64), 'objects/synthetic-screenshot', 'worker', 'worker:synthetic-steward', now(), 'approved', idk.expand_audience('signed-in')),
+    ('synthetic-staff-picture', 'image', 'image/png', 10, repeat('b', 64), 'objects/synthetic-staff-picture', 'worker', 'worker:synthetic-steward', now(), 'approved', idk.expand_audience('staff')),
+    ('synthetic-template', 'file', 'text/plain', 10, repeat('c', 64), 'objects/synthetic-template', 'worker', 'worker:synthetic-steward', now(), 'approved', idk.expand_audience('signed-in'))`);
+  await db.admin(`INSERT INTO idk.articles (id, slug, category, section, node_id, kind, audiences, campuses) VALUES
+    ($1, 'weekend-email', 'work-with-tech', 'requests', 'email-requests', 'sop', idk.expand_audience('signed-in'), ARRAY['MNL','BNE','SEL']),
+    ($2, 'how-requests-work', 'work-with-tech', 'requests', 'requests', 'guide', idk.expand_audience('signed-in'), ARRAY['MNL']),
+    ($3, 'payroll-dates', 'people-matters', 'payroll', 'payroll', 'policy', idk.expand_audience('staff'), ARRAY['MNL','BNE','SEL']),
+    ($4, 'leader-notes', 'work-with-tech', 'requests', 'requests', 'reference', idk.expand_audience('leaders'), ARRAY['MNL','BNE','SEL']),
+    ($5, 'spare-article', 'work-with-tech', 'requests', 'requests', 'tutorial', idk.expand_audience('signed-in'), ARRAY['MNL','BNE','SEL'])`,
   [A.email, A.guide, A.staff, A.leaders, A.spare]);
   await db.admin(`INSERT INTO idk.article_slug_aliases (slug, article_id) VALUES ('sunday-email', $1)`, [A.email]);
 

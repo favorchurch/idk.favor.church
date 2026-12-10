@@ -6,8 +6,14 @@
 // storage stay refused until their gates are opened in code review.
 import { PgDatabase, PostgresSessionStore, SUPABASE_ROOT_CA_2021 } from '../src/adapters/postgres/index.js';
 import { PostgresCapabilityGrants } from '../src/adapters/postgres/identity-grants.js';
+import { LaunchpadAuthorizer } from '../src/adapters/basecamp/oauth.js';
+import { EncryptedDelegatedSecrets } from '../src/service/idk/ask/delegated-secrets.js';
 import { createIdkSignInFromEnv } from '../src/adapters/auth0/idk.js';
 import { createIdkRockReaders } from '../src/adapters/rock/idk.js';
+import { createRockAccessMapV2 } from '../src/adapters/rock/access-map-v2.js';
+import { rockCampusGuids } from '../src/adapters/rock/campus-guids.js';
+import { createRockFamilyCampus } from '../src/adapters/rock/family-campus.js';
+import { createRockPrincipalMemberships, createRockRoleLabels } from '../src/adapters/rock/principal-memberships.js';
 import { AesGcmEnvelopeCipher, keyringFromEnvironment } from '../src/adapters/crypto/aes-gcm-envelope.js';
 import type { DeployedEnvironment } from '../src/config/environment.js';
 import { PostgresSpendLedger } from '../src/adapters/postgres/spend-ledger.js';
@@ -28,6 +34,16 @@ type Env = Readonly<Record<string, string | undefined>>;
 
 const list = (value: string | undefined): string[] =>
   (value ?? '').split(',').map((item) => item.trim()).filter((item) => item !== '');
+
+function safeSkillsUrl(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && url.username === '' && url.password === '' ? url.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /** Bananabot's verifier, or one that refuses every token until its configuration is complete. */
 function workerTokens(env: Env, now: () => number, log: (message: string) => void): WorkerTokenVerifier {
@@ -129,7 +145,17 @@ export function createIdkFromEnv(
     log(`idk is not mounted: ${error.message}`);
     return undefined;
   }
-  const rock = createIdkRockReaders({ apiUrl: rockUrl, apiKey: rockKey, transport: (url, init) => fetch(url, init) });
+  const rockOptions = { apiUrl: rockUrl, apiKey: rockKey, transport: (url: string, init: RequestInit) => fetch(url, init) };
+  const rock = createIdkRockReaders(rockOptions);
+  const switches = new PostgresCapabilityGrants(db);
+  const accessMap = {
+    ...createRockAccessMapV2({
+      ...rockOptions, definedTypeGuid: env['IDK_ROCK_ACCESS_MAP_GUID']?.trim() ?? '', environment: grantEnvironment, now, log,
+    }),
+    familyCampus: createRockFamilyCampus(rockOptions),
+    activePrincipals: createRockPrincipalMemberships({ ...rockOptions, campusGuids: rockCampusGuids[grantEnvironment] }),
+    roleLabels: createRockRoleLabels(rockOptions),
+  };
 
   // ---- Dots bridge: off unless IDK_MCP_CLIENT_IDS and IDK_MCP_REDIRECT_URIS are set. A bad setting
   // leaves it off and says so; it never widens anything.
@@ -143,9 +169,35 @@ export function createIdkFromEnv(
   }
   // ---- end Dots bridge
 
+  const clientId = env['BASECAMP_CLIENT_ID']?.trim() ?? '';
+  const accountRef = env['BASECAMP_ACCOUNT_ID']?.trim() ?? '';
+  const redirectUri = env['BASECAMP_REDIRECT_URI']?.trim() ?? '';
+  const userAgent = env['BASECAMP_USER_AGENT']?.trim() ?? '';
+  const basecampReady = clientId !== '' && (env['BASECAMP_CLIENT_SECRET']?.trim() ?? '') !== '' &&
+    /^[1-9][0-9]*$/.test(accountRef) && redirectUri === `${serviceOrigin}/v1/connections/basecamp/callback` && userAgent !== '';
+  const basecamp = basecampReady ? {
+    secrets: new EncryptedDelegatedSecrets(db, new Sealer(cipher), now),
+    connections: {
+      accountRef, redirectUri,
+      authorizer: new LaunchpadAuthorizer({
+        clientId, accountId: accountRef, userAgent, clientSecret: () => Promise.resolve(env['BASECAMP_CLIENT_SECRET'] ?? ''),
+        async transport(request) {
+          const response = await fetch(request.url, {
+            method: request.method, headers: request.headers,
+            ...(typeof request.body === 'string' ? { body: request.body } : {}),
+            signal: AbortSignal.timeout(5000), redirect: 'error',
+          });
+          return { status: response.status, headers: {}, body: await response.text() };
+        },
+      }),
+    },
+  } : {};
+
+  const favorSkillsUrl = safeSkillsUrl(env['IDK_FAVOR_SKILLS_URL']);
   return createIdkApplication({
     db,
     cipher,
+    ...basecamp,
     serviceOrigin,
     identity: {
       environment: grantEnvironment,
@@ -153,10 +205,11 @@ export function createIdkFromEnv(
       embedOrigins: list(env['IDK_EMBED_ORIGINS']),
       signIn,
       sessions,
-      grants: new PostgresCapabilityGrants(db),
+      grants: { forEnvironment: () => Promise.resolve([]), killSwitchEngaged: (name, reader) => switches.killSwitchEngaged(name, reader) },
+      accessMap,
+      ...(favorSkillsUrl === undefined ? {} : { favorSkillsUrl }),
       memberships: rock.memberships,
       personStanding: rock.personStanding,
-      internalAccess: rock.internalAccess,
       workerTokens: eitherWorkerVerifier(workerTokens(env, now, log), dots?.minter.verifier),
       now,
     },

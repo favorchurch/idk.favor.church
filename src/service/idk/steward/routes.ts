@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { AgentVersionBody, AudienceSettings, SettingsBody, StateSetting } from '../knowledge/settings.js';
 import { b3Kinds } from '../../../domain/idk/activity.js';
 import { gapResolutions, gapStatuses, gapTriages } from '../../../domain/idk/steward.js';
 import type { PublishOutcome } from '../../../ports/idk/publisher.js';
@@ -60,6 +61,9 @@ const Chat = z.object({
 const Publish = z.object({
   articleId: uuid,
   baseRevisionId: uuid.nullable(),
+  gapCaseId: uuid.optional(),
+  settings: SettingsBody.extend({ agentVersion: AgentVersionBody.nullable().optional() }).optional(),
+  create: z.object({ slug: slugId, familyOf: uuid.optional(), nodeId: slugId.optional(), proposerId: text(150).optional() }).strict().optional(),
   title: text(200),
   summary: z.string().max(600),
   blocks: z.array(z.unknown()).max(400),
@@ -74,7 +78,7 @@ const Source = z.object({
   expectedVersion: text(120).nullable(),
   version: text(120),
   enabled: z.boolean(),
-  audienceKeys: z.array(audience).min(1).max(3),
+  audienceKeys: z.array(z.enum(['signed-in', 'leaders', 'staff', 'admins'])).min(1).max(4),
   campusKeys: z.array(slugId).max(50),
   coversCentral: z.boolean(),
   connectorKey: slugId,
@@ -84,7 +88,8 @@ const Asset = z.object({
   id: slugId,
   kind: z.enum(['image', 'file']),
   mediaType: z.enum(ASSET_MEDIA_TYPES),
-  audience,
+  audience: audience.optional(),
+  audiences: AudienceSettings.optional(),
   bytesBase64: z.string().regex(/^[A-Za-z0-9+/]+={0,2}$/).max(2_800_000),
   width: z.number().int().positive().max(20_000).optional(),
   height: z.number().int().positive().max(20_000).optional(),
@@ -203,10 +208,10 @@ export function stewardRoutes({ auth, plane }: { auth: RequestAuthenticator; pla
       methods: {
         GET: workerRoute(auth, S.knowledgeRead, async (worker, request) => {
           const url = new URL(request.url);
-          const state = url.searchParams.get('state') ?? 'active';
-          if (!['active', 'deprecated', 'superseded', 'all'].includes(state)) fail(400, 'invalid_request', ['state']);
+          const state = StateSetting.or(z.literal('all')).safeParse(url.searchParams.get('state') ?? 'active');
+          if (!state.success) fail(400, 'invalid_request', ['state']);
           return jsonResponse(200, await plane.searchArticles(worker, {
-            q: (url.searchParams.get('q') ?? '').slice(0, 200), state: state as 'active',
+            q: (url.searchParams.get('q') ?? '').slice(0, 200), state: state.data,
             limit: Math.max(1, intParam(url, 'limit', 25, 100)), offset: intParam(url, 'offset', 0, 10_000),
           }));
         }),
@@ -246,6 +251,40 @@ export function stewardRoutes({ auth, plane }: { auth: RequestAuthenticator; pla
         POST: workerRoute(auth, S.knowledgePublish, async (worker, request) =>
           published(await plane.deprecate(worker, await body(request, Deprecate)))),
       },
+    },
+    {
+      pattern: '/v1/steward/age-articles',
+      methods: { POST: workerRoute(auth, S.knowledgePublish, async (worker) => jsonResponse(200, await plane.ageArticles(worker))) },
+    },
+    {
+      pattern: '/v1/steward/articles/:id/review',
+      methods: { POST: workerRoute(auth, S.knowledgePublish, async (worker, request, params) => {
+        const input = await body(request, z.object({ revisionId: uuid }).strict());
+        return jsonResponse(200, await plane.confirmReview(worker, uuidParam(params, 'id'), input.revisionId));
+      }) },
+    },
+    {
+      pattern: '/v1/steward/articles/:id/endorse',
+      methods: { POST: workerRoute(auth, S.knowledgePublish, async (worker, request, params) => {
+        const input = await body(request, z.object({ revisionId: uuid, withdraw: z.boolean().optional() }).strict());
+        return jsonResponse(200, await plane.endorse(worker, uuidParam(params, 'id'), input.revisionId, input.withdraw));
+      }) },
+    },
+    {
+      pattern: '/v1/steward/suggestions',
+      methods: { GET: workerRoute(auth, S.knowledgeRead, async (worker) => jsonResponse(200, await plane.suggestions(worker))) },
+    },
+    {
+      pattern: '/v1/steward/suggestions/:id',
+      methods: { POST: workerRoute(auth, S.knowledgePublish, async (worker, request, params) => {
+        const input = await body(request, z.discriminatedUnion('action', [
+          z.object({ action: z.literal('publish') }).strict(),
+          z.object({ action: z.enum(['reject', 'follow-up']), note: text(600) }).strict(),
+        ]));
+        const id = uuidParam(params, 'id');
+        if (input.action === 'publish') return published(await plane.publishSuggestion(worker, id));
+        return jsonResponse(200, await plane.returnSuggestion(worker, id, input.note));
+      }) },
     },
     {
       pattern: '/v1/steward/sources',

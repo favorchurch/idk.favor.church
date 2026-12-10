@@ -31,10 +31,11 @@ export async function activityFor(db: Database, person: PersonContext, after: nu
     const rows = await tx.query<{ article_id: string; kind: B3Kind; issued_at: string | Date; expires_at: string | Date }>(
       `SELECT DISTINCT ON (e.article_id) e.article_id, e.kind, e.issued_at, e.expires_at
        FROM idk.activity_events e
-       JOIN idk.articles a ON a.id = e.article_id AND a.audience = ANY ($3::text[]) AND a.state = 'active'
+       JOIN idk.articles a ON a.id = e.article_id AND a.state IN ('active','outdated') AND idk.can_view(a.campuses, a.audiences)
+       JOIN idk.revisions r ON r.article_id = a.id AND r.id = a.published_revision_id AND idk.can_view(r.campuses, r.audiences)
        WHERE e.expires_at > $1::timestamptz AND e.issued_at > $2::timestamptz
        ORDER BY e.article_id, e.issued_at DESC, e.seq DESC`,
-      [new Date(now).toISOString(), new Date(after).toISOString(), [...person.audiences]]);
+      [new Date(now).toISOString(), new Date(after).toISOString()]);
     let cursor = after;
     const items = rows.rows.map((row) => {
       cursor = Math.max(cursor, new Date(row.issued_at).getTime());

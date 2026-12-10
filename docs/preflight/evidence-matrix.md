@@ -263,6 +263,13 @@ nothing here duplicates one.
 | idk refuses to mount without a valid `IDK_DATA_KEYS` and never logs key material | `tests/idk-application.test.ts` | **Verified offline** |
 | Sealing works against Supabase, Vercel Secrets and a real object store | Nothing is provisioned | **Not tested** |
 
+## Rock access-map change (2026-12-10, access lane)
+
+The Rock-owned access-map adapter and principal membership reader are tested with synthetic fakes
+only. Migration 0020 retains the old table but revokes runtime reads. The Defined Type, attribute
+response shapes, extra least-privilege GET grants, hosted migration and real memberships remain
+**unverified**; do not set `IDK_ROCK_ACCESS_MAP_GUID` until the rock-security lane and judge approve.
+
 ## idk preview database provisioned (2026-12-10, issue #61)
 
 | Claim | How it was checked | Result |
@@ -288,3 +295,14 @@ nothing here duplicates one.
 |---|---|---|
 | Preview hostname reaches a protected deployment | Cloudflare exact-name record readback; Vercel alias and project inspection; anonymous `curl -I` | **Verified.** DNS-only A record points to Vercel; alias targets a ready preview deployment; project `ssoProtection` is `all`; anonymous request returns 302 to Vercel sign-in. This does not verify app sign-in. |
 | Rock can frame the static client | `tests/deployment-surface.test.ts` | **Verified locally only.** The configured CSP lists exactly `https://rock-preview.favor.church` and `https://rock.favor.church`. No iframe journey or hosted CSP verified; Auth0 setup is incomplete. Preview `IDK_EMBED_ORIGINS` is set for function responses, but a deployment using it has not been verified. |
+
+
+## Access v2.1 lane
+
+- Local Postgres 17 verifies the legacy migration, exact campus and audience View under runtime
+  roles, malformed and missing scopes, and asset and revision policies.
+- Synthetic Rock transport tests verify family campus, GroupRole membership scoped by campus Guid,
+  global groups, and the map's explicit Operator grants.
+- Local browser journeys run with a mock model and synthetic identities and cover variant
+  selection, direct Edit, and the Basecamp account gate. See [browser evidence](../../web/E2E.md).
+- The lane did not run hosted migrations or use Rock Preview, Basecamp, or deployment credentials.

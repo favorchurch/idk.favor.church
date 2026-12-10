@@ -27,6 +27,9 @@ export interface State {
   viewer: Person;
   /** What the service says this person may do, as it said it. `operate` opens the operator's view. */
   capabilities: Capability[];
+  viewRoles?: Partial<Record<'signed-in' | 'leaders' | 'staff' | 'admins', readonly string[]>> | undefined;
+  basecampAvailable?: boolean | undefined;
+  favorSkillsUrl?: string | undefined;
   /** By slug. A summary until the article is opened, then the full article. */
   articles: Record<string, Cached>;
   /** Slugs whose full text is loaded. */
@@ -454,7 +457,8 @@ export const actions = {
       return;
     }
     await api.disconnectBasecamp();
-    update((s) => ({ ...s, basecampConnected: false }));
+    update((s) => ({ ...s, basecampConnected: false, capabilities: s.capabilities.filter((cap) => cap !== 'request') }));
+    if (state.basecampAvailable) location.reload();
   },
 
   // ----- A person's own corner -----
@@ -611,30 +615,11 @@ export const actions = {
   flag(slug: string, by: string, note: string) {
     actions.rateArticle(by, slug, 'not', note);
   },
-  /** A section owner puts their name on the version in front of them: the revision they read. */
-  stamp(slug: string, by: string) {
-    const a = state.articles[slug];
-    if (!a?.revisionId) return;
-    void api
-      .endorse(articleIdOf(state, slug), true, a.revisionId)
-      .then(() => loadArticle(slug, true))
-      .catch(() => {});
-    void by;
-  },
-  withdrawStamp(slug: string, _by: string) {
-    const a = state.articles[slug];
-    if (!a) return;
-    void api
-      .endorse(articleIdOf(state, slug), false)
-      .then(() => loadArticle(slug, true))
-      .catch(() => {});
-  },
   /**
    * A section owner decides something B3 would not. The decision names the revision they had on
-   * screen; if the article moved on since, the service decides nothing and says so. A stamp is a
-   * separate act, on the version that results, after the owner reads it again.
+   * screen; if the article moved on since, the service decides nothing and says so.
    */
-  async decide(id: string, by: string, choice: 'publish' | 'keep', note: string, stamp: boolean, saw?: string) {
+  async decide(id: string, by: string, choice: 'publish' | 'keep', note: string, saw?: string) {
     const e = state.escalations.find((x) => x.id === id);
     const sawRevisionId = saw ?? e?.currentRevisionId;
     if (!e || !sawRevisionId) throw new ApiError(409, 'stale', ['The article moved on while you were reading. Look again.']);
@@ -642,7 +627,6 @@ export const actions = {
     const decided: StewardEscalation = { ...e, status: 'decided', decision: { by, at: new Date().toISOString(), choice, note } };
     update((s) => ({ ...s, escalations: s.escalations.map((x) => (x.id === id ? decided : x)) }));
     await loadArticle(e.slug, true).catch(() => {});
-    if (stamp) actions.stamp(e.slug, by);
     return decided;
   },
 

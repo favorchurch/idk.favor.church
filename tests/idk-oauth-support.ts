@@ -54,8 +54,6 @@ export async function createBridgeWorld(): Promise<Bridge> {
   const clock = { ms: Date.parse('2026-12-10T08:00:00Z') };
   const sealer = testSealer();
   await seed(db, clock.ms, sealer);
-  await db.admin(`INSERT INTO idk.capability_grants (capability, rock_group_id, environment, note, added_by, added_at)
-    VALUES ('operate', $1, 'preview', 'synthetic operators', 'test', now())`, [OPERATOR_GROUP]);
   const sessions = new InMemoryStateStore(() => clock.ms);
   const publisher = new FakePublisher(db);
   const metadataFetches: string[] = [];
@@ -72,7 +70,10 @@ export async function createBridgeWorld(): Promise<Bridge> {
       environment, serviceOrigin: origin,
       signIn: { authorizeUrl: () => 'https://tenant.example.test/authorize', exchange: async () => ({ ok: false }) } as never,
       sessions,
-      grants: new PostgresCapabilityGrants(db),
+      grants: {
+        forEnvironment: async (env) => env === 'preview' ? [{ capability: 'operate', rockGroupId: OPERATOR_GROUP }] : [],
+        killSwitchEngaged: (name, reader) => new PostgresCapabilityGrants(db).killSwitchEngaged(name, reader),
+      },
       memberships: { activeSecurityRoles: async (id) => new Set(id === OPERATOR_ROCK_ID ? [OPERATOR_GROUP] : []) },
       personStanding: { isActivePerson: async () => true },
       // No configured worker keys: the only worker credentials are the bridge's own.

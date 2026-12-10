@@ -2619,5 +2619,12 @@ a.row:hover strong {
   display: grid;
   gap: var(--s2);
 }
+
+.starts__req button:disabled,
+.ab-request button:disabled {
+  opacity: .65;
+  filter: grayscale(1);
+  cursor: not-allowed;
+}
 .theme-toggle { display: block; padding: 8px 12px; color: var(--ink-2); text-align: left; border-radius: var(--r-s); }
 .theme-toggle:hover { background: var(--hover); color: var(--ink); }

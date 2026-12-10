@@ -28,6 +28,7 @@ export const personScope = (person: PersonContext): ActorScope => ({
   role: 'app',
   actorId: person.principal.id,
   audiences: [...person.audiences],
+  ...(person.knowledge === undefined ? {} : { knowledge: person.knowledge }),
 });
 
 export class BodyError extends Error {

@@ -1,3 +1,4 @@
+import { syntheticView } from '../src/testing/idk-view.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { InMemoryStateStore } from '../src/testing/in-memory-state-store.js';
 import { createIdkApplication, knowledgeForAsk } from '../src/service/idk/compose.js';
@@ -26,7 +27,10 @@ beforeAll(async () => {
       embedOrigins: ['https://rock-preview.example.test'],
       signIn: { authorizeUrl: () => 'https://tenant.example.test/authorize', exchange: async () => ({ ok: false }) } as never,
       sessions: new InMemoryStateStore(),
-      grants: new PostgresCapabilityGrants(h.db),
+      grants: {
+        forEnvironment: async () => [],
+        killSwitchEngaged: (name, reader) => new PostgresCapabilityGrants(h.db).killSwitchEngaged(name, reader),
+      },
       memberships: { activeSecurityRoles: async () => new Set<number>() },
       workerTokens: { verify: () => Promise.resolve(null) },
     },
@@ -220,7 +224,7 @@ describe('one connection per read', () => {
   it("checks a saved answer inside the caller's transaction when one is open", async () => {
     const { savedAnswers } = knowledgeForAsk(h.db);
     const revision = await h.current(A.guide);
-    const ok = await h.db.transaction({ role: 'app', actorId: people.ana.principal.id, audiences: [...people.ana.audiences] },
+    const ok = await h.db.transaction({ role: 'app', actorId: people.ana.principal.id, audiences: [...people.ana.audiences], knowledge: syntheticView(people.ana.audiences) },
       (tx) => savedAnswers.readable({ person: people.ana, dependencies: [{ articleId: A.guide, revisionId: revision }], tx }));
     expect(ok).toBe(true);
   }, 20_000);

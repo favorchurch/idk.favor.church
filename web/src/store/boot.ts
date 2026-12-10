@@ -12,7 +12,7 @@ import { getState, setConversations, setIndex, setPersonal, signedOut, update } 
 
 /**
  * What /v1/me says, as the person the pages already know how to read. `owns` is the sections the
- * tree marks as the reader's own, which only matters to someone who may stamp or decide there.
+ * tree marks as the reader's own, which only matters to someone who may decide there.
  */
 export function personFrom(me: MeResponse, owned: string[] = []): Person {
   const caps = new Set<Capability>(me.capabilities);
@@ -32,7 +32,7 @@ export function personFrom(me: MeResponse, owned: string[] = []): Person {
     tier,
     idkRock: caps.has('request'),
     canWrite: caps.has('contribute'),
-    owns: caps.has('decide-escalation') || caps.has('endorse') ? owned : [],
+    owns: caps.has('decide-escalation') ? owned : [],
   };
 }
 
@@ -81,7 +81,7 @@ export async function boot(): Promise<void> {
       api.preferences(),
       caps.has('ask') ? api.conversations(first.id) : Promise.resolve({ conversations: [] }),
       caps.has('ask') ? api.myGaps() : Promise.resolve({ gaps: [] }),
-      first.idkRock ? api.basecamp().catch(() => none) : Promise.resolve(none),
+      (first.idkRock || me.basecampAvailable === true) ? api.basecamp().catch(() => none) : Promise.resolve(none),
       // Device protection and the access log. Absent where the service does not offer them.
       caps.has('ask') ? api.privacy().catch(() => null) : Promise.resolve(null),
     ]);
@@ -95,6 +95,9 @@ export async function boot(): Promise<void> {
       viewerId: viewer.id,
       viewer,
       capabilities: [...me.capabilities],
+      basecampAvailable: me.basecampAvailable,
+      viewRoles: me.viewRoles,
+      favorSkillsUrl: me.favorSkillsUrl,
       basecampConnected: bc.connected,
       basecampUnavailable: bc.unavailable ?? null,
       privacy,
