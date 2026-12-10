@@ -8,9 +8,10 @@ export function useUsage(enabled: boolean) {
   const [availability, setAvailability] = useState<{ reason: 'budget' | 'provider' | 'paused' | null; resetsAt: string } | null>(null);
   const refresh = useCallback(async () => {
     if (!enabled) return;
-    const [meter, state] = await Promise.allSettled([loadUsage(), usageAvailability()]);
-    if (meter.status === 'fulfilled') setReading(meter.value);
-    if (state.status === 'fulfilled') setAvailability(state.value);
+    await Promise.all([
+      loadUsage().then(setReading).catch(() => {}),
+      usageAvailability().then(setAvailability).catch(() => {}),
+    ]);
   }, [enabled]);
   useEffect(() => {
     if (!enabled) { setReading(null); setAvailability(null); return; }

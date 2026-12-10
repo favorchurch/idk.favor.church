@@ -170,6 +170,24 @@ async function journeys(browser, base, unbound, viewport) {
     await page.getByRole('heading', { name: /which request template do i use/i }).waitFor();
   });
 
+  await step('usage and exhausted-budget own-AI path work with synthetic responses', page, async () => {
+    const reset = '2026-12-23T00:00:00.000Z';
+    await page.route('**/v1/usage', (route) => route.fulfill({ json: { percent: 100, resetsAt: reset, updatedAt: reset } }));
+    await page.route('**/v1/usage/availability', (route) => route.fulfill({ json: { reason: 'budget', resetsAt: reset } }));
+    try {
+      await page.goto(`${base}/`);
+      await page.getByText("We've used this month's shared AI.").waitFor();
+      await page.getByText('100% used').first().waitFor();
+      await page.getByRole('button', { name: 'Use your own AI' }).first().click();
+      await page.getByRole('dialog', { name: /use your own AI/i }).waitFor();
+      await scan(page, 'usage-out-of-budget');
+      await page.getByRole('dialog').getByRole('button', { name: 'close' }).click();
+    } finally {
+      await page.unroute('**/v1/usage');
+      await page.unroute('**/v1/usage/availability');
+    }
+  });
+
   await step('B3 is in its corner by default, at a whole-pixel size, under reduced motion', page, async () => {
     const pet = page.locator('b3-pet');
     await pet.waitFor({ state: 'attached' });

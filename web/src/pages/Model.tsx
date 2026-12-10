@@ -242,6 +242,7 @@ export function ModelPage() {
 
           <section aria-labelledby="model-usage">
             <Title as="h2" className="title--m" id="model-usage">our usage</Title>
+            {!s.adminCredential.set && <p className="quiet">Add an admin key to see organisation usage.</p>}
             {usage?.percent != null && <UsageMeter percent={usage.percent} resetsAt={usage.resetsAt} />}
             {usage && <>
               <p>{usage.source === 'admin' ? 'Organisation usage' : 'idk usage ledger'}: {usage.spentUsd === null ? 'not available' : `${usd(usage.spentUsd)} of ${usd(usage.limitUsd)}`}</p>

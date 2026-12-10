@@ -282,6 +282,12 @@ nothing here duplicates one.
 | 0018 applies on the hosted preview schema | `node scripts/db-migrate.mjs --dry-run`, then apply, as `idk_migrator` over verify-full TLS (2026-12-10); read-back of `device_keys`, `device_challenges`, `privacy_access_log` and the Supabase API roles | **Verified.** 16 migrations in the ledger, last `0018`; the three new tables have row security enabled and forced; `anon`, `authenticated`, `service_role` and `authenticator` still have no USAGE on `idk`. Not verified: a traced read or a device turn against the hosted database (idk is not mounted until Auth0) |
 | Model settings: sealed operator key, `operate` routes, live answers from the stored key (0019) | `pnpm run check` (1,011 tests, including stored-key routing with a fake HTTP transport); web check (74 tests); `db/check-local.sh` on PostgreSQL 17; localhost Chrome journeys (62/62, no axe violations in four Model scans) | **Verified locally only.** No real key or network model call. 0019 was not applied by this lane to the hosted database, and hosted activation, real API acceptance and the vendor cap were not verified |
 
+## Organisation usage lane (local only)
+
+| Claim | How checked | Result |
+|---|---|---|
+| Admin credential isolation, Ask-gated usage, shared cache and reason-specific exhaustion | Synthetic tests in `tests/idk-model-settings.test.ts`, `tests/idk-admin-analytics.test.ts`, `tests/idk-usage.test.ts`, `tests/idk-model-live.test.ts`, plus web and local database checks | Local verification only; no hosted migrations, actual admin key, provider response, or live model call. See the lane report for command results. Vendor cost and limit availability remain unverified against Favor's account. Console Admin API keys are not read-only. |
+
 ## idk preview host and framing (2026-12-10, infra lane)
 
 | Claim | How it was checked | Result |

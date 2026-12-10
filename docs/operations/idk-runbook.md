@@ -189,6 +189,30 @@ Leave `RI_CLAUDE_CREDENTIAL`, Anthropic credential/federation variables, and
 - **Emergency off without the screen:** the SQL under "Kill switches". An engaged `model-calls` row
   refuses every turn (stronger than the screen's off, which falls back to the mock).
 
+## Organisation usage key
+
+Only an operator can save or clear the separate Anthropic Admin API key on Model. It is sealed under
+`IDK_DATA_KEYS`, kept separately from the Messages key, never returned, and key changes are audited.
+The staff meter uses only a percentage and reset; it never displays the limit or amount to non-operators.
+The admin API reports cost before credits and can lag by 4–24 hours; it cannot prove remaining credit.
+A provider billing stop is cleared on Model only after an operator checks the provider. A spend-failure
+latch is different: it stays stopped until an operator investigates and re-arms live answers.
+
+**Credential privilege warning:** Anthropic's documentation says Claude Console Admin API keys have no
+selectable scopes and can manage the organisation; they are not read-only. This implementation makes
+read requests only, but cannot constrain the key itself. Enterprise scoped analytics keys are a different
+credential format and are not accepted by this screen. Do not describe the Console key as read-only;
+assess and approve its privilege before creating one. Reference: [Admin API keys and tokens](https://platform.claude.com/docs/en/manage-claude/admin-api-keys).
+
+If approved, a Console organisation administrator creates an expiring key under Console **Admin keys**
+settings, and the authorized operator enters it directly in idk's Model screen; never paste it into a
+chat, issue, terminal, log or repository. Rotate by creating a replacement, saving it in Model, checking
+a later usage update, then revoking the old key in the Console. Clear with **clear admin key** and
+revoke it at the provider. Clearing it does not change the Messages key or live-answer switch. With no
+admin key, the meter falls back to idk's ledger. If the provider is unavailable the last valid reading
+stays visible with its update time; no usage fetch blocks a model answer. A legacy daily-cost fallback
+cannot represent non-midnight UTC reset boundaries and is refused rather than shown as exact.
+
 ## Kill switches
 
 Rows in `idk.kill_switches`, read by every instance on every decision. Engage with the migrator or

@@ -233,6 +233,30 @@ describe('answering with the stored key', () => {
     expect(api.fetch).not.toHaveBeenCalled();
   });
 
+  it('records only a live billing_error and refuses another call without hitting the provider', async () => {
+    const failing = vi.fn((): Promise<Response> => Promise.resolve(new Response(JSON.stringify({
+      type: 'error', error: { type: 'billing_error', message: 'synthetic billing failure' },
+    }), { status: 402, headers: { 'content-type': 'application/json' } })));
+    const { gateway, settings } = live({ fetch: failing });
+    await settings.setCredential(BEN, KEY);
+    await settings.setLive(BEN, true);
+    await expect(gateway.complete(request)).rejects.toThrow();
+    expect((await settings.status(BEN)).providerExhausted).toBe(true);
+    await expect(gateway.complete(request)).rejects.toThrow(/usage is exhausted/);
+    expect(failing).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([429, 529])('does not turn HTTP %i into a provider billing stop', async (status) => {
+    const failing = vi.fn((): Promise<Response> => Promise.resolve(new Response(JSON.stringify({
+      type: 'error', error: { type: status === 429 ? 'rate_limit_error' : 'overloaded_error', message: 'synthetic' },
+    }), { status, headers: { 'content-type': 'application/json' } })));
+    const { gateway, settings } = live({ fetch: failing });
+    await settings.setCredential(BEN, KEY);
+    await settings.setLive(BEN, true);
+    await expect(gateway.complete(request)).rejects.toThrow();
+    expect((await settings.status(BEN)).providerExhausted).toBe(false);
+  });
+
   it('answers nothing, and calls nothing, while idk has stopped itself, even if live answers were on', async () => {
     const { api, gateway, settings } = live();
     await settings.setCredential(BEN, KEY);

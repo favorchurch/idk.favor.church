@@ -22,7 +22,7 @@ export function createAdminAnalytics(env: EnvSource, access: LiveModelAccess, ap
   if (!/^sk-ant-admin[\x21-\x7e]{1,500}$/.test(apiKey)) throw new ModelAccessError('An admin credential is required.');
   const client = new Anthropic({
     apiKey, baseURL: CLAUDE_API_BASE_URL, fetch: transport, logLevel: 'off', openTelemetry: false,
-    maxRetries: 0, fetchOptions: { redirect: 'error' },
+    maxRetries: 0, timeout: 10_000, fetchOptions: { redirect: 'error' },
   });
   async function legacy(start: Date, end: Date): Promise<AdminCostReading> {
     // Daily legacy buckets cannot faithfully represent a non-midnight reset.
@@ -83,13 +83,14 @@ export function createAdminAnalytics(env: EnvSource, access: LiveModelAccess, ap
       }
       let cents = 0;
       let refreshedAt: string | null = null;
-      // One-minute buckets preserve a configured minute-boundary reset. The API permits at most
-      // 24 hours per 1m request, so split and page; no filters or dimensions omit organization spend.
+      // Unbucketed reports round to the hour. For a non-hour boundary use minute buckets,
+      // split into at most 24-hour ranges; neither form filters out any organization cost.
+      const minuteBuckets = startMs % 3_600_000 !== 0;
       for (let from = startMs; from < endMs;) {
-        const until = Math.min(from + 86_400_000, endMs);
+        const until = Math.min(from + (minuteBuckets ? 86_400_000 : 31 * 86_400_000), endMs);
         let page = await client.beta.organization.analytics.cost.list({
           starting_at: new Date(from).toISOString(), ending_at: new Date(until).toISOString(),
-          time_bucket_width: '1m', limit: 1000,
+          ...(minuteBuckets ? { time_bucket_width: '1m' as const } : {}), limit: 1000,
         });
         for (;;) {
           if (page.data_refreshed_at === null || !Number.isFinite(Date.parse(page.data_refreshed_at))) throw new Error('Analytics not yet available.');
