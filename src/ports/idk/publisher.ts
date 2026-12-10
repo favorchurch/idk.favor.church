@@ -1,4 +1,19 @@
+import type { ArticleScope } from '../../domain/idk/access-v2.js';
 import type { Principal } from './access.js';
+
+export type Authorship = 'fully-ai' | 'partially-ai' | 'human';
+export type ArticleState = 'active' | 'inactive' | 'proposed' | 'outdated';
+export interface AgentVersion {
+  readonly repo: 'favorchurch/favor-skills';
+  readonly path: string;
+  readonly commit: string;
+}
+export interface VariantSettings extends ArticleScope {
+  readonly kind: string;
+  readonly state: ArticleState;
+  readonly authorship?: Authorship | null | undefined;
+  readonly agentVersion?: AgentVersion | null | undefined;
+}
 
 /**
  * The one door through which any text reaches readers: Bananabot's update, a rollback, an owner's
@@ -7,6 +22,8 @@ import type { Principal } from './access.js';
  */
 export interface PublishInput {
   readonly actor: Principal;
+  readonly settings?: VariantSettings | undefined;
+  readonly create?: { readonly slug: string; readonly familyOf?: string | undefined; readonly nodeId?: string | undefined; readonly proposerId?: string | undefined } | undefined;
   readonly articleId: string;
   /** The revision the writer had open. Null only for a new article. */
   readonly baseRevisionId: string | null;

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { AgentVersionBody, SettingsBody, StateSetting } from '../knowledge/settings.js';
 import { b3Kinds } from '../../../domain/idk/activity.js';
 import { gapResolutions, gapStatuses, gapTriages } from '../../../domain/idk/steward.js';
 import type { PublishOutcome } from '../../../ports/idk/publisher.js';
@@ -60,6 +61,8 @@ const Chat = z.object({
 const Publish = z.object({
   articleId: uuid,
   baseRevisionId: uuid.nullable(),
+  settings: SettingsBody.extend({ agentVersion: AgentVersionBody.nullable().optional() }).optional(),
+  create: z.object({ slug: slugId, familyOf: uuid.optional(), nodeId: slugId.optional(), proposerId: text(150).optional() }).strict().optional(),
   title: text(200),
   summary: z.string().max(600),
   blocks: z.array(z.unknown()).max(400),
@@ -203,10 +206,10 @@ export function stewardRoutes({ auth, plane }: { auth: RequestAuthenticator; pla
       methods: {
         GET: workerRoute(auth, S.knowledgeRead, async (worker, request) => {
           const url = new URL(request.url);
-          const state = url.searchParams.get('state') ?? 'active';
-          if (!['active', 'deprecated', 'superseded', 'all'].includes(state)) fail(400, 'invalid_request', ['state']);
+          const state = StateSetting.or(z.literal('all')).safeParse(url.searchParams.get('state') ?? 'active');
+          if (!state.success) fail(400, 'invalid_request', ['state']);
           return jsonResponse(200, await plane.searchArticles(worker, {
-            q: (url.searchParams.get('q') ?? '').slice(0, 200), state: state as 'active',
+            q: (url.searchParams.get('q') ?? '').slice(0, 200), state: state.data,
             limit: Math.max(1, intParam(url, 'limit', 25, 100)), offset: intParam(url, 'offset', 0, 10_000),
           }));
         }),

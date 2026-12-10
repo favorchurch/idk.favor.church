@@ -401,7 +401,7 @@ export class StewardControlPlane {
   // ------------------------------------------------------------------ knowledge
 
   /** Every article, whatever its audience: Bananabot is the steward. */
-  async searchArticles(worker: WorkerContext, input: { q: string; state: 'active' | 'deprecated' | 'superseded' | 'all';
+  async searchArticles(worker: WorkerContext, input: { q: string; state: 'active' | 'inactive' | 'outdated' | 'proposed' | 'all';
     limit: number; offset: number }) {
     return this.#read(worker, async (tx) => {
       const rows = await tx.query<Record<string, unknown>>(

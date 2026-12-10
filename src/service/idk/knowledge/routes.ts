@@ -1,6 +1,9 @@
 // The knowledge routes of the API map (docs/architecture/idk-api.md, "Knowledge"). Person routes
 // only: a verified session, decided before anything is read; 401 with nothing else when signed out;
 // 404 for anything the caller may not read, exactly like something that does not exist.
+import { z } from 'zod';
+import { edits } from '../../../domain/idk/access-v2.js';
+import type { PublishOutcome } from '../../../ports/idk/publisher.js';
 import type { Database, Queryable } from '../../../ports/idk/database.js';
 import type { PersonContext, RequestAuthenticator } from '../../../ports/idk/request-context.js';
 import type { RouteDefinition } from '../../router.js';
@@ -12,10 +15,12 @@ import {
   recordReading, setTicks, star, unstar, updatePreferences, withdrawStamp, type Result,
 } from './personal.js';
 import {
-  campusOf, changes, isKind, narrow, readableArticles, readableAsset, readArticle, readingPaths, resolveNode, resolveSection, search,
+  campusOf, changes, findReadable, isKind, narrow, readableArticles, readableAsset, readArticle, readingPaths, resolveNode, resolveSection, search,
   summaryOf, tree, type Narrow, type Reader,
 } from './read.js';
 import { jsonResponse } from '../../router.js';
+import { publishInTx, revisionSources, rollbackInTx } from './publisher.js';
+import { AuthorshipSetting, SettingsBody } from './settings.js';
 import { namesFor } from '../people.js';
 
 /** Reads an approved asset's bytes. Bound when object storage is provisioned (ADR 0019, item 4). */
@@ -60,6 +65,27 @@ function narrowFrom(url: URL): Narrow | null {
     ...(kind !== null && kind !== '' && kind !== 'all' && isKind(kind) ? { kind } : {}),
     ...(campus !== null && campus !== '' ? { campus: campusOf(campus) ?? campus } : {}),
   };
+}
+
+const EditBody = z.object({
+  baseRevisionId: z.uuid(),
+  title: z.string().trim().min(1).max(200),
+  summary: z.string().max(600),
+  blocks: z.array(z.unknown()).max(400),
+  note: z.string().max(1000).default(''),
+  settings: SettingsBody.extend({ authorship: AuthorshipSetting }),
+}).strict();
+const RollbackBody = z.object({ expectedRevisionId: z.uuid(), reason: z.string().trim().min(1).max(1000) }).strict();
+
+function published(outcome: PublishOutcome): Response {
+  if (outcome.ok) return ok(outcome);
+  switch (outcome.reason) {
+    case 'forbidden': return forbidden();
+    case 'not-found': return notFound();
+    case 'invalid': return invalid(outcome.detail);
+    case 'stale': return conflict('stale', outcome.detail);
+    case 'switched-off': return jsonResponse(503, { error: 'switched_off', detail: outcome.detail });
+  }
 }
 
 export function createKnowledgeRoutes(deps: KnowledgeRouteDeps): RouteDefinition[] {
@@ -179,6 +205,42 @@ export function createKnowledgeRoutes(deps: KnowledgeRouteDeps): RouteDefinition
       },
     },
 
+    {
+      pattern: '/v1/knowledge/articles/:slug/edit',
+      methods: {
+        PATCH: route(async (request, params, person) => {
+          const input = EditBody.safeParse(await readJson(request, ARTICLE_BODY));
+          if (!input.success) return badRequest(['Send the current revision, the article text, and the variant settings.']);
+          return inScope(person, async (tx) => {
+            const variant = await findReadable(tx, params.slug ?? '');
+            if (variant === null) return notFound();
+            if (person.knowledge === undefined || !edits(person.knowledge, variant, input.data.settings)) return forbidden();
+            return published(await publishInTx(tx, {
+              ...input.data, actor: person.principal, author: person.principal, articleId: variant.id,
+              sources: await revisionSources(tx, variant.id, input.data.baseRevisionId), change: 'updated',
+              writtenByAi: input.data.settings.authorship !== 'human', access: person.knowledge,
+            }, now(), linkHosts));
+          });
+        }),
+      },
+    },
+    {
+      pattern: '/v1/knowledge/articles/:slug/rollback',
+      methods: {
+        POST: route(async (request, params, person) => {
+          const input = RollbackBody.safeParse(await readJson(request, SMALL));
+          if (!input.success) return badRequest(['Send the current revision and a reason for rolling back.']);
+          return inScope(person, async (tx) => {
+            const variant = await findReadable(tx, params.slug ?? '');
+            if (variant === null) return notFound();
+            if (person.knowledge === undefined || !edits(person.knowledge, variant)) return forbidden();
+            return published(await rollbackInTx(tx, {
+              ...input.data, actor: person.principal, articleId: variant.id, access: person.knowledge,
+            }, now(), linkHosts));
+          });
+        }),
+      },
+    },
     // ---------------------------------------------------------------- a person's own state
     {
       pattern: '/v1/me/stars/:articleId',

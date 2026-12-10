@@ -172,6 +172,43 @@ DO $$ DECLARE t text; BEGIN
   END LOOP;
 END $$;
 
+-- Every direct publication uses scoped Edit. Section ownership still determines who may decide
+-- escalations, but no longer gives authority to publish outside that person's Edit scope.
+GRANT UPDATE (audiences, campuses, state, kind) ON idk.articles TO idk_app;
+GRANT SELECT (enabled, audience_keys, campus_keys) ON idk.source_registry TO idk_app;
+DROP POLICY owner_publish ON idk.articles;
+CREATE POLICY scoped_edit ON idk.articles FOR UPDATE TO idk_app
+  USING (idk.can_edit(campuses, audiences)) WITH CHECK (idk.can_edit(campuses, audiences));
+
+CREATE FUNCTION idk.check_variant_move() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, idk AS $$
+BEGIN
+  IF current_user = 'idk_app' AND NOT idk.is_knowledge_bot() AND EXISTS (
+    SELECT 1 FROM unnest(NEW.campuses) c CROSS JOIN unnest(NEW.audiences) t
+    WHERE (c <> ALL(OLD.campuses) OR t <> ALL(OLD.audiences)) AND c || ':' || t <> ALL(idk.view_pairs())
+  ) THEN
+    RAISE EXCEPTION 'Variant move is outside Edit scope' USING ERRCODE = '42501';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER scoped_variant_move BEFORE UPDATE OF audiences, campuses ON idk.articles
+  FOR EACH ROW EXECUTE FUNCTION idk.check_variant_move();
+
+DROP POLICY owner_publish ON idk.revisions;
+CREATE POLICY scoped_edit ON idk.revisions FOR INSERT TO idk_app
+  WITH CHECK (change <> 'contribution' AND idk.article_editable(article_id) AND idk.can_edit(campuses, audiences)
+    AND ((author_kind = 'person' AND author_id = idk.actor()) OR
+      (change = 'rolled-back' AND rollback_of_revision_id IS NOT NULL)));
+DROP POLICY owner_publish ON idk.revision_sources;
+CREATE POLICY scoped_edit ON idk.revision_sources FOR INSERT TO idk_app WITH CHECK (idk.article_editable(article_id));
+DROP POLICY owner_publish ON idk.revision_contributors;
+CREATE POLICY scoped_edit ON idk.revision_contributors FOR INSERT TO idk_app WITH CHECK (idk.article_editable(article_id));
+DROP POLICY owner_publish ON idk.section_aliases;
+CREATE POLICY scoped_edit ON idk.section_aliases TO idk_app
+  USING (idk.article_editable(article_id)) WITH CHECK (idk.article_editable(article_id));
+DROP POLICY owner_publish ON idk.publication_audit;
+CREATE POLICY scoped_edit ON idk.publication_audit FOR INSERT TO idk_app
+  WITH CHECK (actor_kind = 'person' AND actor_id = idk.actor() AND idk.article_editable(article_id));
+
 -- No person can stamp. Legacy person stamps remain historical records, not bot endorsements.
 DROP POLICY own_stamp ON idk.endorsements;
 DROP POLICY own_stamp_withdraw ON idk.endorsements;

@@ -284,7 +284,7 @@ export async function contribute(tx: Queryable, reader: Reader, person: Person, 
   const sources = await revisionSources(tx, article.id, baseRevisionId);
   const normalized = withHeadingIds(blocks);
   const problems = await checkPublishable(tx, {
-    actor: person, audience: article.audience, title, summary: summary ?? '', note: note ?? '', blocks: normalized, sources,
+    actor: person, articleId: article.id, scope: article, title, summary: summary ?? '', note: note ?? '', blocks: normalized, sources,
   }, linkHosts);
   if (problems.length > 0) return fail('invalid', ...problems);
   const revisionId = randomUUID();
@@ -414,7 +414,8 @@ export async function decideEscalation(tx: Queryable, reader: Reader, person: Pe
     if (proposal === undefined) return fail('not_found');
     const outcome = await publishInTx(tx, {
       actor: person,
-      author: { kind: proposal.author_kind, id: proposal.author_id },
+      author: person,
+      ...(reader.knowledge === undefined ? {} : { access: reader.knowledge }),
       articleId: row.article_id,
       baseRevisionId: sawRevisionId,
       title: proposal.title,
