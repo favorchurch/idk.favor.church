@@ -13,8 +13,9 @@ create a repository with it. The Vercel project, the `RI_*` variables and the
 - **Deploy target and branch:** the Vercel project `request-intelligence-preview`
   in Favor's team, connected to this repository. It is the **preview**
   environment only. There is no production project and no custom domain. The
-  Ask Rock page exists on Rock Preview only (Page 1200), not connected. `main` is the default branch and the only one pull requests
-  target.
+  Ask Rock page exists on Rock Preview only (Page 1200), not connected. `main` is the default branch.
+  Pull requests target `main`, or an integration branch during long-running work (see "Integration
+  branches" under Working here).
 - **Design prototype:** `prototype/` is the idk.favor.church design prototype (mock data only). It
   deploys to its own Vercel project, `idk-design-preview`, by hand from inside `prototype/`
   (`vercel deploy`, never `--prod`). That project is **not** connected to this repository, so a push
@@ -23,6 +24,10 @@ create a repository with it. The Vercel project, the `RI_*` variables and the
 - **idk application project:** `idk-favor-church` in Favor's Vercel team (created 2026-12-10,
   issue #60), **not** connected to Git, nothing deployed yet. Preview variables only (names in
   `.env.example`; database URLs, `IDK_DATA_KEYS`, `IDK_CRON_SECRET` and the Rock key are write-only).
+  Every deployment is behind Vercel sign-in (`ssoProtection: all`, set after a three-minute public
+  window on 2026-12-10, see the evidence matrix). Its production slot holds one inert deployment with
+  no variables (Vercel promotes a Git-less project's first deployment); deploy with
+  `vercel deploy --target preview` and never `--prod`.
   Its database is the `idk` schema in Supabase `shared-apps-favor-church` (preview, provisional per
   #56/#60), reached only through the `idk_app`, `idk_worker` and `idk_system` logins; the migrator
   login and the preview passwords live outside the repository. Production is not created.
@@ -59,7 +64,7 @@ create a repository with it. The Vercel project, the `RI_*` variables and the
   this repository by the organization, so nothing runs on push or pull request.
 - **Contributor-merge path:** squash merge of a pull request into `main`. The
   `main` ruleset requires a pull request, allows squash only, and has no
-  bypass.
+  bypass. Long-running work reaches `main` through one integration pull request.
 - **Rollback:** redeploy the previous deployment from the Vercel project. The
   preview holds no Ask Rock state yet (`ri:preview:` was empty on 2026-12-03).
 - **Verify live:** `GET /health` returns `status`, `environment` and `modelMode`
@@ -181,6 +186,16 @@ safety, not incidental structure.
   (ADR 0011).
 - **Squash merge only.** Do not merge your own pull request unless the founder
   has told you to.
+- **Integration branches for long-running work** (founder, 2026-12-10). A campaign
+  that spans many lanes works on one integration branch (for example
+  `engineering/idk-integration`), opened as a draft pull request into `main` early.
+  Each lane works on its own branch and worktree from the integration head, and
+  either merges into the integration branch or opens its own pull request with
+  the integration branch as its base, so review sees only that lane's diff. The
+  integration owner resolves conflicts, runs the full check after every merge,
+  and keeps a ledger of what came from where (`docs/planning/` for that
+  campaign). Only the integration pull request is squash-merged into `main`.
+  Remove a lane's worktree once it is merged.
 - **Keep pull requests focused** and fill in the template, including what was
   not verified.
 - **Check `git status` and the current branch first.** Use a separate worktree
@@ -256,5 +271,5 @@ Favor Review is not a merge gate. Neither requesting a review, receiving a compl
 
 Exercise engineering judgment, address genuine issues, and comply with existing repository safeguards and merge authorization.
 
-To use it, post `/review` as the first line of a PR comment (`gh pr comment <n> --body "/review"`). Personal, local, subagent and other review mechanisms remain valid. Pending reviews, service failures and exhausted subscriptions do not by themselves block a merge. If someone explicitly asks for a particular review workflow for a task, follow that request for that task only.
+To use it, post `/review` as the first line of a PR comment (`gh pr comment <n> --body "/review"`). It runs on any pull request, whatever its base branch, so a lane's pull request into an integration branch can be reviewed on its own diff. Personal, local, subagent and other review mechanisms remain valid. Pending reviews, service failures and exhausted subscriptions do not by themselves block a merge. If someone explicitly asks for a particular review workflow for a task, follow that request for that task only.
 <!-- favor-review-policy:end -->

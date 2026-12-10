@@ -34,10 +34,10 @@ route decides access on the server before it reads, searches, ranks, counts or r
 | `GET /v1/knowledge/tree` | Categories, sections, subtopics with counts, after filtering. Empty nodes are absent |
 | `GET /v1/knowledge/index?kind=&campus=&node=` | A to Z list of readable article summaries |
 | `GET /v1/knowledge/search?q=&kind=&campus=&limit=` | Hits over readable published revisions only |
-| `GET /v1/knowledge/articles/:slug` | The article in the contract's `Article` shape, plus `canonicalSlug` and `anchors` |
+| `GET /v1/knowledge/articles/:slug` | The article in the contract's `Article` shape, plus `canonicalSlug`, `anchors` and `people` |
 | `GET /v1/knowledge/articles/:slug/sections/:anchor` | `{ canonicalSlug, anchor }`: resolves an old anchor to the current one |
 | `GET /v1/knowledge/paths` and `/paths/:id` | Reading paths with only readable items; a path with fewer than two is absent |
-| `GET /v1/knowledge/changes?before=` | The record of what changed, readable articles only, never about readers |
+| `GET /v1/knowledge/changes?before=` | The record of what changed, readable articles only, never about readers; `{ entries, next, people }` |
 | `GET /v1/knowledge/assets/:id` | An approved asset's bytes, if its audience is readable |
 | `PUT /v1/me/stars/:articleId` and `DELETE` | Star and unstar |
 | `PUT /v1/me/helpfulness/:articleId` | `{ version, value: 'useful' or 'not' or null, note? }`. Null takes the answer back |
@@ -48,7 +48,14 @@ route decides access on the server before it reads, searches, ranks, counts or r
 | `GET /v1/me/preferences` and `PATCH` | Campus, history paused, suggestions, Rock usage (default off), quick links |
 | `POST /v1/knowledge/contributions` | A person's correction or new article, with `baseRevisionId`. Goes through the publisher |
 | `POST /v1/knowledge/articles/:id/endorse` and `DELETE` | Stamp the current version, or withdraw it |
-| `GET /v1/knowledge/escalations` and `POST /:id/decide` | For section owners. A decision names the version the decider saw |
+| `GET /v1/knowledge/escalations` and `POST /:id/decide` | For section owners: `{ escalations, people }`. A decision names the version the decider saw |
+
+`people` is `[{ id, name }]`: names from idk's names directory (`idk.people`, migration 0017) for
+the person ids that response names (writer, publisher, stamp, history line, proposal writer), only
+those the directory holds, and only through `idk.people_named`, which answers for people named on
+knowledge records the reader may read now. Only a name: no email, Rock id or role. B3 is `b3` and
+never listed. A person's name is recorded when they sign in, as themselves. Nothing Bananabot or
+the operator's gap views read carries a name from the directory.
 
 ## Ask and requests (ask lane)
 
@@ -124,8 +131,10 @@ route decides access on the server before it reads, searches, ranks, counts or r
 (retention purge, outbox, follow-ups, freshness). Never reachable with a person or worker
 credential.
 
-`vercel.json` schedules `gap.follow-up` (every 5 minutes), `steward.outbox` (every 15 minutes) and
-`attachments.purge` (daily). Vercel Cron calls with `GET` and `Authorization: Bearer <CRON_SECRET>`,
+`vercel.json` schedules `gap.follow-up` (every 5 minutes), `steward.outbox` (every 15 minutes),
+`attachments.purge` and `sessions.purge` (daily). `sessions.purge` removes expired person sessions
+and pending sign-ins as the maintenance login (`IDK_DATABASE_SYSTEM_URL`); expired rows are already
+refused on read, so it only keeps the table small. Vercel Cron calls with `GET` and `Authorization: Bearer <CRON_SECRET>`,
 so the project's `CRON_SECRET` must equal `IDK_CRON_SECRET`; unset, every call answers
 `503 not_configured`. `attachments.purge` is not registered as a batch yet and answers 404 until it
 is. Vercel runs crons on production deployments only, so on this preview-only project they do not

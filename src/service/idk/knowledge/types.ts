@@ -2,6 +2,7 @@
 // define yet. Each is built only from rows the caller may read, after that check.
 import type { Article, ArticleKind, Block, Personal, Visibility } from '../../../contract/idk.js';
 import type { Anchor } from '../../../domain/idk/blocks.js';
+import type { PersonName } from '../../../ports/idk/people.js';
 
 /** How B3 is named in bylines. A worker principal is never shown by its service subject. */
 export const B3 = 'b3';
@@ -51,6 +52,11 @@ export interface ArticleView extends Article {
   readonly replacedBy?: string;
   /** Blocks that failed the render-time check and were left out. The client says "could not be shown". */
   readonly unshown: number;
+  /**
+   * Names for the person ids this article names (writer, publisher, stamp, history), from the names
+   * directory, only for those it holds. Never B3 (`b3`), never a reader.
+   */
+  readonly people: PersonName[];
   /** The reader's own state for this article. */
   readonly mine: {
     readonly starred: boolean;

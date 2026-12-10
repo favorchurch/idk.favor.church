@@ -17,11 +17,12 @@ let sessionStore: StateStore | undefined;
 const handler = startOrRefuse(
   process.env,
   {
-    // idk mounts only when provisioned; otherwise this deployment stays health-only.
-    // Ask Rock (PR 43) mounts beside it when configured; paths and cookies do not collide.
+    // idk mounts only when provisioned; otherwise this deployment stays health-only. Its sessions
+    // live in its own database. Ask Rock (PR 43) mounts beside it when configured, with the Redis
+    // store below; paths and cookies do not collide.
     createApplication: (environment, modelMode) => {
       const log = (message: string) => console.error(message);
-      const idk = createIdkFromEnv(process.env, environment, modelMode, sessionStore, log);
+      const idk = createIdkFromEnv(process.env, environment, modelMode, log);
       const askRock = createAskRockFromEnv(process.env, environment, modelMode, sessionStore, log);
       if (idk === undefined && askRock === undefined) return undefined;
       return {

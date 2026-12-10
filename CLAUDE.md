@@ -35,5 +35,5 @@ Favor Review is not a merge gate. Neither requesting a review, receiving a compl
 
 Exercise engineering judgment, address genuine issues, and comply with existing repository safeguards and merge authorization.
 
-To use it, post `/review` as the first line of a PR comment (`gh pr comment <n> --body "/review"`). Personal, local, subagent and other review mechanisms remain valid. Pending reviews, service failures and exhausted subscriptions do not by themselves block a merge. If someone explicitly asks for a particular review workflow for a task, follow that request for that task only.
+To use it, post `/review` as the first line of a PR comment (`gh pr comment <n> --body "/review"`). It runs on any pull request, whatever its base branch, including a lane's pull request into an integration branch (see "Integration branches for long-running work" in `AGENTS.md`). Personal, local, subagent and other review mechanisms remain valid. Pending reviews, service failures and exhausted subscriptions do not by themselves block a merge. If someone explicitly asks for a particular review workflow for a task, follow that request for that task only.
 <!-- favor-review-policy:end -->

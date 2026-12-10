@@ -1,15 +1,15 @@
 // Builds the idk application from the environment (ADR 0019). Part of the composition root, so it
 // may import adapters. Returns undefined, and idk stays unmounted, unless the deployment has been
-// given idk's database, sign-in, Rock key, origin and its key for private content. Nothing here enables live model calls,
+// given idk's database, sign-in, Rock key, origin and its key for private content. Person sessions
+// live in idk's own database (migration 0017): idk needs no Redis. Nothing here enables live model calls,
 // filing, delivery or storage: those stay refused until their gates are opened in code review.
-import { PgDatabase, SUPABASE_ROOT_CA_2021 } from '../src/adapters/postgres/index.js';
+import { PgDatabase, PostgresSessionStore, SUPABASE_ROOT_CA_2021 } from '../src/adapters/postgres/index.js';
 import { PostgresCapabilityGrants } from '../src/adapters/postgres/identity-grants.js';
 import { createIdkSignInFromEnv } from '../src/adapters/auth0/idk.js';
 import { createIdkRockReaders } from '../src/adapters/rock/idk.js';
 import { AesGcmEnvelopeCipher, keyringFromEnvironment } from '../src/adapters/crypto/aes-gcm-envelope.js';
 import type { DeployedEnvironment } from '../src/config/environment.js';
 import { createModelGateway } from '../src/model-gateway/gateway.js';
-import type { StateStore } from '../src/ports/state-store.js';
 import { createIdkApplication } from '../src/service/idk/compose.js';
 import { createTemplateCatalog, filingTargetsFromEnv, TemplateCatalogError } from '../src/service/idk/ask/template-catalog.js';
 import { NATIVE_ASK_SETTINGS } from '../src/service/idk/ask/native-settings.js';
@@ -44,7 +44,6 @@ export function createIdkFromEnv(
   env: Env,
   environment: DeployedEnvironment,
   modelMode: 'mock' | 'live',
-  sessions: StateStore | undefined,
   log: (message: string) => void,
 ): ReturnType<typeof createIdkApplication> | undefined {
   const appUrl = env['IDK_DATABASE_APP_URL']?.trim();
@@ -74,10 +73,9 @@ export function createIdkFromEnv(
     serviceOrigin === '' ? 'IDK_SERVICE_ORIGIN' : null,
     rockUrl === '' || rockKey === '' ? 'IDK_ROCK_API_URL/IDK_ROCK_API_KEY' : null,
     signIn === undefined ? 'AUTH0_*' : null,
-    sessions === undefined ? 'a session store' : null,
     cipher === undefined ? 'IDK_DATA_KEYS' : null,
   ].filter((name) => name !== null);
-  if (missing.length > 0 || signIn === undefined || sessions === undefined || cipher === undefined) {
+  if (missing.length > 0 || signIn === undefined || cipher === undefined) {
     log(`idk is not mounted: missing ${missing.join(', ')}.`);
     return undefined;
   }
@@ -98,6 +96,8 @@ export function createIdkFromEnv(
   const system = env['IDK_DATABASE_SYSTEM_URL']?.trim();
   const db = new PgDatabase({ urls: { app: appUrl, ...(worker ? { worker } : {}), ...(system ? { system } : {}) }, ca: SUPABASE_ROOT_CA_2021 });
   const now = Date.now;
+  // Sessions and pending sign-ins: sealed with this environment's key, reached only by exact key hash.
+  const sessions = new PostgresSessionStore({ db, cipher, environment: grantEnvironment, now });
   // One least-privilege key for every Rock read idk makes: person standing, Ask Rock's internal-Rock
   // rule (ask, request) and the tier memberships. Never Ask Rock's ROCK_API_KEY, never an admin key.
   const rock = createIdkRockReaders({ apiUrl: rockUrl, apiKey: rockKey, transport: (url, init) => fetch(url, init) });

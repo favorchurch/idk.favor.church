@@ -312,9 +312,15 @@ const identity = createIdentity({
 
 ## Known gaps
 
-- Sessions use the `StateStore` port (Upstash in preview, PR 43's store). ADR 0019 keeps Redis
-  optional; a Postgres-backed session store would need a new table and a policy for lookup before
-  the actor is known. Not built.
+- Sessions use the `StateStore` port, bound in a deployment to idk's own Postgres store
+  (`PostgresSessionStore`, migration 0017), so idk needs no Redis; Ask Rock keeps its Upstash store.
+  Lookup happens before the actor is known, so no row policy can name one: no runtime role has any
+  grant on `idk.sessions`, and `idk_app` reaches it only through SECURITY DEFINER functions that
+  take one exact key hash (a hash of the key, which itself holds only a hash of the session id)
+  and the environment. Nothing can list, count or scan sessions. Values are sealed with
+  `IDK_DATA_KEYS`, bound to the row, and every row expires within a day. Only `idk_system` purges.
+  The `data.rewrap` job does not cover sessions: they outlive no key by more than eight hours, and
+  one that will not open is simply signed out.
 - The decision cache is per function instance. Each instance honours the 60-second bound; there is
   no cross-instance invalidation, so sign-out drops the cache only on the instance that served it.
 - Connect Group and section leaders hold no Rock security role, so the grant table cannot place

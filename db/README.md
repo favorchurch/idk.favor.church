@@ -8,7 +8,10 @@ founder's decisions #57 to #64 (resolutions, submissions kept until withdrawn, o
 the chat outbox, the source registry's details); 0011 records the access policy's grants; 0013
 seals private content (the expand step of application-level encryption: sealed columns, `key_id`,
 and a guard that refuses plaintext while `idk.sealing_policy` requires sealing; the contract step
-that drops the plaintext columns is a later migration). See
+that drops the plaintext columns is a later migration); 0017 moves idk's person sessions into
+Postgres (`idk.sessions`, reached only by exact key hash through SECURITY DEFINER functions, values
+sealed, purged by `idk_system`) and adds the names directory (`idk.people`, each person writes their
+own row; others' names only through `idk.people_named`). See
 [ADR 0019](../docs/adr/0019-idk-application-runtime.md).
 
 ## Where they run

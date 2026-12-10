@@ -776,6 +776,7 @@ export function loadChanges(): Promise<void> {
 export function loadEscalations(): Promise<void> {
   return once('escalations', async () => {
     const r = await api.escalations();
+    remember(r.people);
     // Decisions made in this tab stay listed; the service lists only what is still open.
     update((s) => ({
       ...s,

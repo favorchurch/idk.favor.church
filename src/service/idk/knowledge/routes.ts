@@ -16,6 +16,7 @@ import {
   summaryOf, tree, type Narrow, type Reader,
 } from './read.js';
 import { jsonResponse } from '../../router.js';
+import { namesFor } from '../people.js';
 
 /** Reads an approved asset's bytes. Bound when object storage is provisioned (ADR 0019, item 4). */
 export interface AssetObjects {
@@ -268,7 +269,11 @@ export function createKnowledgeRoutes(deps: KnowledgeRouteDeps): RouteDefinition
         GET: route(async (_request, _params, person) => {
           // For anyone who does not decide escalations, the address does not exist.
           if (!can(person, 'decide-escalation')) return notFound();
-          return ok({ escalations: await inScope(person, (tx) => escalations(tx, readerOf(person))) });
+          return ok(await inScope(person, async (tx) => {
+            const list = await escalations(tx, readerOf(person));
+            // Names for the proposals' writers, only (never the asker of anything: escalations name none).
+            return { escalations: list, people: await namesFor(tx, list.map((e) => e.proposal?.writtenBy)) };
+          }));
         }),
       },
     },

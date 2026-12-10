@@ -22,6 +22,7 @@ import type {
   MyKnowledgeResponse,
   OwnAgent,
   PathsResponse,
+  PersonRef,
   Preferences,
   Reservation,
   SearchResponse,
@@ -37,7 +38,7 @@ import {
   fromConfirmation,
   fromConnection,
   fromContribution,
-  fromEscalation,
+  fromEscalations,
   fromFiling,
   fromGapPreview,
   fromItem,
@@ -55,7 +56,7 @@ import {
   type WireConnection,
   type WireContribution,
   type WireConversationItem,
-  type WireEscalation,
+  type WireEscalations,
   type WireFiling,
   type WireGapPreview,
   type WireMyKnowledge,
@@ -127,9 +128,8 @@ export const contribute = async (
 /** A stamp names the published revision the owner read. Withdrawing names none. */
 export const endorse = (articleId: string, on: boolean, revisionId?: string) =>
   api<unknown>(`/v1/knowledge/articles/${seg(articleId)}/endorse`, { method: on ? 'POST' : 'DELETE', body: on ? { revisionId } : undefined });
-export const escalations = async (): Promise<{ escalations: StewardEscalation[] }> => ({
-  escalations: (await api<{ escalations: WireEscalation[] }>('/v1/knowledge/escalations')).escalations.map(fromEscalation),
-});
+export const escalations = async (): Promise<{ escalations: StewardEscalation[]; people?: PersonRef[] }> =>
+  fromEscalations(await api<WireEscalations>('/v1/knowledge/escalations'));
 export const decide = (id: string, body: DecideBody) =>
   api<{ decision: 'publish' | 'keep'; version: number }>(`/v1/knowledge/escalations/${seg(id)}/decide`, { method: 'POST', body });
 
