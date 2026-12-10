@@ -5,6 +5,13 @@ built and tested on synthetic data only; nobody has connected it yet. Engineerin
 [docs/architecture/idk-dots-bridge.md](../docs/architecture/idk-dots-bridge.md). Tools:
 [API.md](API.md).
 
+**This plugin is optional.** Marco provisions Bananabot directly (2026-12-10): the dot already has
+repository, Basecamp and Gmail access and its own playground, and it inherits this repository after
+v1. Bananabot may change idk itself, including this bridge and the web client, through the
+repository. Attach the plugin only if it is useful as a tool; nothing in idk requires Bananabot to
+use it. The control plane it wraps (`/v1/steward/*`, [API.md](API.md)) is the stable interface
+either way.
+
 Do every step in **preview** first. Production is a separate gate.
 
 ## Before you start
