@@ -16,7 +16,7 @@ interface Sent { method: string; path: string; body: unknown }
 
 function service(initial: Partial<ModelSettings> = {}) {
   let state: ModelSettings = {
-    credential: { set: false, setAt: null, setBy: null }, adminCredential: { set: false, setAt: null, setBy: null }, live: false, stopped: null, available: true,
+    credential: { set: false, setAt: null, setBy: null }, adminCredential: { set: false, setAt: null, setBy: null }, providerExhausted: false, live: false, stopped: null, available: true,
     budget: { limitUsd: 120, spentUsd: 12.5, resetsOn: '2026-12-23' }, model: 'claude-sonnet-5-5', effort: 'medium', ...initial,
   };
   const sent: Sent[] = [];

@@ -231,7 +231,8 @@ describe('vendor and transport errors', () => {
     [new OverloadedError(529, body, 'SECRET-BODY-TEXT', headers), 'overloaded', true, 529],
     [new InternalServerError(500, body, 'SECRET-BODY-TEXT', headers), 'server', true, 500],
     [new AuthenticationError(401, body, 'SECRET-BODY-TEXT', headers), 'authentication', false, 401],
-    [new PaymentRequiredError(402, body, 'SECRET-BODY-TEXT', headers), 'billing', false, 402],
+    [new PaymentRequiredError(402, body, 'SECRET-BODY-TEXT', headers), 'invalid_request', false, 402],
+    [new PaymentRequiredError(402, { type: 'error', error: { type: 'billing_error', message: 'SECRET-BODY-TEXT' } }, 'SECRET-BODY-TEXT', headers), 'billing', false, 402],
   ] as const)('maps %o to a neutral failure', (error, failure, retryable, status) => {
     const mapped = toProviderError(error);
     expect(mapped).toMatchObject({ failure, retryable, status, requestId: 'req_synthetic_0001' });

@@ -176,6 +176,25 @@ describe('the separate admin key', () => {
   });
 });
 
+describe('provider billing stop', () => {
+  it('persists until operator clear or the next budget period and audits the clear', async () => {
+    const { settings, clock, call } = setup();
+    await settings.setCredential(OPERATOR, KEY);
+    await settings.setLive(OPERATOR, true);
+    await settings.runtime.markProviderExhausted!();
+    expect((await settings.status(OPERATOR)).providerExhausted).toBe(true);
+    await expect(settings.runtime.read()).rejects.toThrow(/usage is exhausted/);
+    expect((await call('ana', 'DELETE', '/v1/admin/model/provider-exhaustion')).status).toBe(404);
+    expect((await call('ben', 'DELETE', '/v1/admin/model/provider-exhaustion')).status).toBe(200);
+    expect((await settings.status(OPERATOR)).providerExhausted).toBe(false);
+    expect(await audit('model.provider-exhaustion-cleared')).toHaveLength(1);
+    await settings.runtime.markProviderExhausted!();
+    clock.t = Date.parse('2026-12-23T00:00:00.000Z');
+    expect((await settings.status(OPERATOR)).providerExhausted).toBe(false);
+    expect((await settings.runtime.read()).on).toBe(true);
+  });
+});
+
 describe('live answers', () => {
   it('refuses to turn on without a key, and in a deployment that may not answer live', async () => {
     const { call } = setup();

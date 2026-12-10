@@ -287,6 +287,7 @@ export interface OperatorUsage extends UsageReading {
 export interface ModelSettings {
   credential: { set: boolean; setAt: string | null; setBy: string | null };
   adminCredential: { set: boolean; setAt: string | null; setBy: string | null };
+  providerExhausted: boolean;
   /** Live answers are on: the stored key is used and idk answers with the model. */
   live: boolean;
   /** idk stopped itself (its spend latch). No turn is answered until an operator turns live answers on again. */

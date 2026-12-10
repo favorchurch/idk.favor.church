@@ -153,6 +153,7 @@ export function applyTurnEvent(convId: string, e: TurnEvent, turn: { pending: st
       return;
     }
     case 'error':
+      if (e.data.code === 'usage_exhausted') window.dispatchEvent(new Event('idk:usage-changed'));
       patchMessage(convId, at(e.data.replyId), (m) => ({
         ...m,
         text: m.text || e.data.message || '',

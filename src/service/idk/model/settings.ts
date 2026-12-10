@@ -1,4 +1,4 @@
-import { ModelAccessError } from '../../../model-gateway/errors.js';
+import { ModelAccessError, ModelUsageExhaustedError } from '../../../model-gateway/errors.js';
 import { billingPeriodContaining } from '../../../model-gateway/spend-guard.js';
 import type { StoredCredentialSource } from '../../../model-gateway/stored-credential-gateway.js';
 import type { ActorScope, Database } from '../../../ports/idk/database.js';
@@ -37,6 +37,7 @@ export interface ModelSettingsStatus {
   readonly stopped: { readonly reason: string; readonly since: string } | null;
   /** Whether this deployment may answer live at all (`RI_MODEL_CALLS=enabled`). When false, `live` cannot be turned on. */
   readonly available: boolean;
+  readonly providerExhausted: boolean;
   readonly budget: { readonly limitUsd: number; readonly spentUsd: number; readonly resetsOn: string };
   readonly model: string;
   readonly effort: string;
@@ -105,9 +106,11 @@ export class ModelSettings {
         `SELECT set_at, set_by FROM idk.admin_credential WHERE environment = $1`, [this.#environment]);
       const latch = await tx.query<{ engaged: boolean; reason: string; set_at: Date | string }>(
         `SELECT engaged, reason, set_at FROM idk.kill_switches WHERE name = $1`, [MODEL_CALLS]);
+      const exhausted = await tx.query<{ period_start: Date | string }>(
+        `SELECT period_start FROM idk.provider_exhaustion WHERE environment = $1`, [this.#environment]);
       const spend = await tx.query<{ spent: string }>(
         `SELECT settled_micros + reserved_micros AS spent FROM idk.spend_periods WHERE period_start = $1`, [key]);
-      return { credential: credential.rows[0], adminCredential: adminCredential.rows[0], latch: latch.rows[0], spend: spend.rows[0] };
+      return { credential: credential.rows[0], adminCredential: adminCredential.rows[0], exhausted: exhausted.rows[0], latch: latch.rows[0], spend: spend.rows[0] };
     });
     return {
       credential: read.credential === undefined
@@ -119,6 +122,7 @@ export class ModelSettings {
       live: this.#available && read.latch !== undefined && !read.latch.engaged && read.credential !== undefined,
       stopped: read.latch?.engaged === true ? { reason: stoppedReason(read.latch.reason), since: iso(read.latch.set_at) } : null,
       available: this.#available,
+      providerExhausted: read.exhausted !== undefined && iso(read.exhausted.period_start) === period.start.toISOString(),
       budget: {
         limitUsd: NATIVE_ASK_SETTINGS.monthlyLimitUsd,
         spentUsd: Number(read.spend?.spent ?? 0) / 1_000_000,
@@ -149,6 +153,12 @@ export class ModelSettings {
       await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended('idk.usage-cache:' || $1, 0))`, [this.#environment]);
       await tx.query(`UPDATE idk.usage_cache SET spent_usd = NULL, updated_at = NULL, failed = false WHERE environment = $1`, [this.#environment]);
       await tx.query(`DELETE FROM idk.admin_credential WHERE environment = $1`, [this.#environment]);
+    });
+  }
+
+  async clearProviderExhaustion(operator: PersonContext): Promise<void> {
+    await this.#db.transaction(ModelSettings.#operator(operator), async (tx) => {
+      await tx.query(`DELETE FROM idk.provider_exhaustion WHERE environment = $1`, [this.#environment]);
     });
   }
 
@@ -219,6 +229,9 @@ export class ModelSettings {
       if (!this.#available) return { on: false } as const;
       // Read both in one snapshot. An engaged latch must never fall through to a mock answer.
       const read = await this.#db.transaction(MODEL_CREDENTIAL_SCOPE, async (tx) => {
+        const period = billingPeriodContaining(new Date(this.#now()), NATIVE_ASK_SETTINGS.resetDay);
+        const exhausted = await tx.query(`SELECT 1 FROM idk.provider_exhaustion WHERE environment = $1 AND period_start = $2`, [this.#environment, period.start.toISOString()]);
+        if (exhausted.rowCount > 0) throw new ModelUsageExhaustedError();
         const state = await tx.query<{ engaged: boolean; api_key_enc: unknown }>(
           `SELECT s.engaged, c.api_key_enc FROM idk.kill_switches s
            LEFT JOIN idk.model_credential c ON c.environment = $2 AND NOT s.engaged WHERE s.name = $1`,
@@ -230,6 +243,22 @@ export class ModelSettings {
       const apiKey = await unlessWithheld(() => this.#sealer.openText(read.api_key_enc, at.modelCredential(this.#environment)));
       if (apiKey === null) throw new ModelAccessError("idk's stored model key could not be opened, so no model was called. Set the key again.");
       return { on: true, apiKey } as const;
+    },
+    markProviderExhausted: async () => {
+      const period = billingPeriodContaining(new Date(this.#now()), NATIVE_ASK_SETTINGS.resetDay);
+      try {
+        await this.#db.transaction(MODEL_CREDENTIAL_SCOPE, (tx) => tx.query(
+          `INSERT INTO idk.provider_exhaustion (environment, period_start, observed_at) VALUES ($1, $2, $3)
+           ON CONFLICT (environment) DO UPDATE SET period_start = EXCLUDED.period_start, observed_at = EXCLUDED.observed_at`,
+          [this.#environment, period.start.toISOString(), new Date(this.#now()).toISOString()]));
+      } catch {
+        // Failure to persist a billing stop must fail closed across instances where possible.
+        await this.#db.transaction({ role: 'app', actorId: 'service:ask-spend', audiences: [] }, (tx) => tx.query(
+          `INSERT INTO idk.kill_switches (name, engaged, reason, set_by, set_at) VALUES ($1, true, $2, $3, now())
+           ON CONFLICT (name) DO UPDATE SET engaged = true, reason = EXCLUDED.reason, set_by = EXCLUDED.set_by, set_at = EXCLUDED.set_at`,
+          [MODEL_CALLS, 'the spend ledger could not be read or written', 'service:ask-spend']));
+        throw new ModelUsageExhaustedError();
+      }
     },
   };
 }

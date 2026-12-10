@@ -21,9 +21,10 @@ export function createUsageRoutes(auth: RequestAuthenticator, origin: string, us
   };
   return [
     { pattern: '/v1/usage', methods: { GET: authorized('ask', async () => {
-      const reading = await usage.read();
-      return jsonResponse(200, { percent: reading.percent, resetsAt: reading.resetsAt, updatedAt: reading.updatedAt }, NEVER);
+      const [reading, availability] = await Promise.all([usage.read(), usage.availability()]);
+      return jsonResponse(200, { percent: availability.exhausted ? 100 : reading.percent, resetsAt: availability.exhausted ? availability.resetsAt : reading.resetsAt, updatedAt: reading.updatedAt }, NEVER);
     }) } },
+    { pattern: '/v1/usage/availability', methods: { GET: authorized('ask', async () => jsonResponse(200, await usage.availability(), NEVER)) } },
     { pattern: '/v1/admin/model/usage', methods: {
       GET: authorized('operate', async () => jsonResponse(200, await usage.read(), NEVER)),
       PUT: authorized('operate', async (request, person) => {

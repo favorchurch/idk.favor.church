@@ -172,6 +172,11 @@ export function ModelPage() {
             </div>
           </section>
 
+          {s.providerExhausted && <section className="callout" aria-label="Provider billing stopped">
+            <p>The provider reported a billing problem. Check the organisation's billing before clearing this stop.</p>
+            <button type="button" className="btn btn--line" disabled={busy} onClick={() => void run(() => api.clearProviderExhaustion(), 'The provider billing stop is cleared.')}>clear billing stop</button>
+          </section>}
+
           <section aria-labelledby="model-key">
             <Title as="h2" className="title--m" id="model-key">
               the key

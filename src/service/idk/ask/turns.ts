@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { Step } from '../../../contract/idk.js';
-import { ModelAbortedError, ModelAccessError, ModelProviderError, ModelSpendLimitError } from '../../../model-gateway/errors.js';
+import { ModelAbortedError, ModelAccessError, ModelProviderError, ModelSpendLimitError, ModelUsageExhaustedError } from '../../../model-gateway/errors.js';
 import { streamPieces } from '../../../model-gateway/mock-provider.js';
 import type { ModelInputPart, ModelRequest } from '../../../model-gateway/types.js';
 import type { Queryable } from '../../../ports/idk/database.js';
@@ -447,7 +447,7 @@ export class TurnEngine {
     const deps = this.deps;
     const owner = plan.person.principal.id;
     if (await deps.db.transaction(scopeOf(plan.person), (tx) => modelCallsLatched(tx))) {
-      throw new TurnFailure('model_unavailable', 'idk cannot answer right now. You can still file your request in Basecamp the usual way.', false);
+      throw new TurnFailure('usage_exhausted', 'Shared AI usage is unavailable until it resets.', false);
     }
 
     if (plan.replayOpening !== null) {
@@ -820,8 +820,9 @@ export async function modelCallsLatched(tx: Queryable): Promise<boolean> {
 
 function failureOf(error: unknown): { code: string; message: string; retryable: boolean } {
   if (error instanceof TurnFailure) return { code: error.code, message: error.message, retryable: error.retryable };
-  if (error instanceof ModelSpendLimitError) {
-    return { code: 'spend_limit', message: "idk has reached this month's limit. You can still file your request in Basecamp the usual way.", retryable: false };
+  if (error instanceof ModelSpendLimitError || error instanceof ModelUsageExhaustedError ||
+      (error instanceof ModelProviderError && error.failure === 'billing' && error.status === 402)) {
+    return { code: 'usage_exhausted', message: 'Shared AI usage is unavailable until it resets.', retryable: false };
   }
   if (error instanceof ModelAccessError) {
     return { code: 'model_unavailable', message: 'idk cannot answer right now. You can still file your request in Basecamp the usual way.', retryable: false };

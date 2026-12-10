@@ -98,6 +98,15 @@ export function createModelRoutes(options: ModelRoutesOptions): RouteDefinition[
       },
     },
     {
+      pattern: '/v1/admin/model/provider-exhaustion',
+      methods: {
+        DELETE: operator(async (_request, who) => {
+          await options.settings.clearProviderExhaustion(who);
+          return jsonResponse(200, await options.settings.status(who), NEVER);
+        }),
+      },
+    },
+    {
       pattern: '/v1/admin/model/live',
       methods: {
         POST: operator(async (request, who) => {

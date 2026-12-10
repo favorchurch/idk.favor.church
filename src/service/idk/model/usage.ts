@@ -91,6 +91,24 @@ export class UsageService {
     return { percent: Math.min(100, Math.max(0, Math.round(spent / limit * 100))), resetsAt: ledgerPeriod.end.toISOString(), updatedAt: now.toISOString(), source: 'ledger', spentUsd: spent, limitUsd: limit, failed: false, settings: result.configured };
   }
 
+  /** Only durable ledger, latch and provider billing exhaustion may stop answers. */
+  async availability(): Promise<{ exhausted: boolean; resetsAt: string }> {
+    const period = billingPeriodContaining(new Date(this.#now()), 23);
+    const [ledger, provider] = await Promise.all([
+      this.options.db.transaction(ASK_SPEND_SCOPE, async (tx) => {
+        const spend = await tx.query<{ exhausted: boolean }>(`SELECT settled_micros + reserved_micros >= limit_micros AS exhausted FROM idk.spend_periods WHERE period_start = $1`, [period.start.toISOString().slice(0, 10)]);
+        const latch = await tx.query<{ engaged: boolean }>(`SELECT engaged FROM idk.kill_switches WHERE name = 'model-calls'`);
+        const exhausted = await tx.query(`SELECT 1 FROM idk.budget_exhaustion WHERE period_start = $1`, [period.start.toISOString().slice(0, 10)]);
+        return spend.rows[0]?.exhausted === true || latch.rows[0]?.engaged === true || exhausted.rowCount > 0;
+      }),
+      this.options.db.transaction(RUNTIME, async (tx) => {
+        const row = await tx.query(`SELECT 1 FROM idk.provider_exhaustion WHERE environment = $1 AND period_start = $2`, [this.options.environment, period.start.toISOString()]);
+        return row.rowCount > 0;
+      }),
+    ]);
+    return { exhausted: ledger || provider, resetsAt: period.end.toISOString() };
+  }
+
   async configure(operator: PersonContext, settings: UsageSettings): Promise<void> {
     if (!operator.capabilities.has('operate')) throw new Error('forbidden');
     usagePeriod(new Date(this.#now()), settings.resetDay, settings.resetHour, settings.resetMinute);
