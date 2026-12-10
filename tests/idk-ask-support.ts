@@ -303,7 +303,8 @@ export async function readSse(response: Response): Promise<SseEvent[]> {
 
 /** Read a stream until an event matches, returning what arrived and a way to read the rest. */
 export async function readUntil(response: Response, until: (event: SseEvent) => boolean) {
-  const reader = response.body!.getReader();
+  if (response.body === null) throw new Error('A stream was expected.');
+  const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let text = '';
   for (;;) {
@@ -325,8 +326,11 @@ export async function readUntil(response: Response, until: (event: SseEvent) => 
   };
 }
 
-export async function json(response: Response): Promise<Record<string, any>> {
-  return (await response.json()) as Record<string, any>;
+/** A response body as tests read it: synthetic JSON, inspected by property. Typed as `JSON.parse` returns it. */
+export type Body = ReturnType<typeof JSON.parse>;
+
+export async function json(response: Response): Promise<Body> {
+  return JSON.parse(await response.text());
 }
 
 export async function newConversation(h: Harness, person = 'ana'): Promise<string> {
@@ -357,5 +361,5 @@ export async function confirmedDraft(h: Harness) {
   const before = (await json(await h.call('ana', 'GET', `/v1/conversations/${id}`))).conversation.artifact;
   const confirmed = await json(await h.call('ana', 'POST', `/v1/conversations/${id}/request/confirm`,
     { revision: before.revision, fingerprint: before.fingerprint }));
-  return { id, artifact: confirmed.artifact as Record<string, any>, confirmed };
+  return { id, artifact: confirmed.artifact as Body, confirmed };
 }

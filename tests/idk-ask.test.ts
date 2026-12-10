@@ -17,7 +17,7 @@ import {
 
 let h: Harness;
 let db: PgliteDatabase;
-beforeAll(async () => { db = await sharedDatabase(); });
+beforeAll(async () => { db = await sharedDatabase(); }, 60_000);
 beforeEach(async () => emptyDatabase(db));
 afterAll(async () => db.close());
 const harness = (options: Parameters<typeof makeHarness>[0] = {}) => makeHarness({ ...options, db });

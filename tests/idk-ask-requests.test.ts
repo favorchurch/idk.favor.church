@@ -20,13 +20,13 @@ import {
 
 let h: Harness;
 let db: PgliteDatabase;
-beforeAll(async () => { db = await sharedDatabase(); });
+beforeAll(async () => { db = await sharedDatabase(); }, 60_000);
 beforeEach(async () => emptyDatabase(db));
 afterAll(async () => db.close());
 const harness = (options: Parameters<typeof makeHarness>[0] = {}) => makeHarness({ ...options, db });
 
 const artifactOf = async (id: string) => (await json(await h.call('ana', 'GET', `/v1/conversations/${id}`))).conversation.artifact;
-const submit = (id: string, artifact: { revision: number; fingerprint: string }, key = 'idempotency-key-0001') =>
+const submit = (id: string, artifact: { revision?: unknown; fingerprint?: unknown }, key = 'idempotency-key-0001') =>
   h.call('ana', 'POST', `/v1/conversations/${id}/request/submit`, { revision: artifact.revision, fingerprint: artifact.fingerprint, idempotencyKey: key });
 
 describe('drafting and confirming', () => {
