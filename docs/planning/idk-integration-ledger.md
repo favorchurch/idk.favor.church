@@ -41,7 +41,25 @@ read through Vercel's marketplace record, not opened.
 
 ## Remaining blockers
 
-See the campaign handover for the current list. Owner-only items are marked there.
+Filed 2026-12-10. Decisions are the founder's or an owner's; tasks need an owner's hands.
+
+| Ticket | Blocks |
+|---|---|
+| [#55](https://github.com/favorchurch/idk.favor.church/issues/55) Decision: Rock Security groups per capability | Anyone using idk |
+| [#56](https://github.com/favorchurch/idk.favor.church/issues/56) Decision: private object storage | Attachments and article assets anywhere but tests |
+| [#57](https://github.com/favorchurch/idk.favor.church/issues/57) Decision: sensitive subjects, section owners, escalation waits | Settling Bananabot's exceptions (proposed list used until then) |
+| [#58](https://github.com/favorchurch/idk.favor.church/issues/58) Decision: sent questions: retention, deletion, outside notice, volume | Closed-question retention |
+| [#59](https://github.com/favorchurch/idk.favor.church/issues/59) Decision: Bananabot's work items, Chat notices, budget | Bananabot's delivery and any paid Bananabot call |
+| [#60](https://github.com/favorchurch/idk.favor.church/issues/60) Decision: production data, Vercel project, DNS | Production; the preview host name |
+| [#61](https://github.com/favorchurch/idk.favor.church/issues/61) Task: provision the idk schema and roles (preview) | The connected preview |
+| [#62](https://github.com/favorchurch/idk.favor.church/issues/62) Task: Auth0 application and host mapping | Real sign-in |
+| [#63](https://github.com/favorchurch/idk.favor.church/issues/63) Task: least-privilege Rock key | Real authorization decisions |
+| [#64](https://github.com/favorchurch/idk.favor.church/issues/64) Task: Bananabot's worker key and accounts | Bananabot's control plane outside tests |
+| [#65](https://github.com/favorchurch/idk.favor.church/issues/65) Task: real-device, screen-reader, in-Rock checks | Production readiness |
+| [#66](https://github.com/favorchurch/idk.favor.church/issues/66) Task: schema backup and restore drill | Production readiness |
+| [#67](https://github.com/favorchurch/idk.favor.church/issues/67) Task: Sol's unpushed inventory commit | Nothing (housekeeping) |
+
+Existing tickets that still apply: #9 (Claude credential in the deployed preview), #21 (Ask Rock's Auth0 mapping), #4 (least-privilege service key research).
 
 ## Review evidence
 
