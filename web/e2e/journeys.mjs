@@ -400,6 +400,7 @@ async function journeys(browser, base, unbound, viewport) {
       const refused = await page.evaluate(async ([m, p]) => (await fetch(p, { method: m, credentials: 'same-origin', headers: { origin: location.origin } })).status, [method, path]);
       expect(refused === 404, `${method} ${path} answered ${refused} to a non-operator`);
     }
+    if (viewport.mobile) await page.getByRole('button', { name: 'Open the sidebar' }).click();
     expect((await page.getByRole('link', { name: 'model', exact: true }).count()) === 0, 'the model link showed');
   });
 
@@ -408,6 +409,7 @@ async function journeys(browser, base, unbound, viewport) {
   const oli2 = await operatorAgain.newPage();
   await step('the operator saves a key that is never shown again, turns live answers on and off, and clears the key', oli2, async () => {
     await signIn(oli2, base, 'Oli Operator');
+    if (viewport.mobile) await oli2.getByRole('button', { name: 'Open the sidebar' }).click();
     await oli2.getByRole('link', { name: 'model', exact: true }).click();
     await oli2.getByRole('heading', { name: 'model.' }).waitFor();
     const toggle = oli2.getByRole('switch', { name: /Answer with/ });
