@@ -225,9 +225,14 @@ async function journeys(browser, base, unbound, viewport) {
     await page.goto(`${base}/basecamp-101`);
     await page.getByRole('link', { name: 'when a request is due' }).click();
     await page.waitForURL(`${base}/which-request-template#when-it-is-due`);
-    await page.waitForTimeout(800);
-    const top = await page.locator('#when-it-is-due').evaluate((el) => el.getBoundingClientRect().top);
-    expect(top >= -2 && top < viewport.height * 0.6, `the section is at ${top}px`);
+    // The URL changes before the async article is rendered and the router lands on its heading.
+    // Wait for the actual landing rather than starting a fixed delay at the URL change.
+    await page.waitForFunction((maxTop) => {
+      const heading = document.getElementById('when-it-is-due');
+      if (!heading) return false;
+      const top = heading.getBoundingClientRect().top;
+      return top >= -2 && top < maxTop;
+    }, viewport.height * 0.6, { timeout: 10_000 });
   });
 
   await step('star, useful, a checklist tick and reading history are saved to the service', page, async () => {
