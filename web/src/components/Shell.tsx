@@ -6,7 +6,7 @@ import { Link, navigate, useRoute } from '../app/router';
 import type { Conversation } from '../data/types';
 import { conversationsOf, escalationsFor, signedIn } from '../store/access';
 import { setSearching, useCorner } from '../store/layout';
-import { actions, getState, useStore, useViewer } from '../store/store';
+import { actions, getState, isLocked, shownTitle, useStore, useViewer } from '../store/store';
 import { Dock, ROOMY, useB3Width, type DockMode } from './Dock';
 import { Search } from './Search';
 import { Avatar, Confirm, daysAgo, Icon, Menu, BasecampMark } from './ui';
@@ -84,6 +84,9 @@ function ConversationItem({ c, current }: { c: Conversation; current: boolean })
   // The request as read with the conversation, or as the list named it before that.
   const requestState = useStore((s) => c.artifact?.state ?? s.requestStates[c.id]);
   const filed = requestState === 'submitted';
+  // A device-protected conversation this tab cannot open has no title to show or change here.
+  const locked = useStore((s) => isLocked(s, c));
+  const title = shownTitle(c, locked);
 
   function save() {
     actions.renameConversation(viewer.id, c.id, name);
@@ -108,7 +111,7 @@ function ConversationItem({ c, current }: { c: Conversation; current: boolean })
       ) : (
         <>
           <Link to={`/ask/${c.id}`} aria-current={current ? 'page' : undefined}>
-            <span className="conv__title">{c.title}</span>
+            <span className="conv__title">{title}</span>
             {requestState && (
               <span className="conv__state">
                 <span className="sr">, request </span>
@@ -117,17 +120,21 @@ function ConversationItem({ c, current }: { c: Conversation; current: boolean })
             )}
           </Link>
           <Menu
-            label={`More for “${c.title}”`}
+            label={`More for “${title}”`}
             className="iconbtn conv__more"
             items={[
-              {
-                label: 'Rename',
-                icon: 'edit',
-                onSelect: () => {
-                  setName(c.title);
-                  setRenaming(true);
-                },
-              },
+              ...(locked
+                ? []
+                : [
+                    {
+                      label: 'Rename',
+                      icon: 'edit' as const,
+                      onSelect: () => {
+                        setName(c.title);
+                        setRenaming(true);
+                      },
+                    },
+                  ]),
               { label: 'Delete', icon: 'trash', danger: true, onSelect: () => setDeleting(true) },
             ]}
           >

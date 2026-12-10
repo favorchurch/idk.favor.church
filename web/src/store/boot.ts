@@ -73,7 +73,7 @@ export async function boot(): Promise<void> {
     const none: BasecampConnection = { connected: false };
     // Every read below is the person's own, or already filtered to what they may read. Asking is
     // a capability of its own: without it there are no conversations and no sent questions to read.
-    const [tree, index, paths, mk, prefs, convs, gaps, bc] = await Promise.all([
+    const [tree, index, paths, mk, prefs, convs, gaps, bc, privacy] = await Promise.all([
       api.tree(),
       api.index(),
       api.paths(),
@@ -82,6 +82,8 @@ export async function boot(): Promise<void> {
       caps.has('ask') ? api.conversations(first.id) : Promise.resolve({ conversations: [] }),
       caps.has('ask') ? api.myGaps() : Promise.resolve({ gaps: [] }),
       first.idkRock ? api.basecamp().catch(() => none) : Promise.resolve(none),
+      // Device protection and the access log. Absent where the service does not offer them.
+      caps.has('ask') ? api.privacy().catch(() => null) : Promise.resolve(null),
     ]);
     const viewer = personFrom(me, namesOf(tree, tree.owned ?? []));
     setViewer(viewer);
@@ -95,6 +97,7 @@ export async function boot(): Promise<void> {
       capabilities: [...me.capabilities],
       basecampConnected: bc.connected,
       basecampUnavailable: bc.unavailable ?? null,
+      privacy,
       treeAt: s.treeAt + 1,
     }));
     setIndex(index.articles);

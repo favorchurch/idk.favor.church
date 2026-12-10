@@ -1,4 +1,4 @@
-import type { Conversation, Message, Step } from '../../../contract/idk.js';
+import type { Conversation, Message, Protection, Step } from '../../../contract/idk.js';
 import type { ActorScope, Queryable } from '../../../ports/idk/database.js';
 import type { PersonContext } from '../../../ports/idk/request-context.js';
 import { ATTACHMENT_COLUMNS, attachmentView, finishRemoval, openAttachments, type AttachmentRow, type StoredAttachment } from '../attachments/index.js';
@@ -34,27 +34,52 @@ export interface MessageRow {
   readonly detail: MessageDetail;
   readonly assistant_provenance: 'unclassified' | 'independent' | 'knowledge';
   readonly updated_at: Date;
+  /**
+   * In a device-protected conversation (migration 0018): the service holds no text or detail it can
+   * open. `body` is empty (or idk's fixed notice for a marker) and `client_sealed` is the
+   * browser's ciphertext, passed through untouched.
+   */
+  readonly device?: boolean;
+  readonly client_sealed?: Uint8Array | null;
 }
 
-/** A message as stored: its text and detail are sealed (migration 0013). */
-export type StoredMessage = Omit<MessageRow, 'body' | 'detail'> & {
+/** A message as stored: its text and detail are sealed (migration 0013), or the browser's (0018). */
+export type StoredMessage = Omit<MessageRow, 'body' | 'detail' | 'device' | 'client_sealed'> & {
   readonly body_enc: Uint8Array | null;
   readonly detail_enc: Uint8Array | null;
+  readonly device: boolean;
+  readonly client_sealed: Uint8Array | null;
+  readonly marker: DeviceMarker | null;
+  readonly marker_ref: string | null;
 };
 
 export const MESSAGE_COLUMNS = `id, conversation_id, role, body_enc, sent_at, status, turn_id, client_key, detail_enc,
-  assistant_provenance, updated_at`;
+  assistant_provenance, updated_at, device, client_sealed, marker, marker_ref`;
+
+/**
+ * idk's own two notices in a device-protected conversation. The service writes only which one and
+ * the question's receipt id; the words are these, fixed, never the person's.
+ */
+export type DeviceMarker = 'gap-sent' | 'follow-up';
+export const DEVICE_MARKER_TEXT: Record<DeviceMarker, string> = {
+  'gap-sent': 'Sent to B3.',
+  'follow-up': 'B3 came back about the question you sent. Your list of questions sent to B3 shows where it stands.',
+};
 
 /** The message opened, or null when it cannot be: it is then left out, never shown in part. */
 export async function openMessage(sealer: Sealer, ownerId: string, row: StoredMessage): Promise<MessageRow | null> {
-  return unlessWithheld(async () => {
-    const { body_enc: body, detail_enc: detail, ...rest } = row;
-    return {
-      ...rest,
-      body: await sealer.openText(body, at.messageBody(ownerId, row.conversation_id, row.id)),
-      detail: await sealer.openJson<MessageDetail>(detail, at.messageDetail(ownerId, row.conversation_id, row.id)),
-    };
-  });
+  const { body_enc: body, detail_enc: detail, marker, marker_ref: ref, ...rest } = row;
+  if (row.device) {
+    // Nothing here is opened: the service has no key for it. A marker is idk's own fixed words.
+    const markerDetail: MessageDetail = marker === 'gap-sent' && ref !== null ? { gap: ref }
+      : marker === 'follow-up' && ref !== null ? { followUp: ref } : {};
+    return { ...rest, body: marker === null ? '' : DEVICE_MARKER_TEXT[marker], detail: markerDetail };
+  }
+  return unlessWithheld(async () => ({
+    ...rest,
+    body: await sealer.openText(body, at.messageBody(ownerId, row.conversation_id, row.id)),
+    detail: await sealer.openJson<MessageDetail>(detail, at.messageDetail(ownerId, row.conversation_id, row.id)),
+  }));
 }
 
 /** Read messages with `SELECT ${MESSAGE_COLUMNS}`, opened; any that cannot be opened are withheld. */
@@ -90,11 +115,16 @@ const iso = (value: Date | string) => (value instanceof Date ? value : new Date(
 
 export interface ConversationRow {
   readonly id: string;
+  /** Empty for a device-protected conversation: the service cannot open its title. */
   readonly title: string;
   readonly started_at: Date;
   readonly updated_at: Date;
   /** The request's state only, for the list's one-word label. Present in lists. */
   readonly request_state?: string | null;
+  readonly protection: Protection;
+  readonly device_key_id: string | null;
+  /** The browser's sealed title, passed through. Device protection only. */
+  readonly title_client: Uint8Array | null;
 }
 
 interface StoredConversation {
@@ -103,23 +133,33 @@ interface StoredConversation {
   readonly started_at: Date;
   readonly updated_at: Date;
   readonly request_state?: string | null;
+  readonly protection: Protection;
+  readonly device_key_id: string | null;
+  readonly title_client: Uint8Array | null;
 }
 
+const CONVERSATION_COLUMNS = 'id, title_enc, started_at, updated_at, protection, device_key_id, title_client';
+
 async function openConversation(sealer: Sealer, ownerId: string, row: StoredConversation): Promise<ConversationRow | null> {
-  return unlessWithheld(async () => ({
+  const base = {
     id: row.id,
-    title: await sealer.openText(row.title_enc, at.conversationTitle(ownerId, row.id)),
     started_at: row.started_at,
     updated_at: row.updated_at,
     ...(row.request_state === undefined ? {} : { request_state: row.request_state }),
-  }));
+    protection: row.protection,
+    device_key_id: row.device_key_id,
+    title_client: row.title_client,
+  };
+  // A device-protected title is the browser's ciphertext: nothing to open here.
+  if (row.protection === 'device') return { ...base, title: '' };
+  return unlessWithheld(async () => ({ ...base, title: await sealer.openText(row.title_enc, at.conversationTitle(ownerId, row.id)) }));
 }
 
 /** The person's own live conversation. One whose title cannot be opened is withheld: not found. */
 export async function ownedConversation(tx: Queryable, sealer: Sealer, ownerId: string, id: string): Promise<ConversationRow | null> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
   const rows = await tx.query<StoredConversation>(
-    `SELECT id, title_enc, started_at, updated_at FROM idk.conversations WHERE owner_id = $1 AND id = $2 AND deleted_at IS NULL`,
+    `SELECT ${CONVERSATION_COLUMNS} FROM idk.conversations WHERE owner_id = $1 AND id = $2 AND deleted_at IS NULL`,
     [ownerId, id]);
   const row = rows.rows[0];
   return row === undefined ? null : openConversation(sealer, ownerId, row);
@@ -132,11 +172,13 @@ const LIST_LIMIT = 200;
 /**
  * The owner's conversations, newest first. Titles are sealed, so a search opens the owner's own
  * titles in the application and matches there: titles only, and only ever the caller's own rows.
+ * A device-protected title cannot be opened here, so a search leaves those out: the browser
+ * searches them itself, after it opens them.
  */
 export async function listConversations(tx: Queryable, sealer: Sealer, ownerId: string, query: string): Promise<ConversationRow[]> {
   const q = query.trim().toLowerCase();
   const rows = await tx.query<StoredConversation>(
-    `SELECT c.id, c.title_enc, c.started_at, c.updated_at,
+    `SELECT c.id, c.title_enc, c.started_at, c.updated_at, c.protection, c.device_key_id, c.title_client,
        -- The request's state only, for the list's one-word label; the same draft currentDraft() reads.
        (SELECT d.state FROM idk.request_drafts d WHERE d.owner_id = c.owner_id AND d.conversation_id = c.id
          ORDER BY (d.state = 'submitted'), d.updated_at DESC LIMIT 1) AS request_state
@@ -146,7 +188,8 @@ export async function listConversations(tx: Queryable, sealer: Sealer, ownerId: 
   const out: ConversationRow[] = [];
   for (const row of rows.rows) {
     const opened = await openConversation(sealer, ownerId, row);
-    if (opened === null || (q !== '' && !opened.title.toLowerCase().includes(q))) continue;
+    if (opened === null) continue;
+    if (q !== '' && (opened.protection === 'device' || !opened.title.toLowerCase().includes(q))) continue;
     out.push(opened);
     if (out.length === LIST_LIMIT) break;
   }
@@ -160,6 +203,29 @@ export async function insertConversation(
   await tx.query(
     `INSERT INTO idk.conversations (owner_id, id, title_enc, key_id, started_at, updated_at) VALUES ($1, $2, $3, $4, $5, $5)`,
     [ownerId, id, await sealer.text(title, at.conversationTitle(ownerId, id)), sealer.keyId, createdAt]);
+}
+
+/**
+ * Start a device-protected conversation: no title the service could open, only what the browser
+ * sealed (or nothing yet). Fixed to this device key for good.
+ */
+export async function insertDeviceConversation(
+  tx: Queryable, ownerId: string, id: string, deviceKeyId: string, sealedTitle: Uint8Array | null, createdAt: string,
+): Promise<void> {
+  await tx.query(
+    `INSERT INTO idk.conversations (owner_id, id, protection, device_key_id, title_client, started_at, updated_at)
+     VALUES ($1, $2, 'device', $3, $4, $5, $5)`,
+    [ownerId, id, deviceKeyId, sealedTitle, createdAt]);
+}
+
+const b64 = (bytes: Uint8Array | null | undefined): string | null =>
+  bytes === null || bytes === undefined ? null : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64');
+
+/** What the contract carries about a conversation's protection. Nothing for a standard one. */
+export function protectionView(row: Pick<ConversationRow, 'protection' | 'device_key_id' | 'title_client'>) {
+  return row.protection === 'device'
+    ? { protection: 'device' as const, ...(row.device_key_id === null ? {} : { deviceKeyId: row.device_key_id }), sealedTitle: b64(row.title_client) }
+    : {};
 }
 
 /**
@@ -191,6 +257,7 @@ export async function savedAnswerReadable(
 export async function projectMessage(
   tx: Queryable, deps: AskDependencies, person: PersonContext, row: MessageRow, files: ReadonlyMap<string, AttachmentRow>, now: number,
 ): Promise<Message> {
+  if (row.device === true) return projectDeviceMessage(tx, deps, person, row);
   if (row.role === 'person') {
     const attachments = (row.detail.attachmentIds ?? []).flatMap((id) => {
       const file = files.get(id);
@@ -215,6 +282,29 @@ export async function projectMessage(
     ...(detail.opened === undefined ? {} : { opened: detail.opened }),
     ...(detail.gap === undefined ? {} : { gap: detail.gap }),
     ...(detail.followUp === undefined ? {} : { followUp: detail.followUp }),
+    ...(row.status === 'failed' ? { failed: true } : {}),
+    ...(row.status === 'stopped' ? { stopped: true } : {}),
+    ...(row.status === 'streaming' ? { streaming: true } : {}),
+  };
+}
+
+/**
+ * A message in a device-protected conversation: the browser's ciphertext, passed through, and the
+ * status the service keeps. A saved answer that may no longer be shown comes with no ciphertext at
+ * all, so the browser has nothing to open.
+ */
+async function projectDeviceMessage(tx: Queryable, deps: AskDependencies, person: PersonContext, row: MessageRow): Promise<Message> {
+  const from = row.role === 'person' ? 'you' as const : 'idk' as const;
+  if (row.detail.gap !== undefined) return { id: row.id, from, text: row.body, gap: row.detail.gap };
+  if (row.detail.followUp !== undefined) return { id: row.id, from, text: row.body, followUp: row.detail.followUp };
+  if (row.role === 'assistant' && !(await savedAnswerReadable(tx, deps, person, row))) {
+    return { id: row.id, from, text: WITHHELD_TEXT, withheld: true };
+  }
+  return {
+    id: row.id,
+    from,
+    text: '',
+    sealed: b64(row.client_sealed),
     ...(row.status === 'failed' ? { failed: true } : {}),
     ...(row.status === 'stopped' ? { stopped: true } : {}),
     ...(row.status === 'streaming' ? { streaming: true } : {}),
@@ -261,6 +351,7 @@ export async function readConversation(
     startedAt: iso(conversation.started_at),
     updatedAt: iso(conversation.updated_at),
     title: conversation.title,
+    ...protectionView(conversation),
     messages: projected,
     artifact: await artifactFor(tx, deps, owner, conversation.id, now),
     // A reply still streaming keeps the conversation busy even if its text cannot be opened.
@@ -311,7 +402,8 @@ export async function deleteConversation(deps: AskDependencies, person: PersonCo
       await tx.query(`DELETE FROM idk.conversations WHERE owner_id = $1 AND id = $2`, [owner, id]);
     } else {
       // Kept only as an anchor for what still points at it: the sealed title goes too.
-      await tx.query(`UPDATE idk.conversations SET deleted_at = $3, title_enc = NULL, updated_at = $3 WHERE owner_id = $1 AND id = $2`,
+      await tx.query(`UPDATE idk.conversations SET deleted_at = $3, title_enc = NULL, title_client = NULL, updated_at = $3
+        WHERE owner_id = $1 AND id = $2`,
         [owner, id, deletedAt]);
     }
     return { kind: 'deleted' as const, receipts, files: files.rows };

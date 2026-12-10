@@ -132,7 +132,7 @@ export function bytesMatchType(bytes: Uint8Array, type: string): boolean {
 
 export type ReserveResult =
   | { readonly ok: true; readonly id: string; readonly uploadUrl: string; readonly keptUntil: string }
-  | { readonly ok: false; readonly error: 'not_found' | 'too_large' | 'type_not_allowed' | 'invalid' };
+  | { readonly ok: false; readonly error: 'not_found' | 'too_large' | 'type_not_allowed' | 'invalid' | 'device_protected' };
 
 export type UploadResult = { readonly ok: true } | { readonly ok: false; readonly error: 'not_found' | 'expired' | 'size_mismatch' | 'rejected' | 'already_uploaded' };
 
@@ -159,10 +159,12 @@ export class AttachmentService {
     const id = this.newId();
     const createdAt = new Date(this.now()).toISOString();
     return this.db.transaction(this.#scope(person), async (tx) => {
-      const conversation = await tx.query(
-        `SELECT 1 FROM idk.conversations WHERE owner_id = $1 AND id = $2 AND deleted_at IS NULL`,
+      const conversation = await tx.query<{ protection: string }>(
+        `SELECT protection FROM idk.conversations WHERE owner_id = $1 AND id = $2 AND deleted_at IS NULL`,
         [person.principal.id, input.conversationId]);
       if (conversation.rows.length === 0) return { ok: false as const, error: 'not_found' as const };
+      // A file would be sealed by the server, so a device-protected conversation takes none (0018).
+      if (conversation.rows[0]?.protection === 'device') return { ok: false as const, error: 'device_protected' as const };
       const row = await tx.query<{ expires_at: Date }>(
         `INSERT INTO idk.attachments (id, owner_id, conversation_id, object_key, media_type, size_bytes, created_at,
            expires_at, state, name_enc, key_id, kind)

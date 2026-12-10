@@ -4,29 +4,43 @@ import type { Capability, PersonContext } from '../../../ports/idk/request-conte
 import { jsonResponse, type RouteDefinition, type RouteHandler, type RouteParams } from '../../router.js';
 import { AttachmentService } from '../attachments/index.js';
 import { ConnectionService, safeReturnPath } from './connections.js';
+import { createPrivacyRoutes } from '../privacy/routes.js';
+import { activeDeviceKey } from '../privacy/device-keys.js';
 import {
   deleteConversation,
   insertConversation,
+  insertDeviceConversation,
   listConversations,
   MESSAGE_COLUMNS,
   NEW_TITLE,
   ownedConversation,
   projectMessage,
+  protectionView,
   readConversation,
   scopeOf,
   selectMessages,
   SENT_QUESTIONS_NOTE,
 } from './conversations.js';
 import type { AskDependencies } from './dependencies.js';
+import { acceptOffer, clientEnvelope, OfferBodySchema, SealedBodySchema, storeSealed } from './device.js';
 import { NATIVE_ASK_SETTINGS } from './native-settings.js';
 import { RenameBodySchema, renameConversation } from './rename.js';
 import { ConfirmBodySchema, EditBodySchema, RequestService, SubmitBodySchema, type RequestOutcome } from './requests.js';
-import { sseResponse, TurnBodySchema, TurnEngine } from './turns.js';
+import { RetryBodySchema, sseResponse, TurnBodySchema, TurnEngine, type RetryBody } from './turns.js';
 
 const JSON_LIMIT = 64 * 1024;
+/** What the browser hands back sealed after a turn: the person's words and the whole reply. */
+const SEALED_LIMIT = 768 * 1024;
 const UNSAFE = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
-const ConversationBodySchema = z.object({ title: z.string().trim().max(120).optional() }).strict();
+const ConversationBodySchema = z.object({
+  title: z.string().trim().max(120).optional(),
+  /** Absent means standard. A device-protected conversation names the passkey it is sealed with. */
+  protection: z.enum(['standard', 'device']).optional(),
+  deviceKeyId: z.uuid().optional(),
+  /** Device protection: the title as the browser sealed it. The service never sees it in clear. */
+  sealedTitle: z.string().max(8192).regex(/^[A-Za-z0-9+/]+={0,2}$/).optional(),
+}).strict();
 const ReserveBodySchema = z.object({
   conversationId: z.uuid(),
   name: z.string().trim().min(1).max(255),
@@ -37,11 +51,11 @@ const StartBodySchema = z.object({ return: z.string().max(500).optional() }).str
 
 class BadBody extends Error {}
 
-async function readJson(request: Request): Promise<unknown> {
+async function readJson(request: Request, limit = JSON_LIMIT): Promise<unknown> {
   const type = request.headers.get('content-type') ?? '';
   if (!type.toLowerCase().startsWith('application/json')) throw new BadBody();
   const text = await request.text();
-  if (text.length > JSON_LIMIT) throw new BadBody();
+  if (text.length > limit) throw new BadBody();
   try {
     return JSON.parse(text);
   } catch {
@@ -49,8 +63,19 @@ async function readJson(request: Request): Promise<unknown> {
   }
 }
 
-async function body<T>(request: Request, schema: z.ZodType<T>): Promise<T> {
-  const parsed = schema.safeParse(await readJson(request));
+async function body<T>(request: Request, schema: z.ZodType<T>, limit = JSON_LIMIT): Promise<T> {
+  const parsed = schema.safeParse(await readJson(request, limit));
+  if (!parsed.success) throw new BadBody();
+  return parsed.data;
+}
+
+/** A retry's body: nothing (or `{}`) for a standard conversation; the browser's history for a device one. */
+async function retryBody(request: Request): Promise<RetryBody | undefined> {
+  const type = request.headers.get('content-type') ?? '';
+  if (!type.toLowerCase().startsWith('application/json')) return undefined;
+  const raw = await readJson(request);
+  if (raw !== null && typeof raw === 'object' && Object.keys(raw).length === 0) return undefined;
+  const parsed = RetryBodySchema.safeParse(raw);
   if (!parsed.success) throw new BadBody();
   return parsed.data;
 }
@@ -100,6 +125,7 @@ export function createAskRoutes(deps: AskDependencies, options: AskRouteOptions 
   const id = (params: RouteParams, name: string) => params[name] ?? '';
 
   return [
+    ...createPrivacyRoutes(deps, { now, newId }),
     {
       pattern: '/v1/conversations',
       methods: {
@@ -111,6 +137,7 @@ export function createAskRoutes(deps: AskDependencies, options: AskRouteOptions 
             conversations: rows.map((row) => ({
               id: row.id, title: row.title, startedAt: new Date(row.started_at).toISOString(), updatedAt: new Date(row.updated_at).toISOString(),
               ...(row.request_state === null || row.request_state === undefined ? {} : { requestState: row.request_state }),
+              ...protectionView(row),
             })),
           });
         }),
@@ -118,12 +145,25 @@ export function createAskRoutes(deps: AskDependencies, options: AskRouteOptions 
           const input = await body(request, ConversationBodySchema);
           const conversationId = newId();
           const at = new Date(now()).toISOString();
+          const device = input.protection === 'device';
+          // A device-protected conversation never sends its title in clear, and needs one of the person's own passkeys.
+          if (device ? input.title !== undefined || input.deviceKeyId === undefined : input.deviceKeyId !== undefined || input.sealedTitle !== undefined) {
+            throw new BadBody();
+          }
+          const sealedTitle = input.sealedTitle === undefined ? null : clientEnvelope(input.sealedTitle, 4096);
+          if (device && input.sealedTitle !== undefined && sealedTitle === null) throw new BadBody();
           const created = await deps.db.transaction(scopeOf(who), async (tx) => {
-            await insertConversation(tx, deps.sealer, who.principal.id, conversationId,
-              input.title === undefined || input.title === '' ? NEW_TITLE : input.title, at);
+            if (device) {
+              if (!(await activeDeviceKey(tx, who.principal.id, input.deviceKeyId ?? ''))) return 'no_key' as const;
+              await insertDeviceConversation(tx, who.principal.id, conversationId, input.deviceKeyId ?? '', sealedTitle, at);
+            } else {
+              await insertConversation(tx, deps.sealer, who.principal.id, conversationId,
+                input.title === undefined || input.title === '' ? NEW_TITLE : input.title, at);
+            }
             const row = await ownedConversation(tx, deps.sealer, who.principal.id, conversationId);
             return row === null ? null : readConversation(tx, deps, who, row, now());
           });
+          if (created === 'no_key') return jsonResponse(422, { error: 'device_key_unavailable' });
           return jsonResponse(201, { conversation: created });
         }),
       },
@@ -149,9 +189,9 @@ export function createAskRoutes(deps: AskDependencies, options: AskRouteOptions 
         PATCH: person('ask', async (request, params, who) => {
           const input = await body(request, RenameBodySchema);
           const renamed = await renameConversation(deps.db, deps.sealer, who, id(params, 'id'), input.title, now());
-          return renamed.kind === 'not_found'
-            ? jsonResponse(404, { error: 'not_found' })
-            : jsonResponse(200, { id: renamed.id, title: renamed.title, updatedAt: renamed.updatedAt });
+          if (renamed.kind === 'not_found') return jsonResponse(404, { error: 'not_found' });
+          if (renamed.kind === 'device_protected') return jsonResponse(409, { error: 'device_protected' });
+          return jsonResponse(200, { id: renamed.id, title: renamed.title, updatedAt: renamed.updatedAt });
         }),
       },
     },
@@ -195,8 +235,8 @@ export function createAskRoutes(deps: AskDependencies, options: AskRouteOptions 
     {
       pattern: '/v1/conversations/:id/turns/:replyId/retry',
       methods: {
-        POST: person('ask', async (_request, params, who) => {
-          const started = await turns.retry(who, id(params, 'id'), id(params, 'replyId'));
+        POST: person('ask', async (request, params, who) => {
+          const started = await turns.retry(who, id(params, 'id'), id(params, 'replyId'), await retryBody(request));
           if (started.kind === 'error') return jsonResponse(started.status, { error: started.error });
           if (started.kind === 'replay') return jsonResponse(409, { error: 'not_interrupted' });
           return sseResponse((emit) => turns.run(started.plan, emit));
@@ -204,8 +244,30 @@ export function createAskRoutes(deps: AskDependencies, options: AskRouteOptions 
       },
     },
     {
+      pattern: '/v1/conversations/:id/sealed',
+      methods: {
+        // Device protection: what the browser sealed, handed back after a turn. Never opened here.
+        PUT: person('ask', async (request, params, who) => {
+          const result = await storeSealed(deps, who, id(params, 'id'), await body(request, SealedBodySchema, SEALED_LIMIT), now());
+          if (result.kind === 'stored') return jsonResponse(200, { stored: result.messages, title: result.title });
+          if (result.kind === 'not_found') return jsonResponse(404, { error: 'not_found' });
+          if (result.kind === 'not_device') return jsonResponse(409, { error: 'not_device' });
+          if (result.kind === 'not_sealable') return jsonResponse(409, { error: 'not_sealable', ids: result.ids });
+          return jsonResponse(400, { error: 'invalid_request' });
+        }),
+      },
+    },
+    {
       pattern: '/v1/conversations/:id/request',
       methods: {
+        // Device protection: the person chose to start the request idk offered. It is kept with standard protection.
+        POST: person('request', async (request, params, who) => {
+          const result = await acceptOffer(deps, who, id(params, 'id'), await body(request, OfferBodySchema), now(), newId);
+          if (result.kind === 'started') return jsonResponse(201, { artifact: result.artifact });
+          if (result.kind === 'not_found') return jsonResponse(404, { error: 'not_found' });
+          if (result.kind === 'unknown_template') return jsonResponse(422, { error: 'unknown_template' });
+          return jsonResponse(409, { error: result.kind });
+        }),
         PATCH: person('request', async (request, params, who) => outcome(await requests.edit(who, id(params, 'id'), await body(request, EditBodySchema)))),
       },
     },

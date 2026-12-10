@@ -11,8 +11,9 @@ import { ApiError } from '../api/http';
 import type { ArticleResponse, ArticleSummary, Capability, ChangeEntry, ConversationItem, MyKnowledgeResponse, Preferences, StewardEscalation } from '../api/types';
 import { forgetPeople, person, remember, VISITOR } from '../data/people';
 import { topicName } from '../data/taxonomy';
-import type { Article, Artifact, Attachment, Block, Contribution, Conversation, Escalation, Flag, Gap, Person, Personal, Signal, Source } from '../data/types';
+import type { Article, Artifact, Attachment, Block, Contribution, Conversation, Escalation, Flag, Gap, Person, Personal, PrivacySettings, Signal, Source } from '../data/types';
 import { release } from '../services/attachments';
+import * as device from '../services/device';
 
 /** `no-access`: signed in, but Rock does not hold the person as active, so idk has nothing for them. */
 export type Phase = 'booting' | 'signed-out' | 'ready' | 'unavailable' | 'no-access';
@@ -45,6 +46,12 @@ export interface State {
   files: Record<string, { kept: number; expired: number }>;
   /** The state of each conversation's request, from the list, until the conversation is read. */
   requestStates: Record<string, Artifact['state']>;
+  /** The person's passkeys for device protection, and who at Favor opened what. Null until read. */
+  privacy: PrivacySettings | null;
+  /** Device-protected conversations this tab cannot open: no unlocked passkey for them here. */
+  locked: Record<string, boolean>;
+  /** Device-protected conversations whose latest words this tab could not hand back sealed yet. */
+  unsealed: Record<string, boolean>;
   gaps: Gap[];
   basecampConnected: boolean;
   /** Set when connecting Basecamp is not offered here, in the service's words. */
@@ -111,6 +118,9 @@ function blank(phase: Phase): State {
     loaded: {},
     files: {},
     requestStates: {},
+    privacy: null,
+    locked: {},
+    unsealed: {},
     gaps: [],
     basecampConnected: false,
     basecampUnavailable: null,
@@ -187,6 +197,7 @@ const uid = (p: string) =>
 /** Drops everything about the person. On sign-out, and on any 401. */
 export function signedOut() {
   forgetPeople();
+  device.forget();
   commit({ ...blank('signed-out'), b3: state.b3, sidebar: state.sidebar });
 }
 
@@ -560,6 +571,9 @@ export const actions = {
       };
     });
   },
+  setUnsealed(id: string, on: boolean) {
+    update((s) => ({ ...s, unsealed: { ...s.unsealed, [id]: on } }));
+  },
   patchConversation(id: string, fn: (c: Conversation) => Conversation) {
     update((s) => ({ ...s, conversations: s.conversations.map((c) => (c.id === id ? fn(c) : c)) }));
   },
@@ -567,8 +581,11 @@ export const actions = {
     const name = title.trim();
     const had = state.conversations.find((c) => c.id === id);
     if (!had || !name || name === had.title) return;
+    // A device-protected title is sealed here; the service never sees it in clear. Locked: not renamed.
+    if (had.protection === 'device' && (state.locked[id] || !device.keyFor(had.deviceKeyId))) return;
     update((s) => ({ ...s, conversations: s.conversations.map((c) => (c.id === id ? { ...c, title: name } : c)) }));
-    void api.renameConversation(id, name).catch(() =>
+    const save = had.protection === 'device' ? device.sealAndStore(had, [], name) : api.renameConversation(id, name);
+    void save.catch(() =>
       update((s) => ({ ...s, conversations: s.conversations.map((c) => (c.id === id ? { ...c, title: had.title } : c)) })),
     );
   },
@@ -736,11 +753,24 @@ export function loadConversation(id: string, force = false): Promise<void> {
   if (!force && state.loaded[id]) return Promise.resolve();
   return once(`conversation:${id}`, async () => {
     try {
-      const c = await api.conversation(id);
+      const sent = await api.conversation(id);
+      // Device protection: opened here with this tab's key, or kept locked.
+      const { conversation: opened, locked } = await device.openConversation(sent);
       const had = state.conversations.find((x) => x.id === id);
       // A turn running in this tab owns the messages until it ends.
       if (had?.busy) return;
+      // Device protection: a message the service has no sealed copy of yet keeps the words this tab holds.
+      const c = opened.protection === 'device' && had
+        ? {
+            ...opened,
+            messages: opened.messages.map((m) => {
+              const mine = !m.sealed && !m.text ? had.messages.find((x) => x.id === m.id && x.text) : undefined;
+              return mine ? { ...m, ...device.sealable(mine), failed: m.failed, stopped: m.stopped, streaming: m.streaming } : m;
+            }),
+          }
+        : opened;
       actions.putConversation(sweepFiles([{ ...c, busy: false }])[0]!);
+      update((s) => ({ ...s, locked: { ...s.locked, [id]: locked } }));
     } catch (error) {
       if (error instanceof ApiError && error.notFound) {
         update((s) => ({ ...s, conversations: s.conversations.filter((c) => c.id !== id), loaded: { ...s.loaded, [id]: false } }));
@@ -773,7 +803,32 @@ export function loadEscalations(): Promise<void> {
 
 export async function refreshConversations() {
   const r = await api.conversations(state.viewerId);
-  setConversations(r.conversations);
+  setConversations(await openTitles(r.conversations));
+}
+
+/** Device-protected titles, opened with the keys this tab holds. The rest are as the service sent them. */
+export async function openTitles(items: ConversationItem[]): Promise<ConversationItem[]> {
+  return Promise.all(items.map(async (i) => (i.protection === 'device' ? { ...i, title: await device.openTitle(i) } : i)));
+}
+
+/** The person's passkeys and access log. Quietly empty where the service does not offer them. */
+export async function loadPrivacy() {
+  const privacy = await api.privacy().catch(() => null);
+  update((s) => ({ ...s, privacy }));
+}
+
+/** Whether new conversations are device-protected: the person has a passkey turned on for it. */
+export const devicePreferred = (s: Pick<State, 'privacy'>) => Boolean(s.privacy?.deviceKeys.some((k) => !k.disabled));
+
+/** Whether this tab cannot open a conversation: device-protected, and its passkey is not unlocked here. */
+export const isLocked = (s: Pick<State, 'locked'>, c: Pick<Conversation, 'id' | 'protection' | 'deviceKeyId'>) =>
+  c.protection === 'device' && (s.locked[c.id] ?? !device.keyFor(c.deviceKeyId));
+
+/** What a conversation is called in lists and headings, including one this tab cannot open. */
+export function shownTitle(c: Pick<Conversation, 'title' | 'protection'>, locked = false): string {
+  if (c.title) return c.title;
+  if (c.protection === 'device') return locked ? 'Locked conversation' : 'Protected conversation';
+  return 'New conversation';
 }
 
 export async function refreshGaps() {

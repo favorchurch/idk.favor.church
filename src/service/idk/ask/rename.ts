@@ -13,14 +13,18 @@ export const RenameBodySchema = z.object({ title: z.string().trim().min(1).max(1
 
 export type RenameOutcome =
   | { readonly kind: 'renamed'; readonly id: string; readonly title: string; readonly updatedAt: string }
-  | { readonly kind: 'not_found' };
+  | { readonly kind: 'not_found' }
+  /** A device-protected title is the browser's to seal: it goes through `PUT …/sealed`. */
+  | { readonly kind: 'device_protected' };
 
 export async function renameConversation(
   db: Database, sealer: Sealer, person: PersonContext, id: string, title: string, now: number,
 ): Promise<RenameOutcome> {
   return db.transaction(scopeOf(person), async (tx) => {
     const owner = person.principal.id;
-    if ((await ownedConversation(tx, sealer, owner, id)) === null) return { kind: 'not_found' as const };
+    const conversation = await ownedConversation(tx, sealer, owner, id);
+    if (conversation === null) return { kind: 'not_found' as const };
+    if (conversation.protection === 'device') return { kind: 'device_protected' as const };
     const at = new Date(now).toISOString();
     // The title is sealed like every other title (0013); a plaintext title is refused by the database.
     await tx.query(`UPDATE idk.conversations SET title_enc = $3, key_id = $4, updated_at = $5

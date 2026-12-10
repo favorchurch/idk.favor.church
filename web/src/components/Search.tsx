@@ -8,7 +8,7 @@ import { navigate } from '../app/router';
 import { runTurn, startConversation } from '../services/ask';
 import { conversationsOf, readable } from '../store/access';
 import { setSearching, useSearching } from '../store/layout';
-import { getState, personalOf, useStore, useViewer } from '../store/store';
+import { getState, personalOf, shownTitle, useStore, useViewer } from '../store/store';
 import { topicName } from '../data/taxonomy';
 import { ago, Icon } from './ui';
 
@@ -67,10 +67,14 @@ export function Search() {
   const mine = personalOf(state, viewer.id);
 
   const found = useFound(query);
-  const talks: Hit[] = (query ? (found?.talks ?? []) : conversationsOf(state, viewer).slice(0, 4)).map((conv) => ({
+  // Device-protected titles are opened only in this tab, so they are searched here, never by the service.
+  const lockedHere = query
+    ? conversationsOf(state, viewer).filter((c) => c.protection === 'device' && c.title.toLowerCase().includes(query.toLowerCase()))
+    : [];
+  const talks: Hit[] = (query ? [...(found?.talks ?? []), ...lockedHere] : conversationsOf(state, viewer).slice(0, 4)).map((conv) => ({
     key: `c:${conv.id}`,
     to: `/ask/${conv.id}`,
-    title: conv.title,
+    title: shownTitle(conv),
     line: '',
     meta: ago(conv.updatedAt),
   }));

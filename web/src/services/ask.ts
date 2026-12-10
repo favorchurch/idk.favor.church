@@ -7,10 +7,11 @@
 import * as api from '../api/client';
 import { ApiError } from '../api/http';
 import type { TurnEvent } from '../api/types';
-import type { Artifact, Attachment, Conversation, Message, RequestKind } from '../data/types';
-import { actions, getState, loadConversation, pastKeep, uid } from '../store/store';
+import type { Artifact, Attachment, Conversation, Message, RequestKind, RequestOffer } from '../data/types';
+import { actions, devicePreferred, getState, loadConversation, pastKeep, uid } from '../store/store';
 import { kindOfStep, publish, stop } from './activity';
 import { serverIdOf } from './attachments';
+import * as device from './device';
 
 export const contextOf = (id: string) => `conversation:${id}`;
 
@@ -48,9 +49,22 @@ export function shorten(text: string, max: number): string {
  * nothing said yet (a file added first), the service titles it from the first message instead.
  */
 export async function startConversation(text: string, files: Pick<Attachment, 'name'>[] = []): Promise<string> {
-  const conv = await api.startConversation(shorten(text || files[0]?.name || '', 64));
+  const conv = devicePreferred(getState())
+    ? await api.startDeviceConversation(await deviceKeyForNew())
+    : await api.startConversation(shorten(text || files[0]?.name || '', 64));
   actions.putConversation({ ...conv, messages: conv.messages ?? [], busy: false });
   return conv.id;
+}
+
+/**
+ * Device protection is on: a new conversation is sealed with a passkey unlocked in this tab, and
+ * the person is asked for one if none is. If that fails nothing is started, and the caller says so:
+ * it never quietly falls back to standard protection.
+ */
+async function deviceKeyForNew(): Promise<string> {
+  const active = (getState().privacy?.deviceKeys ?? []).filter((k) => !k.disabled).map((k) => k.id);
+  const unlocked = device.unlockedIds().find((id) => active.includes(id));
+  return unlocked ?? device.unlock();
 }
 
 interface Running {
@@ -117,6 +131,10 @@ export function applyTurnEvent(convId: string, e: TurnEvent, turn: { pending: st
       actions.patchConversation(convId, (c) => touch(settleArtifact(c, e.data.artifact)));
       patchMessage(convId, at(e.data.replyId), (m) => ({ ...m, card: true }));
       return;
+    case 'offer':
+      // Device protection: idk offers to start a request. Nothing is written unless the person takes it.
+      patchMessage(convId, at(e.data.replyId), (m) => ({ ...m, offer: e.data.offer }));
+      return;
     case 'sources':
       patchMessage(convId, at(e.data.replyId), (m) => ({ ...m, sources: e.data.sources, ...(e.data.help ? { help: e.data.help } : {}) }));
       return;
@@ -155,6 +173,9 @@ async function stream(convId: string, turn: { pending: string; youPending?: stri
       if (e.event === 'message') token.replyId = e.data.replyId;
       if (e.event === 'done' || e.event === 'error') ended = true;
       applyTurnEvent(convId, e, turn);
+      // Device protection: the person's words are sealed and handed back as soon as they have an id,
+      // so closing the tab mid-reply does not lose them.
+      if (e.event === 'message' && turn.youPending) void sealAsked(convId, e.data.youId);
     }, token.controller.signal);
     if (!ended) throw new Error('The stream ended early.');
   } catch (error) {
@@ -173,8 +194,56 @@ async function stream(convId: string, turn: { pending: string; youPending?: stri
     stop(contextOf(convId));
     actions.patchConversation(convId, (c) => ({ ...c, busy: false }));
   }
+  // Device protection: the service kept nothing of this turn it can read. Seal it here and hand it back.
+  // If that fails, what this tab holds stays on screen: reading the service's copy now would blank it.
+  if (!(await sealTurn(convId, turn))) return;
   // The reply as the service saved it (its sources, the request card, a decline) replaces what streamed.
   if (!running.has(convId)) await loadConversation(convId, true).catch(() => {});
+}
+
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Seals messages of a device-protected conversation and hands them to the service, trying a few
+ * times. True once the service has them (or there is nothing to hand back). On failure the
+ * conversation is marked unsaved, the page says so, and the next turn tries again.
+ */
+async function handBack(convId: string, ids: string[], title?: string): Promise<boolean> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const c = getState().conversations.find((x) => x.id === convId);
+    if (c?.protection !== 'device') return true;
+    try {
+      const stored = await device.sealAndStore(c, ids, title);
+      actions.patchConversation(convId, (x) => ({
+        ...x,
+        ...(title && !x.title ? { title } : {}),
+        messages: x.messages.map((m) => (stored[m.id] ? { ...m, sealed: stored[m.id] } : m)),
+      }));
+      if (!device.unsealedIds(getState().conversations.find((x) => x.id === convId) ?? c).length) actions.setUnsealed(convId, false);
+      return true;
+    } catch {
+      await pause(400 * 2 ** attempt);
+    }
+  }
+  actions.setUnsealed(convId, true);
+  return false;
+}
+
+/** The person's message (and, the first time, the title), the moment the service names it. */
+async function sealAsked(convId: string, youId: string) {
+  const c = getState().conversations.find((x) => x.id === convId);
+  if (c?.protection !== 'device') return;
+  const asked = c.messages.find((m) => m.id === youId);
+  await handBack(convId, [youId], c.title ? undefined : shorten(asked?.text ?? '', 64) || undefined);
+}
+
+/** The reply, and anything earlier this tab still holds unsealed. True when the service has it all. */
+async function sealTurn(convId: string, turn: { replyId: string | null }): Promise<boolean> {
+  const c = getState().conversations.find((x) => x.id === convId);
+  if (c?.protection !== 'device' || !turn.replyId) return true;
+  const ids = [...new Set([...device.unsealedIds(c), turn.replyId])];
+  const asked = c.messages.find((m) => m.from === 'you' && ids.includes(m.id));
+  return handBack(convId, ids, c.title ? undefined : shorten(asked?.text ?? '', 64) || undefined);
 }
 
 /**
@@ -185,7 +254,11 @@ export async function runTurn(id: string, text: string, files: Attachment[] = []
   actions.sweepFiles();
   const conv = getState().conversations.find((c) => c.id === id);
   if (!conv || conv.busy) return;
-  const sent = files.filter((a) => a.status === 'ready' && !pastKeep(a.keptUntil));
+  const protectedHere = conv.protection === 'device';
+  // A device-protected conversation takes no files: the service would have to seal them itself.
+  const sent = protectedHere ? [] : files.filter((a) => a.status === 'ready' && !pastKeep(a.keptUntil));
+  // The model gets the conversation so far from this tab, which is the only place it can be read.
+  const context = protectedHere ? device.contextOf(conv.messages, text) : undefined;
   const youPending = uid('you');
   const pending = uid('reply');
   const turn = { pending, youPending, replyId: null as string | null };
@@ -201,7 +274,7 @@ export async function runTurn(id: string, text: string, files: Attachment[] = []
     }),
   );
   await stream(id, turn, (onEvent, signal) =>
-    api.turn(id, { clientKey: uid('turn'), text, attachmentIds: sent.map((a) => serverIdOf(a.id)) }, onEvent, signal),
+    api.turn(id, { clientKey: uid('turn'), text, attachmentIds: sent.map((a) => serverIdOf(a.id)), ...(context ? { context } : {}) }, onEvent, signal),
   );
 }
 
@@ -233,6 +306,13 @@ export async function retry(id: string) {
   if (!conv || conv.busy) return;
   const reply = replyToRetry(conv);
   if (!reply) return;
+  // Device protection: the service has neither the question nor the history, so they go again from here.
+  const at = conv.messages.indexOf(reply);
+  const asked = conv.messages.slice(0, at).findLast((m) => m.from === 'you');
+  const again = conv.protection === 'device' && asked
+    ? { text: asked.text, context: device.contextOf(conv.messages.slice(0, conv.messages.indexOf(asked)), asked.text) }
+    : undefined;
+  if (conv.protection === 'device' && !again?.text) return;
   const turn = { pending: reply.id, replyId: reply.id };
   actions.patchConversation(id, (c) =>
     touch({
@@ -243,11 +323,22 @@ export async function retry(id: string) {
       ),
     }),
   );
-  await stream(id, turn, (onEvent, signal) => api.retryTurn(id, reply.id, onEvent, signal));
+  await stream(id, turn, (onEvent, signal) => api.retryTurn(id, reply.id, onEvent, signal, again));
 }
 
 /** Reads the conversation again, for what B3 sent while the page was elsewhere. Never during a turn. */
 export async function refresh(id: string) {
   if (running.has(id)) return;
   await loadConversation(id, true).catch(() => {});
+}
+
+/**
+ * Device protection: the person takes idk's offer to start a request. The request is kept with
+ * standard protection from here (it has to be read to be filed); the conversation stays locked.
+ */
+export async function takeOffer(id: string, offer: RequestOffer) {
+  const artifact = await api.takeOffer(id, offer);
+  actions.patchConversation(id, (c) => touch(settleArtifact(c, artifact)));
+  const reply = getState().conversations.find((c) => c.id === id)?.messages.findLast((m) => m.offer?.templateId === offer.templateId);
+  if (reply) patchMessage(id, reply.id, (m) => ({ ...m, card: true }));
 }

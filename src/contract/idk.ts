@@ -352,7 +352,35 @@ export interface Message {
   /** The asker pressed stop. What had arrived is kept. */
   stopped?: boolean;
   streaming?: boolean;
+  /**
+   * Device protection only: the message as the person's browser sealed it (base64), which the
+   * service cannot open. Null until the browser has sealed it. `text` is then empty, except for
+   * idk's own fixed notices.
+   */
+  sealed?: string | null;
+  /** A saved answer that may no longer be shown: no text and no sealed copy come with it. */
+  withheld?: boolean;
+  /**
+   * Device protection: a request idk offered to start. It lives only in the person's own sealed
+   * copy until they take it; taking it starts the request with standard protection.
+   */
+  offer?: RequestOffer;
 }
+
+export interface RequestOffer {
+  templateId: string;
+  /** The template's name, as idk's registry has it. */
+  label: string;
+  fields: Record<string, string>;
+  unknowns: { key: string; question: string }[];
+}
+
+/**
+ * How a conversation's content is kept. `standard`: encrypted by idk's server; Favor staff open it
+ * only through a traced, reasoned read the person can see. `device`: sealed in the person's browser
+ * with a key from their passkey; Favor cannot open it or recover it.
+ */
+export type Protection = 'standard' | 'device';
 
 export interface Conversation {
   id: string;
@@ -360,10 +388,42 @@ export interface Conversation {
   owner: string;
   startedAt: string;
   updatedAt: string;
+  /** Empty for a device-protected conversation: its title is in `sealedTitle`. */
   title: string;
   messages: Message[];
   artifact: Artifact | null;
   busy: boolean;
+  /** Absent means standard. */
+  protection?: Protection;
+  /** The passkey a device-protected conversation was sealed with. */
+  deviceKeyId?: string;
+  /** Device protection only: the title as the browser sealed it (base64), or null. */
+  sealedTitle?: string | null;
+}
+
+/** A passkey this person turned on for device protection. Only its id leaves the service. */
+export interface DeviceKey {
+  id: string;
+  /** The WebAuthn credential id, base64url, for the browser's own ceremony. */
+  credentialId: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+  disabled: boolean;
+}
+
+/** One time someone at Favor opened, or tried to open, one of this person's conversations. */
+export interface AccessLogEntry {
+  id: string;
+  conversationId: string;
+  at: string;
+  reason: string;
+  /** `device-locked`: it was device-protected, so nothing could be read. */
+  outcome: 'read' | 'device-locked' | 'not-found' | 'pending';
+}
+
+export interface PrivacySettings {
+  deviceKeys: DeviceKey[];
+  accessLog: AccessLogEntry[];
 }
 
 /** Something idk may use to suggest an article. PROPOSED: no Rock signal is known to exist yet. */

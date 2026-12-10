@@ -529,6 +529,162 @@ async function keyboard(browser, base) {
   await context.close();
 }
 
+// ----- Privacy: the notice, the traced read, and device protection with a virtual passkey -----
+
+/**
+ * Device protection needs a passkey that gives a PRF result. Chrome's virtual authenticator
+ * (DevTools protocol, WebAuthn.addVirtualAuthenticator with hasPrf) stands in for one. Where this
+ * Chrome does not offer it, the device journeys are recorded as not run, never as passed.
+ */
+async function privacy(browser, base) {
+  viewportName = 'desktop-1440x900';
+  console.log('\nprivacy (desktop)');
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await signIn(page, base, 'Sam Sample');
+  const sam = (await json(page, '/v1/me')).body.person.id;
+  let standardId = '';
+  let deviceId = '';
+
+  await step('the composer says how a message is kept and that Claude may keep it 30 days', page, async () => {
+    await page.goto(`${base}/`);
+    const line = await page.locator('.composer__privacy').innerText();
+    expect(/Encrypted\./.test(line) && /Anthropic’s Claude/.test(line) && /30 days/.test(line), `the line says "${line}"`);
+    await ask(page, 'How do I find the Sunday setup guide?');
+    await page.waitForURL(/\/ask\//);
+    await idle(page);
+    standardId = new URL(page.url()).pathname.split('/').pop();
+  });
+
+  await step('your privacy: both modes, Claude’s 30 days, and an empty access log', page, async () => {
+    await page.goto(`${base}/you#privacy`);
+    const section = page.locator('section[aria-labelledby="privacy"]');
+    await section.waitFor();
+    const text = await section.innerText();
+    for (const needed of ['Standard protection', 'traced access with a written reason', 'Device protection', 'can’t recover them', 'up to 30 days', 'Nobody at Favor has opened']) {
+      expect(text.includes(needed), `"${needed}" is not in the privacy section`);
+    }
+    await shot(page, '60-privacy-settings');
+    await scan(page, 'privacy-settings');
+  });
+
+  await step('the operator reads a standard conversation only with a reason, and the person sees it in their log', page, async () => {
+    const oli = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const op = await oli.newPage();
+    await signIn(op, base, 'Oli Operator');
+    const path = `/v1/admin/conversations/${encodeURIComponent(sam)}/${standardId}/read`;
+    const post = (body) => op.evaluate(async ([p, b]) => {
+      const r = await fetch(p, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) });
+      return { status: r.status, cache: r.headers.get('cache-control'), body: await r.json().catch(() => null) };
+    }, [path, body]);
+    expect((await post({})).status === 400, 'a read without a reason was not refused');
+    const read = await post({ reason: 'Synthetic end-to-end check of the traced read' });
+    expect(read.status === 200 && /no-store/.test(read.cache ?? ''), `the traced read answered ${read.status}`);
+    expect(read.body.conversation.messages.some((m) => /Sunday setup guide/.test(m.text)), 'the operator did not get the conversation');
+    await oli.close();
+    // Sam, who is not an operator, gets 404 for the same address.
+    const refused = await page.evaluate(async (p) => (await fetch(p, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ reason: 'Synthetic reason long enough' }) })).status, path);
+    expect(refused === 404, `a non-operator got ${refused}`);
+    // A fresh load: the access log is read when the page opens.
+    await page.goto(`${base}/`);
+    await page.goto(`${base}/you#privacy`);
+    const line = page.locator('.access li').first();
+    await line.waitFor();
+    const said = await line.innerText();
+    expect(/^Favor accessed “.+” on .+: Synthetic end-to-end check of the traced read$/.test(said), `the log says "${said}"`);
+    await shot(page, '61-access-log');
+  });
+
+  let cdp = null;
+  try {
+    cdp = await context.newCDPSession(page);
+    await cdp.send('WebAuthn.enable');
+    await cdp.send('WebAuthn.addVirtualAuthenticator', {
+      options: { protocol: 'ctap2', ctap2Version: 'ctap2_1', transport: 'internal', hasResidentKey: true, hasUserVerification: true,
+        isUserVerified: true, hasPrf: true, automaticPresenceSimulation: true },
+    });
+  } catch (error) {
+    cdp = null;
+    results.push({ viewport: viewportName, name: 'device protection journeys', ok: true, skipped: true, ms: 0, error: `not run: no virtual authenticator with PRF (${String(error?.message ?? error).split('\n')[0]})` });
+    console.log('  skip device protection: this Chrome offers no virtual authenticator with PRF');
+  }
+
+  if (cdp) {
+    await step('turn on device protection with a passkey, after being told there is no recovery', page, async () => {
+      await page.goto(`${base}/you#privacy`);
+      await page.getByRole('button', { name: 'turn on' }).click();
+      const dialog = page.getByRole('dialog');
+      await dialog.waitFor();
+      const words = await dialog.innerText();
+      expect(/nobody can recover them/.test(words) && /no reset, no backup, and no copy at Favor/.test(words), 'the warning is missing');
+      await shot(page, '62-device-turn-on');
+      await page.getByRole('button', { name: 'turn it on' }).click();
+      await page.locator('section[aria-labelledby="privacy"] .pill', { hasText: 'On' }).waitFor({ timeout: 15_000 });
+    });
+
+    await step('a new conversation is sealed in the browser: the service holds only ciphertext, the page shows the words', page, async () => {
+      await page.goto(`${base}/`);
+      expect(/Locked to your devices\./.test(await page.locator('.composer__privacy').innerText()), 'the composer does not say it is locked');
+      await ask(page, 'When does synthetic quokka setup start on Sunday?');
+      await page.waitForURL(/\/ask\//);
+      await idle(page);
+      deviceId = new URL(page.url()).pathname.split('/').pop();
+      await page.waitForTimeout(500);
+      const stored = (await json(page, `/v1/conversations/${deviceId}`)).body.conversation;
+      expect(stored.protection === 'device' && stored.title === '' && typeof stored.sealedTitle === 'string', 'the conversation is not device-protected');
+      expect(stored.messages.length >= 2 && stored.messages.every((m) => m.text === '' && typeof m.sealed === 'string'), 'a message is readable or unsealed on the service');
+      expect(!JSON.stringify(stored).includes('quokka'), 'the words reached the service’s storage');
+      await page.reload();
+      await ready(page);
+      await shot(page, '63-device-conversation');
+    });
+
+    await step('another tab has no key: the conversation is locked until the passkey unlocks it', page, async () => {
+      const locked = page.getByRole('heading', { name: /locked on another device, or lost/ });
+      await locked.waitFor();
+      await shot(page, '64-device-locked');
+      await scan(page, 'device-locked');
+      await page.getByRole('button', { name: 'use my passkey' }).click();
+      await page.getByText('synthetic quokka setup').first().waitFor({ timeout: 15_000 });
+    });
+
+    await step('the operator’s traced read of a device conversation gets nothing, and the person sees the attempt', page, async () => {
+      const oli = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      const op = await oli.newPage();
+      await signIn(op, base, 'Oli Operator');
+      const got = await op.evaluate(async (p) => {
+        const r = await fetch(p, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ reason: 'Synthetic attempt on a device conversation' }) });
+        return { status: r.status, text: await r.text() };
+      }, `/v1/admin/conversations/${encodeURIComponent(sam)}/${deviceId}/read`);
+      await oli.close();
+      expect(got.status === 409 && !got.text.includes('quokka'), `the operator got ${got.status}`);
+      await page.goto(`${base}/`);
+      await page.goto(`${base}/you#privacy`);
+      await page.getByText(/Favor tried to open .* It’s locked to your devices, so nothing could be read\./).waitFor();
+    });
+
+    await step('turning protection off (a lost passkey) leaves its conversations locked, with delete only', page, async () => {
+      await page.getByRole('button', { name: 'turn off' }).click();
+      await page.getByRole('button', { name: 'turn it off' }).click();
+      await page.locator('section[aria-labelledby="privacy"] .pill', { hasText: 'Off' }).waitFor();
+      await page.goto(`${base}/ask/${deviceId}`);
+      await page.getByRole('heading', { name: /locked on another device, or lost/ }).waitFor();
+      expect((await page.getByRole('button', { name: 'use my passkey' }).count()) === 0, 'a lost passkey is still offered');
+      await page.getByRole('button', { name: 'delete it' }).click();
+      await page.getByRole('dialog').getByRole('button', { name: 'delete it' }).click();
+      await page.waitForURL(`${base}/`);
+      expect(/Encrypted\./.test(await page.locator('.composer__privacy').innerText()), 'new conversations are not back to standard');
+    });
+  }
+
+  await step('no errors thrown in the page (privacy)', null, async () => {
+    expect(errors.length === 0, errors.join(' | '));
+  });
+  await context.close();
+}
+
 const VIEWPORTS = [
   { name: 'desktop-1440x900', width: 1440, height: 900, scale: 1, mobile: false },
   { name: 'phone-390x844', width: 390, height: 844, scale: 3, mobile: true },
@@ -546,6 +702,7 @@ try {
     const browser = await chromium.launch({ executablePath: CHROME, headless: true });
     await journeys(browser, main.base, bare.base, vp);
     if (vp.name.startsWith('desktop')) await keyboard(browser, main.base);
+    if (vp.name.startsWith('desktop')) await privacy(browser, main.base);
     await browser.close();
     main.child.kill();
     bare.child.kill();

@@ -10,10 +10,13 @@ import { RequestPanel, STATE_LABEL, STATE_TONE } from '../components/RequestPane
 import { GapReceipt, GapSheet } from '../components/Gap';
 import { OwnAIButton } from '../components/OwnAI';
 import { ago, BasecampMark, Dots, Icon, Prose, Stripe } from '../components/ui';
-import { contextOf, REQUEST_OPENER, retry, runTurn, startConversation, STARTERS, stopTurn } from '../services/ask';
+import { contextOf, REQUEST_OPENER, retry, runTurn, startConversation, STARTERS, stopTurn, takeOffer } from '../services/ask';
 import { conversationsOf, readable, stampState } from '../store/access';
 import { setCorner, setSearching } from '../store/layout';
-import { loadConversation, useStore, useViewer } from '../store/store';
+import { actions, devicePreferred, isLocked, loadConversation, refreshConversations, shownTitle, useStore, useViewer } from '../store/store';
+import { PASSKEY_TROUBLE, PRIVACY } from '../data/privacy';
+import { DeviceError, unlock } from '../services/device';
+import { Confirm } from '../components/ui';
 import { person } from '../data/people';
 import { NotFound } from './States';
 
@@ -28,6 +31,9 @@ export function HomePage() {
   // person finishes it. Only for someone who may file requests.
   const start = viewer.idkRock ? STARTERS.find((s) => s.kind === query.get('start')) : undefined;
   const [text, setText] = useState(start ? start.text : about ? `About “${about.title}”: ` : '');
+  const [trouble, setTrouble] = useState('');
+  // Device protection is on: a new conversation is locked to the person's devices, and takes no files.
+  const protectedNew = devicePreferred(state);
 
   useEffect(() => setCorner({ context: 'home', slot: null, inset: 0, pose: null }), []);
 
@@ -61,10 +67,18 @@ export function HomePage() {
   function send(message: string, files: Attachment[]) {
     const id = started.current ?? startConversation(message, files);
     started.current = null;
-    void id.then((cid) => {
-      navigate(`/ask/${cid}`);
-      void runTurn(cid, message, files);
-    });
+    setTrouble('');
+    id.then(
+      (cid) => {
+        navigate(`/ask/${cid}`);
+        void runTurn(cid, message, files);
+      },
+      // The passkey did not open: nothing was started, and it never falls back to standard quietly.
+      () => {
+        setText(message);
+        setTrouble(PRIVACY.notSent);
+      },
+    );
   }
 
   function fill(starter: string) {
@@ -109,8 +123,10 @@ export function HomePage() {
           templates={viewer.idkRock}
           conversationFor={conversationFor}
           placeholder={viewer.idkRock ? 'Say what you need, or ask a question' : 'Ask how something works at Favor'}
-          hint={viewer.idkRock ? 'Nothing is filed until you confirm it.' : 'idk says so when it does not know.'}
+          hint={trouble || (viewer.idkRock ? 'Nothing is filed until you confirm it.' : 'idk says so when it does not know.')}
+          {...(protectedNew ? { noFiles: PRIVACY.noFiles } : {})}
         />
+        <PrivacyLine device={protectedNew} />
         <div className="starts">
           {viewer.idkRock && (
             <div className="starts__req" role="group" aria-labelledby="starts-req">
@@ -151,6 +167,118 @@ export function HomePage() {
           </Link>
         )}
       </div>
+    </div>
+  );
+}
+
+/** One quiet line under the composer: how what you type is kept, and where it goes to be answered. */
+function PrivacyLine({ device }: { device: boolean }) {
+  return (
+    <p className="composer__privacy">
+      {device ? PRIVACY.composer.device : PRIVACY.composer.standard} <Link to="/you#privacy">Your privacy</Link>
+    </p>
+  );
+}
+
+/**
+ * Device protection: idk offered to start a request. Taking it is the person's choice, because the
+ * request leaves device protection: it has to be read to be filed.
+ */
+function OfferCard({ conv, offer }: { conv: Conversation; offer: NonNullable<Message['offer']> }) {
+  const [busy, setBusy] = useState(false);
+  const [trouble, setTrouble] = useState('');
+  return (
+    <div className="callout offer" role="group" aria-label={`Start a ${offer.label} request`}>
+      <BasecampMark size={18} />
+      <div>
+        <p>{PRIVACY.offer(offer.label)}</p>
+        {trouble && <p role="alert">{trouble}</p>}
+        <div className="msg__acts">
+          <button
+            className="btn btn--ink"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              takeOffer(conv.id, offer).then(
+                () => setBusy(false),
+                () => {
+                  setBusy(false);
+                  setTrouble('idk couldn’t start the request just now. Try again in a moment.');
+                },
+              );
+            }}
+          >
+            start the request
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** A device-protected conversation this tab cannot open. Unlock it with the passkey, or delete it. */
+function LockedView({ conv }: { conv: Conversation }) {
+  const viewer = useViewer();
+  const usable = useStore((s) => s.privacy?.deviceKeys.some((k) => k.id === conv.deviceKeyId && !k.disabled) ?? false);
+  const [busy, setBusy] = useState(false);
+  const [trouble, setTrouble] = useState('');
+  const [deleting, setDeleting] = useState(false);
+  useLayoutEffect(() => {
+    setCorner({ context: contextOf(conv.id), pose: null, slot: null, inset: 0 });
+  }, [conv.id]);
+
+  async function tryPasskey() {
+    setBusy(true);
+    setTrouble('');
+    try {
+      await unlock(conv.deviceKeyId);
+      await loadConversation(conv.id, true);
+      await refreshConversations().catch(() => {});
+    } catch (error) {
+      setTrouble(PASSKEY_TROUBLE[error instanceof DeviceError ? error.code : 'refused'] ?? '');
+    }
+    setBusy(false);
+  }
+
+  return (
+    <div className="work">
+      <section className="talk locked" aria-label="Conversation">
+        <header className="talk__head">
+          <h1 className="talk__title">locked on another device, or lost.</h1>
+        </header>
+        <div className="log">
+          <div className="callout">
+            <Icon name="lock" size={18} />
+            <div>
+              <p>{PRIVACY.locked}</p>
+              {trouble && <p role="alert">{trouble}</p>}
+              <div className="msg__acts">
+                {usable && (
+                  <button className="btn btn--ink" disabled={busy} onClick={() => void tryPasskey()}>
+                    {busy ? 'waiting for your passkey' : 'use my passkey'}
+                  </button>
+                )}
+                <button className="btn btn--line" onClick={() => setDeleting(true)}>
+                  delete it
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+      {deleting && (
+        <Confirm
+          title="delete this conversation?"
+          yes="delete it"
+          no="keep it"
+          onClose={() => setDeleting(false)}
+          onYes={() => {
+            void actions.deleteConversation(viewer.id, conv.id).then(() => navigate('/'));
+          }}
+        >
+          <p>It goes for good. idk can’t open it, so nothing in it can be recovered first.</p>
+        </Confirm>
+      )}
     </div>
   );
 }
@@ -274,6 +402,8 @@ function Reply({
 
       {done && carriesCard && <RequestCard conv={conv} onOpen={onOpenRequest} />}
 
+      {done && m.offer && !conv.artifact && last && <OfferCard conv={conv} offer={m.offer} />}
+
       {done && help.length > 0 && carriesCard && (
         <p className="from">
           <span>Worth a read while you fill it in:</span>
@@ -389,8 +519,16 @@ export function ConversationPage({ id }: { id: string }) {
 }
 
 function ConversationView({ id }: { id: string }) {
+  const conv = useStore((s) => s.conversations.find((c) => c.id === id));
+  const locked = useStore((s) => (conv ? isLocked(s, conv) : false));
+  if (conv && locked) return <LockedView conv={conv} />;
+  return <OpenConversation id={id} />;
+}
+
+function OpenConversation({ id }: { id: string }) {
   const viewer = useViewer();
   const conv = useStore((s) => s.conversations.find((c) => c.id === id));
+  const unsaved = useStore((s) => Boolean(s.unsealed[id]));
   const [text, setText] = useState('');
   const hasArtifact = Boolean(conv?.artifact);
   // Confirming is only ever true while the service's answer to "what would be filed" is on screen.
@@ -464,7 +602,7 @@ function ConversationView({ id }: { id: string }) {
     <div className="work" data-panel={open || undefined} data-confirming={stepBack || undefined}>
       <section className="talk" aria-label="Conversation" inert={stepBack || undefined}>
         <header className="talk__head">
-          <h1 className="talk__title">{conv.title}</h1>
+          <h1 className="talk__title">{shownTitle(conv)}</h1>
           {conv.artifact && (
             <button className="btn btn--line btn--s" aria-pressed={open} onClick={() => setPanel(!open)}>
               <BasecampMark size={15} /> request
@@ -516,7 +654,14 @@ function ConversationView({ id }: { id: string }) {
                   ? 'Nothing is filed until you confirm it.'
                   : 'idk says so when it does not know.'
             }
+            {...(conv.protection === 'device' ? { noFiles: PRIVACY.noFiles } : {})}
           />
+          {unsaved && (
+            <p className="composer__privacy" role="alert">
+              <strong>{PRIVACY.unsaved}</strong>
+            </p>
+          )}
+          <PrivacyLine device={conv.protection === 'device'} />
         </div>
       </section>
       {open && !beside && <button className="scrim scrim--req" aria-label="Close the request" onClick={() => setPanel(false)} />}

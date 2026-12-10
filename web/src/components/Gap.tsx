@@ -35,6 +35,7 @@ function usePreview(conversationId: string, choice: Choice) {
   return got.key === key ? got : { key, preview: null, failed: false };
 }
 import { ago, Confirm, fmtDate, Icon, Stripe } from './ui';
+import { PRIVACY } from '../data/privacy';
 
 const STATUS: Record<GapStatus, { label: string; tone: 'good' | 'warn' | undefined }> = {
   received: { label: 'B3 has it', tone: undefined },
@@ -77,7 +78,8 @@ export function GapSheet({ conv, onClose }: { conv: Conversation; onClose: () =>
     if (el && !el.open) el.showModal();
   }, []);
 
-  const choice: Choice = { shared, summary, files };
+  const device = conv.protection === 'device';
+  const choice: Choice = { shared, summary, files, ...(device ? { messages: offer.messages } : {}) };
   const got = usePreview(conv.id, choice);
   const shown = got.preview;
   const [sending, setSending] = useState(false);
@@ -206,7 +208,8 @@ export function GapSheet({ conv, onClose }: { conv: Conversation; onClose: () =>
               <span className="nb">bananabot@favor.church</span>. It never files a request as you.
             </li>
             <li>You can take this back from your knowledge page, and B3 deletes what you shared.</li>
-            <li>Marco, who looks after idk, can read what you send here and add to B3’s answer. He never sees your other conversations.</li>
+            <li>Marco, who looks after idk, can read what you send here and add to B3’s answer. Your other conversations aren’t part of it.</li>
+            {device && <li>{PRIVACY.toB3}</li>}
           </ul>
           {refused && (
             <p className="quiet" role="alert">

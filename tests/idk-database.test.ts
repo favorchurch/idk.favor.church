@@ -57,8 +57,20 @@ describe('the gold schema, under the runtime roles', () => {
   });
 
   it('keeps Bananabot out of conversations and messages entirely', async () => {
-    await expect(db.transaction(bananabot, (tx) => tx.query('SELECT body_enc FROM idk.messages'))).rejects.toThrow(/permission denied/);
-    await expect(db.transaction(bananabot, (tx) => tx.query('SELECT title_enc FROM idk.conversations'))).rejects.toThrow(/permission denied/);
+    // Migration 0018 lets the operator path (idk_worker acting as a person) read a conversation in
+    // the transaction that traced it. Bananabot is not a person: it sees no row, and it cannot
+    // write the trace that would let it see one.
+    const messages = await db.transaction(bananabot, (tx) => tx.query('SELECT body_enc FROM idk.messages'));
+    const conversations = await db.transaction(bananabot, (tx) => tx.query('SELECT title_enc FROM idk.conversations'));
+    expect(messages.rowCount + conversations.rowCount).toBe(0);
+    await expect(db.transaction(bananabot, (tx) => tx.query(
+      `INSERT INTO idk.privacy_access_log (owner_id, conversation_id, actor_id, reason, occurred_at)
+       VALUES ('person:synthetic-ana', $1, 'worker:synthetic-steward', 'A synthetic reason for reading', now())`, [C1],
+    ))).rejects.toThrow(/row-level security|violates check constraint/);
+    await expect(db.transaction(bananabot, async (tx) => {
+      await tx.query(`INSERT INTO idk.privacy_access_log (owner_id, conversation_id, actor_id, reason, occurred_at)
+        VALUES ('person:synthetic-ana', $1, 'person:synthetic-ben', 'A synthetic reason for reading', now())`, [C1]);
+    })).rejects.toThrow(/row-level security/);
   });
 
   it('gives Bananabot helpfulness counts and notes, never who', async () => {

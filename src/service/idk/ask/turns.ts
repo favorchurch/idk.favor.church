@@ -40,12 +40,36 @@ const HISTORY_MESSAGES = 24;
 /** Characters of one text file read for the model. */
 const FILE_TEXT_LIMIT = 20_000;
 
+/**
+ * Device protection only: the conversation so far, as the person's browser opened it and chose to
+ * send with this turn. The service cannot read a device-protected conversation, so this is the
+ * model's only history. It is used in memory for this turn and never stored.
+ */
+const ContextSchema = z.array(z.object({ from: z.enum(['you', 'idk']), text: z.string().max(8000) }).strict()).max(HISTORY_MESSAGES);
+export type TurnContext = z.infer<typeof ContextSchema>;
+
 export const TurnBodySchema = z.object({
   clientKey: z.string().trim().min(8).max(120),
   text: z.string().trim().min(1).max(8000),
   attachmentIds: z.array(z.uuid()).max(10).default([]),
+  context: ContextSchema.optional(),
 }).strict();
 export type TurnBody = z.infer<typeof TurnBodySchema>;
+
+/** Trying a device-protected reply again: the service has neither the question nor the history. */
+export const RetryBodySchema = z.object({
+  text: z.string().trim().min(1).max(8000),
+  context: ContextSchema,
+}).strict();
+export type RetryBody = z.infer<typeof RetryBodySchema>;
+
+/** The browser's history as the model reads it: the same words standard history uses. */
+function historyFrom(context: TurnContext): ModelInputPart[] {
+  return context.filter((entry) => entry.text.trim() !== '').slice(-HISTORY_MESSAGES).map((entry) => ({
+    role: 'untrusted-record',
+    text: `${entry.from === 'you' ? 'Earlier, the staff member said' : 'Earlier, idk replied'}: ${entry.text}`,
+  }));
+}
 
 const ScopeAnswerSchema = z.object({ kind: z.enum(['in_scope', 'adjacent', 'other_team', 'unrelated']) });
 const DraftAnswerSchema = z.object({
@@ -74,7 +98,7 @@ class TurnFailure extends Error {
   }
 }
 
-export type Emit = (event: 'message' | 'delta' | 'step' | 'artifact' | 'sources' | 'done' | 'error', data: unknown) => void;
+export type Emit = (event: 'message' | 'delta' | 'step' | 'artifact' | 'offer' | 'sources' | 'done' | 'error', data: unknown) => void;
 
 /** One turn to run, as recorded before it starts. Everything it needs to replay is in the database. */
 interface TurnPlan {
@@ -91,6 +115,11 @@ interface TurnPlan {
   readonly claimedDraftId: string | null;
   /** Set on a retry of a reply that had opened a draft: the opening is written again, nothing re-classified. */
   readonly replayOpening: { readonly templateId: string; readonly text: string } | null;
+  /**
+   * Device protection: the history the browser sent, for the model only. Nothing readable about
+   * this turn is written: the reply streams to the browser, which seals it and sends it back.
+   */
+  readonly device: { readonly history: ModelInputPart[] } | null;
 }
 
 export type StartOutcome =
@@ -168,7 +197,33 @@ export class TurnEngine {
         if (row === undefined) return { kind: 'error' as const, status: 409, error: 'busy' };
         return { kind: 'replay' as const, messageId: sent.id, reply: row };
       }
+      const device = conversation.protection === 'device';
+      // A standard conversation's history is the service's own: it never takes one from the browser.
+      // A device-protected one always does: without it the model would answer with no history at all.
+      if (device !== (body.context !== undefined)) return { kind: 'error' as const, status: 400, error: 'invalid_request' };
+      if (device && body.attachmentIds.length > 0) {
+        return { kind: 'error' as const, status: 422, error: 'device_protected', detail: ['Files cannot be added to a conversation protected on your device.'] };
+      }
       if (await this.#busy(tx, owner, conversationId, sentAt)) return { kind: 'error' as const, status: 409, error: 'busy' };
+      if (device) {
+        const personMessageId = this.newId();
+        const replyId = this.newId();
+        // No text, no detail: the browser seals the person's words and the reply once it has them.
+        await tx.query(
+          `INSERT INTO idk.messages (owner_id, conversation_id, id, role, sent_at, status, client_key, updated_at)
+           VALUES ($1, $2, $3, 'person', $4, 'complete', $5, $4)`,
+          [owner, conversationId, personMessageId, nowIso, body.clientKey]);
+        await this.#openReply(tx, owner, conversationId, replyId, personMessageId, new Date(sentAt.getTime() + 1), {}, true);
+        await tx.query(`UPDATE idk.conversations SET updated_at = $3 WHERE owner_id = $1 AND id = $2`, [owner, conversationId, nowIso]);
+        const { claim, claimedDraftId } = await this.#claim(tx, owner, conversationId);
+        return {
+          kind: 'run' as const,
+          plan: {
+            person, conversationId, personMessageId, personSentAt: sentAt, replyId, text: body.text, attachmentIds: [],
+            claim, claimedDraftId, replayOpening: null, device: { history: historyFrom(body.context ?? []) },
+          },
+        };
+      }
       const files = await this.#files(tx, owner, conversationId, body.attachmentIds);
       if (files.length !== body.attachmentIds.length || files.some((file) => !attachmentUsable(file, this.now()) || file.message_id !== null)) {
         return { kind: 'error' as const, status: 422, error: 'attachment_unavailable', detail: ['A file is missing, still uploading, already sent, or past its 30 days.'] };
@@ -193,17 +248,23 @@ export class TurnEngine {
         kind: 'run' as const,
         plan: {
           person, conversationId, personMessageId, personSentAt: sentAt, replyId, text: body.text,
-          attachmentIds: body.attachmentIds, claim, claimedDraftId, replayOpening: null,
+          attachmentIds: body.attachmentIds, claim, claimedDraftId, replayOpening: null, device: null,
         },
       };
     });
   }
 
-  async retry(person: PersonContext, conversationId: string, replyId: string): Promise<StartOutcome> {
+  /**
+   * Try an interrupted reply again, into the same reply id. A device-protected conversation needs
+   * `body` (the question and the history, from the browser); a standard one never takes it.
+   */
+  async retry(person: PersonContext, conversationId: string, replyId: string, body?: RetryBody): Promise<StartOutcome> {
     const owner = person.principal.id;
     return this.deps.db.transaction(scopeOf(person), async (tx) => {
       const conversation = await ownedConversation(tx, this.deps.sealer, owner, conversationId);
       if (conversation === null || !/^[0-9a-f-]{36}$/i.test(replyId)) return { kind: 'error' as const, status: 404, error: 'not_found' };
+      const device = conversation.protection === 'device';
+      if (device !== (body !== undefined)) return { kind: 'error' as const, status: 400, error: 'invalid_request' };
       const found = await selectMessages(tx, this.deps.sealer, owner,
         `SELECT ${MESSAGE_COLUMNS} FROM idk.messages WHERE owner_id = $1 AND conversation_id = $2 AND id = $3 AND role = 'assistant'
          FOR UPDATE`, [owner, conversationId, replyId]);
@@ -223,6 +284,23 @@ export class TurnEngine {
         [owner, conversationId, question.sent_at]);
       if (later.rows.length > 0) return { kind: 'error' as const, status: 409, error: 'not_latest' };
       if (await this.#busy(tx, owner, conversationId, new Date(this.now()), replyId)) return { kind: 'error' as const, status: 409, error: 'busy' };
+      if (device && body !== undefined) {
+        // The same reply id, emptied: the browser's old copy goes, and it seals the new one.
+        await tx.query(`DELETE FROM idk.saved_reply_dependencies WHERE owner_id = $1 AND conversation_id = $2 AND message_id = $3`,
+          [owner, conversationId, replyId]);
+        await tx.query(
+          `UPDATE idk.messages SET client_sealed = NULL, status = 'streaming', assistant_provenance = 'unclassified', updated_at = $4
+           WHERE owner_id = $1 AND conversation_id = $2 AND id = $3`,
+          [owner, conversationId, replyId, new Date(this.now()).toISOString()]);
+        const { claim, claimedDraftId } = await this.#claim(tx, owner, conversationId);
+        return {
+          kind: 'run' as const,
+          plan: {
+            person, conversationId, personMessageId: question.id, personSentAt: new Date(question.sent_at), replyId,
+            text: body.text, attachmentIds: [], claim, claimedDraftId, replayOpening: null, device: { history: historyFrom(body.context) },
+          },
+        };
+      }
       const opened = reply.detail.opened !== undefined && reply.detail.openingText !== undefined
         ? { templateId: reply.detail.opened, text: reply.detail.openingText } : null;
       // The same reply id, emptied. What B3 or anyone else added to the conversation meanwhile stays.
@@ -240,6 +318,7 @@ export class TurnEngine {
         plan: {
           person, conversationId, personMessageId: question.id, personSentAt: new Date(question.sent_at), replyId,
           text: question.body, attachmentIds: question.detail.attachmentIds ?? [], claim, claimedDraftId, replayOpening: opened,
+          device: null,
         },
       };
     });
@@ -266,11 +345,17 @@ export class TurnEngine {
   async #busy(tx: Queryable, owner: string, conversationId: string, now: Date, except?: string): Promise<boolean> {
     // A reply left streaming by a request that died is marked failed, so the person can try again.
     // Its detail is sealed, so the failure is merged in here and the whole detail sealed again.
-    const stale = await tx.query<{ id: string; detail_enc: Uint8Array | null }>(
-      `SELECT id, detail_enc FROM idk.messages
+    const stale = await tx.query<{ id: string; detail_enc: Uint8Array | null; device: boolean }>(
+      `SELECT id, detail_enc, device FROM idk.messages
        WHERE owner_id = $1 AND conversation_id = $2 AND status = 'streaming' AND updated_at < $3 FOR UPDATE`,
       [owner, conversationId, new Date(now.getTime() - STALE_STREAM_MS).toISOString()]);
     for (const row of stale.rows) {
+      if (row.device) {
+        // Nothing of a device-protected reply is kept here: only its status changes.
+        await tx.query(`UPDATE idk.messages SET status = 'failed' WHERE owner_id = $1 AND conversation_id = $2 AND id = $3`,
+          [owner, conversationId, row.id]);
+        continue;
+      }
       const binding = at.messageDetail(owner, conversationId, row.id);
       const before = await unlessWithheld(() => this.deps.sealer.openJson<MessageDetail>(row.detail_enc, binding));
       const failure = { code: 'interrupted', message: 'The reply stopped before it finished.', retryable: true };
@@ -283,7 +368,16 @@ export class TurnEngine {
     return streaming.rows.length > 0;
   }
 
-  async #openReply(tx: Queryable, owner: string, conversationId: string, replyId: string, turnId: string, sentAt: Date, detail: MessageDetail) {
+  async #openReply(
+    tx: Queryable, owner: string, conversationId: string, replyId: string, turnId: string, sentAt: Date, detail: MessageDetail, device = false,
+  ) {
+    if (device) {
+      await tx.query(
+        `INSERT INTO idk.messages (owner_id, conversation_id, id, role, sent_at, status, turn_id, updated_at)
+         VALUES ($1, $2, $3, 'assistant', $4, 'streaming', $5, $4)`,
+        [owner, conversationId, replyId, sentAt.toISOString(), turnId]);
+      return;
+    }
     const sealed = await sealMessage(this.deps.sealer, owner, conversationId, replyId, { body: '', detail });
     await tx.query(
       `INSERT INTO idk.messages (owner_id, conversation_id, id, role, body_enc, sent_at, status, turn_id, detail_enc, key_id, updated_at)
@@ -366,10 +460,12 @@ export class TurnEngine {
       return;
     }
 
-    const context = await deps.db.transaction(scopeOf(plan.person), async (tx) => ({
-      history: await this.#history(tx, plan),
-      files: await this.#files(tx, owner, plan.conversationId, plan.attachmentIds),
-    }));
+    // Device protection: the history is what the browser sent, held in memory for this turn only.
+    const context = plan.device !== null ? { history: plan.device.history, files: [] as AttachmentRow[] }
+      : await deps.db.transaction(scopeOf(plan.person), async (tx) => ({
+        history: await this.#history(tx, plan),
+        files: await this.#files(tx, owner, plan.conversationId, plan.attachmentIds),
+      }));
     // Expiry is checked again at the moment the model would read a file. An expired one is not read.
     const usable = context.files.filter((file) => attachmentUsable(file, this.now()));
     if (usable.length < context.files.length) step('files', 'A file had passed its 30 days and was not read', 'failed');
@@ -419,6 +515,23 @@ export class TurnEngine {
     if (signal.aborted) throw new Stopped();
 
     const template = answer.templateId === null ? null : (templates.find((entry) => entry.id === answer.templateId) ?? null);
+    if (template !== null && plan.device !== null && open === null) {
+      // A device-protected conversation never starts a request by itself. A request has to be read
+      // to be filed, so it is kept with standard protection, and that is the person's choice: the
+      // proposal goes to the browser only, and nothing is written unless they take it.
+      const keys = new Set(template.fields.map((field) => field.key));
+      emit('offer', {
+        replyId: plan.replyId,
+        offer: {
+          templateId: template.id,
+          label: template.label,
+          fields: Object.fromEntries(Object.entries(answer.fields).filter(([key]) => keys.has(key))),
+          unknowns: answer.unknowns.filter((unknown) => keys.has(unknown.key)),
+        },
+      });
+      await this.#write(plan, answer.reply, emit, signal);
+      return;
+    }
     if (template !== null) {
       const artifact = await this.#applyDraft(plan, template, answer, usable, detail);
       if (artifact !== null) {
@@ -512,6 +625,8 @@ export class TurnEngine {
       let row: DraftRow;
       // The draft this turn started against is filed, or being filed: a late turn writes nothing, and opens nothing new.
       if (open === null && plan.claimedDraftId !== null) return null;
+      // A device-protected conversation opens a request only when the person takes the offer.
+      if (open === null && plan.device !== null) return null;
       if (open === null) {
         const id = this.newId();
         row = {
@@ -580,6 +695,7 @@ export class TurnEngine {
 
   /** Add to the reply's sealed detail: opened, merged and sealed again in this transaction. */
   async #mergeDetail(tx: Queryable, plan: TurnPlan, patch: MessageDetail): Promise<void> {
+    if (plan.device !== null) return;
     const owner = plan.person.principal.id;
     const binding = at.messageDetail(owner, plan.conversationId, plan.replyId);
     const found = await tx.query<{ detail_enc: Uint8Array | null }>(
@@ -645,11 +761,17 @@ export class TurnEngine {
   async #append(plan: TurnPlan, text: string, emit: Emit): Promise<void> {
     const owner = plan.person.principal.id;
     const body = (this.#bodies.get(plan.replyId) ?? '') + text;
-    const sealed = await this.deps.sealer.text(body, at.messageBody(owner, plan.conversationId, plan.replyId));
-    const appended = await this.deps.db.transaction(scopeOf(plan.person), (tx) => tx.query(
-      `UPDATE idk.messages SET body_enc = $4, updated_at = $5
-       WHERE owner_id = $1 AND conversation_id = $2 AND id = $3 AND status = 'streaming'`,
-      [owner, plan.conversationId, plan.replyId, sealed, new Date(this.now()).toISOString()]));
+    const touchedAt = new Date(this.now()).toISOString();
+    // Device protection: nothing of the reply is written, only that it is still alive. The stop
+    // signal is the same status check.
+    const appended = plan.device !== null
+      ? await this.deps.db.transaction(scopeOf(plan.person), (tx) => tx.query(
+        `UPDATE idk.messages SET updated_at = $4 WHERE owner_id = $1 AND conversation_id = $2 AND id = $3 AND status = 'streaming'`,
+        [owner, plan.conversationId, plan.replyId, touchedAt]))
+      : await this.deps.db.transaction(scopeOf(plan.person), async (tx) => tx.query(
+        `UPDATE idk.messages SET body_enc = $4, updated_at = $5
+         WHERE owner_id = $1 AND conversation_id = $2 AND id = $3 AND status = 'streaming'`,
+        [owner, plan.conversationId, plan.replyId, await this.deps.sealer.text(body, at.messageBody(owner, plan.conversationId, plan.replyId)), touchedAt]));
     if (appended.rowCount === 0) {
       this.#running.get(plan.replyId)?.abort();
       throw new Stopped();
@@ -661,6 +783,17 @@ export class TurnEngine {
   async #finish(plan: TurnPlan, status: 'complete' | 'stopped' | 'failed', detail: MessageDetail): Promise<void> {
     const finishedAt = new Date(this.now()).toISOString();
     const owner = plan.person.principal.id;
+    if (plan.device !== null) {
+      // Only the status: the browser seals what the reply said, its steps and its sources.
+      await this.deps.db.transaction(scopeOf(plan.person), async (tx) => {
+        await tx.query(
+          `UPDATE idk.messages SET updated_at = $5, status = CASE WHEN status = 'streaming' THEN $4 ELSE status END
+           WHERE owner_id = $1 AND conversation_id = $2 AND id = $3`,
+          [owner, plan.conversationId, plan.replyId, status, finishedAt]);
+        await tx.query(`UPDATE idk.conversations SET updated_at = $3 WHERE owner_id = $1 AND id = $2`, [owner, plan.conversationId, finishedAt]);
+      });
+      return;
+    }
     const sealed = await this.deps.sealer.json(detail, at.messageDetail(owner, plan.conversationId, plan.replyId));
     await this.deps.db.transaction(scopeOf(plan.person), async (tx) => {
       // The status changes only from streaming: a stop recorded by another request stands.
@@ -675,7 +808,7 @@ export class TurnEngine {
   }
 }
 
-function titleOf(row: DraftRow, template: IdkAskTemplate): string {
+export function titleOf(row: DraftRow, template: IdkAskTemplate): string {
   return row.fields.find((field) => field.key === template.titleFieldKey)?.value.trim().slice(0, 240) ?? '';
 }
 

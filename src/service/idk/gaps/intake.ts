@@ -32,6 +32,12 @@ export interface GapChoice {
   readonly summary?: string | undefined;
   /** Files the person ticked. Nothing else is included. */
   readonly attachmentIds: readonly string[];
+  /**
+   * A device-protected conversation only, with `conversation`: the messages, as the person's browser
+   * opened them. The service cannot read that conversation, so what is sent is what the person's
+   * browser shows them, and sending it takes it out of device protection, by their choice.
+   */
+  readonly messages?: readonly { readonly from: 'you' | 'idk'; readonly text: string }[] | undefined;
 }
 
 /** Exactly what Bananabot receives. Nothing else about the conversation reaches it. */
@@ -197,7 +203,8 @@ export class GapIntake {
   /** What would be sent, with its digest. Stores nothing. */
   async preview(person: PersonContext, conversationId: string, choice: GapChoice): Promise<GapPreview> {
     this.#mayAsk(person);
-    return this.options.db.transaction(personScope(person), (tx) => this.#build(tx, person, conversationId, choice));
+    const built = await this.options.db.transaction(personScope(person), (tx) => this.#build(tx, person, conversationId, choice));
+    return { digest: built.digest, payload: built.payload, sharedDescription: built.sharedDescription, expiredFiles: built.expiredFiles };
   }
 
   /**
@@ -235,11 +242,19 @@ export class GapIntake {
         ? payload.summary
         : shorten([...payload.messages].reverse().find((m) => m.from === 'you')?.text ?? '', SUMMARY_MAX);
 
-      await tx.query(
-        `INSERT INTO idk.messages (owner_id, conversation_id, id, role, body_enc, sent_at, status, detail_enc, key_id, updated_at)
-         VALUES ($1, $2, $3, 'assistant', $4, $5::timestamptz, 'complete', $6, $7, $5::timestamptz)`,
-        [owner, conversationId, messageId, await sealer.text(SENT_TEXT, sealedAt.messageBody(owner, conversationId, messageId)),
-          at(now), await sealer.json({ gap: receiptId }, sealedAt.messageDetail(owner, conversationId, messageId)), sealer.keyId]);
+      if (built.device) {
+        // A device-protected conversation holds nothing the service can open: idk's fixed notice, by name only.
+        await tx.query(
+          `INSERT INTO idk.messages (owner_id, conversation_id, id, role, sent_at, status, marker, marker_ref, updated_at)
+           VALUES ($1, $2, $3, 'assistant', $4::timestamptz, 'complete', 'gap-sent', $5, $4::timestamptz)`,
+          [owner, conversationId, messageId, at(now), receiptId]);
+      } else {
+        await tx.query(
+          `INSERT INTO idk.messages (owner_id, conversation_id, id, role, body_enc, sent_at, status, detail_enc, key_id, updated_at)
+           VALUES ($1, $2, $3, 'assistant', $4, $5::timestamptz, 'complete', $6, $7, $5::timestamptz)`,
+          [owner, conversationId, messageId, await sealer.text(SENT_TEXT, sealedAt.messageBody(owner, conversationId, messageId)),
+            at(now), await sealer.json({ gap: receiptId }, sealedAt.messageDetail(owner, conversationId, messageId)), sealer.keyId]);
+      }
       await tx.query(
         `INSERT INTO idk.gap_receipts (id, owner_id, conversation_id, message_id, sent_at, shared, shared_description,
            question_enc, digest, updated_at, shared_messages, shared_files_enc, key_id)
@@ -312,12 +327,15 @@ export class GapIntake {
     if (!person.capabilities.has('ask')) fail(403, 'forbidden');
   }
 
-  async #build(tx: Queryable, person: PersonContext, conversationId: string, choice: GapChoice): Promise<GapPreview> {
+  async #build(tx: Queryable, person: PersonContext, conversationId: string, choice: GapChoice): Promise<GapPreview & { device: boolean }> {
     const owner = person.principal.id;
     const now = this.options.clock();
-    const conversation = await tx.query('SELECT id FROM idk.conversations WHERE owner_id = $1 AND id = $2',
+    const conversation = await tx.query<{ protection: string }>('SELECT protection FROM idk.conversations WHERE owner_id = $1 AND id = $2',
       [owner, conversationId]);
     if (conversation.rows.length === 0) fail(404, 'not_found');
+    const device = conversation.rows[0]?.protection === 'device';
+    // Only a device-protected conversation's own browser supplies its messages; a standard one never does.
+    if (choice.messages !== undefined && (!device || choice.shared !== 'conversation')) fail(400, 'invalid_request');
 
     type FileRow = { id: string; name: string; size_bytes: number | string; kind: 'image' | 'file'; state: string; expires_at: string | Date };
     const storedFiles = await tx.query<Omit<FileRow, 'name'> & { name_enc: Uint8Array | null }>(
@@ -342,6 +360,14 @@ export class GapIntake {
       summary = (choice.summary ?? '').trim();
       if (summary === '') fail(400, 'summary_required');
       if (summary.length > SUMMARY_MAX) fail(400, 'summary_too_long');
+    } else if (device) {
+      if (choice.messages === undefined) fail(400, 'messages_required');
+      messages = (choice.messages ?? []).filter((m) => m.text.trim() !== '').map((m) => ({ from: m.from, text: m.text }));
+      if (!messages.some((m) => m.from === 'you')) fail(400, 'nothing_to_send');
+      const chars = messages.reduce((sum, m) => sum + m.text.length, 0);
+      if (messages.length > CONVERSATION_MAX_MESSAGES || chars > CONVERSATION_MAX_CHARS) {
+        fail(413, 'conversation_too_long', ['Send a summary instead.']);
+      }
     } else {
       // Bodies and details are sealed: opened here, and the same rules applied as before. A message
       // that will not open is left out, never sent unverified.
@@ -375,6 +401,7 @@ export class GapIntake {
       payload,
       sharedDescription: sharedDescription(choice.shared, messages.length, chosen.length),
       expiredFiles: files.rows.filter((row) => !live(row)).map((row) => row.name),
+      device,
     };
   }
 }

@@ -1,6 +1,7 @@
 # idk privacy and storage audit
 
-Status: **Recommendation** (2026-12-10); option B **implemented** in code (section 6). Answers [#56](https://github.com/favorchurch/idk.favor.church/issues/56)
+Status: **Recommendation** (2026-12-10); option B **implemented** in code (section 6); the
+founder's two protection modes and the traced read **implemented** (section 6a, migration 0018). Answers [#56](https://github.com/favorchurch/idk.favor.church/issues/56)
 and feeds [#60](https://github.com/favorchurch/idk.favor.church/issues/60),
 [#61](https://github.com/favorchurch/idk.favor.church/issues/61),
 [#66](https://github.com/favorchurch/idk.favor.church/issues/66) and
@@ -335,6 +336,97 @@ Effects on the application:
 What B does not do: hide metadata (who, when, how much), stop deletion or alteration by database
 administrators (GCM detects alteration; it cannot prevent loss), or protect against whoever deploys
 the application.
+
+## 6a. Two protection modes, and the traced read (founder decision 2026-12-10)
+
+The founder's direction, in order: first "no one should be able to read any encrypted data", then,
+told what is technically true, "We are keeping the server key, but tracing any admin reading it for
+now. We are creating an internal policy that we are not able to read any message unless necessary.
+Device keys are not required, but RECOMMENDED. IF there are device keys, this means that Favor has
+zero access. If they lose it, they default to server key." Anthropic retention is disclosed as 30
+days (no zero data retention). Both modes are per conversation, chosen when it starts, and fixed.
+
+### Standard (the default)
+
+Option B as section 6 describes, unchanged at rest. What is new is that **every** way anyone at
+Favor opens a person's conversation, other than the person's own requests and their own model
+turns, goes through one route: `POST /v1/admin/conversations/:ownerId/:id/read`
+(`src/service/idk/privacy/traced-read.ts`).
+
+- `operate` only; everyone else signed in gets `404`. A written reason of 10 to 500 characters,
+  shown to the person word for word. 20 a day per operator. `no-store`.
+- In one transaction as the operator (`idk_worker` with the operator's person id as actor, as the
+  operator's view of questions already does): append `idk.privacy_access_log`; a trigger writes the
+  `idk.audit_log` row (`privacy.admin-read`, target `owner/conversation`, reason, actor) in the same
+  statement. Migration 0018's row policies give that role a conversation's, its messages' and its
+  files' rows only in a transaction that has written that trace (`idk.traced()` compares
+  `pg_current_xact_id_if_assigned()`), so the order is enforced by the database, not just the code.
+  This changes 0005's rule that the worker role has no grant at all on personal tables: it now has
+  `SELECT` on the columns the traced read uses of `conversations`, `messages` and `attachments`,
+  and only row policies keep it from their rows. Bananabot's own subject is not a person, so it
+  sees none and cannot write the trace (tested).
+- The transaction commits, and only then does the service decrypt, in memory. Tested by watching
+  every decryption: the audit row already exists at each one.
+- The person sees every entry under "your privacy" (`GET /v1/me/privacy`): "Favor accessed “title”
+  on Dec 10: reason", or "tried to open … locked to your devices, so nothing could be read".
+- The procedure and the internal-policy hook are in the runbook ("Reading a person's conversation").
+
+**Honest limit.** Whoever holds `IDK_DATA_KEYS` **and** has direct database access can decrypt
+standard content without the trace. The trace binds the application, not a person holding both
+secrets. Section 3's table still holds for them; the mitigations are who holds the key and the
+database credentials, the monthly review of `privacy.admin-read`, and device protection.
+
+### Device (opt-in, recommended)
+
+Sealed in the browser (`web/src/services/device.ts`). Key: the passkey's WebAuthn PRF output for a
+fixed salt, through HKDF-SHA-256 into a non-extractable AES-256-GCM `CryptoKey` held in the tab's
+memory. The same passkey, synced by iCloud Keychain or Google Password Manager, gives the same key
+on the person's other devices. Each value is bound (additional data) to owner, conversation and
+record. The service stores only the browser's ciphertext (`messages.client_sealed`,
+`conversations.title_client`) and a passkey's credential id and public key (`idk.device_keys`);
+registration and assertion are checked with `node:crypto` and a small CBOR reader (ES256, EdDSA;
+attestation not relied on). It has no key and no code path that could open device content.
+
+- **A turn:** the browser sends the conversation so far (opened by it) with the new message, over
+  TLS. The service hands it to the model in memory and writes nothing readable: the person's
+  message and the reply rows hold no text, the reply streams to the browser, which seals both and
+  `PUT`s them back by message id. Stop and retry work by reply id; a retry carries the question and
+  history again. Saved-answer provenance (article and revision ids) stays in clear, so a reply
+  whose article can no longer be read is withheld, and no ciphertext is handed back for it.
+- **The database refuses** a server-sealed body, detail or title in a device conversation, a file
+  in one, and any change of mode, for every role including the superuser (constraints and
+  triggers in 0018).
+- **Leaving device protection is the person's choice, said at the moment:** a request is started
+  only when the person takes idk's offer (`POST /v1/conversations/:id/request`); it is then kept
+  with standard protection, because it has to be read to be filed. A question to B3 sends what the
+  person's browser shows them, and the sheet says it leaves the lock. idk's own notices in a device
+  conversation ("Sent to B3.", "B3 came back") are markers with a receipt id, no words.
+- **Title search** for device conversations happens in the browser; the service leaves them out of
+  `?q=`.
+- **Losing the passkey:** its conversations are unreadable forever, shown as "locked on another
+  device, or lost" with delete only. Turning the passkey off (disabled, never deleted) makes new
+  conversations standard. No recovery, no escrow; the person is told so before turning it on.
+- **Not covered:** files (refused in device conversations); metadata (who, when, how many, statuses,
+  which device key); and anything in the browser itself: a compromised device, extension or page
+  script running as idk while the key is unlocked can read what the person can. Whoever deploys the
+  web client could ship code that exfiltrates the key or plaintext; device protection protects
+  against database and key holders, not against the code idk serves. Browsers and authenticators
+  without PRF cannot turn it on (they are told, and stay standard).
+
+### Both modes
+
+To answer, the message (and the conversation so far) goes to Anthropic's Claude, which may keep API
+inputs and outputs up to 30 days, up to 2 years if flagged by trust and safety, longer if the law
+requires it (Anthropic's privacy page, updated 2026-07-01, as the founder relayed; not re-read
+here). The notice says so wherever it appears (`web/src/data/privacy.ts`).
+
+Tests: `tests/idk-privacy.test.ts` (superuser dump after a device turn has none of the words, the
+model got the context, stop and retry by id, every role refused a server-sealed value, no opening
+path, locked keys, per-conversation mode, offer, B3, withheld answers, passkey ceremonies, the
+traced read's order, its 404s, its trace-in-the-same-transaction rule and its limit),
+`web/tests/device.test.ts` (PRF key derivation with a fake authenticator, synced-device and
+wrong-passkey cases, binding and tamper refusal, locked and opened conversations, context limits),
+and the privacy journeys in `web/e2e/journeys.mjs` with Chrome's virtual authenticator (`hasPrf`).
 
 ## 7. Recommendation
 

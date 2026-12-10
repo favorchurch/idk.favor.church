@@ -72,9 +72,11 @@ interface Props {
   templates?: boolean;
   /** The conversation files are attached to. A new conversation is started for the first file. */
   conversationFor: () => Promise<string>;
+  /** Why files cannot be added here (a device-protected conversation), said when someone tries. */
+  noFiles?: string;
 }
 
-export function Composer({ value, onChange, onSend, onStop, hint, placeholder, busy, autoFocus, templates, conversationFor }: Props) {
+export function Composer({ value, onChange, onSend, onStop, hint, placeholder, busy, autoFocus, templates, conversationFor, noFiles }: Props) {
   const text = useRef<HTMLTextAreaElement>(null);
   const filePick = useRef<HTMLInputElement>(null);
   const photoPick = useRef<HTMLInputElement>(null);
@@ -114,7 +116,14 @@ export function Composer({ value, onChange, onSend, onStop, hint, placeholder, b
     [],
   );
 
+  const refusal = useRef(noFiles);
+  refusal.current = noFiles;
+
   function add(incoming: Attachment[]) {
+    if (refusal.current) {
+      if (incoming.length) setNudge(refusal.current);
+      return;
+    }
     const room = Math.max(MAX_FILES - held.current.length, 0);
     const taken = incoming.slice(0, room);
     setNudge(incoming.length > room ? `Up to ${MAX_FILES} files a message. ${incoming.length - room} did not fit.` : '');
@@ -147,7 +156,8 @@ export function Composer({ value, onChange, onSend, onStop, hint, placeholder, b
     let depth = 0;
     const hasFiles = (e: DragEvent) => Boolean(e.dataTransfer?.types.includes('Files'));
     const enter = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
+      // Where files cannot go, the page does not offer to take one. A drop is refused in words.
+      if (!hasFiles(e) || refusal.current) return;
       depth++;
       setOver(true);
     };
@@ -231,8 +241,12 @@ export function Composer({ value, onChange, onSend, onStop, hint, placeholder, b
   };
 
   const items: MenuItem[] = [
-    { label: 'Add files', icon: 'clip', onSelect: () => filePick.current?.click() },
-    { label: 'Add photos', icon: 'image', onSelect: () => photoPick.current?.click() },
+    ...(noFiles
+      ? []
+      : [
+          { label: 'Add files', icon: 'clip' as const, onSelect: () => filePick.current?.click() },
+          { label: 'Add photos', icon: 'image' as const, onSelect: () => photoPick.current?.click() },
+        ]),
     ...(templates
       ? STARTERS.map((t) => ({
           label: `${t.label[0]!.toUpperCase()}${t.label.slice(1)}`,
@@ -275,9 +289,11 @@ export function Composer({ value, onChange, onSend, onStop, hint, placeholder, b
         aria-describedby="ask-hint"
       />
       <div className="composer__foot">
-        <Menu label="Add files, photos, or a template" items={items} className="iconbtn composer__add" side="above">
-          <Icon name="plus" size={20} />
-        </Menu>
+        {items.length > 0 && (
+          <Menu label={noFiles ? 'Start from a request template' : 'Add files, photos, or a template'} items={items} className="iconbtn composer__add" side="above">
+            <Icon name="plus" size={20} />
+          </Menu>
+        )}
         <span id="ask-hint" className="composer__hint" role={nudge ? 'status' : undefined} data-nudge={nudge ? '' : undefined}>
           {nudge || hint}
         </span>
