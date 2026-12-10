@@ -14,6 +14,8 @@ import { createTemplateCatalog, filingTargetsFromEnv, TemplateCatalogError } fro
 import { NATIVE_ASK_SETTINGS } from '../src/service/idk/ask/native-settings.js';
 import { createWorkerTokenVerifier, type WorkerTokenVerifier } from '../src/service/idk/identity/worker-credentials.js';
 import { stewardConfigFromEnv } from '../src/service/idk/steward/config.js';
+// Dots bridge (docs/architecture/idk-dots-bridge.md).
+import { createDotsBridge, dotsBridgeConfigFromEnv, eitherWorkerVerifier, type DotsBridge } from '../src/service/idk/oauth/index.js';
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -84,6 +86,18 @@ export function createIdkFromEnv(
   // rule (ask, request) and the tier memberships. Never Ask Rock's ROCK_API_KEY, never an admin key.
   const rock = createIdkRockReaders({ apiUrl: rockUrl, apiKey: rockKey, transport: (url, init) => fetch(url, init) });
 
+  // ---- Dots bridge: off unless IDK_MCP_CLIENT_IDS and IDK_MCP_REDIRECT_URIS are set. A bad setting
+  // leaves it off and says so; it never widens anything.
+  let dots: DotsBridge | undefined;
+  try {
+    const steward = stewardConfigFromEnv(env);
+    const bridgeConfig = dotsBridgeConfigFromEnv(env, grantEnvironment, serviceOrigin, steward.stewardSubject);
+    dots = bridgeConfig === undefined ? undefined : createDotsBridge(bridgeConfig, now, (url, init) => fetch(url, init));
+  } catch (error) {
+    log(`The Dots bridge is off: ${error instanceof Error ? error.message : 'invalid configuration'}`);
+  }
+  // ---- end Dots bridge
+
   return createIdkApplication({
     db,
     serviceOrigin,
@@ -97,7 +111,7 @@ export function createIdkFromEnv(
       memberships: rock.memberships,
       personStanding: rock.personStanding,
       internalAccess: rock.internalAccess,
-      workerTokens: workerTokens(env, now, log),
+      workerTokens: eitherWorkerVerifier(workerTokens(env, now, log), dots?.minter.verifier),
       now,
     },
     gateway: createModelGateway({ env }),
@@ -107,5 +121,6 @@ export function createIdkFromEnv(
     steward: stewardConfigFromEnv(env),
     cronSecret: env['IDK_CRON_SECRET']?.trim() || undefined,
     now,
+    ...(dots === undefined ? {} : { dotsBridge: dots }),
   });
 }
