@@ -20,6 +20,8 @@ import { search } from './knowledge/read.js';
 import { createKnowledgeRoutes } from './knowledge/routes.js';
 import { createSteward } from './steward/index.js';
 import { createOwnAgentRoutes } from './own-agent/index.js';
+import { createModelRoutes } from './model/routes.js';
+import { ModelSettings } from './model/settings.js';
 import { purgeExpiredAttachments } from './attachments/index.js';
 import { Sealer } from './sealing.js';
 import { rewrapBatch } from './sealing-rewrap.js';
@@ -55,6 +57,11 @@ export interface IdkApplicationDependencies {
   readonly now?: () => number;
   /** Dots bridge. Absent: no OAuth server and no `/mcp`. Its verifier must already be in `identity.workerTokens`. */
   readonly dotsBridge?: DotsBridge;
+  /**
+   * The operator's model settings. The entrypoint builds it first when the gateway reads the stored
+   * key through it. Absent: built here, answering `available` from `gateway.access`.
+   */
+  readonly modelSettings?: ModelSettings;
 }
 
 export interface IdkApplication {
@@ -146,6 +153,9 @@ export function createIdkApplication(deps: IdkApplicationDependencies): IdkAppli
   const stewardWorker: Worker = { kind: 'worker', id: deps.steward.stewardSubject };
   const objects = deps.objects;
   const sealer = new Sealer(deps.cipher);
+  const modelSettings = deps.modelSettings ?? new ModelSettings({
+    db: deps.db, sealer, environment: deps.identity.environment, available: deps.gateway.access.mode === 'live', now,
+  });
 
   const steward = createSteward({
     db: deps.db,
@@ -200,6 +210,8 @@ export function createIdkApplication(deps: IdkApplicationDependencies): IdkAppli
       now,
     }),
     ...steward.routes,
+    // The operator's model settings: the stored key and live answers on or off.
+    ...createModelRoutes({ authenticate: auth, serviceOrigin: deps.serviceOrigin, settings: modelSettings }),
     // Bring your own AI: the original Request Intelligence workflow, for a person's own agent.
     ...createOwnAgentRoutes({ authenticate: auth, templates: deps.templates }),
     // Dots bridge: an MCP tool call runs through `steward.routes` as the worker, with a minted credential.

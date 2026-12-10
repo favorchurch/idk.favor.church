@@ -204,3 +204,37 @@ export function createClaudeProviderFactory(deps: ClaudeClientDependencies = {})
     return new ClaudeModelProvider(createClaudeClient(env, access, deps), { effort });
   };
 }
+
+/**
+ * The live provider factory for a key the operator typed into idk's settings screen
+ * (`src/service/idk/model/`). The key is handed in per call, held only in this closure and the SDK
+ * client built from it, and never read from, or reconciled with, the environment: a deployment
+ * that also carries an environment credential is refused, so exactly one source of credentials
+ * exists. Like every live path it needs a live decision the gateway issued, so a local, test or CI
+ * process cannot build it.
+ */
+export function createStoredKeyProviderFactory(
+  apiKey: string,
+  deps: Pick<ClaudeClientDependencies, 'fetch'> = {},
+): LiveProviderFactory {
+  return (env, access) => {
+    if (!isIssuedLiveAccess(access)) {
+      throw new ModelAccessError(
+        'A live model provider can only be built for a live decision issued by the model gateway.',
+      );
+    }
+    refuseIfPresent(
+      env,
+      [CLAUDE_ENV.credential, CLAUDE_ENV.apiKey, CLAUDE_ENV.authToken, CLAUDE_ENV.profile, ...FEDERATION_NAMES],
+      "idk's model credential is the one stored in its settings, so no other credential may be configured",
+    );
+    if (apiKey === '') {
+      throw new ModelAccessError('No stored model credential was supplied.');
+    }
+    const effort = parseEffort(env);
+    return new ClaudeModelProvider(
+      new Anthropic({ baseURL: CLAUDE_API_BASE_URL, fetch: deps.fetch, apiKey }),
+      { effort },
+    );
+  };
+}
