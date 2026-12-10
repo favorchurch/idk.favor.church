@@ -361,6 +361,10 @@ turns, goes through one route: `POST /v1/admin/conversations/:ownerId/:id/read`
   statement. Migration 0018's row policies give that role a conversation's, its messages' and its
   files' rows only in a transaction that has written that trace (`idk.traced()` compares
   `pg_current_xact_id_if_assigned()`), so the order is enforced by the database, not just the code.
+  This changes 0005's rule that the worker role has no grant at all on personal tables: it now has
+  `SELECT` on the columns the traced read uses of `conversations`, `messages` and `attachments`,
+  and only row policies keep it from their rows. Bananabot's own subject is not a person, so it
+  sees none and cannot write the trace (tested).
 - The transaction commits, and only then does the service decrypt, in memory. Tested by watching
   every decryption: the audit row already exists at each one.
 - The person sees every entry under "your privacy" (`GET /v1/me/privacy`): "Favor accessed “title”

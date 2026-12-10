@@ -199,7 +199,8 @@ export class TurnEngine {
       }
       const device = conversation.protection === 'device';
       // A standard conversation's history is the service's own: it never takes one from the browser.
-      if (!device && body.context !== undefined) return { kind: 'error' as const, status: 400, error: 'invalid_request' };
+      // A device-protected one always does: without it the model would answer with no history at all.
+      if (device !== (body.context !== undefined)) return { kind: 'error' as const, status: 400, error: 'invalid_request' };
       if (device && body.attachmentIds.length > 0) {
         return { kind: 'error' as const, status: 422, error: 'device_protected', detail: ['Files cannot be added to a conversation protected on your device.'] };
       }

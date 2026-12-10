@@ -492,4 +492,14 @@ describe('review round 1 (fr-a1b38732)', () => {
     expect(statuses.filter((s) => s === 429)).toHaveLength(5);
     expect(await h.db.admin('SELECT 1 FROM idk.privacy_access_log')).toHaveLength(TRACED_READS_PER_DAY);
   });
+
+  it('refuses a device turn without the browser’s history (review fr-d1978608)', async () => {
+    const h = await makeHarness({ db });
+    const { deviceKeyId } = await enrol(h);
+    const id = await deviceConversation(h, deviceKeyId);
+    expect((await h.call('ana', 'POST', `/v1/conversations/${id}/turns`, { clientKey: turnKey(), text: 'Hi' })).status).toBe(400);
+    // The operator role holds only the columns the traced read needs.
+    await expect(h.db.transaction({ role: 'worker', actorId: 'person:synthetic-ben', audiences: [] },
+      (tx) => tx.query('SELECT title_client FROM idk.conversations'))).rejects.toThrow(/permission denied/);
+  });
 });

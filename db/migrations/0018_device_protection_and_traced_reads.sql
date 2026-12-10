@@ -195,7 +195,12 @@ $$;
 REVOKE ALL ON FUNCTION idk.traced(text, uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION idk.traced(text, uuid) TO idk_worker;
 
-GRANT SELECT ON idk.conversations, idk.messages TO idk_worker;
+-- Until 0018 the worker role had no grant at all on these personal tables (0005). Now it has
+-- SELECT on the columns the traced read needs, and the row policies below give it no row unless the
+-- same transaction wrote the trace. Bananabot's own subject is not a person, so it gets none.
+GRANT SELECT (owner_id, id, title_enc, protection, started_at, updated_at, deleted_at) ON idk.conversations TO idk_worker;
+GRANT SELECT (owner_id, conversation_id, id, role, body_enc, sent_at, status, turn_id, client_key, detail_enc,
+  assistant_provenance, updated_at, device, client_sealed, marker, marker_ref) ON idk.messages TO idk_worker;
 GRANT SELECT (id, owner_id, conversation_id, name_enc, media_type, size_bytes, state, created_at) ON idk.attachments TO idk_worker;
 CREATE POLICY traced_read ON idk.conversations FOR SELECT TO idk_worker USING (idk.traced(owner_id, id));
 CREATE POLICY traced_read ON idk.messages FOR SELECT TO idk_worker USING (idk.traced(owner_id, conversation_id));
