@@ -1,7 +1,7 @@
 export interface GapSelection {
   readonly kind: 'summary' | 'messages';
   readonly conversationId: string;
-  /** Summary authored by the person; message mode supplies explicitly selected message IDs only. */
+  /** Summary authored by the person; selection currently supports person-authored message IDs only. */
   readonly summary?: string;
   readonly messageIds?: readonly string[];
 }

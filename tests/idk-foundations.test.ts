@@ -71,15 +71,17 @@ function personalFixture() {
     async messages(ownerId, conversationId) {
       return ownerId === alice.id && conversationId === 'synthetic-conversation'
         ? [{ id: 'picked', conversationId, role: 'person', text: 'Picked synthetic text', at },
-          { id: 'private', conversationId, role: 'person', text: 'Not selected', at }]
+          { id: 'private', conversationId, role: 'person', text: 'Not selected', at },
+          { id: 'answer', conversationId, role: 'assistant', text: 'Synthetic grounded secret', at,
+            provenance: { kind: 'knowledge', revisions: [{ articleId: 'broad', id: 'v1' }] } }]
         : [];
     },
     async selectedMessages(ownerId, conversationId, ids) {
       return (await this.messages(ownerId, conversationId)).filter((row) => ids.includes(row.id));
     },
-    async searchConversations(ownerId) {
+    async searchConversationTitles(ownerId, query) {
       const row = await this.getConversation(ownerId, 'synthetic-conversation');
-      return row ? [row] : [];
+      return row?.title.toLowerCase().includes(query.toLowerCase()) ? [row] : [];
     },
     async library() { return []; },
     async preferences() { return null; },
@@ -156,7 +158,7 @@ describe('permissioned knowledge', () => {
 describe('personal boundaries', () => {
   it('isolates conversation and search by person and defaults to no personalization', async () => {
     const authority = makeAuthority();
-    const service = new Personal(personalFixture(), authority);
+    const service = new Personal(personalFixture(), authority, { async mayReadDependencies() { return false; } });
     expect(await service.conversation(alice, 'synthetic-conversation')).toMatchObject({ row: { ownerId: alice.id } });
     expect(await service.conversation(bob, 'synthetic-conversation')).toBeNull();
     expect(await service.search(bob, 'Synthetic')).toEqual([]);
@@ -164,6 +166,23 @@ describe('personal boundaries', () => {
     expect(await service.preferences(alice)).toEqual({ rockUsagePersonalization: false });
     authority.revoked.add(alice.id);
     expect(await service.conversation(alice, 'synthetic-conversation')).toBeNull();
+  });
+
+  it('suppresses a saved grounded reply on source revocation or uncertainty; its text never enters search', async () => {
+    const { store, authority, service: knowledge } = await knowledgeFixture();
+    const personal = new Personal(personalFixture(), authority, knowledge);
+    const id = 'synthetic-conversation';
+    expect((await personal.conversation(alice, id))?.messages.map((m) => m.id)).toEqual(['picked', 'private', 'answer']);
+    expect(await personal.search(alice, 'grounded secret')).toEqual([]);
+    expect(await personal.search(alice, 'Synthetic conversation')).toHaveLength(1);
+    const publicArticle = store.articles.get('broad');
+    if (!publicArticle) throw new Error('Expected source article');
+    store.articles.set('broad', { ...publicArticle, audience: 'internal' });
+    expect((await personal.conversation(alice, id))?.messages.map((m) => m.id)).toEqual(['picked', 'private']);
+    expect(await personal.search(alice, 'grounded secret')).toEqual([]);
+    store.articles.set('broad', publicArticle);
+    vi.spyOn(store, 'findArticle').mockRejectedValue(new Error('provenance lookup unavailable'));
+    expect((await personal.conversation(alice, id))?.messages.map((m) => m.id)).toEqual(['picked', 'private']);
   });
 
   it('only shares the screened, selected text after a separate owner opt-in, with dedup and expiry', async () => {
@@ -175,6 +194,7 @@ describe('personal boundaries', () => {
     }, () => now);
     const selection = { kind: 'messages', conversationId: 'synthetic-conversation', messageIds: ['picked'] } as const;
     expect(await service.preview(bob, selection)).toBeNull();
+    expect(await service.preview(alice, { ...selection, messageIds: ['picked', 'answer'] })).toBeNull();
     const preview = await service.preview(alice, selection);
     if (!preview) throw new Error('Expected a preview');
     expect(preview.text).toBe('Picked [redacted] text');
