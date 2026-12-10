@@ -1,3 +1,4 @@
+import { testSealer } from './idk-sealing-support.js';
 // Test support for the Dots bridge. Synthetic people, clients and hosts only; keys are generated
 // per run; nothing reaches a network. The composition is real: identity's worker path (verifier and
 // kill switch), the steward control plane, the bridge, all over the real migrations and roles.
@@ -51,7 +52,8 @@ export function bridgeConfig(environment: GrantEnvironment = 'preview', origin =
 export async function createBridgeWorld(): Promise<Bridge> {
   const db = await PgliteDatabase.create();
   const clock = { ms: Date.parse('2026-12-10T08:00:00Z') };
-  await seed(db, clock.ms);
+  const sealer = testSealer();
+  await seed(db, clock.ms, sealer);
   await db.admin(`INSERT INTO idk.capability_grants (capability, rock_group_id, environment, note, added_by, added_at)
     VALUES ('operate', $1, 'preview', 'synthetic operators', 'test', now())`, [OPERATOR_GROUP]);
   const sessions = new InMemoryStateStore(() => clock.ms);
@@ -78,7 +80,7 @@ export async function createBridgeWorld(): Promise<Bridge> {
       now,
     });
     const steward = createSteward({
-      db, auth: identity.authenticator, publisher, people: new FakePeople(), cronSecret: undefined, clock: now,
+      db, auth: identity.authenticator, publisher, people: new FakePeople(), cronSecret: undefined, clock: now, sealer,
       config: {
         serviceOrigin: origin, gapSendsPerDay: 10, gapMaxPayloadBytes: 131_072, chatMessagesPerDay: 5,
         followUpsPerQuestion: 10, operatorAnswersPerDay: 50, deliveryEnabled: false, chatSpaces: ['synthetic-tech'],
