@@ -34,10 +34,7 @@ AXE_CORE=/path/to/node_modules/axe-core/axe.min.js \
 node web/e2e/journeys.mjs
 ```
 
-`playwright-core` (1.65.2) and `axe-core` (4.14.1) are **not** dependencies: adding them needs the
-network, which this pass did not use. They were taken from copies already on the machine. The
-browser is the installed Google Chrome, headless, with `prefers-reduced-motion: reduce`. Screenshots
-go to `web/e2e/artifacts/` (git-ignored), with `results.json`.
+This legacy journeys script takes explicit paths to `playwright-core` and `axe-core`; the recorded run used copies already on the machine. The web package now also declares `@playwright/test` and `@axe-core/playwright` for the separate theme suite in `e2e/theme.spec.ts`. Run that suite with `pnpm --dir web run test:e2e`; set `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` to use an installed browser, or install Playwright's Chromium. The journeys run used installed Google Chrome, headless, with `prefers-reduced-motion: reduce`. Its screenshots go to `web/e2e/artifacts/` (git-ignored), with `results.json`.
 
 To click through by hand: `node --experimental-transform-types --no-warnings --import
 ./scripts/dev/register.mjs scripts/dev/idk-dev-server.ts`, then http://localhost:5199. Sam Sample

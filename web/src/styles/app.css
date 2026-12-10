@@ -2626,3 +2626,5 @@ a.row:hover strong {
   filter: grayscale(1);
   cursor: not-allowed;
 }
+.theme-toggle { display: block; padding: 8px 12px; color: var(--ink-2); text-align: left; border-radius: var(--r-s); }
+.theme-toggle:hover { background: var(--hover); color: var(--ink); }

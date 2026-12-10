@@ -3,6 +3,7 @@
 // what other people did.
 import { useEffect, useRef, useState, type ReactNode, type CSSProperties } from 'react';
 import { Link, navigate, useRoute } from '../app/router';
+import { useTheme } from '../app/theme';
 import type { Conversation } from '../data/types';
 import { conversationsOf, escalationsFor, signedIn } from '../store/access';
 import { setSearching, useCorner } from '../store/layout';
@@ -163,7 +164,7 @@ function ConversationItem({ c, current }: { c: Conversation; current: boolean })
   );
 }
 
-function Sidebar({ onClose, embed }: { onClose: () => void; embed: boolean }) {
+function Sidebar({ onClose, embed, theme }: { onClose: () => void; embed: boolean; theme: ReturnType<typeof useTheme> }) {
   const route = useRoute();
   const viewer = useViewer();
   const state = useStore((s) => s);
@@ -264,6 +265,7 @@ function Sidebar({ onClose, embed }: { onClose: () => void; embed: boolean }) {
 
       {!embed && (
         <div className="side__foot">
+          <button className="theme-toggle" onClick={theme.cycle} aria-label={`Colour theme: ${theme.selected}. Switch to ${theme.next}`}>Colour theme: {theme.selected}</button>
           <Menu
             label="Your account"
             named
@@ -304,6 +306,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const corner = useCorner();
   const pinned = useStore((s) => s.sidebar);
   const embed = useQuery('embed') === 'rock';
+  const theme = useTheme(embed);
   const narrow = useNarrow('(max-width: 900px)');
   const [drawer, setDrawer] = useState(false);
   const main = useRef<HTMLElement>(null);
@@ -364,7 +367,7 @@ export function Shell({ children }: { children: ReactNode }) {
       </a>
       <div className="frame">
         {inside && open && overlay && <button className="scrim" aria-label="Close the sidebar" onClick={() => setDrawer(false)} />}
-        {inside && open && <Sidebar onClose={toggle} embed={embed} />}
+        {inside && open && <Sidebar onClose={toggle} embed={embed} theme={theme} />}
         <div className="stagearea">
           {inside && (!open || overlay) && (
             <header className="topbar">
