@@ -82,14 +82,18 @@ export function createDecisions(options: DecisionOptions): Decisions {
       const knowledge = accessScope({ active: true, familyCampus, grants });
       const capabilities = new Set<Capability>(['read-signed-in']);
       const audiences: Tier[] = ['signed-in'];
-      if (knowledge.bot || grants.some((g) => g.grant === 'tier-leaders')) { capabilities.add('read-leaders'); audiences.push('leaders'); }
-      if (knowledge.bot || grants.some((g) => g.grant === 'tier-staff')) { capabilities.add('read-staff'); audiences.push('staff'); }
+      for (const tier of ['leaders', 'staff', 'admins'] as const) {
+        if (knowledge.bot || knowledge.pairs.some((pair) => pair.endsWith(`:${tier}`))) {
+          capabilities.add(`read-${tier}`);
+          audiences.push(tier);
+        }
+      }
       if (grants.some((g) => g.grant === 'operate' && g.campus === 'GLB')) capabilities.add('operate');
       if (grants.some((g) => g.grant === 'ask-testers' && g.campus === 'GLB')) capabilities.add('ask');
-      const mapped = (tier: Tier): string[] => Array.from(new Set(map.filter((g) => g.grant === `tier-${tier}`)
+      const mapped = (...kinds: AccessMapGrant['grant'][]): string[] => Array.from(new Set(map.filter((g) => kinds.includes(g.grant))
         .flatMap((g) => labels.get(principalKey(g)) ?? []))).sort();
       return { capabilities, audiences, knowledge, capabilityScopes: { contribute: new Set(), endorse: new Set() },
-        viewRoles: { 'signed-in': [], leaders: mapped('leaders'), staff: mapped('staff') } };
+        viewRoles: { 'signed-in': [], leaders: mapped('tier-leaders'), staff: mapped('tier-staff', 'tier-admins', 'operate'), admins: mapped('tier-admins', 'operate') } };
     }
     const reader = { role: 'app', id: personIdFor(options.environment, rockPersonId) } as const;
     const [grants, seesInternalRock] = await Promise.all([

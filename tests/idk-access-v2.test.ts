@@ -32,6 +32,19 @@ describe('v2 article access', () => {
     expect(withinView(noCampus, { campuses: ['MNL', 'BNE', 'SEL'], audiences: ['signed-in'] })).toBe(true);
     expect(withinView(noCampus, { campuses: ['MNL'], audiences: ['signed-in'] })).toBe(false);
   });
+  it('grants admins and staff at the mapped campus and for global operators', () => {
+    const admin = person([grant('tier-admins', 'MNL')]);
+    expect(mayView(admin, { campuses: ['MNL'], audiences: ['admins'] })).toBe(true);
+    expect(mayView(admin, { campuses: ['MNL'], audiences: ['staff'] })).toBe(true);
+    expect(mayView(admin, { campuses: ['SEL'], audiences: ['admins'] })).toBe(false);
+    expect(mayView(admin, { campuses: ['MNL'], audiences: ['leaders'] })).toBe(false);
+    const operator = person([grant('operate', 'GLB')]);
+    expect(mayView(operator, { campuses: ['SEL'], audiences: ['admins'] })).toBe(true);
+    expect(mayView(operator, { campuses: ['BNE'], audiences: ['staff'] })).toBe(true);
+    expect(mayEdit(operator, { campuses: ['BNE'], audiences: ['admins'] })).toBe(false);
+    expect(mayView(person([grant('tier-staff', 'SEL')]), { campuses: ['SEL'], audiences: ['admins'] })).toBe(false);
+  });
+
   it('restricts edits and moves to edit campuses and held tiers, with bots highest', () => {
     const access = person([grant('tier-staff', 'SEL'), grant('edit', 'MNL')]);
     const before = { campuses: ['MNL'] as const, audiences: ['staff'] as const };

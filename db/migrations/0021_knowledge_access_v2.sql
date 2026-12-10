@@ -21,12 +21,24 @@ ALTER TABLE idk.articles DROP CONSTRAINT articles_state_check, DROP CONSTRAINT a
   DROP CONSTRAINT articles_kind_check,
   ADD COLUMN campuses text[] NOT NULL DEFAULT ARRAY[]::text[],
   ADD COLUMN audiences text[] NOT NULL DEFAULT ARRAY[]::text[],
+  -- An article row is one variant; the family key groups variants without exposing inaccessible rows.
+  ADD COLUMN family_id uuid,
+  ADD COLUMN kb_number integer GENERATED ALWAYS AS IDENTITY UNIQUE,
   ADD COLUMN proposer_id text,
   ADD COLUMN reviewed_at timestamptz;
 ALTER TABLE idk.revisions ADD COLUMN audiences text[] NOT NULL DEFAULT ARRAY[]::text[],
   ADD COLUMN campuses text[] NOT NULL DEFAULT ARRAY[]::text[],
   ADD COLUMN article_kind text,
   ADD COLUMN article_state text,
+  ADD COLUMN agent_path text,
+  ADD COLUMN agent_commit text,
+  ADD CONSTRAINT revision_agent_version CHECK (
+    (agent_path IS NULL AND agent_commit IS NULL) OR
+    (agent_path IS NOT NULL AND agent_commit IS NOT NULL AND length(agent_path) <= 500
+      AND agent_path ~ '^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$'
+      AND agent_path !~ '(^|/)\.{1,2}(/|$)'
+      AND agent_commit ~ '^[0-9a-f]{40}$')
+  ),
   ADD COLUMN authorship text CHECK (authorship IN ('fully-ai', 'partially-ai', 'human'));
 ALTER TABLE idk.escalations ADD COLUMN audiences text[] NOT NULL DEFAULT ARRAY[]::text[],
   ADD COLUMN campuses text[] NOT NULL DEFAULT ARRAY[]::text[];
@@ -44,7 +56,7 @@ END $$;
 INSERT INTO idk.article_related (article_id, related_id)
   SELECT id, replacement_id FROM idk.articles WHERE state = 'superseded' AND replacement_id IS NOT NULL
   ON CONFLICT DO NOTHING;
-UPDATE idk.articles SET audiences = idk.expand_audience(audience),
+UPDATE idk.articles SET family_id = id, audiences = idk.expand_audience(audience),
   campuses = CASE lower(btrim(campus))
     WHEN 'mnl' THEN ARRAY['MNL'] WHEN 'manila' THEN ARRAY['MNL']
     WHEN 'bne' THEN ARRAY['BNE'] WHEN 'brisbane' THEN ARRAY['BNE']
@@ -61,18 +73,21 @@ UPDATE idk.assets SET audiences = idk.expand_audience(audience);
 -- Old assets had no trustworthy owning article. Their migrated exact audiences are retained;
 -- until B3 explicitly binds an asset to an article via publication, it is not served to readers.
 
+ALTER TABLE idk.articles ALTER COLUMN family_id SET NOT NULL,
+  ALTER COLUMN family_id SET DEFAULT gen_random_uuid();
+CREATE INDEX articles_family ON idk.articles (family_id);
 ALTER TABLE idk.articles
-  ADD CONSTRAINT article_audiences_v2 CHECK (cardinality(audiences) > 0 AND idk.fixed_set(audiences, ARRAY['signed-in','leaders','staff'])),
+  ADD CONSTRAINT article_audiences_v2 CHECK (cardinality(audiences) > 0 AND idk.fixed_set(audiences, ARRAY['signed-in','leaders','staff','admins'])),
   ADD CONSTRAINT article_campuses_v2 CHECK (idk.fixed_set(campuses, ARRAY['MNL','BNE','SEL']) AND (state = 'inactive' OR cardinality(campuses) > 0)),
   ADD CONSTRAINT article_state_v2 CHECK (state IN ('active','inactive','proposed','outdated')),
   ADD CONSTRAINT article_proposer_v2 CHECK (state <> 'proposed' OR proposer_id IS NOT NULL),
   ADD CONSTRAINT article_kind_v2 CHECK (kind ~ '^[a-z][a-z0-9 -]{0,63}$');
 ALTER TABLE idk.revisions
-  ADD CONSTRAINT revision_audiences_v2 CHECK (idk.fixed_set(audiences, ARRAY['signed-in','leaders','staff'])),
+  ADD CONSTRAINT revision_audiences_v2 CHECK (idk.fixed_set(audiences, ARRAY['signed-in','leaders','staff','admins'])),
   ADD CONSTRAINT revision_campuses_v2 CHECK (idk.fixed_set(campuses, ARRAY['MNL','BNE','SEL']));
-ALTER TABLE idk.assets ADD CONSTRAINT asset_audiences_v2 CHECK (idk.fixed_set(audiences, ARRAY['signed-in','leaders','staff']));
+ALTER TABLE idk.assets ADD CONSTRAINT asset_audiences_v2 CHECK (idk.fixed_set(audiences, ARRAY['signed-in','leaders','staff','admins']));
 ALTER TABLE idk.escalations
-  ADD CONSTRAINT escalation_audiences_v2 CHECK (idk.fixed_set(audiences, ARRAY['signed-in','leaders','staff'])),
+  ADD CONSTRAINT escalation_audiences_v2 CHECK (idk.fixed_set(audiences, ARRAY['signed-in','leaders','staff','admins'])),
   ADD CONSTRAINT escalation_campuses_v2 CHECK (idk.fixed_set(campuses, ARRAY['MNL','BNE','SEL']));
 DROP INDEX idk.article_node;
 CREATE INDEX article_node ON idk.articles (node_id) WHERE state IN ('active','outdated');
@@ -82,7 +97,7 @@ ALTER TABLE idk.gap_cases ADD COLUMN view_scope jsonb;
 ALTER TABLE idk.gap_answers ADD COLUMN view_scope jsonb;
 ALTER TABLE idk.contributions ADD COLUMN view_scope jsonb,
   ADD COLUMN proposed_audiences text[], ADD COLUMN proposed_campuses text[],
-  ADD CONSTRAINT proposal_audiences CHECK (idk.fixed_set(proposed_audiences, ARRAY['signed-in','leaders','staff'])),
+  ADD CONSTRAINT proposal_audiences CHECK (idk.fixed_set(proposed_audiences, ARRAY['signed-in','leaders','staff','admins'])),
   ADD CONSTRAINT proposal_campuses CHECK (idk.fixed_set(proposed_campuses, ARRAY['MNL','BNE','SEL']));
 REVOKE UPDATE, DELETE ON idk.contributions FROM idk_app;
 CREATE INDEX contributions_limit ON idk.contributions (owner_id, created_at DESC);
@@ -90,8 +105,8 @@ CREATE INDEX contributions_limit ON idk.contributions (owner_id, created_at DESC
 -- Use exact allowlists, not ranking or fallbacks. Scope is set locally from the verified actor.
 -- A malformed entry invalidates the whole scope (and an unset scope allows nothing).
 CREATE FUNCTION idk.view_pairs() RETURNS text[] LANGUAGE sql STABLE SET search_path = pg_catalog, idk AS $$
-  SELECT CASE WHEN idk.fixed_set(pairs, ARRAY['MNL:signed-in','MNL:leaders','MNL:staff',
-    'BNE:signed-in','BNE:leaders','BNE:staff','SEL:signed-in','SEL:leaders','SEL:staff']) THEN pairs ELSE NULL END
+  SELECT CASE WHEN idk.fixed_set(pairs, ARRAY['MNL:signed-in','MNL:leaders','MNL:staff','MNL:admins',
+    'BNE:signed-in','BNE:leaders','BNE:staff','BNE:admins','SEL:signed-in','SEL:leaders','SEL:staff','SEL:admins']) THEN pairs ELSE NULL END
     FROM (SELECT coalesce(string_to_array(nullif(current_setting('idk.view_pairs', true), ''), ','), '{}') AS pairs) x
 $$;
 CREATE FUNCTION idk.scope_valid() RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog, idk AS $$

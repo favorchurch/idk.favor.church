@@ -74,7 +74,7 @@ export function createRockRoleLabels(options: RockReaderOptions) {
   const get = createRockGet(options);
   let previous: { grants: readonly AccessMapGrant[]; names: Promise<ReadonlyMap<string, string>> } | undefined;
   const load = async (grants: readonly AccessMapGrant[]) => {
-    const tierRows = grants.filter((g) => /^tier-/.test(g.grant) && GUID.test(g.principalGuid));
+    const tierRows = grants.filter((g) => (/^tier-/.test(g.grant) || g.grant === 'operate') && GUID.test(g.principalGuid));
     const names = new Map<string, string>();
     await Promise.all((['SecurityRole', 'GroupRole'] as const).map(async (kind) => {
       const rows = tierRows.filter((g) => g.principalKind === kind);

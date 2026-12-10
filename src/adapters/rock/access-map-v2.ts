@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { GrantEnvironment } from '../../ports/idk/identity.js';
 import type { AccessMapGrant, AccessMapGrantKind } from '../../domain/idk/access-v2.js';
-const GRANTS: readonly string[] = ['tier-leaders', 'tier-staff', 'view', 'edit', 'bots', 'ask-testers', 'operate'];
+const GRANTS: readonly string[] = ['tier-leaders', 'tier-staff', 'tier-admins', 'view', 'edit', 'bots', 'ask-testers', 'operate'];
 import { createRockGet, idBatches, type RockReaderOptions } from './rest.js';
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

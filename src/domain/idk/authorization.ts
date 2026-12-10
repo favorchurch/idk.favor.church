@@ -17,7 +17,7 @@ import type { Audience, Capability, CapabilityScopes, CampusScope, ScopedCapabil
 import type { CapabilityGrant, GrantEnvironment } from '../../ports/idk/identity.js';
 
 export const CAPABILITIES: readonly Capability[] = [
-  'read-signed-in', 'read-leaders', 'read-staff', 'ask', 'request', 'contribute', 'endorse',
+  'read-signed-in', 'read-leaders', 'read-staff', 'read-admins', 'ask', 'request', 'contribute', 'endorse',
   'decide-escalation', 'operate',
 ];
 
@@ -26,7 +26,7 @@ export const POLICY_CAPABILITIES: readonly Capability[] = ['read-signed-in', 'as
 
 /** The only capabilities a row in `idk.capability_grants` may carry (migration 0011 enforces it). */
 export const GRANTABLE_CAPABILITIES: readonly Capability[] = CAPABILITIES.filter(
-  (capability) => !POLICY_CAPABILITIES.includes(capability),
+  (capability) => !POLICY_CAPABILITIES.includes(capability) && capability !== 'read-admins',
 );
 
 export function isCapability(value: unknown): value is Capability {

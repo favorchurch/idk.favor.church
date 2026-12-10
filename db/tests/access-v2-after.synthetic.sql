@@ -17,6 +17,14 @@ DO $$ BEGIN
     OR NOT EXISTS (SELECT FROM idk.escalations WHERE audiences = '{leaders,staff}' AND campuses = '{MNL}') THEN
     RAISE EXCEPTION 'v2 asset or escalation migration drifted'; END IF;
 END $$;
+-- Variants keep independent identities, revisions and scope even within one family.
+INSERT INTO idk.articles (id, slug, audience, category, section, family_id, audiences, campuses)
+SELECT '10000000-0000-0000-0000-000000000006', 'scope-admin', 'staff', category, section, family_id,
+  ARRAY['admins'], ARRAY['MNL'] FROM idk.articles WHERE slug = 'scope-mnl';
+DO $$ BEGIN
+  IF (SELECT count(DISTINCT kb_number) FROM idk.articles WHERE family_id = '10000000-0000-0000-0000-000000000002') <> 2
+    THEN RAISE EXCEPTION 'Variants must have separate KB numbers'; END IF;
+END $$;
 UPDATE idk.articles SET kind = 'custom kind', state = 'outdated' WHERE slug = 'scope-mnl';
 SET LOCAL ROLE idk_app;
 SET LOCAL idk.actor_id = 'person:tester';
@@ -41,7 +49,13 @@ SET LOCAL idk.view_pairs = 'MNL:leaders';
 DO $$ BEGIN
   IF NOT EXISTS (SELECT FROM idk.articles WHERE slug = 'scope-mnl' AND state = 'outdated')
     OR NOT EXISTS (SELECT FROM idk.people_named(ARRAY['person:narrow'])) THEN RAISE EXCEPTION 'In-scope View refused'; END IF;
+  IF EXISTS (SELECT FROM idk.articles WHERE slug = 'scope-admin') THEN RAISE EXCEPTION 'Hidden variant leaked'; END IF;
   IF has_table_privilege(current_user, 'idk.endorsements', 'INSERT') THEN RAISE EXCEPTION 'Person can endorse'; END IF;
+END $$;
+SET LOCAL idk.view_pairs = 'MNL:admins,MNL:staff';
+DO $$ BEGIN
+  IF (SELECT count(*) FROM idk.articles WHERE family_id = '10000000-0000-0000-0000-000000000002') <> 2
+    THEN RAISE EXCEPTION 'A reader should see both variants they can View'; END IF;
 END $$;
 SET LOCAL idk.view_pairs = '';
 SET LOCAL idk.view_wide = '1';

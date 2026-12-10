@@ -16,6 +16,16 @@ This is a work list, not evidence that v2 is enforced. The existing runtime is n
 - `src/service/idk/activity*.ts`, `activity/feed.ts`, `steward/control-plane.ts`, `steward/routes.ts` and `research.ts`: filter article references and gap answers against the recipient's scoped View; a worker credential is not the recipient's authority.
 - `src/service/idk/mcp/tools.ts`, `api/idk.ts`, knowledge types, request context, and database transaction scope transport legacy audience values and must move together with the database. Review Ask retrieval and saved answers end-to-end; changing UI filters alone is not a wall.
 
+## Article family representation
+
+Each existing article row becomes one variant. The family key groups variants while the row keeps
+its own UUID, slug, KB number, taxonomy node, scope, publication pointer and version history.
+Variants share no content or access inheritance. Bananabot creates another variant by naming an
+existing family. New articles get a new family. A KB number is assigned once and stays with the
+variant through moves, edits and rollback. Only visible variants participate in search grouping or
+variant navigation. Agent links are part of a revision, pinned to a path and commit in
+`favorchurch/favor-skills`, so rollback restores the prior link.
+
 ## Migration constraints
 
 Apply the mappings in `rulings-access-1.md` with explicit synthetic tests for known/unknown campus, old audience values, all old states, related replacement links, boolean authorship and the open kind vocabulary. Until schema, services and policies are changed together, neither a new migration nor v2 code should be deployed. The approved preview count of zero articles is second-hand judge evidence, not verified by this lane.
