@@ -16,6 +16,10 @@ apply() {
   env -i PATH="$PATH" "$bin/psql" -X -w -h "$temp" -p 55432 -U idk_fixture_admin \
     -d postgres -q -v ON_ERROR_STOP=1 -f "$1"
 }
-for migration in migrations/*.sql; do apply "$migration"; done
+for migration in migrations/*.sql; do
+  case "$migration" in migrations/0021_*) apply tests/access-v2-before.synthetic.sql;; esac
+  apply "$migration"
+done
+apply tests/access-v2-after.synthetic.sql
 apply tests/schema.synthetic.sql
 printf 'Local PostgreSQL migration and constraint checks passed.\n'
