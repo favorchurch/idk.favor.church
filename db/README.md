@@ -3,7 +3,9 @@
 Migrations, applied in order, once each. 0001 to 0003 are Sol's foundations; 0004 reconciles
 them with the gold-stamped design; 0005 adds the runtime roles and row policies; 0009 adds what the
 stewardship runtime needs (cancelled jobs, the asker cancelling their own jobs, the outbox's state,
-the receipt's shared counts, the 30 s / 5 s activity cap). See
+the receipt's shared counts, the 30 s / 5 s activity cap); 0010 reconciles stewardship with the
+founder's decisions #57 to #64 (resolutions, submissions kept until withdrawn, operator answers,
+the chat outbox, the source registry's details). See
 [ADR 0019](../docs/adr/0019-idk-application-runtime.md).
 
 ## Where they run

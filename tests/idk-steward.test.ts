@@ -11,5 +11,6 @@ await import('./idk-steward-gaps.cases.js');
 await import('./idk-steward-control-plane.cases.js');
 await import('./idk-steward-activity.cases.js');
 await import('./idk-steward-runtime.cases.js');
+await import('./idk-steward-admin.cases.js');
 
 afterAll(async () => { await (await sharedWorld()).db.close(); });

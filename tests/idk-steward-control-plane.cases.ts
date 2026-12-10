@@ -1,8 +1,10 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { AmbiguousDeliveryError, type StewardNoticeChannel, type StewardWorkItemChannel } from '../src/ports/idk/steward-runtime.js';
-import { WORK_ITEM_FOOTER } from '../src/service/idk/steward/control-plane.js';
+import { WORKER_SCOPES } from '../src/domain/idk/authorization.js';
+import type { ObjectStore, UploadScanner } from '../src/ports/idk/object-store.js';
+import { AmbiguousDeliveryError, type ChatRecipient, type StewardChatChannel } from '../src/ports/idk/steward-runtime.js';
+import { STEWARD_SCOPES } from '../src/service/idk/steward/routes.js';
 import {
-  ANA, BOT, CRON_SECRET, DRAFT_ARTICLE, OPEN_ARTICLE, OPEN_REVISION, ORIGIN,
+  ANA, BOT, CRON_SECRET, DRAFT_ARTICLE, OPEN_ARTICLE, OPEN_REVISION, ORIGIN, STAFF_ARTICLE,
   asPerson, asWorker, json, sendSummary, sharedWorld, reset, configure, type World,
 } from './idk-steward-support.js';
 
@@ -15,7 +17,10 @@ describe('the control plane', () => {
     { method: 'POST', headers: { authorization: `Bearer ${CRON_SECRET}` } }));
   const engage = () => w.db.admin(`INSERT INTO idk.kill_switches (name, engaged, reason, set_by, set_at)
     VALUES ('steward', true, 'synthetic drill', 'person:synthetic-operator', now())`);
-  type Job = { id: string; kind: string; fence: number; payload: Record<string, unknown> };
+  const caseRow = async (id: string) => (await w.db.admin<{ payload: unknown; status: string; resolution: string | null;
+    cleared_at: Date | null }>('SELECT payload, status, resolution, cleared_at FROM idk.gap_cases WHERE id = $1', [id]))[0];
+  const outcome = (caseId: string, body: unknown) => w.handler(asWorker('POST', `/v1/steward/gaps/${caseId}/outcome`, body));
+  const myGaps = async () => (await json<{ gaps: Record<string, unknown>[] }>(await w.handler(asPerson(ANA, 'GET', '/v1/me/gaps')))).gaps;
 
   describe('who may use the control plane', () => {
     it('refuses a person session, and a missing credential, before reading anything', async () => {
@@ -32,106 +37,200 @@ describe('the control plane', () => {
       expect((await w.handler(asWorker('GET', `/v1/steward/gaps/${caseId}`, undefined, 'gaps:read'))).status).toBe(200);
     });
 
+    it('needs only scopes a real worker credential can carry', () => {
+      // The identity lane's verifier drops any scope it does not know, so a route needing one would be unreachable.
+      for (const scope of Object.values(STEWARD_SCOPES)) expect(WORKER_SCOPES).toContain(scope);
+    });
+
     it('runs writes as the worker role, and audits them as the worker', async () => {
       const { caseId } = await sendSummary(w);
       await w.handler(asWorker('POST', `/v1/steward/gaps/${caseId}/status`, { status: 'researching', triage: 'knowledge' }));
       const audit = await w.db.admin<{ actor_kind: string; actor_id: string; detail: Record<string, unknown> }>(
-        `SELECT actor_kind, actor_id, detail FROM idk.audit_log WHERE action = 'gap.status'`);
-      expect(audit).toEqual([{ actor_kind: 'worker', actor_id: BOT, detail: { status: 'researching', triage: 'knowledge' } }]);
+        `SELECT actor_kind, actor_id, detail FROM idk.audit_log WHERE action = 'gap.progress'`);
+      expect(audit).toEqual([{ actor_kind: 'worker', actor_id: BOT,
+        detail: { status: 'researching', triage: 'knowledge', expectedBy: null } }]);
+    });
+
+    it('no longer offers leasing, notices to the founder, work items or escalations', async () => {
+      const { caseId } = await sendSummary(w);
+      for (const [method, path] of [['POST', '/v1/steward/notices'], ['POST', `/v1/steward/gaps/${caseId}/work-items`],
+        ['POST', '/v1/steward/escalations'], ['POST', `/v1/steward/jobs/${caseId}/complete`]] as const) {
+        expect((await w.handler(asWorker(method, path, {}))).status).toBe(404);
+      }
     });
   });
 
-  describe('leased work', () => {
-    it('hands out the question with a fence, and the payload only through the gap read', async () => {
+  describe('finding questions', () => {
+    it('summarises what is waiting without leasing or queueing anything', async () => {
+      await sendSummary(w);
+      const waiting = await json<{ version: number; questions: { status: string; count: number }[] }>(
+        await w.handler(asWorker('GET', '/v1/steward/work')));
+      expect(waiting.version).toBe(1);
+      expect(waiting.questions).toEqual([expect.objectContaining({ status: 'received', resolution: null, count: 1 })]);
+      expect(await w.db.admin('SELECT * FROM idk.jobs')).toEqual([]);
+    });
+
+    it('lists cases without their content, filtered and paged by last change', async () => {
+      const first = await sendSummary(w, 'Synthetic summary one.');
+      const second = await sendSummary(w, 'Synthetic summary two.');
+      await w.handler(asWorker('POST', `/v1/steward/gaps/${first.caseId}/status`, { status: 'researching' }));
+      const all = await json<{ cases: { id: string; status: string; updatedAt: string }[]; next: string | null }>(
+        await w.handler(asWorker('GET', '/v1/steward/gaps?limit=1')));
+      expect(all.cases.map((c) => c.id)).toEqual([second.caseId]);
+      expect(JSON.stringify(all)).not.toContain('Synthetic summary');
+      const rest = await json<{ cases: { id: string }[] }>(
+        await w.handler(asWorker('GET', `/v1/steward/gaps?updatedAfter=${encodeURIComponent(all.next ?? '')}`)));
+      expect(rest.cases.map((c) => c.id)).toEqual([first.caseId]);
+      const received = await json<{ cases: { id: string }[] }>(await w.handler(asWorker('GET', '/v1/steward/gaps?status=received')));
+      expect(received.cases.map((c) => c.id)).toEqual([second.caseId]);
+      expect((await w.handler(asWorker('GET', '/v1/steward/gaps?status=nonsense'))).status).toBe(400);
+    });
+
+    it('reads the confirmed payload only', async () => {
       const { caseId } = await sendSummary(w);
-      const { jobs } = await json<{ jobs: Job[] }>(await w.handler(asWorker('GET', '/v1/steward/work')));
-      expect(jobs).toHaveLength(1);
-      expect(jobs[0]).toMatchObject({ kind: 'steward.gap', fence: 1, payload: { caseId } });
-      const gap = await json<{ payload: { summary: string } }>(await w.handler(asWorker('GET', `/v1/steward/gaps/${caseId}`)));
+      const gap = await json<{ payload: { summary: string }; operatorAnswers: unknown[] }>(
+        await w.handler(asWorker('GET', `/v1/steward/gaps/${caseId}`)));
       expect(gap.payload.summary).toContain('Synthetic summary');
-    });
-
-    it('writes nothing for a stale fence', async () => {
-      await sendSummary(w);
-      const { jobs } = await json<{ jobs: Job[] }>(await w.handler(asWorker('GET', '/v1/steward/work')));
-      const job = jobs[0] as Job;
-      // The lease runs out and the job is leased again: the first holder's fence is stale.
-      w.now.ms += 6 * 60_000;
-      const again = await json<{ jobs: Job[] }>(await w.handler(asWorker('GET', '/v1/steward/work')));
-      expect(again.jobs[0]?.fence).toBe(2);
-      const stale = await w.handler(asWorker('POST', `/v1/steward/jobs/${job.id}/complete`, { fence: 1 }));
-      expect(stale.status).toBe(409);
-      expect(await w.db.admin('SELECT state, fence FROM idk.jobs WHERE id = $1', [job.id])).toEqual([{ state: 'running', fence: 2 }]);
-      const current = await w.handler(asWorker('POST', `/v1/steward/jobs/${job.id}/complete`, { fence: 2 }));
-      expect(current.status).toBe(200);
-      expect(await w.db.admin('SELECT state FROM idk.jobs WHERE id = $1', [job.id])).toEqual([{ state: 'done' }]);
-    });
-
-    it('retries a failure later, and puts a permanent one in the dead letters', async () => {
-      await sendSummary(w);
-      const { jobs } = await json<{ jobs: Job[] }>(await w.handler(asWorker('GET', '/v1/steward/work')));
-      const job = jobs[0] as Job;
-      const retry = await json(await w.handler(asWorker('POST', `/v1/steward/jobs/${job.id}/fail`, { fence: 1, error: 'synthetic outage' })));
-      expect(retry).toEqual({ state: 'retry' });
-      expect(await json(await w.handler(asWorker('GET', '/v1/steward/work')))).toEqual({ jobs: [] });
-      w.now.ms += 31_000;
-      const back = await json<{ jobs: Job[] }>(await w.handler(asWorker('GET', '/v1/steward/work')));
-      expect(back.jobs[0]?.fence).toBe(2);
-      const dead = await json(await w.handler(asWorker('POST', `/v1/steward/jobs/${job.id}/fail`,
-        { fence: 2, error: 'synthetic bad input', retryable: false })));
-      expect(dead).toEqual({ state: 'dead' });
-      const health = await json<{ deadLetters: number }>(await w.handler(asWorker('GET', '/v1/steward/health')));
-      expect(health.deadLetters).toBe(1);
+      expect(gap.operatorAnswers).toEqual([]);
     });
   });
 
-  describe('reporting an outcome', () => {
-    it('marks a question answered only with a published article', async () => {
+  describe('reporting what came of a question', () => {
+    it('reports resolved only with a published article, and keeps the submission', async () => {
       const { caseId } = await sendSummary(w);
-      const draft = await w.handler(asWorker('POST', `/v1/steward/gaps/${caseId}/status`, { status: 'answered', articleId: DRAFT_ARTICLE }));
+      const draft = await outcome(caseId, { resolution: 'resolved', articleId: DRAFT_ARTICLE });
       expect(draft.status).toBe(409);
       expect(await json(draft)).toEqual({ error: 'not_published' });
-      const none = await w.handler(asWorker('POST', `/v1/steward/gaps/${caseId}/status`, { status: 'answered' }));
-      expect(none.status).toBe(400);
-      expect(await w.db.admin('SELECT status FROM idk.gap_receipts')).toEqual([{ status: 'received' }]);
-      const ok = await w.handler(asWorker('POST', `/v1/steward/gaps/${caseId}/status`, { status: 'answered', articleId: OPEN_ARTICLE }));
-      expect(ok.status).toBe(200);
+      expect((await outcome(caseId, { resolution: 'resolved' })).status).toBe(400);
+      const ok = await outcome(caseId, { resolution: 'resolved', articleId: OPEN_ARTICLE });
+      expect(await json(ok)).toEqual({ id: caseId, status: 'answered', resolution: 'resolved', kept: true });
+      expect(await caseRow(caseId)).toMatchObject({ status: 'answered', resolution: 'resolved', cleared_at: null });
+      expect((await myGaps())[0]).toMatchObject({ status: 'answered', resolution: 'resolved', article: 'synthetic-open-guide',
+        retention: { kept: true } });
     });
 
-    it('marks a question working only once its own work item was really opened', async () => {
+    it('keeps a question with insufficient evidence, and lets B3 pick it up and resolve it later', async () => {
       const { caseId } = await sendSummary(w);
-      const item = await json<{ id: string }>(await w.handler(asWorker('POST', `/v1/steward/gaps/${caseId}/work-items`,
-        { title: 'Synthetic: check the roster export', body: 'B3 noticed the roster export may be missing a column.' })));
-      const early = await w.handler(asWorker('POST', `/v1/steward/gaps/${caseId}/status`, { status: 'working', workItemId: item.id }));
-      expect(early.status).toBe(409);
-      expect(await json(early)).toEqual({ error: 'work_item_not_opened' });
+      expect((await outcome(caseId, { resolution: 'insufficient-evidence', triage: 'knowledge' })).status).toBe(200);
+      expect(await caseRow(caseId)).toMatchObject({ status: 'closed', resolution: 'insufficient-evidence', cleared_at: null });
+      expect((await myGaps())[0]).toMatchObject({ status: 'closed', resolution: 'insufficient-evidence', retention: { kept: true } });
+      expect((await w.handler(asWorker('GET', `/v1/steward/gaps/${caseId}`))).status).toBe(200);
+      const again = await w.handler(asWorker('POST', `/v1/steward/gaps/${caseId}/status`, { status: 'researching' }));
+      expect(await json(again)).toMatchObject({ status: 'researching', resolution: null });
+      expect((await outcome(caseId, { resolution: 'resolved', articleId: OPEN_ARTICLE })).status).toBe(200);
     });
 
-    it('refuses a work item or notice that pastes what the person shared', async () => {
+    it('closing deletes what was shared at once, and nothing more is written about it', async () => {
+      const { caseId } = await sendSummary(w);
+      expect(await json(await outcome(caseId, { resolution: 'closed', triage: 'neither' }))).toMatchObject({ kept: false });
+      expect(await caseRow(caseId)).toMatchObject({ payload: null, status: 'closed', resolution: 'closed' });
+      expect((await w.handler(asWorker('GET', `/v1/steward/gaps/${caseId}`))).status).toBe(404);
+      expect((await outcome(caseId, { resolution: 'resolved', articleId: OPEN_ARTICLE })).status).toBe(409);
+      expect((await myGaps())[0]).toMatchObject({ status: 'closed', retention: { kept: false } });
+    });
+
+    it('lets B3 say when it expects to come back, and shows the asker', async () => {
+      const { caseId } = await sendSummary(w);
+      const when = new Date(w.now.ms + 3 * 86_400_000).toISOString();
+      await w.handler(asWorker('POST', `/v1/steward/gaps/${caseId}/status`, { status: 'researching', expectedBy: when }));
+      expect((await myGaps())[0]).toMatchObject({ status: 'researching', expectedBy: when });
+      await w.handler(asWorker('POST', `/v1/steward/gaps/${caseId}/status`, { expectedBy: null }));
+      expect((await myGaps())[0]?.['expectedBy']).toBeUndefined();
+    });
+
+    it('never sets working, and queues nothing for the asker unless B3 follows up', async () => {
+      const { caseId } = await sendSummary(w);
+      expect((await w.handler(asWorker('POST', `/v1/steward/gaps/${caseId}/status`, { status: 'working' }))).status).toBe(400);
+      await outcome(caseId, { resolution: 'resolved', articleId: OPEN_ARTICLE });
+      expect(await w.db.admin('SELECT * FROM idk.jobs')).toEqual([]);
+      await expect(w.db.admin(`UPDATE idk.gap_cases SET status = 'working' WHERE id = $1`, [caseId])).rejects.toThrow(/no_work_items/);
+    });
+  });
+
+  describe('Google Chat messages B3 chooses to send', () => {
+    const recorder = () => {
+      const sent: { recipient: ChatRecipient; text: string }[] = [];
+      const chat: StewardChatChannel = { async send(message) { sent.push(message); return { deliveryRef: `synthetic-${sent.length}` }; } };
+      return { sent, chat };
+    };
+    const message = (body: unknown, scopes = 'all') => w.handler(asWorker('POST', '/v1/steward/chat-messages', body, scopes));
+
+    it('holds messages pending, with the reason, while delivery is off', async () => {
+      const { caseId } = await sendSummary(w);
+      expect((await message({ key: 'k1', recipient: { kind: 'asker', caseId }, text: 'Synthetic: B3 has an update for you.' })).status).toBe(201);
+      const run = await json<{ result: { held: number; delivered: number } }>(await cron('steward.outbox'));
+      expect(run.result).toMatchObject({ held: 1, delivered: 0 });
+      expect(await w.db.admin('SELECT kind, state, pending_reason FROM idk.steward_outbox')).toEqual([
+        { kind: 'steward-chat', state: 'pending', pending_reason: 'delivery-disabled' }]);
+    });
+
+    it('when enabled, addresses the asker at delivery and posts to a configured space', async () => {
+      const { sent, chat } = recorder();
+      configure(w, { deliveryEnabled: true, chat });
+      const { caseId } = await sendSummary(w);
+      await message({ key: 'k1', recipient: { kind: 'asker', caseId }, text: 'Synthetic: B3 published the roster article.' });
+      await message({ key: 'k2', recipient: { kind: 'space', space: 'synthetic-tech' }, text: 'Synthetic: B3 needs a source owner.' });
+      expect((await json<{ result: { delivered: number } }>(await cron('steward.outbox'))).result.delivered).toBe(2);
+      expect(sent.map((m) => m.recipient)).toEqual([{ kind: 'person', personId: ANA }, { kind: 'space', space: 'synthetic-tech' }]);
+      const [stored] = await w.db.admin<{ payload: Record<string, unknown> }>(`SELECT payload FROM idk.steward_outbox WHERE idempotency_key = 'chat:k1'`);
+      expect(JSON.stringify(stored?.payload)).not.toContain(ANA);
+    });
+
+    it('refuses pasted shared text, an unknown space, and a space without the asking scope', async () => {
       const choice = { shared: 'conversation', attachmentIds: [] };
       const conversation = '00000000-0000-4000-8000-0000000000c1';
       const { digest } = await json<{ digest: string }>(await w.handler(asPerson(ANA, 'POST', `/v1/conversations/${conversation}/gaps/preview`, choice)));
       await w.handler(asPerson(ANA, 'POST', `/v1/conversations/${conversation}/gaps`, { ...choice, digest }));
       const [kase] = await w.db.admin<{ id: string }>('SELECT id FROM idk.gap_cases');
       const pasted = 'See: Synthetic private detail that Ana never chose to share with anyone at all, ever.';
-      const item = await w.handler(asWorker('POST', `/v1/steward/gaps/${kase?.id}/work-items`, { title: 'Synthetic', body: pasted }));
-      expect(item.status).toBe(422);
-      const notice = await w.handler(asWorker('POST', '/v1/steward/notices', { text: pasted, caseId: kase?.id }));
-      expect(notice.status).toBe(422);
+      expect((await message({ key: 'p1', recipient: { kind: 'space', space: 'synthetic-tech', caseId: kase?.id }, text: pasted })).status).toBe(422);
+      expect((await message({ key: 'p2', recipient: { kind: 'asker', caseId: kase?.id }, text: pasted })).status).toBe(422);
+      expect((await message({ key: 'p3', recipient: { kind: 'space', space: 'elsewhere' }, text: 'Synthetic.' })).status).toBe(400);
+      expect((await message({ key: 'p4', recipient: { kind: 'space', space: 'synthetic-tech' }, text: 'Synthetic.' }, 'gaps:write')).status).toBe(403);
+      expect((await message({ key: 'p5', recipient: { kind: 'asker', caseId: kase?.id }, text: 'Synthetic.' }, 'escalations:write')).status).toBe(403);
       expect(await w.db.admin('SELECT * FROM idk.steward_outbox')).toEqual([]);
+    });
+
+    it('is idempotent by key, capped per day, and cancelled when the question is taken back', async () => {
+      configure(w, { chatMessagesPerDay: 2 });
+      const { caseId, receipt } = await sendSummary(w);
+      const body = { key: 'same', recipient: { kind: 'asker', caseId }, text: 'Synthetic update.' };
+      expect((await message(body)).status).toBe(201);
+      expect((await message(body)).status).toBe(200);
+      expect((await message({ ...body, key: 'two' })).status).toBe(201);
+      expect((await message({ ...body, key: 'three' })).status).toBe(429);
+      await w.handler(asPerson(ANA, 'POST', `/v1/me/gaps/${receipt.id}/withdraw`));
+      await cron('steward.outbox');
+      expect(await w.db.admin('SELECT state FROM idk.steward_outbox')).toEqual([{ state: 'cancelled' }, { state: 'cancelled' }]);
+      expect((await message({ ...body, key: 'four' })).status).toBe(409);
+    });
+
+    it('marks an ambiguous delivery uncertain and never sends a second one by guessing', async () => {
+      let calls = 0;
+      const chat: StewardChatChannel = { async send() { calls += 1; throw new AmbiguousDeliveryError('synthetic timeout'); } };
+      configure(w, { deliveryEnabled: true, chat });
+      await message({ key: 'k', recipient: { kind: 'space', space: 'synthetic-tech' }, text: 'Synthetic.' });
+      await cron('steward.outbox');
+      w.now.ms += 24 * 3_600_000;
+      await cron('steward.outbox');
+      expect(calls).toBe(1);
+      expect(await w.db.admin('SELECT state FROM idk.steward_outbox')).toEqual([{ state: 'uncertain' }]);
     });
   });
 
   describe('the kill switch', () => {
-    it('stops every control-plane write, and leaves health readable', async () => {
+    it('stops every control-plane write, and leaves reads and health readable', async () => {
       const { caseId } = await sendSummary(w);
       await engage();
       const writes = [
-        asWorker('GET', '/v1/steward/work'),
-        asWorker('POST', `/v1/steward/gaps/${caseId}/status`, { status: 'closed' }),
-        asWorker('POST', '/v1/steward/notices', { text: 'Synthetic notice in B3’s own words.' }),
+        asWorker('POST', `/v1/steward/gaps/${caseId}/status`, { status: 'researching' }),
+        asWorker('POST', `/v1/steward/gaps/${caseId}/outcome`, { resolution: 'closed' }),
+        asWorker('POST', `/v1/steward/gaps/${caseId}/follow-ups`, { key: 'k' }),
+        asWorker('POST', '/v1/steward/chat-messages', { key: 'k', recipient: { kind: 'space', space: 'synthetic-tech' }, text: 'Synthetic.' }),
         asWorker('POST', '/v1/steward/rollback', { articleId: OPEN_ARTICLE, expectedRevisionId: OPEN_REVISION, reason: 'synthetic' }),
-        asWorker('POST', '/v1/steward/escalations', { articleId: OPEN_ARTICLE, reason: 'conflict', summary: 's', why: 'w', evidence: [] }),
+        asWorker('POST', '/v1/steward/deprecate', { articleId: OPEN_ARTICLE, expectedRevisionId: OPEN_REVISION, reason: 'synthetic' }),
+        asWorker('PUT', '/v1/steward/sources/synthetic-source', { expectedVersion: null, version: '1', enabled: false,
+          audienceKeys: ['signed-in'], campusKeys: [], coversCentral: true, connectorKey: 'synthetic-documents' }),
       ];
       for (const request of writes) {
         const response = await w.handler(request);
@@ -140,12 +239,13 @@ describe('the control plane', () => {
       }
       expect(w.publisher.calls).toEqual([]);
       expect(await w.db.admin('SELECT status FROM idk.gap_cases')).toEqual([{ status: 'received' }]);
+      expect((await w.handler(asWorker('GET', `/v1/steward/gaps/${caseId}`))).status).toBe(200);
       const health = await json<{ killSwitches: { name: string; engaged: boolean }[] }>(await w.handler(asWorker('GET', '/v1/steward/health')));
       expect(health.killSwitches).toEqual([expect.objectContaining({ name: 'steward', engaged: true })]);
     });
   });
 
-  describe('publishing and escalating', () => {
+  describe('knowledge', () => {
     it('publishes through the knowledge publisher as the worker, and reports what it returned', async () => {
       const ok = await w.handler(asWorker('POST', '/v1/steward/publish', { articleId: OPEN_ARTICLE, baseRevisionId: OPEN_REVISION,
         title: 'Synthetic open guide', summary: '', blocks: [], change: 'updated', note: 'synthetic', sources: [] }));
@@ -157,112 +257,89 @@ describe('the control plane', () => {
       expect(w.publisher.calls).toEqual([`publish:${OPEN_ARTICLE}:worker`, `publish:${OPEN_ARTICLE}:worker`]);
     });
 
-    it('raises only the three exceptions, and the article says so without the detail', async () => {
-      const other = await w.handler(asWorker('POST', '/v1/steward/escalations',
-        { articleId: OPEN_ARTICLE, reason: 'date-change', summary: 's', why: 'w', evidence: [] }));
-      expect(other.status).toBe(400);
-      const raised = await w.handler(asWorker('POST', '/v1/steward/escalations', { articleId: OPEN_ARTICLE, reason: 'policy',
-        summary: 'Synthetic: update the giving cut-off.', why: 'Synthetic: money is on the sensitive list.', evidence: [] }));
-      expect(raised.status).toBe(201);
-      const [article] = await w.db.admin<{ watch_state: string; watch_reason: string }>(
-        'SELECT watch_state, watch_reason FROM idk.articles WHERE id = $1', [OPEN_ARTICLE]);
-      expect(article?.watch_state).toBe('escalated');
-      expect(article?.watch_reason).not.toContain('giving');
-      expect(await w.db.admin('SELECT audience, reason FROM idk.escalations')).toEqual([{ audience: 'signed-in', reason: 'policy' }]);
+    it('retires an article through the publisher, against the version read', async () => {
+      const response = await w.handler(asWorker('POST', '/v1/steward/deprecate',
+        { articleId: OPEN_ARTICLE, expectedRevisionId: OPEN_REVISION, reason: 'Synthetic: replaced.' }));
+      expect(response.status).toBe(409);
+      expect(w.publisher.calls).toEqual([`deprecate:${OPEN_ARTICLE}:${BOT}`]);
+    });
+
+    it('lists every article, whatever its audience: B3 is the steward', async () => {
+      const listed = await json<{ articles: { id: string; title: string | null }[] }>(await w.handler(asWorker('GET', '/v1/steward/articles?state=all')));
+      expect(listed.articles.map((a) => a.id).sort()).toEqual([OPEN_ARTICLE, STAFF_ARTICLE, DRAFT_ARTICLE].sort());
+      expect(listed.articles.find((a) => a.id === STAFF_ARTICLE)?.title).toBe('Synthetic staff-only guide title');
+      expect((await w.handler(asWorker('GET', '/v1/steward/articles?state=nope'))).status).toBe(400);
+    });
+  });
+
+  describe('the source registry', () => {
+    const source = (overrides: Record<string, unknown> = {}) => ({ expectedVersion: null, version: '1', enabled: true,
+      audienceKeys: ['signed-in'], campusKeys: [], coversCentral: true, connectorKey: 'synthetic-documents',
+      details: { owner: 'synthetic-team', republish: 'paraphrase' }, ...overrides });
+    const put = (body: unknown) => w.handler(asWorker('PUT', '/v1/steward/sources/synthetic-handbook', body));
+
+    it('lets B3 register and change a source against the version it read, and audits each change', async () => {
+      expect((await put(source())).status).toBe(201);
+      expect((await put(source())).status).toBe(409);
+      expect((await put(source({ expectedVersion: '1' }))).status).toBe(400);
+      expect((await put(source({ expectedVersion: '1', version: '2', enabled: false }))).status).toBe(200);
+      const listed = await json<{ sources: Record<string, unknown>[] }>(await w.handler(asWorker('GET', '/v1/steward/sources')));
+      expect(listed.sources).toEqual([expect.objectContaining({ id: 'synthetic-handbook', version: '2', enabled: false,
+        details: { owner: 'synthetic-team', republish: 'paraphrase' }, updatedBy: BOT })]);
+      expect(await w.db.admin(`SELECT detail->>'to' AS v FROM idk.audit_log WHERE action = 'source.put' ORDER BY id`))
+        .toEqual([{ v: '1' }, { v: '2' }]);
+      expect((await w.handler(asWorker('PUT', '/v1/steward/sources/synthetic-handbook', source(), 'knowledge:read'))).status).toBe(403);
+    });
+  });
+
+  describe('assets', () => {
+    const png = Buffer.from('synthetic image bytes').toString('base64');
+    const upload = (body: Record<string, unknown> = {}) => w.handler(asWorker('POST', '/v1/steward/assets',
+      { id: 'synthetic-roster-screenshot', kind: 'image', mediaType: 'image/png', audience: 'signed-in', bytesBase64: png, ...body }));
+
+    it('refuses uploads until a private store and a scanner are bound', async () => {
+      const response = await upload();
+      expect(response.status).toBe(503);
+      expect(await json(response)).toEqual({ error: 'storage_unbound' });
+    });
+
+    it('scans, stores and records an upload once bound, never as a public address', async () => {
+      const stored = new Map<string, Uint8Array>();
+      const objects: ObjectStore = {
+        async put(key, bytes) { stored.set(key, bytes); }, async get(key) { return stored.get(key) ?? null; },
+        async remove(key) { stored.delete(key); }, async absenceVerified(key) { return !stored.has(key); },
+      };
+      let verdict: 'clean' | 'rejected' = 'clean';
+      const scanner: UploadScanner = { scan: async () => verdict };
+      configure(w, { objects, scanner });
+      const first = await upload();
+      expect(first.status).toBe(201);
+      expect(JSON.stringify(await json(first))).not.toContain('assets/');
+      expect((await upload()).status).toBe(200);
+      expect((await upload({ bytesBase64: Buffer.from('other bytes').toString('base64') })).status).toBe(409);
+      expect(await w.db.admin('SELECT id, state, created_by_kind FROM idk.assets')).toEqual([
+        { id: 'synthetic-roster-screenshot', state: 'approved', created_by_kind: 'worker' }]);
+      verdict = 'rejected';
+      expect((await upload({ id: 'synthetic-other' })).status).toBe(422);
+      expect(stored.size).toBe(1);
     });
   });
 
   describe('signals', () => {
-    it('gives counts and anonymous notes for the current version, freshness due and question counts, never who', async () => {
+    it('gives counts, anonymous notes, reader flags, freshness due and question counts, never who', async () => {
       await w.db.admin(`INSERT INTO idk.helpfulness (owner_id, article_id, version, value, note, answered_at) VALUES
         ($1, $2, 1, 'not', 'Synthetic: the roster link is old.', now())`, [ANA, OPEN_ARTICLE]);
+      await w.db.admin(`INSERT INTO idk.contributions (id, owner_id, article_id, revision_id, status, created_at, updated_at)
+        VALUES (gen_random_uuid(), $1, $2, $3, 'checking', now(), now())`, [ANA, OPEN_ARTICLE, OPEN_REVISION]);
       await sendSummary(w);
       const signals = await json<Record<string, unknown[]>>(await w.handler(asWorker('GET', '/v1/steward/signals')));
       expect(signals['helpfulness']).toEqual([{ articleId: OPEN_ARTICLE, version: 1, useful: 0, notUseful: 1 }]);
       expect(signals['notes']).toEqual([expect.objectContaining({ articleId: OPEN_ARTICLE, note: 'Synthetic: the roster link is old.' })]);
+      expect(signals['contributions']).toEqual([{ articleId: OPEN_ARTICLE, status: 'checking', count: 1 }]);
       expect(JSON.stringify(signals)).not.toContain(ANA);
       expect(JSON.stringify(signals)).not.toContain('Synthetic summary');
       expect(signals['freshnessDue']).toHaveLength(2);
-      expect(signals['questionsLast30Days']).toEqual([{ status: 'received', triage: null, count: 1 }]);
-    });
-
-    it('queues one freshness job per due article, and none twice', async () => {
-      const first = await json<{ result: { queued: number } }>(await cron('steward.freshness-scan'));
-      expect(first.result.queued).toBe(2);
-      const second = await json<{ result: { queued: number } }>(await cron('steward.freshness-scan'));
-      expect(second.result.queued).toBe(0);
-      const owners = await w.db.admin('SELECT DISTINCT owner_kind, owner_id FROM idk.jobs WHERE kind = $1', ['steward.freshness']);
-      expect(owners).toEqual([{ owner_kind: 'worker', owner_id: BOT }]);
-    });
-  });
-
-  describe('Bananabot’s outbox', () => {
-    it('keeps work items and notices pending, with the reason, while delivery is off', async () => {
-      const { caseId } = await sendSummary(w);
-      await w.handler(asWorker('POST', `/v1/steward/gaps/${caseId}/work-items`, { title: 'Synthetic item', body: 'Synthetic body.' }));
-      await w.handler(asWorker('POST', '/v1/steward/notices', { text: 'Synthetic: no source answers a question B3 was sent.', caseId }));
-      const run = await json<{ result: { held: number; delivered: number } }>(await cron('steward.outbox'));
-      expect(run.result).toMatchObject({ held: 2, delivered: 0 });
-      expect(await w.db.admin('SELECT kind, state, pending_reason FROM idk.steward_outbox ORDER BY kind')).toEqual([
-        { kind: 'steward-notice', state: 'pending', pending_reason: 'delivery-disabled' },
-        { kind: 'steward-work-item', state: 'pending', pending_reason: 'delivery-disabled' },
-      ]);
-      const [receipt] = await w.db.admin<{ told_founder: boolean; work_item_reference: string | null }>(
-        'SELECT told_founder, work_item_reference FROM idk.gap_receipts');
-      expect(receipt).toEqual({ told_founder: false, work_item_reference: null });
-    });
-
-    it('when enabled, opens Bananabot’s own item, marks it as its own, and only then lets the question be working', async () => {
-      const opened: { title: string; body: string }[] = [];
-      const sent: string[] = [];
-      const workItems: StewardWorkItemChannel = { async open(item) { opened.push(item); return { reference: 'SYNTHETIC-B3-0001', url: null }; } };
-      const notices: StewardNoticeChannel = { async send(notice) { sent.push(notice.text); return { deliveryRef: 'synthetic-notice' }; } };
-      configure(w, { deliveryEnabled: true, workItems, notices });
-      const { caseId, receipt } = await sendSummary(w);
-      const item = await json<{ id: string }>(await w.handler(asWorker('POST', `/v1/steward/gaps/${caseId}/work-items`,
-        { title: 'Synthetic: roster export', body: 'B3 found the export is missing a column.' })));
-      await w.handler(asWorker('POST', '/v1/steward/notices', { text: 'Synthetic: B3 asks about a source it cannot read.', caseId }));
-      const run = await json<{ result: { delivered: number } }>(await cron('steward.outbox'));
-      expect(run.result.delivered).toBe(2);
-      expect(opened[0]?.body.endsWith(WORK_ITEM_FOOTER)).toBe(true);
-      expect(sent).toEqual(['Synthetic: B3 asks about a source it cannot read.']);
-      const working = await w.handler(asWorker('POST', `/v1/steward/gaps/${caseId}/status`, { status: 'working', triage: 'operational', workItemId: item.id }));
-      expect(working.status).toBe(200);
-      const mine = await json<{ gaps: { workItem?: { reference: string }; toldFounder?: boolean; status: string }[] }>(
-        await w.handler(asPerson(ANA, 'GET', '/v1/me/gaps')));
-      expect(mine.gaps[0]).toMatchObject({ status: 'working', workItem: { reference: 'SYNTHETIC-B3-0001' }, toldFounder: true });
-      expect(receipt.id).toBeTruthy();
-    });
-
-    it('marks an ambiguous delivery uncertain and never opens a second one by guessing', async () => {
-      let calls = 0;
-      const workItems: StewardWorkItemChannel = { async open() { calls += 1; throw new AmbiguousDeliveryError('synthetic timeout'); } };
-      configure(w, { deliveryEnabled: true, workItems });
-      const { caseId } = await sendSummary(w);
-      await w.handler(asWorker('POST', `/v1/steward/gaps/${caseId}/work-items`, { title: 'Synthetic', body: 'Synthetic body.' }));
-      await cron('steward.outbox');
-      w.now.ms += 24 * 3_600_000;
-      await cron('steward.outbox');
-      expect(calls).toBe(1);
-      expect(await w.db.admin('SELECT state FROM idk.steward_outbox')).toEqual([{ state: 'uncertain' }]);
-    });
-
-    it('cancels a queued item about a question that was taken back', async () => {
-      let calls = 0;
-      const workItems: StewardWorkItemChannel = { async open() { calls += 1; return { reference: 'x', url: null }; } };
-      configure(w, { deliveryEnabled: true, workItems });
-      const { caseId, receipt } = await sendSummary(w);
-      await w.handler(asWorker('POST', `/v1/steward/gaps/${caseId}/work-items`, { title: 'Synthetic', body: 'Synthetic body.' }));
-      await w.handler(asPerson(ANA, 'POST', `/v1/me/gaps/${receipt.id}/withdraw`));
-      await cron('steward.outbox');
-      expect(calls).toBe(0);
-      expect(await w.db.admin('SELECT state FROM idk.steward_outbox')).toEqual([{ state: 'cancelled' }]);
-    });
-
-    it('caps notices per day', async () => {
-      configure(w, { noticesPerDay: 1 });
-      expect((await w.handler(asWorker('POST', '/v1/steward/notices', { text: 'Synthetic notice one.' }))).status).toBe(201);
-      expect((await w.handler(asWorker('POST', '/v1/steward/notices', { text: 'Synthetic notice two.' }))).status).toBe(429);
+      expect(signals['questionsLast30Days']).toEqual([{ status: 'received', resolution: null, triage: null, count: 1 }]);
     });
   });
 });

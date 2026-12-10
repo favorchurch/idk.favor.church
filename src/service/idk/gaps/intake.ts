@@ -1,5 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { canonicalJson, gapIsWithdrawable, sharedDescription, type GapStatus } from '../../../domain/idk/steward.js';
+import {
+  canonicalJson, gapIsFinal, gapIsWithdrawable, sharedDescription, type GapResolution, type GapStatus,
+} from '../../../domain/idk/steward.js';
 import type { Database, Queryable } from '../../../ports/idk/database.js';
 import type { PersonContext } from '../../../ports/idk/request-context.js';
 import type { JobQueue } from '../jobs/queue.js';
@@ -11,6 +13,11 @@ import { fail, iso, personScope } from '../steward/http.js';
  * the server from the person's own conversation, every time: the preview stores nothing, and the
  * send rebuilds the payload and refuses unless it is byte for byte what the person saw (same
  * digest). Nothing in the conversation is read into Bananabot's record except what was chosen.
+ *
+ * Founder decision #58: a submission is an independent knowledge task. It is kept until the
+ * asker withdraws it (or B3 closes it as not covered, which deletes it at once). Deleting the
+ * conversation it came from is a separate act and does not withdraw it; every receipt says so.
+ * Bananabot finds new questions by listing them through its control plane; nothing is queued.
  */
 
 export interface GapChoice {
@@ -58,6 +65,12 @@ export interface GapReceiptView {
   readonly article?: string;
   readonly workItem?: { readonly reference: string; readonly title: string; readonly openedAt: string };
   readonly toldFounder?: boolean;
+  /** What came of it, once B3 says: resolved, insufficient-evidence or closed. */
+  readonly resolution?: GapResolution;
+  /** When B3 expects to come back to it, if B3 chose to say. */
+  readonly expectedBy?: string;
+  /** Whether B3 still keeps what was shared, and what that means for the asker. */
+  readonly retention: { readonly kept: boolean; readonly note: string };
   readonly updatedAt: string;
 }
 
@@ -67,11 +80,17 @@ export const CONVERSATION_MAX_CHARS = 60_000;
 export const FILES_MAX = 10;
 export const SENT_TEXT = 'Sent to B3.';
 
+export const RETENTION_NOTE = {
+  kept: 'B3 keeps what you shared until you take it back. Deleting the conversation does not take it back; only taking it back here does. Files you shared are kept only as long as the file itself.',
+  withdrawn: 'You took this back. What you shared has been deleted from B3’s side.',
+  closed: 'B3 closed this and deleted what you shared from its side.',
+} as const;
+
 export interface GapIntakeOptions {
   readonly db: Database;
   readonly queue: JobQueue;
   readonly clock: () => number;
-  readonly config: Pick<StewardConfig, 'gapSendsPerDay'>;
+  readonly config: Pick<StewardConfig, 'gapSendsPerDay' | 'gapMaxPayloadBytes'>;
 }
 
 const at = (ms: number) => new Date(ms).toISOString();
@@ -87,6 +106,8 @@ interface ReceiptRow {
   shared_description: string;
   question: string;
   status: GapStatus;
+  resolution: GapResolution | null;
+  expected_by: string | Date | null;
   outcome: string | null;
   slug: string | null;
   work_item_reference: string | null;
@@ -98,9 +119,15 @@ interface ReceiptRow {
 }
 
 const RECEIPT_SELECT = `SELECT r.id, r.owner_id, r.conversation_id, r.sent_at, r.shared, r.shared_description, r.question,
-    r.status, r.outcome, a.slug, r.work_item_reference, r.work_item_title, r.told_founder, r.shared_messages,
+    r.status, r.resolution, r.expected_by, r.outcome, a.slug, r.work_item_reference, r.work_item_title, r.told_founder, r.shared_messages,
     r.shared_files, r.updated_at
   FROM idk.gap_receipts r LEFT JOIN idk.articles a ON a.id = r.article_id AND a.published_revision_id IS NOT NULL`;
+
+function retention(row: ReceiptRow): GapReceiptView['retention'] {
+  if (row.status === 'withdrawn') return { kept: false, note: RETENTION_NOTE.withdrawn };
+  if (gapIsFinal(row.status, row.resolution)) return { kept: false, note: RETENTION_NOTE.closed };
+  return { kept: true, note: RETENTION_NOTE.kept };
+}
 
 function view(row: ReceiptRow): GapReceiptView {
   const updatedAt = iso(row.updated_at) ?? '';
@@ -123,6 +150,9 @@ function view(row: ReceiptRow): GapReceiptView {
       ? { workItem: { reference: row.work_item_reference, title: row.work_item_title ?? '', openedAt: updatedAt } }
       : {}),
     ...(row.told_founder ? { toldFounder: true } : {}),
+    ...(row.resolution !== null ? { resolution: row.resolution } : {}),
+    ...(row.expected_by !== null ? { expectedBy: iso(row.expected_by) ?? '' } : {}),
+    retention: retention(row),
     updatedAt,
   };
 }
@@ -143,13 +173,13 @@ export class GapIntake {
   async send(person: PersonContext, conversationId: string, choice: GapChoice & { readonly digest: string }):
     Promise<{ receipt: GapReceiptView; created: boolean }> {
     this.#mayAsk(person);
-    const { db, queue, clock, config } = this.options;
+    const { db, clock, config } = this.options;
     return db.transaction(personScope(person), async (tx) => {
       const owner = person.principal.id;
       const existing = await tx.query<ReceiptRow>(`${RECEIPT_SELECT} WHERE r.owner_id = $1 AND r.digest = $2`, [owner, choice.digest]);
       const before = existing.rows[0];
       if (before !== undefined) {
-        if (before.status === 'withdrawn' || before.status === 'closed') fail(409, 'already_sent', ['Change the summary to send it again.']);
+        if (gapIsFinal(before.status, before.resolution)) fail(409, 'already_sent', ['Change the summary to send it again.']);
         return { receipt: view(before), created: false };
       }
       const now = clock();
@@ -182,9 +212,6 @@ export class GapIntake {
         `INSERT INTO idk.gap_cases (id, receipt_id, payload, attachment_ids, created_at, updated_at)
          VALUES ($1, $2, $3::jsonb, $4::uuid[], $5::timestamptz, $5::timestamptz)`,
         [caseId, receiptId, JSON.stringify(payload), payload.files.map((f) => f.id), at(now)]);
-      // Bananabot's work on it carries the asker's identity. The job holds a pointer, never the content.
-      await queue.enqueue(tx, { kind: 'steward.gap', dedupeKey: `case:${caseId}`, payload: { caseId },
-        owner: { kind: 'person', id: owner } });
       await tx.query(`UPDATE idk.conversations SET updated_at = $3::timestamptz WHERE owner_id = $1 AND id = $2`,
         [owner, conversationId, at(now)]);
       await tx.query(
@@ -215,20 +242,20 @@ export class GapIntake {
     const { db, queue, clock } = this.options;
     return db.transaction(personScope(person), async (tx) => {
       const owner = person.principal.id;
-      const found = await tx.query<{ status: GapStatus; case_id: string | null }>(
-        `SELECT r.status, c.id AS case_id FROM idk.gap_receipts r LEFT JOIN idk.gap_cases c ON c.receipt_id = r.id
+      const found = await tx.query<{ status: GapStatus; resolution: GapResolution | null; case_id: string | null }>(
+        `SELECT r.status, r.resolution, c.id AS case_id FROM idk.gap_receipts r LEFT JOIN idk.gap_cases c ON c.receipt_id = r.id
          WHERE r.owner_id = $1 AND r.id = $2 FOR UPDATE OF r`, [owner, receiptId]);
       const row = found.rows[0];
       if (row === undefined) fail(404, 'not_found');
       else if (row.status !== 'withdrawn') {
-        if (!gapIsWithdrawable(row.status)) fail(409, 'not_open');
+        if (!gapIsWithdrawable(row.status, row.resolution)) fail(409, 'not_open');
         const now = at(clock());
         if (row.case_id !== null) {
           await tx.query(`UPDATE idk.gap_cases SET payload = NULL, attachment_ids = '{}', cleared_at = $2::timestamptz,
             status = 'withdrawn', updated_at = $2::timestamptz WHERE id = $1`, [row.case_id, now]);
           await queue.cancelForCase(tx, row.case_id);
         }
-        await tx.query(`UPDATE idk.gap_receipts SET status = 'withdrawn', updated_at = $2::timestamptz WHERE id = $1`,
+        await tx.query(`UPDATE idk.gap_receipts SET status = 'withdrawn', expected_by = NULL, updated_at = $2::timestamptz WHERE id = $1`,
           [receiptId, now]);
         await tx.query(
           `INSERT INTO idk.audit_log (occurred_at, actor_kind, actor_id, action, target_kind, target_id)
@@ -290,6 +317,10 @@ export class GapIntake {
       messages,
       files: chosen.map((row) => ({ id: row.id, name: row.name, size: Number(row.size_bytes), kind: row.kind })),
     };
+    // Abuse protection, tunable per deployment: one question carries at most this much.
+    if (Buffer.byteLength(canonicalJson(payload), 'utf8') > this.options.config.gapMaxPayloadBytes) {
+      fail(413, 'payload_too_large', ['Send a shorter summary instead.']);
+    }
     return {
       digest: digestOf(payload),
       payload,
