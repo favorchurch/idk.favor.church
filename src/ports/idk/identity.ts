@@ -1,4 +1,4 @@
-import type { Capability } from './request-context.js';
+import type { Capability, CampusScope } from './request-context.js';
 
 /**
  * The sources the identity lane decides from (ADR 0019 section 6, idk #55): whether the person is
@@ -13,8 +13,8 @@ export type GrantEnvironment = 'preview' | 'production';
 
 /** One row of `idk.capability_grants` for this environment. Never `read-signed-in`, `ask` or `request`. */
 export type CapabilityGrant =
-  | { readonly capability: Capability; readonly principalKind: 'SecurityRole' | 'GroupRole'; readonly principalGuid: string; readonly rockGroupId?: never }
-  | { readonly capability: Capability; readonly rockGroupId: number; readonly principalKind?: never; readonly principalGuid?: never };
+  | { readonly capability: Capability; readonly principalKind: 'SecurityRole' | 'GroupRole'; readonly principalGuid: string; readonly campus?: CampusScope; readonly rockGroupId?: never }
+  | { readonly capability: Capability; readonly rockGroupId: number; readonly principalKind?: never; readonly principalGuid?: never; readonly campus?: never };
 
 /** Who is reading the grant table or a kill switch. The database's policies see this actor. */
 export interface IdentityReader {

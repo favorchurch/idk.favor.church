@@ -140,6 +140,7 @@ export function createIdentity(deps: IdentityDependencies): Identity {
         displayName,
         firstName: displayName.split(/\s+/)[0] ?? displayName,
         capabilities: decision.capabilities,
+        capabilityScopes: decision.capabilityScopes,
         audiences: audiencesFrom(decision.capabilities),
       },
     };

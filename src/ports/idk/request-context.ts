@@ -5,6 +5,9 @@ export type Capability = 'read-signed-in' | 'read-leaders' | 'read-staff' | 'ask
   'contribute' | 'endorse' | 'decide-escalation' | 'operate';
 
 export type Audience = 'signed-in' | 'leaders' | 'staff';
+export type CampusScope = 'GLB' | 'MNL' | 'BNE' | 'SEL';
+export type ScopedCapability = 'contribute' | 'endorse';
+export type CapabilityScopes = Readonly<Record<ScopedCapability, ReadonlySet<CampusScope>>>;
 
 export interface PersonContext {
   readonly kind: 'person';
@@ -13,6 +16,8 @@ export interface PersonContext {
   readonly displayName: string;
   readonly firstName: string;
   readonly capabilities: ReadonlySet<Capability>;
+  /** Missing scopes deny all campus-scoped writes. */
+  readonly capabilityScopes?: CapabilityScopes;
   /** Derived from the read-* capabilities. Empty means the person may read no knowledge. */
   readonly audiences: readonly Audience[];
 }

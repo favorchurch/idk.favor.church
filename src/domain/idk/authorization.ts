@@ -13,7 +13,7 @@
 //   material may read what leaders and everyone signed in may read (the prototype's tiers).
 // - A person id is bound to the environment it was proven in, so a preview person can never own,
 //   match or read a production row, even if both ever shared a database.
-import type { Audience, Capability } from '../../ports/idk/request-context.js';
+import type { Audience, Capability, CapabilityScopes, CampusScope, ScopedCapability } from '../../ports/idk/request-context.js';
 import type { CapabilityGrant, GrantEnvironment } from '../../ports/idk/identity.js';
 
 export const CAPABILITIES: readonly Capability[] = [
@@ -79,6 +79,33 @@ export function decideCapabilities(
   }
   for (const capability of capabilitiesFrom(standing.memberOf, grants, standing.principals)) out.add(capability);
   return out;
+}
+
+/** Exact mapping only: unknown article campus labels never match a campus-specific grant. */
+export function articleCampusScope(campus: string | null): CampusScope | null {
+  if (campus === null) return 'GLB';
+  const map: Readonly<Record<string, CampusScope>> = {
+    mnl: 'MNL', manila: 'MNL', bne: 'BNE', brisbane: 'BNE', sel: 'SEL', seoul: 'SEL',
+  };
+  return map[campus.trim().toLowerCase()] ?? null;
+}
+
+export function mayWriteCampus(scopes: CapabilityScopes | undefined, capability: ScopedCapability, campus: string | null): boolean {
+  const allowed = scopes?.[capability];
+  if (allowed?.has('GLB')) return true;
+  const target = articleCampusScope(campus);
+  return target !== null && target !== 'GLB' && allowed?.has(target) === true;
+}
+
+export function scopesFrom(grants: readonly CapabilityGrant[], principals: ReadonlySet<string>): CapabilityScopes {
+  const scopes: Record<ScopedCapability, Set<CampusScope>> = { contribute: new Set(), endorse: new Set() };
+  for (const grant of grants) {
+    if ((grant.capability === 'contribute' || grant.capability === 'endorse') && grant.principalKind !== undefined &&
+        grant.campus !== undefined && principals.has(`${grant.principalKind}:${grant.principalGuid}`)) {
+      scopes[grant.capability].add(grant.campus);
+    }
+  }
+  return scopes;
 }
 
 const READ_TIERS: readonly { readonly capability: Capability; readonly opens: readonly Audience[] }[] = [

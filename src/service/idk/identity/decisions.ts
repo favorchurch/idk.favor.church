@@ -1,11 +1,11 @@
-import { decideCapabilities, personIdFor } from '../../../domain/idk/authorization.js';
+import { decideCapabilities, personIdFor, scopesFrom } from '../../../domain/idk/authorization.js';
 import type {
   CapabilityGrants,
   GrantEnvironment,
   RockGroupMemberships,
   RockPersonStanding,
 } from '../../../ports/idk/identity.js';
-import type { Capability } from '../../../ports/idk/request-context.js';
+import type { Capability, CapabilityScopes } from '../../../ports/idk/request-context.js';
 import type { InternalRockAccess } from '../../../ports/sign-in.js';
 
 /** The longest a decision may be reused. A removed membership stops working within this. */
@@ -13,7 +13,7 @@ export const MAX_DECISION_TTL_MS = 60_000;
 const MAX_CACHED_PEOPLE = 2_000;
 
 export type Decision =
-  | { readonly kind: 'decided'; readonly capabilities: ReadonlySet<Capability> }
+  | { readonly kind: 'decided'; readonly capabilities: ReadonlySet<Capability>; readonly capabilityScopes: CapabilityScopes }
   | { readonly kind: 'unavailable' };
 
 export interface DecisionOptions {
@@ -45,14 +45,14 @@ export interface Decisions {
  */
 export function createDecisions(options: DecisionOptions): Decisions {
   const ttl = Math.min(Math.max(options.ttlMs ?? MAX_DECISION_TTL_MS, 0), MAX_DECISION_TTL_MS);
-  const cache = new Map<string, { at: number; capabilities: ReadonlySet<Capability> }>();
+  const cache = new Map<string, { at: number; capabilities: ReadonlySet<Capability>; capabilityScopes: CapabilityScopes }>();
 
-  async function read(rockPersonId: string): Promise<ReadonlySet<Capability>> {
+  async function read(rockPersonId: string): Promise<{ capabilities: ReadonlySet<Capability>; capabilityScopes: CapabilityScopes }> {
     // Standing first: a person Rock no longer holds as active is not asked about anything else.
     const activePerson = options.personStanding === undefined
       ? false
       : await options.personStanding.isActivePerson(rockPersonId);
-    if (!activePerson) return new Set();
+    if (!activePerson) return { capabilities: new Set(), capabilityScopes: { contribute: new Set(), endorse: new Set() } };
     const reader = { role: 'app', id: personIdFor(options.environment, rockPersonId) } as const;
     const [grants, seesInternalRock] = await Promise.all([
       options.grants.forEnvironment(options.environment, reader),
@@ -72,7 +72,8 @@ export function createDecisions(options: DecisionOptions): Decisions {
     const matched = principalCandidates.size === 0 ? new Set<string>() :
       await (options.memberships.activePrincipals?.(rockPersonId, principalCandidates) ?? Promise.reject(new Error('Rock principal reader unavailable.')));
     const principals = new Set([...matched].filter((key) => principalCandidates.has(key)));
-    return decideCapabilities({ activePerson, seesInternalRock, memberOf: asked, principals }, grants);
+    return { capabilities: decideCapabilities({ activePerson, seesInternalRock, memberOf: asked, principals }, grants),
+      capabilityScopes: scopesFrom(grants, principals) };
   }
 
   return {
@@ -80,19 +81,19 @@ export function createDecisions(options: DecisionOptions): Decisions {
       const cached = cache.get(rockPersonId);
       const now = options.now();
       if (cached !== undefined && now - cached.at < ttl && now >= cached.at) {
-        return { kind: 'decided', capabilities: cached.capabilities };
+        return { kind: 'decided', capabilities: cached.capabilities, capabilityScopes: cached.capabilityScopes };
       }
       cache.delete(rockPersonId);
       try {
-        const capabilities = await read(rockPersonId);
+        const { capabilities, capabilityScopes } = await read(rockPersonId);
         if (ttl > 0) {
           if (cache.size >= MAX_CACHED_PEOPLE) {
             const oldest = cache.keys().next();
             if (oldest.done !== true) cache.delete(oldest.value);
           }
-          cache.set(rockPersonId, { at: options.now(), capabilities });
+          cache.set(rockPersonId, { at: options.now(), capabilities, capabilityScopes });
         }
-        return { kind: 'decided', capabilities };
+        return { kind: 'decided', capabilities, capabilityScopes };
       } catch {
         return { kind: 'unavailable' };
       }
