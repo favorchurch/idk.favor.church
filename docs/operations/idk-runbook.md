@@ -39,6 +39,18 @@ Apply migration 0020 only under the normal migration gate; it retains historical
 runtime reads. The map reader and extra Rock permissions have not yet been verified live. Map cache
 is up to five minutes plus an existing per-person decision cache of up to one minute.
 
+### Existing contribution jobs
+
+Before an authorized migration to access v2, stop accepting new contributions and drain any
+`knowledge.contribution` jobs with the old runtime. Confirm no queued or running jobs of that
+kind and no legacy `checking` contributions remain before switching runtimes. Back up first and
+follow the normal migration gate; this is not authorization to run it. The v2 runtime has no
+handler for that job. Legacy `checking` rows have no captured `view_scope`, so v2 refuses to
+publish them rather than invent permissions. If any remain after migration, keep activation
+paused: have Bananabot return each through the steward suggestion route so the proposer can
+resubmit, and arrange an approved, audited retirement of the obsolete jobs. Do not fabricate
+scope or silently discard proposals.
+
 ## Keys for private content
 
 Conversations, messages, request drafts, questions sent to B3, operator answers, file names and
