@@ -32,7 +32,7 @@ const params = () => (typeof location === 'undefined' ? new URLSearchParams() : 
  * `?as=` and `?frame=` give a window its own saved state, so the design stage can show a desktop,
  * a phone and a Rock-embedded window side by side without one overwriting another.
  */
-const KEY = ['idk-prototype-v3', params().get('as'), params().get('frame')].filter(Boolean).join(':');
+const KEY = ['idk-prototype-v4', params().get('as'), params().get('frame')].filter(Boolean).join(':');
 
 export interface State {
   viewerId: string;
@@ -313,18 +313,19 @@ export const actions = {
       })),
     );
   },
-  toggleBookmark(who: string, slug: string, section: string) {
-    update((s) =>
-      mine(s, who, (p) => {
-        const has = p.bookmarks.some((b) => b.slug === slug && b.section === section);
-        return {
-          ...p,
-          bookmarks: has
-            ? p.bookmarks.filter((b) => !(b.slug === slug && b.section === section))
-            : [{ slug, section, at: today() }, ...p.bookmarks],
-        };
-      }),
-    );
+  /**
+   * "This is useful" or "not useful", on the version the person is reading. Their own answer, which
+   * they can change or take back. B3 gets the count, not the name.
+   */
+  rateArticle(who: string, slug: string, value: 'useful' | 'not' | null) {
+    update((s) => {
+      const article = s.articles[slug];
+      if (!article) return s;
+      return mine(s, who, (p) => {
+        const { [slug]: _old, ...rest } = p.useful;
+        return { ...p, useful: value ? { ...rest, [slug]: { value, version: article.version, at: today() } } : rest };
+      });
+    });
   },
   /** Where the reader is. Not recorded at all while they have history paused. */
   recordReading(who: string, slug: string, progress: number, section: string | null, shown?: number) {

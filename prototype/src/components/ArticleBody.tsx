@@ -19,10 +19,11 @@ export const anchor = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g
 interface Props {
   blocks: Block[];
   sources?: Source[];
-  /** The reader's own bookmarks in this article, by section. */
-  marked?: string[];
-  /** When given, each section heading carries a bookmark toggle. */
-  onMark?: (section: string) => void;
+  /**
+   * When given, each heading carries "Copy link". It is handed the heading's id and returns the
+   * address to share: the article, at that section, for anyone who may read it.
+   */
+  share?: (sectionId: string) => string;
   /** A preview, not the published article: checklists and request buttons do nothing. */
   inert?: boolean;
 }
@@ -271,7 +272,36 @@ function Unsupported({ why }: { why: string }) {
   );
 }
 
-export function ArticleBody({ blocks, sources = [], marked = [], onMark, inert }: Props) {
+/**
+ * Copies the address of one section. It says what happened in words, and if the browser will not
+ * let a page copy, it puts the address in the address bar and says so, which is still a way out.
+ */
+function CopyLink({ to, section }: { to: string; section: string }) {
+  const [said, setSaid] = useState<'copied' | 'bar' | null>(null);
+  const copy = async () => {
+    let ok = false;
+    try {
+      await navigator.clipboard.writeText(to);
+      ok = true;
+    } catch {
+      const at = to.indexOf('#');
+      if (at >= 0) history.replaceState(history.state, '', `${location.pathname}${location.search}${to.slice(at)}`);
+    }
+    setSaid(ok ? 'copied' : 'bar');
+    setTimeout(() => setSaid(null), 2400);
+  };
+  return (
+    <button className="hlink" data-said={said ?? undefined} onClick={copy} aria-label={`Copy link to “${section}”`}>
+      <Icon name={said === 'copied' ? 'check' : 'link'} size={16} />
+      <span aria-hidden="true">{said === 'copied' ? 'Link copied' : said === 'bar' ? 'Link is in the address bar' : 'Copy link'}</span>
+      <span className="sr" role="status">
+        {said === 'copied' ? 'Link copied' : said === 'bar' ? 'Could not copy. The link is in the address bar.' : ''}
+      </span>
+    </button>
+  );
+}
+
+export function ArticleBody({ blocks, sources = [], share, inert }: Props) {
   const ctx = { sources };
   return (
     <>
@@ -284,22 +314,14 @@ export function ArticleBody({ blocks, sources = [], marked = [], onMark, inert }
             return (
               <h2 key={i} id={anchor(b.text)} data-section={b.text}>
                 <span>{b.text}.</span>
-                {onMark && (
-                  <button
-                    className="mark"
-                    aria-pressed={marked.includes(b.text)}
-                    onClick={() => onMark(b.text)}
-                    aria-label={marked.includes(b.text) ? `Remove your bookmark on “${b.text}”` : `Bookmark “${b.text}”`}
-                  >
-                    <Icon name="bookmark" size={18} fill={marked.includes(b.text)} />
-                  </button>
-                )}
+                {share && <CopyLink to={share(anchor(b.text))} section={b.text} />}
               </h2>
             );
           case 'h3':
             return (
               <h3 key={i} id={anchor(b.text)} data-sub={b.text}>
-                {b.text}
+                <span>{b.text}</span>
+                {share && <CopyLink to={share(anchor(b.text))} section={b.text} />}
               </h3>
             );
           case 'h4':

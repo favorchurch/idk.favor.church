@@ -19,7 +19,7 @@ of each ends with a way into the other.
 
 ## 2. My knowledge
 
-In reading order. Each part appears only when it has something in it, except stars and bookmarks,
+In reading order. Each part appears only when it has something in it, except stars,
 which say how to fill them.
 
 | Part | What it shows | Where it comes from |
@@ -27,7 +27,6 @@ which say how to fill them.
 | **keep reading** | Articles you started, with how far you got as a knowledge-blue rule on the row, and articles updated since you read them. The first one is set larger: it is the page's focal point | Your reading history |
 | **suggested for you** | Up to four articles, each with its reason and "not useful" | Your role and your own requests. Rock usage only if you turned it on |
 | **starred** | Articles you starred | Your stars |
-| **bookmarks** | Sections you saved, grouped under their article | Your bookmarks |
 | **recently viewed** | The last five you finished, then "show all" for the full history | Your reading history |
 | **questions you sent to B3** | The last three, with status | [knowledge-gaps.md](knowledge-gaps.md) |
 | aside, first: **explore the knowledge base** | How many articles and categories you can read, the categories, and one ink button into Explore | The shared tree |
@@ -37,7 +36,7 @@ which say how to fill them.
 
 A person with nothing yet sees "this half is yours" and three places to start. Everything personal
 is read through the access check, so an article that stopped being yours to read leaves your
-stars, bookmarks and history without a trace.
+stars and history without a trace.
 
 ## 3. Explore the knowledge base
 
@@ -98,12 +97,12 @@ Each rule is pinned by a test in `prototype/tests/`.
 - A reading path lists only the articles in it that the reader may open, and disappears when fewer
   than two are left.
 - The record never includes a reader's flag, a reader's name, or an article the viewer cannot open.
-- Progress on a path, ticks on a checklist, stars, bookmarks and history are the reader's alone.
+- Progress on a path, ticks on a checklist, stars and history are the reader's alone.
 
 ## 5. For Opus
 
 1. The tree needs a stable id per category, section and subtopic that survives a rename, so
-   addresses and bookmarks do not break. The prototype uses the lowercase name.
+   addresses and copied section links do not break. The prototype uses the lowercase name.
 2. The index and the finder need a server-side list that is already filtered by permission. Counts
    must be counted after that filter.
 3. "New" and "Updated since you read it" need the publication date of version 1 and the version

@@ -518,7 +518,7 @@ export const CORE: Omit<Article, 'kind'>[] = [
       { t: 'h2', text: 'yours, and everyone’s' },
       {
         t: 'p',
-        text: 'Your conversations, your stars, your bookmarks, and your reading history are **yours**. Nobody else can see them. The articles are shared: everyone who may read one sees the same text.',
+        text: 'Your conversations, your stars, and your reading history are **yours**. Nobody else can see them. The articles are shared: everyone who may read one sees the same text.',
       },
       { t: 'h2', text: 'who B3 is' },
       {

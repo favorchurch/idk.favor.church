@@ -1,18 +1,19 @@
 // Knowledge, the half that is yours. The articles are shared and permission-controlled. What
-// this page shows is your own: where you stopped reading, what you starred and bookmarked, what
+// this page shows is your own: where you stopped reading, what you starred, what
 // you opened, what you sent to B3, and what suits your work, with the reason. Nothing here lists
 // what other people did. The other half, the whole tree, is pages/Explore.tsx.
 import { useEffect, useRef, useState } from 'react';
 import { useMedia } from '../app/media';
+import { sectionLink } from '../app/fragment';
 import { Link, navigate } from '../app/router';
-import { SIGNAL_KIND } from '../data/people';
+import { person, SIGNAL_KIND } from '../data/people';
 import { CAMPUSES, CATEGORIES, KIND, subName } from '../data/taxonomy';
 import type { Article } from '../data/types';
 import { ArticleBody, anchor, outline } from '../components/ArticleBody';
 import { GapRow } from '../components/Gap';
 import { ArticleRow, Crumbs, KnowBand, trailTo } from '../components/Know';
 import { checkWords, Provenance } from '../components/Provenance';
-import { ago, Byline, fmtDate, Icon, Seal, Title } from '../components/ui';
+import { ago, Byline, fmtDate, Icon, Seal, Stripe, Title } from '../components/ui';
 import {
   availableQuickLinks,
   canStamp,
@@ -23,6 +24,7 @@ import {
   quickLinksFor,
   readable,
   suggestionsFor,
+  usefulOf,
   VISIBILITY_LABEL,
   visibleArticles,
   type Suggestion,
@@ -148,7 +150,7 @@ export function MyKnowledgePage() {
 
 
   // Everything personal is read through `readable`, so an article that stopped being yours to
-  // read drops out of your stars, bookmarks and history without a trace.
+  // read drops out of your stars and history without a trace.
   const opened = Object.entries(mine.reading)
     .map(([slug, r]) => ({ r, a: readable(state, viewer, slug) }))
     .filter((x): x is { r: (typeof mine.reading)[string]; a: Article } => x.a !== null)
@@ -157,10 +159,6 @@ export function MyKnowledgePage() {
   const finished = opened.filter((x) => !unfinished.includes(x));
   const recent = allHistory ? finished : finished.slice(0, 5);
   const stars = mine.stars.map((slug) => readable(state, viewer, slug)).filter((a) => a !== null);
-  const bookmarks = mine.bookmarks
-    .map((b) => ({ b, a: readable(state, viewer, b.slug) }))
-    .filter((x): x is { b: (typeof mine.bookmarks)[number]; a: Article } => x.a !== null);
-  const marked = [...new Set(bookmarks.map((x) => x.a.slug))].map((slug) => bookmarks.filter((x) => x.a.slug === slug));
   const suggestions = suggestionsFor(state, viewer);
   const starters = ['how-idk-works', 'basecamp-101', 'how-b3-keeps-knowledge']
     .map((slug) => readable(state, viewer, slug))
@@ -170,7 +168,7 @@ export function MyKnowledgePage() {
   const sent = gapsOf(state, viewer);
   const all = visibleArticles(state, viewer);
   const cats = CATEGORIES.filter((c) => all.some((a) => c.sections.some((x) => x.name === a.topic)));
-  const empty = !opened.length && !stars.length && !bookmarks.length;
+  const empty = !opened.length && !stars.length;
 
   return (
     <>
@@ -184,7 +182,7 @@ export function MyKnowledgePage() {
                 this half is yours
               </Title>
               <p className="lede">
-                What you read, star, and bookmark collects here, and only you can see it. Start with one of these, or{' '}
+                What you read and star collects here, and only you can see it. Start with one of these, or{' '}
                 <Link to="/knowledge/explore">explore the knowledge base</Link>.
               </p>
             </section>
@@ -283,47 +281,6 @@ export function MyKnowledgePage() {
             ) : (
               <p className="empty">
                 Nothing starred yet. Open an article and press <strong>star</strong> to keep it here.
-              </p>
-            )}
-          </section>
-
-          <section aria-labelledby="marks">
-            <Title as="h2" className="title--m" id="marks">
-              bookmarks
-            </Title>
-            {marked.length > 0 ? (
-              <div className="marks">
-                {marked.map((list) => (
-                  <div key={list[0]!.a.slug} className="marks__group">
-                    <h3 className="label">
-                      <Link to={`/${list[0]!.a.slug}`}>{list[0]!.a.title}</Link>
-                    </h3>
-                    <ul>
-                      {list.map(({ a, b }) => (
-                        <li key={`${b.slug}:${b.section}`}>
-                          <Link to={`/${a.slug}#${anchor(b.section)}`}>
-                            <Icon name="bookmark" size={16} fill />
-                            <span>
-                              <strong>{b.section}</strong>
-                              <small>saved {ago(b.at)}</small>
-                            </span>
-                          </Link>
-                          <button
-                            className="iconbtn"
-                            aria-label={`Remove your bookmark on “${b.section}”`}
-                            onClick={() => actions.toggleBookmark(viewer.id, b.slug, b.section)}
-                          >
-                            <Icon name="x" size={16} />
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="empty">
-                No bookmarks yet. Hover a section heading in any article and press the bookmark to save that section.
               </p>
             )}
           </section>
@@ -457,6 +414,37 @@ export function MyKnowledgePage() {
   );
 }
 
+/**
+ * The one question at the end of an article. Two answers, one tap, and B3 gets the count. "Not
+ * useful" opens the way to say why, which is the same note a reader could always send.
+ */
+function Useful({ article }: { article: Article }) {
+  const viewer = useViewer();
+  const said = useStore((s) => usefulOf(s, viewer.id, article));
+  const rate = (value: 'useful' | 'not') => actions.rateArticle(viewer.id, article.slug, said === value ? null : value);
+  return (
+    <section className="useful" id="useful" aria-labelledby="useful-q" tabIndex={-1}>
+      <h2 className="useful__q" id="useful-q">
+        was this useful?
+      </h2>
+      <div className="useful__acts" role="group" aria-labelledby="useful-q">
+        <button className="btn btn--line" aria-pressed={said === 'useful'} onClick={() => rate('useful')}>
+          <Icon name="check" size={16} /> This is useful
+        </button>
+        <button className="btn btn--line" aria-pressed={said === 'not'} onClick={() => rate('not')}>
+          <Icon name="x" size={16} /> Not useful
+        </button>
+      </div>
+      <p className="useful__said" role="status">
+        {said === 'useful' && 'Thanks. That tells B3 this article is doing its job.'}
+        {said === 'not' && 'Thanks. That tells B3 to look at this article again.'}
+        {!said && 'One tap. B3 sees how many people said each, not who.'}
+      </p>
+      {said === 'not' && <Flagging slug={article.slug} />}
+    </section>
+  );
+}
+
 function Flagging({ slug }: { slug: string }) {
   const viewer = useViewer();
   const [mode, setMode] = useState<'ask' | 'form' | 'sent'>('ask');
@@ -479,7 +467,7 @@ function Flagging({ slug }: { slug: string }) {
           setMode('sent');
         }}
       >
-        <label htmlFor="wrong">What looks wrong or out of date?</label>
+        <label htmlFor="wrong">What was missing or wrong?</label>
         <textarea id="wrong" rows={3} value={note} onChange={(e) => setNote(e.target.value)} required autoFocus />
         <p className="help">
           Your note goes to B3, which checks the sources and fixes the article or says why it stands. Other readers do not
@@ -498,8 +486,8 @@ function Flagging({ slug }: { slug: string }) {
   }
   return (
     <div className="acts">
-      <button className="btn btn--line" onClick={() => setMode('form')}>
-        <Icon name="flag" size={16} /> needs updating
+      <button className="textbtn" onClick={() => setMode('form')}>
+        say what was missing or wrong
       </button>
     </div>
   );
@@ -590,7 +578,6 @@ export function ArticlePage({ slug }: { slug: string }) {
     .slice(0, 4);
   const sub = subName(article);
   const starred = mine.stars.includes(slug);
-  const marked = mine.bookmarks.filter((b) => b.slug === slug).map((b) => b.section);
   const updatedSince = resume && resume.version < article.version;
   const midway = resume && !updatedSince && resume.section && resume.progress > 0.05 && resume.progress < 0.95;
   const owner = canStamp(viewer, article);
@@ -641,6 +628,16 @@ export function ArticlePage({ slug }: { slug: string }) {
 
         <Provenance article={article} newer={newer && live ? { version: live.version, show: showNewer } : undefined} />
 
+        {/* Said plainly on every article B3 wrote or published, before the reading starts. */}
+        {(person(article.writtenBy).isBot || person(article.publishedBy).isBot) && (
+          <p className="ainote">
+            <span>
+              <Stripe>B3</Stripe> <strong>is AI, so this article can be wrong.</strong> Check what matters against{' '}
+              <a href="#src">its sources</a>, and <a href="#useful">tell B3</a> if something is off.
+            </span>
+          </p>
+        )}
+
         {article.watch?.state === 'escalated' && (
           <p className="callout callout--warn" role="note">
             <Icon name="hand" size={18} />
@@ -675,7 +672,7 @@ export function ArticlePage({ slug }: { slug: string }) {
         )}
         {!dismissed && midway && (
           <p className="callout" role="note">
-            <Icon name="bookmark" size={18} />
+            <Icon name="clock" size={18} />
             <span>
               You stopped at “{resume.section}”, {ago(resume.at)}. <a href={`#${anchor(resume.section!)}`}>Jump back in</a>
             </span>
@@ -687,13 +684,17 @@ export function ArticlePage({ slug }: { slug: string }) {
       </header>
 
       <div className="art__grid">
-        <div className="reading" ref={body}>
-          <ArticleBody
-            blocks={article.blocks}
-            sources={article.sources}
-            marked={marked}
-            onMark={(section) => actions.toggleBookmark(viewer.id, slug, section)}
-          />
+        {/* The article itself is the one white sheet on the page. Everything about the article
+            (who wrote it, where it came from, what to read next) stays on paper around it. */}
+        <div className="sheet">
+          <div className="reading" ref={body}>
+            <ArticleBody
+              blocks={article.blocks}
+              sources={article.sources}
+              share={(id) => sectionLink(location.origin, slug, id)}
+            />
+          </div>
+          <Useful article={article} />
         </div>
         {sections.length > 1 && (
           <nav className="toc" aria-label="On this page" id="toc">
@@ -705,12 +706,6 @@ export function ArticlePage({ slug }: { slug: string }) {
                     <a href={`#${anchor(b.text)}`} aria-current={here === b.text ? 'location' : undefined}>
                       {b.text}
                     </a>
-                    {marked.includes(b.text) && (
-                      <span title="Bookmarked">
-                        <Icon name="bookmark" size={13} fill />
-                        <span className="sr">bookmarked</span>
-                      </span>
-                    )}
                   </span>
                   {/* The headings inside a section show while you are in it, and for short articles. */}
                   {b.subs.length > 0 && (here === b.text || sections.length <= 4) && (
@@ -778,13 +773,6 @@ export function ArticlePage({ slug }: { slug: string }) {
               ))}
             </ol>
           </details>
-        </section>
-
-        <section aria-labelledby="fb">
-          <Title as="h2" className="title--s" id="fb">
-            something wrong
-          </Title>
-          <Flagging slug={slug} />
         </section>
 
         {related.length > 0 && (

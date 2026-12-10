@@ -14,7 +14,7 @@ open. Every signal in the prototype is synthetic. **No Rock signal is assumed to
 | Personal conversations | One person | That person | Nobody. There is no grant that opens another person's |
 | Attachments | The conversation they were added to | That person | Same. They leave with the conversation |
 | Personal preferences (suggestions, B3, quick links) | One person | That person | The person |
-| Personal bookmarks, stars and reading history | One person | That person | The person |
+| Personal stars, reading history, and whether an article was useful | One person | That person | The person |
 | Shared knowledge | Favor | By visibility tier | Rock Security |
 | Knowledge contribution permissions (write, own a section) | A person's grant | Shown to that person | Rock Security |
 | Bananabot's operational identity | Favor | Named where an account is the honest answer | Whoever onboards Bananabot. Not this design |
@@ -147,7 +147,7 @@ nothing for another.
   attached. It also says what does not: "The request you filed from it stays in Basecamp. Deleting
   here does not touch it."
 - **Reading history** powers "keep reading" and "recently viewed". It can be paused, which means
-  nothing you open is recorded at all, and cleared, which leaves your stars and bookmarks alone.
+  nothing you open is recorded at all, and cleared, which leaves your stars alone.
 - **B3 never reveals a conversation.** Its movement during your turn goes to your session only.
   There is no stream anyone else can subscribe to.
 - **What other people's activity shows up as: nothing.** No feed, no "trending", no counts.
@@ -164,7 +164,7 @@ consent sheet and its receipt are in [knowledge-gaps.md](knowledge-gaps.md).
 | Conversations | Until the person deletes them | "Kept until you delete them." Delete one from the sidebar, or all in settings |
 | Reading history | Until the person clears it | "Kept until you clear it." It can also be paused |
 | Files and attachments | 30 days from the day they were attached, then deleted | A sent file says "kept until Jan 6". Afterwards its chip says "Expired Jan 6. idk keeps files for 30 days." |
-| Stars, bookmarks, quick links, campus, ticks | Until the person changes them | Not time-limited |
+| Stars, quick links, campus, ticks, "useful" answers | Until the person changes them | Not time-limited |
 
 These hold subject to infrastructure and plan limits. If a limit threatens one, the founder is
 told, and the product's own promise is: "nothing of yours is removed early without telling you."

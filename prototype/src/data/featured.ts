@@ -794,7 +794,7 @@ export const FEATURED: Article[] = [
       { t: 'h3', text: 'lead' },
       { t: 'p', text: 'The paragraph above is a lead: one opening paragraph, set larger. An article has one or none.' },
       { t: 'h3', text: 'headings' },
-      { t: 'p', text: 'Three levels. A section heading opens a part of the article and can be bookmarked. The two below it organize inside a section.' },
+      { t: 'p', text: 'Three levels. A section heading opens a part of the article, and its link can be copied and shared. The two below it organize inside a section.' },
       { t: 'h4', text: 'this is the smallest heading' },
       { t: 'p', text: 'Paragraphs carry **bold**, `code`, [links to other articles](/how-idk-works), and numbered citations to the sources at the foot of the page.[^1]' },
       { t: 'h3', text: 'lists' },
@@ -1027,7 +1027,7 @@ export const FEATURED: Article[] = [
           ['Your conversations', 'Until you delete them', 'Delete one, or all'],
           ['Your reading history', 'Until you clear it', 'Clear it, or switch it off'],
           ['Files you attach', '30 days', 'Remove one sooner'],
-          ['Stars and bookmarks', 'Until you remove them', 'Remove any'],
+          ['Stars', 'Until you remove them', 'Remove any'],
           ['A request you filed', 'In Basecamp, not here', 'Manage it in Basecamp'],
         ],
       },
@@ -1045,7 +1045,7 @@ export const FEATURED: Article[] = [
       {
         t: 'ul',
         items: [
-          'Only you can open your conversations, files, history, stars, and bookmarks.',
+          'Only you can open your conversations, files, history, and stars.',
           'B3 sees a conversation only if you send it, and you see exactly what goes first.',
           'idk does not use what you do in Rock to suggest things, unless you switch that on.',
         ],

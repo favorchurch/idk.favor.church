@@ -4,7 +4,7 @@
 // Two different boundaries live in this file, and the real application keeps them apart:
 //   SHARED KNOWLEDGE is visible by tier. PROPOSED: three tiers. The real mapping from Rock groups
 //   to tiers belongs to Rock Security.
-//   PERSONAL RECORDS (conversations, stars, bookmarks, reading history, suggestions) belong to
+//   PERSONAL RECORDS (conversations, stars, reading history, suggestions) belong to
 //   one person. There is no tier that opens somebody else's.
 // Both checks run on the server in the real application. Unknown means no.
 import { QUICK_LINKS, defaultQuickLinks, SIGNALS } from '../data/people';
@@ -92,6 +92,28 @@ export function searchConversations(s: State, p: Person, query: string): { conv:
 // ----- Provenance: three different things, never merged -----
 
 /** Whether a person's stamp is on the version in front of the reader, on an earlier one, or absent. */
+/**
+ * What this person said about the version of the article that is published now. An answer given
+ * to an earlier version does not carry over: the article changed, so the question is open again.
+ */
+export function usefulOf(state: State, who: string, a: Article): 'useful' | 'not' | null {
+  const said = personalOf(state, who).useful[a.slug];
+  return said && said.version === a.version ? said.value : null;
+}
+
+/**
+ * The signal B3 is given for an article: how many readers said each thing about the current
+ * version. Counts only. It never carries who said it.
+ */
+export function usefulCounts(state: State, a: Article): { useful: number; not: number } {
+  const out = { useful: 0, not: 0 };
+  for (const who of Object.keys(state.personal)) {
+    const said = usefulOf(state, who, a);
+    if (said) out[said] += 1;
+  }
+  return out;
+}
+
 export function stampState(a: Article): 'current' | 'earlier' | 'none' {
   if (!a.stamp) return 'none';
   return a.stamp.version === a.version ? 'current' : 'earlier';

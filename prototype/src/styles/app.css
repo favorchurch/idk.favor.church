@@ -1520,10 +1520,8 @@ dialog[open]::backdrop {
   margin-bottom: var(--s4);
 }
 .lib__side {
-  position: sticky;
-  top: calc(var(--mock-h) + var(--top-h) + var(--s5));
   display: grid;
-  gap: var(--s7);
+  gap: var(--s6);
 }
 .lib__side .title {
   margin-bottom: var(--s3);
@@ -1662,44 +1660,6 @@ a.row:hover strong {
   gap: var(--s2) var(--s3);
 }
 
-.marks {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-  gap: var(--s5) var(--s7);
-  padding-top: var(--s4);
-  border-top: 2px solid var(--ink);
-}
-.marks .label {
-  margin-bottom: var(--s1);
-}
-.marks li {
-  display: flex;
-  align-items: center;
-  border-bottom: 1px solid var(--rule);
-}
-.marks a {
-  flex: 1;
-  display: flex;
-  align-items: flex-start;
-  gap: var(--s2);
-  min-width: 0;
-  padding: var(--s2) 0;
-  color: var(--ink);
-  text-decoration: none;
-}
-.marks a .icon {
-  margin-top: 4px;
-}
-.marks a span {
-  display: grid;
-  line-height: 1.35;
-}
-.marks a small {
-  color: var(--ink-2);
-}
-.marks a:hover strong {
-  text-decoration: underline;
-}
 
 .topics {
   display: grid;
@@ -1784,7 +1744,6 @@ a.row:hover strong {
   display: grid;
   justify-items: start;
   gap: var(--s4);
-  padding-top: var(--s6);
 }
 .art__head .title {
   max-width: 18ch;
@@ -1817,7 +1776,7 @@ a.row:hover strong {
 /* Written, checked, stamped: three claims, each on its own row. */
 .ledger {
   width: 100%;
-  max-width: var(--measure);
+  max-width: var(--art-col);
   border-top: 2px solid var(--ink);
 }
 .ledger__row {
@@ -1864,10 +1823,10 @@ a.row:hover strong {
 
 .art__grid {
   display: grid;
-  grid-template-columns: minmax(0, var(--measure)) minmax(0, 220px);
+  grid-template-columns: var(--art-col) 200px;
   align-items: start;
-  gap: var(--s8);
-  padding-top: var(--s7);
+  gap: var(--s6);
+  padding-top: var(--s6);
 }
 .toc {
   position: sticky;
@@ -1918,34 +1877,6 @@ a.row:hover strong {
 .reading h2 + * {
   margin-top: 0.6em;
 }
-/* Your own bookmark on a section. Quiet until you reach for it, and always there once set. */
-.mark {
-  display: inline-grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--pill);
-  color: var(--ink-2);
-  opacity: 0;
-  transition: opacity var(--fast) var(--ease), background-color var(--fast) var(--ease);
-}
-.reading h2:hover .mark,
-.mark:focus-visible,
-.mark[aria-pressed='true'] {
-  opacity: 1;
-}
-.mark:hover {
-  background: var(--hover);
-  color: var(--ink);
-}
-.mark[aria-pressed='true'] {
-  color: var(--ink);
-}
-@media (hover: none) {
-  .mark {
-    opacity: 1;
-  }
-}
 .reading ul,
 .reading ol {
   display: grid;
@@ -1989,7 +1920,7 @@ a.row:hover strong {
 .art__foot {
   display: grid;
   gap: var(--s7);
-  max-width: var(--measure);
+  max-width: var(--art-col);
   margin-top: var(--s8);
 }
 .art__foot > section {
@@ -2453,7 +2384,7 @@ a.row:hover strong {
     z-index: 45;
   }
   .art__grid {
-    grid-template-columns: minmax(0, var(--measure));
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--s6);
   }
   .toc {

@@ -60,7 +60,7 @@ the knowledge base stays right without anyone being its bottleneck.
   work runs under. It is separate from every person's delegated permissions, and its authority
   never extends to filing a request for someone.
 - **Knowledge** is the product's word for what Favor knows. It has two halves. **My knowledge** is
-  one person's own: what they read, starred, bookmarked and sent to B3. **The knowledge base** is
+  one person's own: what they read, starred and sent to B3. **The knowledge base** is
   shared and permission-controlled, and **Explore** is how anyone browses it. "Library" is retired.
 
 What a neighbouring assistant or help centre could not truthfully claim: it is request-first and
@@ -96,7 +96,7 @@ Decided by the founder:
   where it goes and as whom, any edit voids it, and "submitted" appears only with a receipt. Filing
   is under the person's own delegated Basecamp identity.
 - **Knowledge is personal first, and the whole base is one step away.** My knowledge: continue
-  reading, starred articles, bookmarks by section, recently viewed and full reading history, quick
+  reading, starred articles, recently viewed and full reading history, quick
   links, suggestions where permitted, questions sent to B3, and for writers a private view of
   their own contributions. Explore the knowledge base: categories, sections and subtopics, an A to
   Z index, search and filtering by kind and campus, breadcrumbs, related articles, reading paths,
@@ -169,7 +169,7 @@ Not decided anywhere, and not to be assumed:
 Words to keep: **request**, **requester**, **template**, **draft**, **confirmation**, **attestation**
 (as defined in [CONTEXT.md](CONTEXT.md)); **article**, **source**, **written**, **checked**,
 **stamped**, **section**, **category**, **knowledge**, **my knowledge**, **the knowledge base**,
-**explore**, **reading path**, **star**, **bookmark**, **suggestion**, **component**. Not "library".
+**explore**, **reading path**, **star**, **suggestion**, **component**. Not "library".
 
 ## Brand Commitments
 

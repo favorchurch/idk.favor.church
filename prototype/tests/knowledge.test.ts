@@ -3,7 +3,7 @@
 // design makes to a staff member, so the promise can be carried into the real application.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { compactWidth } from '../src/app/b3size';
-import { fragmentOf, land, type Surface } from '../src/app/fragment';
+import { fragmentOf, land, sectionLink, type Surface } from '../src/app/fragment';
 import { ARTICLES } from '../src/data/catalog';
 import { person } from '../src/data/people';
 import { CATEGORIES, COLLECTIONS, placeOf, SECTION_NAMES } from '../src/data/taxonomy';
@@ -207,6 +207,14 @@ describe('where a link lands', () => {
     expect(fragmentOf('/a#what%20next')).toBe('what next');
     expect(fragmentOf('/a')).toBeNull();
     expect(fragmentOf('/a#')).toBeNull();
+  });
+
+  it('makes a section link anyone can open, with nothing of the copier in it', () => {
+    const link = sectionLink('https://idk.example.test/', 'basecamp-101', 'when-it-is-done');
+    expect(link).toBe('https://idk.example.test/basecamp-101#when-it-is-done');
+    expect(link).not.toMatch(/[?&](as|bare|frame|settled)=/);
+    // It lands on the same section it was copied from.
+    expect(fragmentOf(link)).toBe('when-it-is-done');
   });
 });
 

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-10T17:00:00Z",
+  "generatedAt": "2026-12-10T19:00:00Z",
   "title": "Design System: idk.favor.church",
   "extensions": {
     "colorMeta": {
@@ -643,7 +643,7 @@
       },
       {
         "name": "The Yours First Rule",
-        "body": "Knowledge opens on what belongs to the reader: their unfinished reading, their suggestions, their stars and bookmarks, their history, what they sent to B3. The shared tree is one tab away and is never buried under it. No page lists what other people did."
+        "body": "Knowledge opens on what belongs to the reader: their unfinished reading, their suggestions, their stars, their history, what they sent to B3. The shared tree is one tab away and is never buried under it. No page lists what other people did."
       },
       {
         "name": "The Step Back Rule",

@@ -20,11 +20,11 @@ Every article has the same frame, so a reader always knows where to look.
 | Tags | The kind of article in ink, then subtopic, campus, and who can read it |
 | Actions | star, ask idk about this, and for a writer, write a correction |
 | Provenance | Written, Checked, Stamped: three rows, never merged. Author attribution, freshness, B3's verification and an optional human stamp all live here |
-| On this page | The section headings, with sub-headings for the section you are in, and a mark on sections you bookmarked |
+| On this page | The section headings, with sub-headings for the section you are in, |
 | Body | The components below |
 | Where this came from | The numbered sources, each with its kind and the day it was last checked |
 | How this has changed | The revision history: every version, who did what, and why |
-| Something wrong | The reader's one control: needs updating |
+| was this useful? | The last thing on the sheet: "This is useful" or "Not useful". B3 gets the count, not the name. "Not useful" offers "say what was missing or wrong" |
 | Keep reading, More in this section | Related articles, and the rest of the shelf |
 
 On a phone the contents list moves to the end of the body, the ledger folds to one line that opens
@@ -40,7 +40,7 @@ Twenty-nine, in six groups. A name in `code` is the component's type.
 | Component | Use it for | Rules |
 |---|---|---|
 | `lead` Lead | One opening paragraph, set larger | At most one |
-| `h2` Section heading | Opens a section. Bookmarkable, and listed in "On this page" | Headings step down one level at a time |
+| `h2` Section heading | Opens a section. Carries "Copy link", and is listed in "On this page" | Headings step down one level at a time |
 | `h3` Heading | Organizes inside a section | |
 | `h4` Small heading | One more level, for reference pages | |
 | `p` Paragraph | Running text | 4,000 characters at most |

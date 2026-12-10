@@ -129,6 +129,23 @@ Its three findings are addressed in this pass and pinned by tests in
 - The prototype's stack is a prototype's stack. Pass 2's recommendation stands: build the
   production frontend fresh, and retire `prototype/` at parity.
 
+## 3a. After Marco's review of the pull request
+
+Marco reviewed pull request 52 and asked for six changes. All six are in the prototype and the
+specs. What they mean for engineering:
+
+| Change | What to build |
+|---|---|
+| **Stars only.** Bookmarks are gone | No bookmark record. A person's corner holds stars, reading history, quick links, campus, ticks, and "useful" answers |
+| **Copy link on every section** | The link is the article's canonical address with the section as its fragment, and nothing of the copier in it: no filters, no preview settings, no identity. Opening it checks permission as any article link does. Section ids must stay stable when a heading is reworded, or old links break: keep an alias when a heading changes |
+| **"was this useful?"** | One answer per person per article version: useful, not useful, or none. The person can change it or take it back. B3 is given counts only, never who. When the article's version changes, the count starts again. "Not useful" may carry a note, which is the same record as a reader's flag today |
+| **The AI line** | Shown on every article B3 wrote or published. It is part of the article frame, not of the content, so B3 cannot leave it out |
+| **Three grounds** | A deep blue strip for where you are, a pale blue side rail, a white sheet for the article. See "The Three Grounds Rule" in `DESIGN.md` |
+| **Explore, clarified** | Each category shows how many articles it holds. The first category leads. Labels say what they open: "all paths", "all changes", "5 articles, in order" |
+
+Nobody independent has reviewed these six changes. They were checked by the session that made
+them, in screenshots at desktop and phone sizes, and by the prototype's tests.
+
 ## 4. Impeccable
 
 The mission asked for the canonical Impeccable, repaired and verified. What was found and done:
@@ -163,7 +180,7 @@ scope.
 
 **Verified by running it**
 
-- `pnpm run check` in `prototype/`: typecheck, 99 tests, build.
+- `pnpm run check` in `prototype/`: typecheck, 102 tests, build.
 - `pnpm run check` at the root: typecheck, lint, boundaries, 363 tests, build. It does not cover
   `prototype/`.
 - `gitleaks dir . --config .gitleaks.toml --redact`: no leaks. `git diff --check`: clean.

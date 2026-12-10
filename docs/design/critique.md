@@ -127,6 +127,33 @@ hover and focus transitions, interruption, and B3's own sprite.
   looked at.
 - A real phone, a real on-screen keyboard, and a screen reader.
 
+## After the founder's review
+
+Marco reviewed pull request 52 and asked for six changes: more separation and hierarchy on
+Explore, with the right part as a sidebar; visual separation for the article itself; "Copy link"
+on sections; a simple line that AI work can be wrong; one of star and bookmark, not both; and
+"This is useful" or "not useful" as the feedback, so B3 gets a signal. They were made with
+Impeccable's `clarify` and `colorize` playbooks.
+
+| Asked | Done |
+|---|---|
+| Explore: separation and hierarchy, a sidebar | The right part is a pale blue side rail. Each category is a block under its own ink rule, with its article count in blue. "start here" leads, full width, on white. What narrows the list is ruled off from the list. Labels say what they open |
+| The article: separation | The body is one white sheet. The ledger, sources, history, and further reading stay on paper around it. A deep blue strip at the top of every Knowledge page says where you are |
+| Copy link on sections | On every heading and sub-heading. The link carries nothing of the copier |
+| An AI disclaimer | "B3 is AI, so this article can be wrong", under the ledger, with a way to its sources and to tell B3 |
+| Star or bookmark | Stars only |
+| Useful or not useful | "was this useful?" closes the sheet. B3 gets counts, never names. "Not useful" offers a note |
+
+What the screenshots caught along the way: the short answer turned grey on the white sheet (it is
+pale blue now); the blue strip painted over the sidebar (it is clipped to the main area); the
+ledger came out narrower than the sheet (they share one column); a category name and its count
+did not fit on one line (the count sits under the name).
+
+Checked by this session only: desktop and phone screenshots of Explore, My knowledge, a category,
+and an article; "Copy link" and "Not useful" pressed in a capture; 102 tests. Not checked:
+opening a page directly at the question (the in-page link to it works), a real phone, a screen
+reader. No independent reviewer has seen these changes.
+
 # Second pass, 2026-12-10
 
 ## How it was reviewed

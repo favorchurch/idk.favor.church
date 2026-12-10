@@ -1,5 +1,5 @@
 // Where a page lands after a link is followed. A link with a fragment (`/basecamp-101#when-it-is-done`,
-// a bookmark, a "jump back in") must end on that section, whether the section is already on the
+// a copied section link, a "jump back in") must end on that section, whether the section is already on the
 // page or belongs to a page that has not rendered yet. A link without one starts at the top.
 //
 // Kept apart from the router, and free of the browser, so the behaviour can be tested.
@@ -10,6 +10,15 @@ export interface Surface {
   toTop: () => void;
   /** Runs `fn` after the next paint. */
   nextFrame: (fn: () => void) => void;
+}
+
+/**
+ * The address to share for one section of an article. It carries nothing about the person who
+ * copied it (no preview settings, no filters), so it opens the same section for anyone who may
+ * read the article, and the usual "you cannot open this" page for anyone who may not.
+ */
+export function sectionLink(origin: string, slug: string, sectionId: string): string {
+  return `${origin.replace(/\/$/, '')}/${slug}#${encodeURIComponent(sectionId)}`;
 }
 
 /** The fragment of an address, decoded, or null when it has none. */

@@ -56,7 +56,7 @@ type, with the shape that type allows, containing plain text?
 | A writer's text box damaging a rich component | Components a writer cannot type are held whole and returned unchanged |
 
 It does not protect against wrong words. That is what sources, citations, the checked date, the
-reader's "needs updating" and rollback are for.
+reader's "Not useful", their note to B3, and rollback are for.
 
 ## 4. Questions for Opus
 

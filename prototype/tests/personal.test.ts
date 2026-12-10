@@ -1,9 +1,9 @@
-// What is personal stays personal. Conversations, files, stars, bookmarks, reading history and
+// What is personal stays personal. Conversations, files, stars, reading history and
 // suggestions belong to one person, and no role opens somebody else's.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { person, SIGNALS } from '../src/data/people';
 import { runTurn, startConversation } from '../src/services/askService';
-import { conversationsOf, quickLinksFor, readable, searchConversations, suggestionsFor } from '../src/store/access';
+import { conversationsOf, quickLinksFor, readable, searchConversations, suggestionsFor, usefulCounts, usefulOf } from '../src/store/access';
 import { actions, getState, personalOf } from '../src/store/store';
 
 beforeEach(() => {
@@ -101,12 +101,34 @@ describe('suggestions', () => {
 });
 
 describe('a person’s own knowledge page', () => {
-  it('keeps stars and bookmarks per person', () => {
+  it('keeps stars per person', () => {
     actions.toggleStar('captain', 'basecamp-101');
-    actions.toggleBookmark('captain', 'basecamp-101', 'where requests live');
     expect(personalOf(getState(), 'captain').stars).toContain('basecamp-101');
     expect(personalOf(getState(), 'staff').stars).not.toContain('basecamp-101');
-    expect(personalOf(getState(), 'staff').bookmarks.some((b) => b.section === 'where requests live')).toBe(false);
+  });
+
+  it('gives B3 a count of who found an article useful, and never a name', () => {
+    const article = () => getState().articles['basecamp-101']!;
+    actions.rateArticle('staff', 'basecamp-101', 'not');
+    actions.rateArticle('captain', 'basecamp-101', 'useful');
+    expect(usefulOf(getState(), 'staff', article())).toBe('not');
+    expect(usefulOf(getState(), 'captain', article())).toBe('useful');
+    const signal = usefulCounts(getState(), article());
+    expect(signal).toEqual({ useful: 1, not: 1 });
+    expect(JSON.stringify(signal)).not.toMatch(/staff|captain/);
+    // Changing your mind replaces your answer. Taking it back removes it.
+    actions.rateArticle('staff', 'basecamp-101', 'useful');
+    expect(usefulCounts(getState(), article())).toEqual({ useful: 2, not: 0 });
+    actions.rateArticle('staff', 'basecamp-101', null);
+    expect(usefulCounts(getState(), article())).toEqual({ useful: 1, not: 0 });
+  });
+
+  it('asks again when the article changes, because the answer was about the old version', () => {
+    actions.rateArticle('staff', 'basecamp-101', 'not');
+    actions.autoUpdate('basecamp-101', getState().articles['basecamp-101']!.blocks, 'A source changed.');
+    const article = getState().articles['basecamp-101']!;
+    expect(usefulOf(getState(), 'staff', article)).toBeNull();
+    expect(usefulCounts(getState(), article)).toEqual({ useful: 0, not: 0 });
   });
 
   it('remembers where you stopped, and not while history is paused', () => {
@@ -129,13 +151,12 @@ describe('a person’s own knowledge page', () => {
     expect(personalOf(getState(), 'staff').reading['basecamp-101']).toMatchObject({ version: 5, progress: 0.2 });
   });
 
-  it('clears reading history without touching stars or bookmarks', () => {
+  it('clears reading history without touching stars', () => {
     const before = personalOf(getState(), 'staff');
     actions.clearReading('staff');
     const after = personalOf(getState(), 'staff');
     expect(after.reading).toEqual({});
     expect(after.stars).toEqual(before.stars);
-    expect(after.bookmarks).toEqual(before.bookmarks);
   });
 
   it('never offers a quick link to an article the person may not read', () => {

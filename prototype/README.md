@@ -22,7 +22,7 @@ pnpm run check      # typecheck, tests, then build to dist/
 | `/ask/c-prayer` | idk did not know, and offers to send the question to B3 |
 | `/ask/c-projector` | The question went to B3, with a receipt. B3 is looking into it |
 | `/ask/c-tablet` | B3 followed up: an article, and its own work item. A file that expired |
-| `/knowledge` | **My knowledge**: keep reading, suggestions, stars, bookmarks, history, questions sent to B3 |
+| `/knowledge` | **My knowledge**: keep reading, suggestions, stars, history, questions sent to B3 |
 | `/knowledge/explore` | **Explore the knowledge base**: the finder, categories and sections, reading paths |
 | `/knowledge/explore/communications/email` | A section, by subtopic |
 | `/knowledge/index` | Every article, A to Z |
@@ -90,7 +90,7 @@ safeguards, including files (`ask`); and pass 3's rules (`knowledge`): content s
 and the record, B3's stale-check guard and rollback, consent when sending to B3, Rock usage off by
 default, and file expiry.
 
-State lives in the browser's local storage under `idk-prototype-v3`. "Reset sample data" clears it.
+State lives in the browser's local storage under `idk-prototype-v4`. "Reset sample data" clears it.
 
 ## Reading the code
 

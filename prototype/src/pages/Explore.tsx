@@ -131,7 +131,7 @@ export function ExplorePage() {
       <KnowBand here="explore" field={<FinderField label="Find in the knowledge base" band />} />
       <div className="page__in lib">
         <div className="lib__main">
-          <section aria-label="Find an article">
+          <section aria-label="Find an article" className="finderbar">
             <Finder kinds={kinds} label="Find in the knowledge base" field={false} />
             <p className="extent">
               {all.length} articles you can read, in {CATEGORIES.filter((c) => all.some((a) => c.sections.some((x) => x.name === a.topic))).length}{' '}
@@ -180,10 +180,16 @@ export function ExplorePage() {
                       .filter((x) => x.n > 0);
                     // A category with nothing this viewer may read is not shown at all.
                     if (!sections.length) return null;
+                    const total = sections.reduce((sum, x) => sum + x.n, 0);
+                    // The first category is where a new person starts, so it leads the directory.
+                    const lead = c.id === CATEGORIES[0]!.id;
                     return (
-                      <section key={c.id} className="dir__cat" aria-labelledby={`cat-${c.id}`}>
+                      <section key={c.id} className={`dir__cat${lead ? ' dir__cat--lead' : ''}`} aria-labelledby={`cat-${c.id}`}>
                         <h3 id={`cat-${c.id}`}>
                           <Link to={`/knowledge/explore/${c.id}`}>{c.name}.</Link>
+                          <span className="dir__total">
+                            {total} {total === 1 ? 'article' : 'articles'}
+                          </span>
                         </h3>
                         <p>{c.blurb}</p>
                         <ul>
@@ -215,7 +221,7 @@ export function ExplorePage() {
                   reading paths
                 </Title>
                 <Link to="/knowledge/collections" className="textbtn">
-                  all
+                  all paths
                 </Link>
               </div>
               <ul className="quick">
@@ -224,7 +230,7 @@ export function ExplorePage() {
                     <Link to={`/knowledge/collections/${c.id}`}>
                       <span>
                         {c.name}
-                        <small>{n} reads, in order</small>
+                        <small>{n} articles, in order</small>
                       </span>
                       <Icon name="chev" size={16} />
                     </Link>
@@ -283,10 +289,10 @@ export function ExplorePage() {
             <section aria-labelledby="kept">
               <div className="sect__head">
                 <Title as="h2" className="title--s" id="kept">
-                  recently maintained
+                  latest changes
                 </Title>
-                <Link to="/knowledge/record" className="textbtn" aria-label="Everything that changed">
-                  all
+                <Link to="/knowledge/record" className="textbtn">
+                  all changes
                 </Link>
               </div>
               <ol className="record record--side">
@@ -535,7 +541,7 @@ export function CollectionsPage() {
                 <span>{c.blurb}</span>
               </span>
               <span className="row__meta">
-                <span>{list.length} reads</span>
+                <span>{list.length} articles</span>
                 <span>{read.length ? `you have read ${read.length}` : 'not started'}</span>
               </span>
             </Link>

@@ -107,3 +107,15 @@ reduced motion, pause and minimize for B3, and every "simulated" label.
 | A list of all your requests and their status | That is Basecamp's job, and the notification bridge's. idk marks which of your conversations carry a request, and stops there |
 | A dark theme | Needed for Rock's dark mode. Not designed in this pass |
 | Notifications from idk | Google Chat is where staff are told things. That is the bridge's work |
+
+## After the founder's review of pass 3
+
+Marco reviewed pull request 52 and made these calls. They replace what the tables above say.
+
+| Was | Now | Why |
+|---|---|---|
+| Stars for articles and bookmarks for sections | **Stars only.** Bookmarks are removed | "Star and bookmark seems the same thing, keep only one." A section is now reached by its own link |
+| A bookmark control on each section heading | **Copy link** on each section heading and sub-heading | The copied link is shareable: it opens that section for anyone who may read the article |
+| "Yes, this helped" was cut in pass 2 because nothing read the click. Readers had "needs updating" | **"was this useful?"** with "This is useful" and "Not useful". The note to B3 sits behind "Not useful" | Something reads the click now: B3 gets the counts as a signal. One tap is asked of everyone, a note of nobody |
+| Provenance said B3 wrote the article, and left it there | **A plain line on every article B3 wrote or published:** "B3 is AI, so this article can be wrong" | A simple disclaimer, said before the reading starts |
+| One ground, paper, for everything in Knowledge | **Three grounds:** a deep blue strip for where you are, a pale blue side rail, a white sheet for the article | "Not everything needs to look super cohesive." Separation helps a reader keep to the article |

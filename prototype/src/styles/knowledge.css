@@ -60,14 +60,6 @@
 
 /* ---------- My knowledge ---------- */
 
-.marks__group .label a {
-  color: inherit;
-  text-decoration: none;
-}
-.marks__group .label a:hover {
-  color: var(--ink);
-  text-decoration: underline;
-}
 .lib .quiet {
   max-width: 64ch;
   margin-top: var(--s3);
@@ -1063,4 +1055,290 @@ ol.sources li:target {
    own field. Same place and size in both, so the tabs do not move when you change tab. */
 .band__field {
   width: min(100%, 420px);
+}
+
+/* =====================================================================================
+   Separation. Three grounds, each with one job, so a reader always knows which part of
+   Knowledge they are looking at:
+     deep blue  a strip that says where you are in the tree
+     pale blue  what stands beside the knowledge base (the side rail)
+     white      the article itself, and nothing else on its page
+   Paper stays the ground of everything about an article: who wrote it, where it came
+   from, what to read next.
+   ===================================================================================== */
+
+/* ---------- Where you are: a strip in knowledge blue, edge to edge ---------- */
+
+.crumbs {
+  justify-self: stretch;
+  margin-bottom: var(--s5);
+  padding-block: 10px;
+  background: var(--blue-text);
+  /* Edge to edge without leaving the page column. */
+  box-shadow: 0 0 0 100vmax var(--blue-text);
+  clip-path: inset(0 -100vmax);
+  color: var(--paper);
+}
+.crumbs a,
+.crumbs a:hover {
+  color: var(--paper);
+}
+.crumbs [aria-current] {
+  color: var(--paper);
+  font-weight: 400;
+}
+.crumbs :focus-visible {
+  outline-color: var(--paper);
+}
+.page.cat {
+  padding-top: 0;
+}
+/* The strip runs the width of the main area and stops at its edges, the sidebar's included. */
+.view {
+  overflow-x: clip;
+}
+
+/* ---------- The side rail ---------- */
+
+.lib__side {
+  padding: var(--s5);
+  border-radius: var(--r-l);
+  background: var(--blue-soft);
+  --rule: var(--blue-rule);
+}
+.lib__side > section + section {
+  padding-top: var(--s5);
+  border-top: 1px solid var(--blue-rule);
+}
+.lib__side .quiet a,
+.lib__side .textbtn {
+  color: var(--ink);
+}
+.lib__side .quick a:hover,
+.lib__side .doorway__cats a:hover {
+  background: var(--sheet-bg);
+}
+
+/* ---------- Explore: the directory ---------- */
+
+/* What narrows the list is set apart from the list. */
+.finderbar {
+  padding-bottom: var(--s6);
+  border-bottom: 1px solid var(--rule);
+}
+.dir {
+  gap: var(--s8) var(--s7);
+}
+/* A category is a block with its own ink rule on top. Its sections are lighter rows inside. */
+.dir__cat {
+  padding-top: var(--s4);
+  border-top: 2px solid var(--ink);
+}
+.dir__cat h3 {
+  font-size: 1.75rem;
+}
+/* How much is in it, under the name, in the colour of knowledge. */
+.dir__total {
+  display: block;
+  margin-top: 6px;
+  color: var(--blue-text);
+  font-family: var(--sans);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+.dir__cat ul {
+  border-top: 1px solid var(--rule);
+}
+.dir__n {
+  color: var(--blue-text);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+/* The first category is where a new person starts, so it leads: full width, on white, larger. */
+.dir__cat--lead {
+  grid-column: 1 / -1;
+  padding: var(--s5);
+  border: 2px solid var(--ink);
+  border-radius: var(--r-l);
+  background: var(--surface);
+}
+.dir__cat--lead h3 {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s3);
+  font-size: 2.5rem;
+}
+.dir__cat--lead .dir__total {
+  flex: none;
+  margin-top: 0;
+}
+.dir__cat--lead > p {
+  font-size: 1.0625rem;
+}
+.dir__cat--lead ul {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--s7);
+  margin-top: var(--s4);
+  border-top: 2px solid var(--ink);
+}
+.dir__cat--lead li a:hover {
+  background: var(--paper);
+}
+
+/* ---------- The article: one white sheet ---------- */
+
+/* One column for the sheet and for everything that shares its edge: as wide as the sheet wants,
+   or what the page has left beside "On this page". */
+.art {
+  --art-col: min(var(--sheet), calc(100% - 200px - var(--s6)));
+}
+.sheet {
+  /* Inside the sheet, what used to be a white panel on paper is a paper panel on white. */
+  --surface: var(--paper);
+  padding: var(--s7) var(--s6) var(--s6);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-l);
+  background: var(--sheet-bg);
+}
+.sheet .reading {
+  max-width: var(--measure);
+}
+.sheet .reading > :first-child {
+  margin-top: 0;
+}
+.prov {
+  max-width: var(--art-col);
+}
+.prov .ledger {
+  max-width: none;
+}
+
+/* Said before the reading starts, in the article's own margin. */
+.ainote {
+  max-width: var(--art-col);
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.55;
+}
+.ainote strong {
+  color: var(--ink);
+}
+.ainote a {
+  color: var(--blue-text);
+}
+
+/* Copy link, on a heading. Quiet until you reach for it. */
+.reading h2,
+.reading h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s1) var(--s3);
+}
+.hlink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: var(--pill);
+  color: var(--blue-text);
+  font-family: var(--sans);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  letter-spacing: 0;
+  line-height: 1;
+  opacity: 0;
+  transition:
+    opacity var(--fast) var(--ease),
+    background-color var(--fast) var(--ease);
+}
+.reading h2:hover .hlink,
+.reading h3:hover .hlink,
+.hlink:focus-visible,
+.hlink[data-said] {
+  opacity: 1;
+}
+.hlink:hover {
+  background: color-mix(in srgb, var(--blue) 12%, var(--sheet-bg));
+}
+.hlink[data-said] {
+  color: var(--ink);
+}
+@media (hover: none) {
+  /* No hover to reach for it with: the mark is always there, and its words appear when it acts. */
+  .hlink {
+    min-width: 40px;
+    min-height: 40px;
+    justify-content: center;
+    opacity: 1;
+  }
+  .hlink:not([data-said]) > span[aria-hidden] {
+    display: none;
+  }
+}
+
+/* The one question at the end of the sheet. */
+.useful {
+  display: grid;
+  justify-items: start;
+  gap: var(--s3);
+  max-width: var(--measure);
+  margin-top: var(--s8);
+  padding-top: var(--s5);
+  border-top: 2px solid var(--ink);
+  scroll-margin-top: calc(var(--mock-h) + var(--top-h) + var(--s5));
+}
+.useful:focus {
+  outline: none;
+}
+.useful__q {
+  font-family: var(--display);
+  font-size: 1.5rem;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+}
+.useful__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.useful__said {
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+}
+.useful .feedback__form {
+  width: 100%;
+}
+
+@media (max-width: 1100px) {
+  .lib__side {
+    padding: var(--s5) var(--s4);
+  }
+  .art {
+    --art-col: min(var(--sheet), 100%);
+  }
+}
+@media (max-width: 760px) {
+  .dir__cat--lead {
+    padding: var(--s4);
+  }
+  .dir__cat--lead h3 {
+    font-size: 2rem;
+  }
+  .dir__cat--lead ul {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 640px) {
+  /* On a phone the sheet runs edge to edge, so the reading keeps its full width. */
+  .sheet {
+    margin-inline: calc(clamp(16px, 4vw, 48px) * -1);
+    padding: var(--s6) clamp(16px, 4vw, 48px) var(--s6);
+    border-inline: 0;
+    border-radius: 0;
+  }
 }

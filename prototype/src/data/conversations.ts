@@ -451,7 +451,7 @@ export const SEED_GAPS: Gap[] = [
 export function emptyPersonal(): Personal {
   return {
     stars: [],
-    bookmarks: [],
+    useful: {},
     reading: {},
     historyPaused: false,
     dismissed: [],
@@ -470,11 +470,7 @@ export function seedPersonal(): Record<string, Personal> {
     staff: {
       ...emptyPersonal(),
       stars: ['which-request-template', 'awaiting-reply'],
-      bookmarks: [
-        { slug: 'basecamp-101', section: 'the kinds of request', at: day(3) },
-        { slug: 'which-request-template', section: 'pick by what you need', at: day(5) },
-        { slug: 'connect-basecamp', section: 'taking it back', at: day(8) },
-      ],
+      useful: { 'which-request-template': { value: 'useful', version: 2, at: day(5) } },
       reading: {
         // Read at version 3. The article is at version 4 now, so it says "updated since you read it".
         'basecamp-101': { at: day(4), progress: 0.58, section: 'how a request moves', version: 3 },
@@ -486,7 +482,6 @@ export function seedPersonal(): Record<string, Personal> {
     captain: {
       ...emptyPersonal(),
       stars: ['captains-start-here'],
-      bookmarks: [{ slug: 'running-check-in', section: 'open the station', at: day(6) }],
       reading: {
         'running-check-in': { at: day(3), progress: 0.45, section: 'during the service', version: 1 },
         'captains-start-here': { at: day(6), progress: 1, section: null, version: 2 },

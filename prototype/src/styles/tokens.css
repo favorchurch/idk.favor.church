@@ -78,6 +78,14 @@
   --r-l: 18px;
   /* One reading measure. The ledger, the body and the foot of an article share a right edge. */
   --measure: 39rem;
+  /* The article's white sheet: the reading measure plus its own margins. What sits around the
+     sheet (the ledger, the foot) shares the sheet's outer edge. */
+  --sheet: calc(var(--measure) + 2 * var(--s6));
+  --sheet-bg: #ffffff;
+  /* Knowledge blue, pale: the ground of what stands beside the knowledge base, never of the
+     reading itself. Ink on it is 15:1, secondary text 5.1:1, blue text 5.4:1. */
+  --blue-soft: #dcecf2;
+  --blue-rule: #a9c9d6;
   --pill: 999px;
 
   /* Motion: Favor's curve for colour, a longer settle for arrivals */

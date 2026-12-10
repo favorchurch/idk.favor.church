@@ -360,7 +360,11 @@ export interface Signal {
 /** One person's own corner. Nobody else can read any of it. */
 export interface Personal {
   stars: string[];
-  bookmarks: { slug: string; section: string; at: string }[];
+  /**
+   * Whether this person found an article useful, for the version they read. B3 is given how many
+   * said each, never who. When the article changes, the question is open again.
+   */
+  useful: Record<string, { value: 'useful' | 'not'; version: number; at: string }>;
   /** Where the person is in each article they opened. Also their reading history. */
   reading: Record<string, { at: string; progress: number; section: string | null; version: number }>;
   historyPaused: boolean;

@@ -44,7 +44,7 @@ Every step is Bananabot's. No person is in the path. Section 3 lists the few exc
 
 | Step | What happens | What a reader can see |
 |---|---|---|
-| Discover | A gap is noticed: a question a person chose to send (see [knowledge-gaps.md](knowledge-gaps.md)), a new template, a changed source, a reader's "needs updating" | Nothing, except the asker's own receipt |
+| Discover | A gap is noticed: a question a person chose to send (see [knowledge-gaps.md](knowledge-gaps.md)), a new template, a changed source, a reader's "Not useful" or their note | Nothing, except the asker's own receipt |
 | Research | Bananabot reads the sources it may read | Nothing |
 | Write | It writes from sources it may republish at the article's visibility, using only the article components ([article-components.md](article-components.md)) | Nothing. Drafts are not visible |
 | Verify | Every claim traces to a source, and the article passes the content rules ([content-rendering.md](content-rendering.md)) | Nothing |
@@ -119,7 +119,10 @@ founder a question in Google Chat, in its own words, and it says so on the asker
 checked date and history, and the record of what changed for the articles they may read. That is a
 ledger of articles. It is not a dashboard, and it shows nothing about readers.
 
-**Readers** have one control: "needs updating". Their note goes to B3, which checks the sources and
+**Readers** have one question at the end of every article: "was this useful?", answered "This is
+useful" or "Not useful" in one tap. B3 is given how many readers said each about the current
+version, never who, and the count starts again when the article changes. A reader who said "Not
+useful" can add what was missing or wrong. That note goes to B3, which checks the sources and
 fixes the article or says why it stands. Other readers see only that the article is being checked.
 
 **Writers** have `your writing`: their own drafts, what they sent and what came of it (published by

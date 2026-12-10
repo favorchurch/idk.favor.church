@@ -12,6 +12,8 @@ colors:
   yellow-deep: "#f2a417"
   blue: "#007fae"
   blue-text: "#00647f"
+  blue-soft: "#dcecf2"
+  sheet: "#ffffff"
   orange: "#f45500"
   orange-deep: "#e65000"
   mint: "#a4d9ba"
@@ -281,6 +283,10 @@ two pajama greens.
   display or large sizes (24px and up), because paper on this blue measures 4.08:1.
 - **Link Blue** (`blue-text`): text links on paper and on white, and the "Updated" tag. It measures
   6.06:1 on paper. Links turn ink on hover.
+- **Pale Knowledge Blue** (`blue-soft`): the ground of the Knowledge side rail and of an article's
+  short answer. Ink on it is 15:1, secondary text 5.1:1, Link Blue 5.4:1. It is never the ground of
+  the reading itself.
+- **Sheet White** (`sheet`): the ground of an article's body, and only that.
 
 ### Tertiary
 - **Commit Orange** (`orange`): the one action that commits. It fills the button that files a
@@ -438,8 +444,18 @@ object a person is working on or must notice: the composer, the request card in 
 attachment, an input, a callout, a diff, a dialog.
 
 **The Yours First Rule.** Knowledge opens on what belongs to the reader: their unfinished reading,
-their suggestions, their stars and bookmarks, their history, what they sent to B3. The shared tree
+their suggestions, their stars, their history, what they sent to B3. The shared tree
 is one tab away and is never buried under it. No page lists what other people did.
+
+**The Three Grounds Rule.** Inside Knowledge, the ground tells a reader which part they are
+looking at, so the parts do not need to look alike. A deep blue strip (`blue-text`), edge to edge at
+the top of every page under Knowledge, says where you are in the tree. A pale blue panel
+(`blue-soft`, 18px corners) is the side rail: what stands beside the knowledge base, on My
+knowledge and on Explore. White (`sheet`) is the article itself and nothing else on its page: one
+sheet with a 1px rule, 18px corners and 32px margins, holding the body and the one question at its
+end. Everything about an article (who wrote it, where it came from, what to read next) stays on
+paper around the sheet, and shares the sheet's outer edge. Inside the sheet, what was a white panel
+on paper is a paper panel on white.
 
 **The Kept, Not Busy Rule.** The knowledge base shows that it is maintained through facts about
 articles: a "New" or "Updated" tag, a "checked" date, and a dated record of what was published,
@@ -599,6 +615,15 @@ page of the prototype at `/article-components`. The rules that hold across them:
 - **Steps** carry an ink numeral in a 34px disc and a 2px rule joining them. A step may hold a
   picture and end with a tip.
 - **Start a request** is the one yellow thing in a body, and the way from reading to asking.
+- **Copy link** sits on every section heading and sub-heading: quiet until hover or focus, always
+  there on touch. It copies the article's address at that section, with nothing of the copier in
+  it, and says "Link copied". If the browser refuses, the address goes in the address bar and the
+  control says so.
+- **The AI line** is under the ledger of every article B3 wrote or published: "B3 is AI, so this
+  article can be wrong", with a link to its sources and to the question at the end.
+- **"was this useful?"** closes the sheet: two buttons, "This is useful" and "Not useful", one tap,
+  changeable. B3 gets how many said each, never who. "Not useful" opens the way to say what was
+  missing or wrong, which is the reader's note to B3.
 - **A picture** is a drawn stand-in in the prototype and says so under every one, always with a
   description. A mark is an ink disc numbered to match a list under the picture. It stands beside
   what it marks, in space the picture leaves empty, joined by a short line, and never covers it.

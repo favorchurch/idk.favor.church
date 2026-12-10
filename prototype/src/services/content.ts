@@ -13,7 +13,7 @@ import type { Block, BlockType, Item, Source } from '../data/types';
 export type Group = 'Structure' | 'Emphasis' | 'Doing' | 'Reference' | 'Technical' | 'Pictures and files';
 
 export const REGISTRY: Record<BlockType, { name: string; group: Group; use: string }> = {
-  h2: { name: 'Section heading', group: 'Structure', use: 'Opens a section. Readers can bookmark it, and it is listed under “On this page”.' },
+  h2: { name: 'Section heading', group: 'Structure', use: 'Opens a section. Readers can copy a link to it, and it is listed under “On this page”.' },
   h3: { name: 'Heading', group: 'Structure', use: 'Organizes inside a section.' },
   h4: { name: 'Small heading', group: 'Structure', use: 'One more level, for reference pages.' },
   lead: { name: 'Lead', group: 'Structure', use: 'One opening paragraph, set larger. At most one.' },

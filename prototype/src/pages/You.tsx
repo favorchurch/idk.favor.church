@@ -211,7 +211,7 @@ export function YouPage() {
               <span className="switch__label">Reading history</span>
               <span className="switch__note">
                 {opened === 0 ? 'Nothing is remembered.' : `${opened} ${opened === 1 ? 'article' : 'articles'} remembered.`}{' '}
-                <strong>Kept until you clear it.</strong> Your stars and bookmarks are kept separately and are not cleared.
+                <strong>Kept until you clear it.</strong> Your stars are kept separately and are not cleared.
               </span>
             </div>
             <button className="btn btn--line btn--s" disabled={!opened} onClick={() => setAsking('reading')}>
@@ -344,7 +344,7 @@ export function YouPage() {
           onClose={() => setAsking(null)}
           onYes={() => actions.clearReading(viewer.id)}
         >
-          <p>idk forgets which articles you opened and where you stopped. Your stars and bookmarks stay.</p>
+          <p>idk forgets which articles you opened and where you stopped. Your stars stay.</p>
         </Confirm>
       )}
       {asking === 'basecamp' && (
