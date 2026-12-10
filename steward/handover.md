@@ -1,4 +1,4 @@
-> **Start here:** the v1 handover to Bananabot, [docs/handovers/2026-12-10-idk-v1-handover-to-bananabot.md](../docs/handovers/2026-12-10-idk-v1-handover-to-bananabot.md), maps everything idk has and what you inherit.
+> **Start here:** the [current v1 handover](../docs/handovers/2026-12-10-idk-v1-handover-to-bananabot.md) supersedes this page's historical claims about operator mapping, the optional bridge and deployment status.
 
 # Handover: Bananabot's tools in idk
 
