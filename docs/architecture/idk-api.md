@@ -1,0 +1,109 @@
+# The idk HTTP API
+
+Same-origin JSON under `/v1/`, served by the one Vercel function (ADR 0019). Shapes are the wire
+contract in `src/contract/idk.ts`; anything added here is added there in the same commit. Every
+route decides access on the server before it reads, searches, ranks, counts or returns anything.
+
+## Rules for every route
+
+- **Person routes** need a person session (`RequestAuthenticator.person`). No session: `401`
+  `{ "error": "signed_out" }` and nothing else, no titles, no counts.
+- **Worker routes** (`/v1/steward/...`) need a worker credential (`RequestAuthenticator.worker`)
+  and never accept a person session, and person routes never accept a worker credential.
+- Something the caller may not read answers exactly like something that does not exist: `404`
+  `{ "error": "not_found" }`.
+- Unsafe methods require same-origin (`Origin` equals the service origin) or the CORS policy for a
+  configured Rock embed origin. JSON bodies only, with a size cap per route.
+- Errors are `{ "error": code, "detail"?: string[] }` with words safe for the caller.
+- Ids are opaque. Slugs are for addresses; the service resolves slug aliases and old section
+  anchors and returns the canonical ones.
+
+## Session and self (identity lane)
+
+| Method and path | What |
+|---|---|
+| `GET /auth/sign-in?return=/path` | Starts Rock Auth0 sign-in (code flow with PKCE) |
+| `GET /auth/callback` | Completes it; sets the session cookie; redirects to a same-origin return path |
+| `POST /auth/sign-out` | Ends the session |
+| `GET /v1/me` | `{ person: { id, name, first, role }, capabilities: Capability[], audiences }` |
+
+## Knowledge (knowledge lane)
+
+| Method and path | What |
+|---|---|
+| `GET /v1/knowledge/tree` | Categories, sections, subtopics with counts, after filtering. Empty nodes are absent |
+| `GET /v1/knowledge/index?kind=&campus=&node=` | A to Z list of readable article summaries |
+| `GET /v1/knowledge/search?q=&kind=&campus=&limit=` | Hits over readable published revisions only |
+| `GET /v1/knowledge/articles/:slug` | The article in the contract's `Article` shape, plus `canonicalSlug` and `anchors` |
+| `GET /v1/knowledge/articles/:slug/sections/:anchor` | `{ canonicalSlug, anchor }`: resolves an old anchor to the current one |
+| `GET /v1/knowledge/paths` and `/paths/:id` | Reading paths with only readable items; a path with fewer than two is absent |
+| `GET /v1/knowledge/changes?before=` | The record of what changed, readable articles only, never about readers |
+| `GET /v1/knowledge/assets/:id` | An approved asset's bytes, if its audience is readable |
+| `PUT /v1/me/stars/:articleId` and `DELETE` | Star and unstar |
+| `PUT /v1/me/helpfulness/:articleId` | `{ version, value: 'useful' or 'not' or null, note? }`. Null takes the answer back |
+| `PUT /v1/me/ticks/:articleId/:checklistId` | `{ items: number[] }` |
+| `POST /v1/me/reading` | `{ articleId, version, section, progress }`. Ignored while history is paused |
+| `DELETE /v1/me/reading` | Clears reading history |
+| `GET /v1/me/knowledge` | Stars, reading, ticks, useful answers, contributions, sent questions: the person's corner |
+| `GET /v1/me/preferences` and `PATCH` | Campus, history paused, suggestions, Rock usage (default off), quick links |
+| `POST /v1/knowledge/contributions` | A person's correction or new article, with `baseRevisionId`. Goes through the publisher |
+| `POST /v1/knowledge/articles/:id/endorse` and `DELETE` | Stamp the current version, or withdraw it |
+| `GET /v1/knowledge/escalations` and `POST /:id/decide` | For section owners. A decision names the version the decider saw |
+
+## Ask and requests (ask lane)
+
+| Method and path | What |
+|---|---|
+| `GET /v1/conversations?q=` | The person's own conversations, newest first. `q` matches titles only |
+| `POST /v1/conversations` | Start one |
+| `GET /v1/conversations/:id` | Messages, the request artifact if any, receipts. Saved knowledge answers are reauthorized against their exact revisions before they are returned |
+| `DELETE /v1/conversations/:id` | Deletes it, its messages and its files (questions already sent are not taken back; the response says so) |
+| `POST /v1/conversations/:id/turns` | `{ clientKey, text, attachmentIds }`. Streams `text/event-stream`: `message` (ids for the person's message and the reply), `delta`, `step`, `artifact`, `sources`, `done`, `error` |
+| `POST /v1/conversations/:id/turns/:replyId/stop` | Stops a streaming reply; what arrived is kept and marked stopped |
+| `POST /v1/conversations/:id/turns/:replyId/retry` | Replays the interrupted turn into the same reply id |
+| `PATCH /v1/conversations/:id/request` | Edit fields: `{ revision, fields }`. Any edit bumps the revision and clears a confirmation |
+| `POST /v1/conversations/:id/request/confirm` | `{ revision, fingerprint }`. Returns what will be filed: destination, acting-as identity, files |
+| `POST /v1/conversations/:id/request/submit` | `{ revision, fingerprint, idempotencyKey }`. Files once. `uncertain` blocks another filing until reconciled |
+| `GET /v1/conversations/:id/request/status` | Reconciles an uncertain filing against Basecamp and returns the authoritative state |
+| `GET /v1/connections/basecamp` and `POST /start`, `GET /callback`, `DELETE` | The person's delegated Basecamp connection |
+| `POST /v1/attachments` | Reserve an upload: `{ conversationId, name, type, size }` returns `{ id, uploadUrl, keptUntil }` |
+| `PUT /v1/attachments/:id/content` | The bytes, when the store has no direct upload |
+| `GET /v1/attachments/:id` | Download, only while unexpired and owned |
+| `DELETE /v1/attachments/:id` | Remove it now |
+| `GET /v1/usage` | Ask spend this period, for operators only |
+
+## Questions sent to Bananabot (steward lane, person side)
+
+| Method and path | What |
+|---|---|
+| `POST /v1/conversations/:id/gaps/preview` | `{ shared: 'summary' or 'conversation', summary?, attachmentIds }` returns exactly what would be sent, with a digest. Stores nothing |
+| `POST /v1/conversations/:id/gaps` | `{ digest, shared, summary?, attachmentIds }`. Sends only if the digest matches the preview rebuilt now. Returns the receipt |
+| `GET /v1/me/gaps` | The person's receipts |
+| `POST /v1/me/gaps/:id/withdraw` | Takes it back: Bananabot's record is emptied, the receipt stays as "withdrawn" |
+
+## B3 (steward lane)
+
+| Method and path | What |
+|---|---|
+| `GET /v1/b3/activity?after=` | Live activity for this person: kinds and readable article ids only, deduplicated and unexpired |
+
+## Bananabot's control plane (steward lane, worker credential)
+
+| Method and path | What |
+|---|---|
+| `GET /v1/steward/work?limit=` | Leases due jobs (fenced) |
+| `POST /v1/steward/jobs/:id/complete` and `/fail` | With the fence the lease returned; a stale fence writes nothing |
+| `GET /v1/steward/gaps/:caseId` | The confirmed payload only |
+| `POST /v1/steward/gaps/:caseId/status` | Triage, status, outcome, article link, work item; follow-up is queued for the asker |
+| `GET /v1/steward/articles/:id` and `/revisions/:revisionId` | Full knowledge read |
+| `POST /v1/steward/publish` and `/rollback` | Through `KnowledgePublisher` |
+| `POST /v1/steward/escalations` | Raise one of the three exceptions |
+| `GET /v1/steward/signals` | Helpfulness counts and anonymous notes, freshness due, recurring unanswered questions (counts) |
+| `POST /v1/steward/activity` | Emit a B3 activity event (deduplicated by event id) |
+| `GET /v1/steward/health` | Queue depth, lag, dead letters, kill switches |
+
+## Internal (cron)
+
+`POST /internal/jobs/run?kind=` with the cron secret header runs one bounded batch of a job kind
+(retention purge, outbox, follow-ups, freshness). Never reachable with a person or worker
+credential.
