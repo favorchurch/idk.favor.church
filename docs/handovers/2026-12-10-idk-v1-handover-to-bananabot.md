@@ -48,7 +48,7 @@ decision or credential), **open** (not built).
 | Bring your own AI (copy prompt for a person's own ChatGPT or Claude) | `src/service/idk/own-agent/` | built |
 | Ask Rock (PR 43) routes | `api/ask-rock.ts` | built; mounts beside idk when configured |
 | Attachments: 30 days, sealed bytes, crypto-shredded at expiry | `src/service/idk/attachments/` | built; **gated** on object storage (#56) |
-| Ask privacy: standard (server key, traced admin reads) and device (passkey key, zero access) | see section 3 | see section 3 |
+| Ask privacy: standard (server key; admin reads only through the traced read) and device (passkey PRF key, sealed in the browser, zero access) | `src/service/idk/privacy/`, `ask/device.ts`, `web/src/services/device.ts`, `web/src/data/privacy.ts`, `0018` | built; `0018` **verified** on the preview schema; real passkeys not tried (#65). Guardrail 3 below |
 
 Full parity with the original Request Intelligence: `docs/planning/request-intelligence-parity.md`.
 
@@ -85,13 +85,13 @@ Full parity with the original Request Intelligence: `docs/planning/request-intel
 | Your text: traced, not recorded (digest and length after delivery) | `src/service/idk/jobs/queue.ts` (`FORGET_TEXT`), `steward/outbox.ts` | built. **Your own logs are yours**, with your own PII guards |
 | Restore drill for the `idk` schema alone | `db/restore-drill.sh` | **verified** locally (PostgreSQL 17); hosted RTO/RPO not measured |
 | Runbook: deploy, kill switches, rollback, backups, incidents, keys | [`docs/operations/idk-runbook.md`](../operations/idk-runbook.md) | current |
-| Web client (the gold prototype promoted) | `web/` ([`FIDELITY.md`](../../web/FIDELITY.md), [`E2E.md`](../../web/E2E.md), [`B3-PROVENANCE.md`](../../web/B3-PROVENANCE.md)) | 49/49 end-to-end journeys on the merged build (emulated phone, not a real device) |
+| Web client (the gold prototype promoted) | `web/` ([`FIDELITY.md`](../../web/FIDELITY.md), [`E2E.md`](../../web/E2E.md), [`B3-PROVENANCE.md`](../../web/B3-PROVENANCE.md)) | 58/58 end-to-end journeys on the privacy lane's head, 9 of them privacy journeys on Chrome's virtual authenticator (emulated phone, not a real device) |
 | Protected preview | Vercel `idk-favor-church` | **verified**: builds and serves `/health`; idk unmounted until Auth0 and DNS |
 
 ## 2. How to run and change it
 
 ```sh
-pnpm install --frozen-lockfile && pnpm run check          # typecheck, lint, boundaries, ~950 tests, build
+pnpm install --frozen-lockfile && pnpm run check          # typecheck, lint, boundaries, ~970 tests, build
 pnpm --dir web install --frozen-lockfile --ignore-workspace && pnpm --dir web run check
 PG_BIN_DIR=$(brew --prefix postgresql@17)/bin sh db/check-local.sh   # migrations on real Postgres 17
 sh db/restore-drill.sh                                     # backup and restore of the idk schema
@@ -124,7 +124,13 @@ decision record.
    admin read goes through one traced path (operator, reason, audit row, shown to the person).
    Device conversations: sealed in the browser with a passkey-derived key; Favor has zero access
    and cannot recover them. The notice tells people both, and that Anthropic may keep API messages
-   up to 30 days (longer only if flagged or required by law).
+   up to 30 days (longer only if flagged or required by law). The traced read
+   (`POST /v1/admin/conversations/:ownerId/:id/read`) needs `operate`, a written reason, and stays
+   within 20 reads a day. The database will not hand an operator a conversation row unless the
+   same transaction wrote the trace, and decryption happens only after that commits. **Honest
+   limit:** someone holding both `IDK_DATA_KEYS` and direct database access can get around the
+   trace. Device protection is the answer to that, and the notice says so. Exact notice text is in
+   `web/src/data/privacy.ts`. The internal "read only when necessary" policy is Marco's to write.
 4. **One publishing door.** Every text that reaches readers passes the registry validation and the
    base-revision check. History is never erased; rollback is a new version.
 5. **People's requests are theirs.** Filing happens only as the person, after their confirmation,
@@ -145,7 +151,8 @@ decision record.
 | Live model calls | Deployed credential (#9) and activation |
 | Live filing | Templates (#19), filing targets, activation |
 | Chat delivery from you | `IDK_STEWARD_DELIVERY=enabled` and destinations |
-| Real-device, screen-reader and in-Rock checks | #65 (people with devices) |
+| Real-device, screen-reader and in-Rock checks, including real passkeys (Touch ID, phones, Safari, iCloud Keychain sync) | #65 (people with devices) |
+| When an admin read is "necessary", and who reviews `privacy.admin-read` audit rows each month | Marco: the internal policy (the runbook uses his written say-so until it exists) |
 
 ## 5. Open items you inherit
 
@@ -157,9 +164,29 @@ decision record.
 - Bananabot's gap payload includes the asker's display name, as the consent sheet shows ("who it is
   from"). Articles never name the asker.
 - Everything listed as "Missing" in `docs/planning/request-intelligence-parity.md`.
+- Privacy: the traced-read daily limit's advisory lock is tested only on PGlite's single
+  connection, not against concurrent real Postgres; Anthropic's retention wording was taken from
+  Marco's relay and should be rechecked before production; device protection does not cover the
+  code idk serves, a compromised browser, metadata, files, or browsers without PRF.
+- Round-2 Favor Review nits were fixed in `f34be32`, which was not itself re-reviewed.
 
 ## 6. Verified, read, not verified
 
 See `docs/preflight/evidence-matrix.md` (section "idk integration" and after) for each claim and
 how it was checked. Nothing here was run against production, a real model, Basecamp, Google Chat
 or a real phone. GitHub Actions is disabled for this repository, so every check is a local run.
+
+## 7. Review receipts
+
+Favor Review was requested with `/review sonnet` (Marco, 2026-12-10). The reviewer reports
+"independence: not established (same model family as the builder)", and Marco accepted that.
+Only the privacy lane went through review and was fixed after it; the rest of v1 was not reviewed
+by Favor Review in this campaign, and any findings outside that lane are handed over, not fixed.
+
+| Round | PR | Verdict | Findings |
+|---|---|---|---|
+| `fr-a1b38732` | [#68](https://github.com/favorchurch/idk.favor.church/pull/68), before the fixes | RECHECK | 4, all privacy lane, all fixed in `f63e3c5`: sealed hand-back failure could blank the screen; long history over the 64 KiB limit; another person's credential id gave 500 not 409; concurrent traced reads could pass the daily limit |
+| `fr-d1978608` | #68 at `f63e3c5` | APPROVED (as a comment) | 2 nits, fixed in `f34be32`: device turn without history refused; operator grant narrowed to the columns used |
+
+Findings outside the privacy lane: none were raised.
+
