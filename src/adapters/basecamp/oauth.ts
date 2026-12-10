@@ -96,7 +96,5 @@ export class LaunchpadAuthorizer implements DelegatedAuthorizer {
     };
     const account = (body.accounts ?? []).find((entry) => String(entry.id) === this.options.accountId && entry.product === 'bc3');
     return account === undefined ? null : body.identity ?? {};
-
   }
-
 }

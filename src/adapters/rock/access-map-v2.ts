@@ -1,9 +1,9 @@
 import { z } from 'zod';
 import type { GrantEnvironment } from '../../ports/idk/identity.js';
 import type { AccessMapGrant, AccessMapGrantKind } from '../../domain/idk/access-v2.js';
-const GRANTS: readonly string[] = ['tier-leaders', 'tier-staff', 'tier-admins', 'view', 'edit', 'bots', 'ask-testers', 'operate'];
 import { createRockGet, idBatches, type RockReaderOptions } from './rest.js';
 
+const GRANTS: readonly string[] = ['tier-leaders', 'tier-staff', 'tier-admins', 'view', 'edit', 'bots', 'ask-testers', 'operate'];
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const Entity = z.object({ Id: z.number().int().positive() });
 const Value = z.object({ Id: z.number().int().positive(), Value: z.unknown(), IsActive: z.boolean() });
@@ -11,7 +11,7 @@ const Attribute = z.object({ Id: z.number().int().positive(), Key: z.string() })
 const AttributeValue = z.object({ AttributeId: z.number().int().positive(), EntityId: z.number().int().positive(), Value: z.unknown() });
 const MAX_AGE = 300_000;
 
-/** Reads the Rock-owned map; unreadable configuration grants nothing and is never cached. */
+/** Reads the Rock-owned map; successful results are cached for five minutes, failures are not cached. */
 export function createRockAccessMapV2(options: RockReaderOptions & {
   readonly definedTypeGuid: string;
   readonly environment: GrantEnvironment;
