@@ -1,3 +1,5 @@
+> **Start here:** the v1 handover to Bananabot, [docs/handovers/2026-12-10-idk-v1-handover-to-bananabot.md](../docs/handovers/2026-12-10-idk-v1-handover-to-bananabot.md), maps everything idk has and what you inherit.
+
 # Handover: Bananabot's tools in idk
 
 For the next engineer on the steward lane, or for Bananabot itself.
