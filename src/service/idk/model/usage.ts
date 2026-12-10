@@ -20,6 +20,7 @@ export interface UsageReading {
   spentUsd: number | null;
   limitUsd: number;
   failed: boolean;
+  settings: UsageSettings;
 }
 export interface UsageOptions {
   db: Database;
@@ -44,9 +45,10 @@ export class UsageService {
         `SELECT limit_usd, reset_day, reset_hour, reset_minute FROM idk.usage_settings WHERE environment = $1`, [this.options.environment]);
       const settings = config.rows[0];
       const limitUsd = Number(settings?.limit_usd ?? 120);
-      const period = usagePeriod(now, settings?.reset_day ?? 23, settings?.reset_hour ?? 0, settings?.reset_minute ?? 0);
+      const configured: UsageSettings = { limitUsd, resetDay: settings?.reset_day ?? 23, resetHour: settings?.reset_hour ?? 0, resetMinute: settings?.reset_minute ?? 0 };
+      const period = usagePeriod(now, configured.resetDay, configured.resetHour, configured.resetMinute);
       const keyRow = await tx.query<{ api_key_enc: unknown }>(`SELECT api_key_enc FROM idk.admin_credential WHERE environment = $1`, [this.options.environment]);
-      if (!keyRow.rows[0]) return { source: 'ledger' as const, limitUsd, period, cost: null, updated: null, failed: false };
+      if (!keyRow.rows[0]) return { source: 'ledger' as const, limitUsd, period, configured, cost: null, updated: null, failed: false };
       const prior = await tx.query<{ period_start: Stamp; last_attempt: Stamp; updated_at: Stamp | null; spent_usd: string | null; failed: boolean }>(
         `SELECT period_start, last_attempt, updated_at, spent_usd, failed FROM idk.usage_cache WHERE environment = $1`, [this.options.environment]);
       const cached = prior.rows[0];
@@ -73,12 +75,12 @@ export class UsageService {
           spent_usd = EXCLUDED.spent_usd, failed = EXCLUDED.failed`,
         [this.options.environment, period.start.toISOString(), now.toISOString(), updated, cost, failed]);
       }
-      return { source: 'admin' as const, limitUsd, period, cost, updated, failed };
+      return { source: 'admin' as const, limitUsd, period, configured, cost, updated, failed };
     });
     if (result.source === 'admin') return {
       percent: result.cost === null ? null : Math.min(100, Math.max(0, Math.round(result.cost / result.limitUsd * 100))),
       resetsAt: result.period.end.toISOString(), updatedAt: result.updated, source: result.source,
-      spentUsd: result.cost, limitUsd: result.limitUsd, failed: result.failed,
+      spentUsd: result.cost, limitUsd: result.limitUsd, failed: result.failed, settings: result.configured,
     };
     // The fallback is idk's ledger, not a guess at organization credit balance.
     const ledgerPeriod = billingPeriodContaining(now, 23);
@@ -86,7 +88,7 @@ export class UsageService {
       `SELECT settled_micros + reserved_micros AS spent, limit_micros FROM idk.spend_periods WHERE period_start = $1`, [ledgerPeriod.start.toISOString().slice(0, 10)]));
     const spent = Number(ledger.rows[0]?.spent ?? 0) / 1_000_000;
     const limit = Number(ledger.rows[0]?.limit_micros ?? 120_000_000) / 1_000_000;
-    return { percent: Math.min(100, Math.max(0, Math.round(spent / limit * 100))), resetsAt: ledgerPeriod.end.toISOString(), updatedAt: now.toISOString(), source: 'ledger', spentUsd: spent, limitUsd: limit, failed: false };
+    return { percent: Math.min(100, Math.max(0, Math.round(spent / limit * 100))), resetsAt: ledgerPeriod.end.toISOString(), updatedAt: now.toISOString(), source: 'ledger', spentUsd: spent, limitUsd: limit, failed: false, settings: result.configured };
   }
 
   async configure(operator: PersonContext, settings: UsageSettings): Promise<void> {

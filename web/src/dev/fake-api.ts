@@ -1141,6 +1141,11 @@ export function createFakeApi(opts: FakeOptions = {}) {
       return json({ items, idle: items.length === 0, cursor: db.sequence } satisfies WireActivity);
     }
 
+    // Synthetic usage only: no model or vendor is contacted in development.
+    if (area === 'usage' && !x && method === 'GET') {
+      return json({ percent: 35, resetsAt: '2026-12-23T00:00:00.000Z', updatedAt: '2026-12-10T08:00:00.000Z' });
+    }
+
     // ----- Bring your own AI. A synthetic prompt; the real one is the service's (GET /v1/own-agent). -----
     if (area === 'own-agent' && !x && method === 'GET') {
       if (!p.idkRock) return err(403, 'forbidden');

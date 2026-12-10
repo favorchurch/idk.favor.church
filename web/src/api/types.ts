@@ -272,6 +272,18 @@ export type { Escalation };
  * GET /v1/admin/model (and what each change answers with). `operate` only. There is no field for
  * the key, or any part of it: the service never sends one back.
  */
+export interface UsageReading {
+  percent: number | null;
+  resetsAt: string;
+  updatedAt: string | null;
+}
+export interface OperatorUsage extends UsageReading {
+  source: 'admin' | 'ledger';
+  spentUsd: number | null;
+  limitUsd: number;
+  failed: boolean;
+  settings: { limitUsd: number; resetDay: number; resetHour: number; resetMinute: number };
+}
 export interface ModelSettings {
   credential: { set: boolean; setAt: string | null; setBy: string | null };
   adminCredential: { set: boolean; setAt: string | null; setBy: string | null };

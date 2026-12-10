@@ -9,6 +9,8 @@ import { AttachmentChip, Composer } from '../components/Composer';
 import { RequestPanel, STATE_LABEL, STATE_TONE } from '../components/RequestPanel';
 import { GapReceipt, GapSheet } from '../components/Gap';
 import { OwnAIButton } from '../components/OwnAI';
+import { UsageMeter } from '../components/Usage';
+import { useUsage } from '../services/usage';
 import { ago, BasecampMark, Dots, Icon, Prose, Stripe } from '../components/ui';
 import { contextOf, REQUEST_OPENER, retry, runTurn, startConversation, STARTERS, stopTurn, takeOffer } from '../services/ask';
 import { conversationsOf, readable, stampState } from '../store/access';
@@ -24,6 +26,8 @@ export function HomePage() {
   const viewer = useViewer();
   const state = useStore((s) => s);
   const canAsk = state.capabilities.includes('ask');
+  const { reading: usage } = useUsage(canAsk);
+  const nearLimit = usage?.percent !== null && usage?.percent !== undefined && usage.percent >= 90;
   // "Ask idk about this" on an article starts the message for you. Only for an article you may read.
   const query = useRoute().query;
   const about = readable(state, viewer, query.get('about') ?? '');
@@ -142,11 +146,12 @@ export function HomePage() {
               </div>
               <div className="starts__row starts__row--quiet">
                 <span className="starts__or">or file it with</span>
-                <OwnAIButton className="asklink" label="your own AI" />
+                <OwnAIButton className={nearLimit ? 'btn btn--ink' : 'asklink'} label="your own AI" />
+                {usage?.percent != null && <UsageMeter percent={usage.percent} resetsAt={usage.resetsAt} />}
               </div>
             </div>
           )}
-          {!viewer.idkRock && <div className="starts__row starts__row--quiet"><OwnAIButton className="asklink" label="Use your own AI" question={text} /></div>}
+          {!viewer.idkRock && <div className="starts__row starts__row--quiet"><OwnAIButton className={nearLimit ? 'btn btn--ink' : 'asklink'} label="Use your own AI" question={text} />{usage?.percent != null && <UsageMeter percent={usage.percent} resetsAt={usage.resetsAt} />}</div>}
           <div className="starts__row starts__row--quiet" role="group" aria-label={viewer.idkRock ? 'Or ask a question' : 'Things to ask'}>
             {viewer.idkRock && <span className="starts__or">or ask</span>}
             {questions.map((s) => (

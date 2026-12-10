@@ -23,7 +23,7 @@ describe('shared usage cache', () => {
     const response = await call('ana', '/v1/usage');
     expect(response.status).toBe(200);
     expect(response.headers.get('cache-control')).toContain('no-store');
-    expect(Object.keys(await response.json()).sort()).toEqual(['percent', 'resetsAt', 'updatedAt']);
+    expect(Object.keys(await response.json() as Record<string, unknown>).sort()).toEqual(['percent', 'resetsAt', 'updatedAt']);
   });
   it('reads the local ledger if no admin credential is set', async () => {
     const usage = new UsageService({ db, sealer: new Sealer(testCipher()), environment: 'preview', now: () => START });
