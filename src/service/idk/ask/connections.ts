@@ -1,8 +1,11 @@
 import { createHash, randomBytes } from 'node:crypto';
+import type { Database } from '../../../ports/idk/database.js';
+import type { SecretStore } from '../../../ports/idk/filing.js';
 import type { PersonContext } from '../../../ports/idk/request-context.js';
 import { scopeOf } from './conversations.js';
-import type { AskDependencies } from './dependencies.js';
+import type { AskDependencies, ConnectionSettings } from './dependencies.js';
 
+const BASECAMP_TOKEN_LIFETIME_MS = 14 * 24 * 60 * 60 * 1000;
 const START_LIFETIME_MS = 10 * 60 * 1000;
 const b64url = (bytes: Buffer) => bytes.toString('base64url');
 const sha256Hex = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
@@ -17,6 +20,38 @@ export type ConnectionStatus =
   | { readonly status: 'not_connected' }
   | { readonly status: 'unavailable'; readonly detail: string };
 
+export function basecampMembership(
+  db: Database, secrets: SecretStore, settings: ConnectionSettings, now: () => number,
+): (ownerId: string) => Promise<boolean> {
+  const cache = new Map<string, { at: number; member: boolean }>();
+  return async (ownerId) => {
+    if (settings.accountRef === undefined) return false;
+    const grant = (await db.transaction({ role: 'app', actorId: ownerId, audiences: [] }, (tx) =>
+      tx.query<{ secret_ref: string }>(`SELECT secret_ref FROM idk.delegated_grants
+        WHERE provider = 'basecamp' AND owner_id = $1 AND account_ref = $2 AND revoked_at IS NULL`,
+      [ownerId, settings.accountRef]))).rows[0];
+    if (grant === undefined) return false;
+    const raw = await secrets.get(grant.secret_ref, ownerId);
+    if (raw === null) return false;
+    const tokens: unknown = JSON.parse(raw);
+    if (typeof tokens !== 'object' || tokens === null || !('accessToken' in tokens) ||
+      typeof tokens.accessToken !== 'string' || tokens.accessToken === '') return false;
+    if ('expiresAt' in tokens && tokens.expiresAt !== null &&
+      (typeof tokens.expiresAt !== 'string' || !(Date.parse(tokens.expiresAt) > now()))) return false;
+    const key = `${ownerId}/${grant.secret_ref}`;
+    const previous = cache.get(key);
+    const start = now();
+    if (previous !== undefined && start >= previous.at && start - previous.at < 30_000) return previous.member;
+    const member = await settings.authorizer.member?.(tokens.accessToken) === true;
+    if (cache.size >= 2000) {
+      const oldest = cache.keys().next();
+      if (!oldest.done) cache.delete(oldest.value);
+    }
+    cache.set(key, { at: start, member });
+    return member;
+  };
+}
+
 /**
  * The person's delegated Basecamp connection (decision 7A): authorization-code flow with a
  * single-use `state` bound server-side to the person who started it, and PKCE. Tokens go to the
@@ -30,10 +65,11 @@ export class ConnectionService {
       return { status: 'unavailable', detail: 'Connecting Basecamp is not set up here yet.' };
     }
     const rows = await this.deps.db.transaction(scopeOf(person), (tx) => tx.query<{ display_name: string }>(
-      `SELECT display_name FROM idk.delegated_grants WHERE owner_id = $1 AND provider = 'basecamp' AND revoked_at IS NULL`,
-      [person.principal.id]));
+      `SELECT display_name FROM idk.delegated_grants WHERE owner_id = $1 AND provider = 'basecamp' AND revoked_at IS NULL
+         AND ($2::text IS NULL OR account_ref = $2)`, [person.principal.id, this.deps.connections?.accountRef ?? null]));
     const grant = rows.rows[0];
-    return grant === undefined ? { status: 'not_connected' } : { status: 'connected', account: grant.display_name };
+    return grant === undefined || (this.deps.connections.accountRef !== undefined && !person.capabilities.has('request'))
+      ? { status: 'not_connected' } : { status: 'connected', account: grant.display_name };
   }
 
   async start(person: PersonContext, returnPath: string): Promise<{ authorizeUrl: string } | null> {
@@ -42,8 +78,8 @@ export class ConnectionService {
     const state = b64url(randomBytes(32));
     const verifier = b64url(randomBytes(32));
     const challenge = b64url(createHash('sha256').update(verifier).digest());
-    const verifierRef = await this.deps.secrets.put(verifier);
     const created = new Date(this.now());
+    const verifierRef = await this.deps.secrets.put(verifier, person.principal.id, created.getTime() + START_LIFETIME_MS);
     await this.deps.db.transaction(scopeOf(person), (tx) => tx.query(
       `INSERT INTO idk.delegated_grant_starts (state_hash, owner_id, provider, verifier_ref, return_path, created_at, expires_at)
        VALUES ($1, $2, 'basecamp', $3, $4, $5, $6)`,
@@ -67,8 +103,8 @@ export class ConnectionService {
       return rows.rows[0] ?? null;
     });
     if (started === null) return '/?connection=failed';
-    const verifier = await this.deps.secrets.get(started.verifier_ref);
-    await this.deps.secrets.remove(started.verifier_ref);
+    const verifier = await this.deps.secrets.get(started.verifier_ref, owner);
+    await this.deps.secrets.remove(started.verifier_ref, owner);
     const back = (outcome: string) => `${started.return_path}${started.return_path.includes('?') ? '&' : '?'}connection=${outcome}`;
     if (new Date(started.expires_at).getTime() <= this.now() || verifier === null) return back('failed');
     if (input.error !== null || input.code === null) return back('denied');
@@ -79,7 +115,10 @@ export class ConnectionService {
     } catch {
       return back('failed');
     }
-    const secretRef = await this.deps.secrets.put(JSON.stringify(exchanged.tokens));
+    if (settings.accountRef !== undefined && exchanged.account.ref !== settings.accountRef) return back('failed');
+    const expires = exchanged.tokens.expiresAt === null ? this.now() + BASECAMP_TOKEN_LIFETIME_MS : Date.parse(exchanged.tokens.expiresAt);
+    if (!Number.isFinite(expires) || expires <= this.now()) return back('failed');
+    const secretRef = await this.deps.secrets.put(JSON.stringify(exchanged.tokens), owner, expires);
     const replaced = await this.deps.db.transaction(scopeOf(person), async (tx) => {
       const old = await tx.query<{ secret_ref: string }>(
         `SELECT secret_ref FROM idk.delegated_grants WHERE owner_id = $1 AND provider = 'basecamp' FOR UPDATE`, [owner]);
@@ -91,7 +130,7 @@ export class ConnectionService {
         [owner, exchanged.account.ref, exchanged.account.displayName, secretRef, [...exchanged.scopes], new Date(this.now()).toISOString()]);
       return old.rows[0]?.secret_ref ?? null;
     });
-    if (replaced !== null && replaced !== secretRef) await this.deps.secrets.remove(replaced).catch(() => undefined);
+    if (replaced !== null && replaced !== secretRef) await this.deps.secrets.remove(replaced, owner).catch(() => undefined);
     return back('connected');
   }
 
@@ -103,6 +142,6 @@ export class ConnectionService {
          RETURNING secret_ref`, [person.principal.id, new Date(this.now()).toISOString()]);
       return rows.rows[0]?.secret_ref ?? null;
     });
-    if (ref !== null) await this.deps.secrets.remove(ref);
+    if (ref !== null) await this.deps.secrets.remove(ref, person.principal.id);
   }
 }

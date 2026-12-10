@@ -6,6 +6,8 @@
 // storage stay refused until their gates are opened in code review.
 import { PgDatabase, PostgresSessionStore, SUPABASE_ROOT_CA_2021 } from '../src/adapters/postgres/index.js';
 import { PostgresCapabilityGrants } from '../src/adapters/postgres/identity-grants.js';
+import { LaunchpadAuthorizer } from '../src/adapters/basecamp/oauth.js';
+import { EncryptedDelegatedSecrets } from '../src/service/idk/ask/delegated-secrets.js';
 import { createIdkSignInFromEnv } from '../src/adapters/auth0/idk.js';
 import { createIdkRockReaders } from '../src/adapters/rock/idk.js';
 import { createRockAccessMapV2 } from '../src/adapters/rock/access-map-v2.js';
@@ -156,9 +158,34 @@ export function createIdkFromEnv(
   }
   // ---- end Dots bridge
 
+  const clientId = env['BASECAMP_CLIENT_ID']?.trim() ?? '';
+  const accountRef = env['BASECAMP_ACCOUNT_ID']?.trim() ?? '';
+  const redirectUri = env['BASECAMP_REDIRECT_URI']?.trim() ?? '';
+  const userAgent = env['BASECAMP_USER_AGENT']?.trim() ?? '';
+  const basecampReady = clientId !== '' && (env['BASECAMP_CLIENT_SECRET']?.trim() ?? '') !== '' &&
+    /^[1-9][0-9]*$/.test(accountRef) && redirectUri === `${serviceOrigin}/v1/connections/basecamp/callback` && userAgent !== '';
+  const basecamp = basecampReady ? {
+    secrets: new EncryptedDelegatedSecrets(db, new Sealer(cipher), now),
+    connections: {
+      accountRef, redirectUri,
+      authorizer: new LaunchpadAuthorizer({
+        clientId, accountId: accountRef, userAgent, clientSecret: () => Promise.resolve(env['BASECAMP_CLIENT_SECRET'] ?? ''),
+        async transport(request) {
+          const response = await fetch(request.url, {
+            method: request.method, headers: request.headers,
+            ...(typeof request.body === 'string' ? { body: request.body } : {}),
+            signal: AbortSignal.timeout(5000), redirect: 'error',
+          });
+          return { status: response.status, headers: {}, body: await response.text() };
+        },
+      }),
+    },
+  } : {};
+
   return createIdkApplication({
     db,
     cipher,
+    ...basecamp,
     serviceOrigin,
     identity: {
       environment: grantEnvironment,

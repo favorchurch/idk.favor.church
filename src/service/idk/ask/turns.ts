@@ -491,6 +491,11 @@ export class TurnEngine {
       return;
     }
 
+    if (!plan.person.capabilities.has('request')) {
+      await this.#answerFromKnowledge(plan, context.history, fileParts, current, emit, step, detail, signal);
+      return;
+    }
+
     const templates = await deps.templates.list();
     const open = await deps.db.transaction(scopeOf(plan.person), (tx) => this.#openDraft(tx, plan, false));
     const draftContext: ModelInputPart[] = open === null ? [] : [{
@@ -598,6 +603,9 @@ export class TurnEngine {
       maxOutputTokens: ANSWER_MAX_OUTPUT_TOKENS,
     };
     step('answer', 'Wrote an answer from the articles', 'running');
+    if (hits.some((hit) => hit.outdated)) {
+      await this.#write(plan, 'Some of the articles I used may be out of date.\n\n', emit, signal);
+    }
     if (deps.gateway.stream === undefined) {
       const result = await deps.gateway.complete(request);
       await this.#write(plan, result.text, emit, signal);

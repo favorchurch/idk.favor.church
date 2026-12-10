@@ -243,7 +243,7 @@ export class RequestService {
 
     const { attempt, draft, template, attachments } = prepared;
     const target = template.filingTarget;
-    const token = await this.#accessToken(prepared.secretRef);
+    const token = await this.#accessToken(prepared.secretRef, person.principal.id);
     // Read and re-checked at the moment of sending. A file that expired in between stops the filing, unsent.
     const files: FilingFile[] = [];
     let unsendable: string | null = token === null ? 'unauthorized' : null;
@@ -297,7 +297,7 @@ export class RequestService {
       attempt = { ...attempt, state: 'uncertain', reconcile_after: new Date(this.now() + this.#window()) };
     }
     if (attempt?.state === 'uncertain' && this.deps.filing.mode === 'enabled') {
-      const token = found.secretRef === null ? null : await this.#accessToken(found.secretRef);
+      const token = found.secretRef === null ? null : await this.#accessToken(found.secretRef, person.principal.id);
       const template = (await this.#templates()).find((entry) => entry.id === draft.template_id);
       const target = template?.filingTarget ?? null;
       const lookup = token === null || target === null
@@ -374,9 +374,9 @@ export class RequestService {
     return rows.rows[0] ?? null;
   }
 
-  async #accessToken(secretRef: string): Promise<string | null> {
+  async #accessToken(secretRef: string, ownerId: string): Promise<string | null> {
     try {
-      const raw = await this.deps.secrets.get(secretRef);
+      const raw = await this.deps.secrets.get(secretRef, ownerId);
       const token = raw === null ? null : (JSON.parse(raw) as { accessToken?: unknown }).accessToken;
       return typeof token === 'string' && token !== '' ? token : null;
     } catch {

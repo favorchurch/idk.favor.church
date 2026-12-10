@@ -22,6 +22,8 @@ import { createOwnAgentRoutes } from './own-agent/index.js';
 import { createModelRoutes } from './model/routes.js';
 import { ModelSettings } from './model/settings.js';
 import { purgeExpiredAttachments } from './attachments/index.js';
+import { purgeDelegatedSecrets } from './ask/delegated-secrets.js';
+import { basecampMembership } from './ask/connections.js';
 import { Sealer } from './sealing.js';
 import { rewrapBatch } from './sealing-rewrap.js';
 import type { StewardConfig } from './steward/config.js';
@@ -49,7 +51,7 @@ export interface IdkApplicationDependencies {
   readonly scanner?: UploadScanner;
   /** Bound once a secret store exists for delegated grants. Absent: Basecamp connection is off. */
   readonly secrets?: SecretStore;
-  readonly connections?: { readonly authorizer: DelegatedAuthorizer; readonly redirectUri: string };
+  readonly connections?: { readonly authorizer: DelegatedAuthorizer; readonly redirectUri: string; readonly accountRef?: string };
   /** Live filing is a separate gate. Absent: filing answers "not switched on". */
   readonly filing?: { readonly provider: FilingProvider; readonly reconcileWindowMs: number };
   readonly now?: () => number;
@@ -148,7 +150,12 @@ export function knowledgeForAsk(db: Database): {
 export function createIdkApplication(deps: IdkApplicationDependencies): IdkApplication {
   const now = deps.now ?? Date.now;
   // A signed-in person's name goes to idk's own names directory, for bylines (migration 0017).
-  const identity = createIdentity({ ...deps.identity, names: deps.identity.names ?? namesDirectory(deps.db, now) });
+  const member = deps.connections === undefined || deps.secrets === undefined
+    ? undefined : basecampMembership(deps.db, deps.secrets, deps.connections, now);
+  const identity = createIdentity({
+    ...deps.identity, ...(member === undefined ? {} : { basecampMember: member, basecampAvailable: true }),
+    names: deps.identity.names ?? namesDirectory(deps.db, now),
+  });
   const auth = identity.authenticator;
   const publisher = new PostgresKnowledgePublisher({ db: deps.db, now, linkHosts: deps.linkHosts });
   const { retriever, savedAnswers } = knowledgeForAsk(deps.db);
@@ -173,7 +180,11 @@ export function createIdkApplication(deps: IdkApplicationDependencies): IdkAppli
       // Rotation: moves sealed rows onto the active key without decrypting content.
       'data.rewrap': async () => ({ ...(await rewrapBatch(deps.db, deps.cipher)) }),
       // Expired person sessions and pending sign-ins (migration 0017). Expired rows are refused on read anyway.
-      [SESSIONS_PURGE]: async () => ({ ...(await purgeExpiredSessions(deps.db, now())) }),
+      [SESSIONS_PURGE]: async () => {
+        const sessions = await purgeExpiredSessions(deps.db, now());
+        const grants = await purgeDelegatedSecrets(deps.db);
+        return { ...sessions, delegatedSecretsPurged: grants.purged };
+      },
     },
     // Bananabot's asset uploads: refused until both a private store and a scanner are bound.
     ...(deps.objects !== undefined && deps.scanner !== undefined ? { objects: deps.objects, scanner: deps.scanner } : {}),

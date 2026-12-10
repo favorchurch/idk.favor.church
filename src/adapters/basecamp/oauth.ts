@@ -63,20 +63,10 @@ export class LaunchpadAuthorizer implements DelegatedAuthorizer {
     const refreshToken = typeof tokenBody?.['refresh_token'] === 'string' ? tokenBody['refresh_token'] : null;
     const expiresIn = typeof tokenBody?.['expires_in'] === 'number' ? tokenBody['expires_in'] : null;
 
-    const who = await this.options.transport({
-      method: 'GET',
-      url: `${this.#base}/authorization.json`,
-      headers: { authorization: `Bearer ${accessToken}`, 'user-agent': this.options.userAgent, accept: 'application/json' },
-    });
-    if (who.status !== 200) throw new Error('Launchpad did not say who this is.');
-    const body = JSON.parse(who.body) as {
-      identity?: { first_name?: unknown; last_name?: unknown };
-      accounts?: { id?: unknown; product?: unknown }[];
-    };
-    const account = (body.accounts ?? []).find((entry) => String(entry.id) === this.options.accountId && entry.product === 'bc3');
-    if (account === undefined) throw new Error('This person has no access to the configured account.');
-    const first = typeof body.identity?.first_name === 'string' ? body.identity.first_name : '';
-    const last = typeof body.identity?.last_name === 'string' ? body.identity.last_name : '';
+    const identity = await this.#identity(accessToken);
+    if (identity === null) throw new Error('This person has no access to the configured account.');
+    const first = typeof identity.first_name === 'string' ? identity.first_name : '';
+    const last = typeof identity.last_name === 'string' ? identity.last_name : '';
     const displayName = `${first} ${last}`.trim();
     return {
       tokens: {
@@ -88,4 +78,25 @@ export class LaunchpadAuthorizer implements DelegatedAuthorizer {
       scopes: [],
     };
   }
+  async member(accessToken: string): Promise<boolean> {
+    return (await this.#identity(accessToken)) !== null;
+  }
+
+  async #identity(accessToken: string): Promise<{ first_name?: unknown; last_name?: unknown } | null> {
+    const who = await this.options.transport({
+      method: 'GET',
+      url: `${this.#base}/authorization.json`,
+      headers: { authorization: `Bearer ${accessToken}`, 'user-agent': this.options.userAgent, accept: 'application/json' },
+    });
+    if (who.status === 401 || who.status === 403) return null;
+    if (who.status !== 200) throw new Error('Launchpad did not say who this is.');
+    const body = JSON.parse(who.body) as {
+      identity?: { first_name?: unknown; last_name?: unknown };
+      accounts?: { id?: unknown; product?: unknown }[];
+    };
+    const account = (body.accounts ?? []).find((entry) => String(entry.id) === this.options.accountId && entry.product === 'bc3');
+    return account === undefined ? null : body.identity ?? {};
+
+  }
+
 }

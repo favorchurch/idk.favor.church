@@ -86,19 +86,21 @@ export interface DelegatedAccount {
 export interface DelegatedAuthorizer {
   /** Where to send the person's browser. */
   authorizationUrl(input: { readonly state: string; readonly codeChallenge: string; readonly redirectUri: string }): string;
+  /** Recheck membership of the configured account using this person's delegated token. */
+  member?(accessToken: string): Promise<boolean>;
   /** Exchange the code. Rejects on any failure; the caller treats a rejection as not connected. */
   exchange(input: { readonly code: string; readonly codeVerifier: string; readonly redirectUri: string }):
     Promise<{ readonly tokens: DelegatedTokens; readonly account: DelegatedAccount; readonly scopes: readonly string[] }>;
 }
 
 /**
- * Secret material by reference. The database stores the reference only. A real binding is a
- * managed secret store; tests use an in-memory one.
+ * Secret material by reference. The grants table holds only the reference. Each secret is bound
+ * to its owner and expires independent of any grant row.
  */
 export interface SecretStore {
   /** Store a value; returns its new reference. */
-  put(value: string): Promise<string>;
-  get(ref: string): Promise<string | null>;
+  put(value: string, ownerId: string, expiresAt: number): Promise<string>;
+  get(ref: string, ownerId: string): Promise<string | null>;
   /** Idempotent. */
-  remove(ref: string): Promise<void>;
+  remove(ref: string, ownerId: string): Promise<void>;
 }
