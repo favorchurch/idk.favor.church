@@ -487,7 +487,8 @@ export class StewardControlPlane {
            AND withdrawn_at IS NULL RETURNING revision_id`, [articleId, revisionId, worker.principal.id, now]) : tx.query(
         `INSERT INTO idk.endorsements (article_id, revision_id, endorser_id, endorsed_at, endorser_kind)
          VALUES ($1, $2, $3, $4::timestamptz, 'bot')
-         ON CONFLICT (article_id, revision_id, endorser_id) DO NOTHING RETURNING revision_id`,
+         ON CONFLICT (article_id, revision_id, endorser_id) DO UPDATE SET withdrawn_at = NULL
+         WHERE idk.endorsements.endorser_kind = 'bot' AND idk.endorsements.withdrawn_at IS NOT NULL RETURNING revision_id`,
         [articleId, revisionId, worker.principal.id, now]));
       if (result.rows.length > 0) await audit(tx, worker, now,
         withdraw ? 'knowledge.withdraw-endorsement' : 'knowledge.endorse', 'article', articleId, { revisionId });

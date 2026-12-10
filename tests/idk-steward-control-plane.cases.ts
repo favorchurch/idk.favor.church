@@ -30,6 +30,10 @@ describe('the control plane', () => {
     expect((await w.handler(asWorker('POST', endorse, { revisionId: STAFF_ARTICLE }))).status).toBe(409);
     expect(await json(await w.handler(asWorker('POST', endorse, { revisionId: OPEN_REVISION })))).toMatchObject({ changed: true });
     expect(await json(await w.handler(asWorker('POST', endorse, { revisionId: OPEN_REVISION })))).toMatchObject({ changed: false });
+    expect(await json(await w.handler(asWorker('POST', endorse, { revisionId: OPEN_REVISION, withdraw: true })))).toMatchObject({ changed: true });
+    expect(await json(await w.handler(asWorker('POST', endorse, { revisionId: OPEN_REVISION, withdraw: true })))).toMatchObject({ changed: false });
+    expect(await json(await w.handler(asWorker('POST', endorse, { revisionId: OPEN_REVISION })))).toMatchObject({ changed: true });
+    expect((await w.db.admin<{ withdrawn_at: unknown }>('SELECT withdrawn_at FROM idk.endorsements WHERE article_id = $1 AND revision_id = $2', [OPEN_ARTICLE, OPEN_REVISION]))[0]?.withdrawn_at).toBeNull();
     expect((await w.handler(asWorker('POST', review, { revisionId: OPEN_REVISION }))).status).toBe(200);
     expect(await json(await age())).toEqual({ outdated: 0 });
   });
