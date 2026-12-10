@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createRockPrincipalMemberships } from '../src/adapters/rock/principal-memberships.js';
+import { decideCapabilities } from '../src/domain/idk/authorization.js';
 
 const SECURITY = '11111111-1111-4111-8111-111111111111';
 const LEADER = '22222222-2222-4222-8222-222222222222';
@@ -29,5 +30,10 @@ describe('Rock principal membership', () => {
     } });
     const result = await read('9001', new Set([`SecurityRole:${SECURITY}`, `GroupRole:${LEADER}`, `GroupRole:${MEMBER}`]));
     expect([...result].sort()).toEqual([`GroupRole:${LEADER}`, `SecurityRole:${SECURITY}`].sort());
+    const grants = [{ capability: 'read-leaders', principalKind: 'GroupRole', principalGuid: LEADER }] as const;
+    expect(decideCapabilities({ activePerson: true, seesInternalRock: false, memberOf: new Set(), principals: result }, grants).has('read-leaders')).toBe(true);
+    rows['GroupMembers'] = [{ GroupId: 20, GroupRoleId: 31, GroupMemberStatus: 1 }];
+    const member = await read('9001', new Set([`GroupRole:${LEADER}`]));
+    expect(decideCapabilities({ activePerson: true, seesInternalRock: false, memberOf: new Set(), principals: member }, grants).has('read-leaders')).toBe(false);
   });
 });
