@@ -69,7 +69,9 @@ export function sendToB3(conversationId: string, choice: Choice): string | null 
     owner: viewer.id,
     conversationId,
     sentAt: now,
-    question: offer.question,
+    // B3's record holds only what the sheet showed and the person confirmed. With a summary, that
+    // is the summary as they left it: the question as first typed may say more than they chose to share.
+    question: choice.shared === 'summary' ? shorten(choice.summary.trim(), 140) : offer.question,
     shared: choice.shared,
     summary: choice.shared === 'summary' ? choice.summary.trim() : '',
     messages: choice.shared === 'conversation' ? offer.messages.length : 0,

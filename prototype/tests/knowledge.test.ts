@@ -441,6 +441,19 @@ describe('a question idk could not answer', () => {
     expect(conv('c-question').messages.at(-1)).toMatchObject({ followUp: id, sources: [gap.article] });
   });
 
+  it('gives B3 only the words the person left in their summary, never the question as first typed', async () => {
+    vi.useFakeTimers();
+    actions.setNextGap('operational');
+    const typed = offerFor(conv('c-question')).question;
+    expect(typed.length).toBeGreaterThan(0);
+    const id = sendToB3('c-question', { shared: 'summary', summary: 'How do statuses work?', files: [] })!;
+    await vi.advanceTimersByTimeAsync(30000);
+    const gap = gapFor(getState(), person('staff'), id)!;
+    expect(gap.question).toBe('How do statuses work?');
+    expect(gap.workItem!.title).toBe('How do statuses work?');
+    expect(JSON.stringify(gap)).not.toContain(typed);
+  });
+
   it('picks a question up again after a reload, instead of leaving it waiting for ever', async () => {
     vi.useFakeTimers();
     const now = new Date().toISOString();

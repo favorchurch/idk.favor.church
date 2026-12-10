@@ -149,9 +149,9 @@ them, in screenshots at desktop and phone sizes, and by the prototype's tests.
 ## 3b. What Favor Review found, and what changed
 
 Favor Review read commit `7fadffb` and asked for changes, with four findings. It read `c818f4c`
-and found two more, then `3d0a0e2` and found four more, then `c131ce7` and found four more. All
-fourteen were real. Thirteen are fixed in the prototype with tests, and one is a rule added to
-`AGENTS.md`. Each pass reads a different part of a very large diff, so a later pass may find
+and found two more, then `3d0a0e2` and found four more, then `c131ce7` and found four more, then
+`903ef9f` and found two more and repeated one. All sixteen were real. Fifteen are fixed in the
+prototype with tests, and one is a rule in `AGENTS.md` and `CLAUDE.md`. Each pass reads a different part of a very large diff, so a later pass may find
 more. They matter to engineering because the real service needs the same
 rules.
 
@@ -171,6 +171,8 @@ rules.
 | A correction that went back to its writer was still announced as published | The store says whether it published, and B3 announces it only then | Announce an outcome from the result of the write, never from having asked for it |
 | A question sent just before a reload waited for ever, because its timers went with the page | Questions still with B3 are picked up when the app starts, once each | Work in progress lives in a queue that survives a restart, not in a browser timer |
 | B3's work on a question used whoever was signed in when it finished, not the person who asked | The asker is read from the question for the whole of the work | A background job carries its owner's identity and access with it. It never reads "the current user" |
+| With an edited summary, B3's record still held the question as first typed, and B3's work item was titled with it | B3's record is built only from what the consent sheet showed and the person confirmed | Everything B3 receives comes from the confirmed payload. Nothing is read from the conversation behind it |
+| A streaming reply was written into "the last message from idk", so a follow-up from B3 that arrived mid-turn was overwritten | A turn writes to its own reply by id, and trying again replaces only that reply | Address a streamed message by its id. Never by position |
 
 ## 4. Impeccable
 
@@ -206,7 +208,7 @@ scope.
 
 **Verified by running it**
 
-- `pnpm run check` in `prototype/`: typecheck, 116 tests, build.
+- `pnpm run check` in `prototype/`: typecheck, 118 tests, build.
 - `pnpm run check` at the root: typecheck, lint, boundaries, 363 tests, build. It does not cover
   `prototype/`.
 - `gitleaks dir . --config .gitleaks.toml --redact`: no leaks. `git diff --check`: clean.

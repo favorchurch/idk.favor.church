@@ -269,9 +269,17 @@ function draft(template: Template, viewer: Person, files: Attachment[]): Artifac
 const patch = (id: string, fn: (c: Conversation) => Conversation) =>
   actions.patchConversation(id, (c) => ({ ...fn(c), updatedAt: new Date().toISOString() }));
 
+/** The reply each running turn is writing, by conversation. */
+const replies = new Map<string, string>();
+
+/**
+ * Changes the reply this turn is writing, found by its own id. It is not always the last message:
+ * B3 can come back about an earlier question while a turn is running, and that message is B3's.
+ */
 function lastReply(id: string, fn: (m: Message) => Message) {
   patch(id, (c) => {
-    const index = c.messages.findLastIndex((m) => m.from === 'idk');
+    const mine = replies.get(id);
+    const index = mine ? c.messages.findIndex((m) => m.id === mine) : c.messages.findLastIndex((m) => m.from === 'idk' && !m.followUp && !m.gap);
     return { ...c, messages: c.messages.map((m, i) => (i === index ? fn(m) : m)) };
   });
 }
@@ -358,23 +366,29 @@ export async function runTurn(id: string, text: string, files: Attachment[] = []
   const sent = files.filter((a) => a.status === 'ready').map((a) => (a.keptUntil ? a : { ...a, keptUntil: keptUntil() }));
   // Trying again after the reply that opened the draft stopped part-way: the draft is already
   // there, but this is still the opening turn, not an answer to it.
-  const before = conv.messages.at(-1);
+  // The reply to the last thing the person said. Anything B3 sent since is not it.
+  const said = conv.messages.findLastIndex((m) => m.from === 'you');
+  const before = conv.messages.slice(said + 1).findLast((m) => m.from === 'idk' && !m.followUp && !m.gap);
   const reopen =
     opts.again && before?.from === 'idk' && before.opened && (before.failed || before.stopped) && conv.artifact && !locked(conv.artifact)
       ? before.opened
       : null;
   const token = { stopped: false };
   turns.set(id, token);
+  const replyId = uid('m');
+  replies.set(id, replyId);
 
   patch(id, (c) => {
-    const kept = opts.again ? c.messages.slice(0, c.messages.findLastIndex((m) => m.from === 'you') + 1) : c.messages;
+    // Trying again replaces the reply that stopped. What B3 sent in the meantime stays.
+    const last = c.messages.findLastIndex((m) => m.from === 'you');
+    const kept = opts.again ? c.messages.filter((m, i) => i <= last || m.followUp || m.gap) : c.messages;
     return {
       ...c,
       busy: true,
       messages: [
         ...kept.map((m) => ({ ...m, suggestedReply: undefined })),
         ...(opts.again ? [] : [{ id: uid('m'), from: 'you' as const, text, attachments: sent.length ? sent : undefined }]),
-        { id: uid('m'), from: 'idk' as const, text: '', steps: [], streaming: true },
+        { id: replyId, from: 'idk' as const, text: '', steps: [], streaming: true },
       ],
     };
   });
@@ -503,6 +517,7 @@ export async function runTurn(id: string, text: string, files: Attachment[] = []
     }));
   } finally {
     if (turns.get(id) === token) turns.delete(id);
+    if (replies.get(id) === replyId) replies.delete(id);
     stop(contextOf(id));
     patch(id, (c) => ({ ...c, busy: false }));
   }

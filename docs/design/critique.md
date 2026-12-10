@@ -150,7 +150,7 @@ ledger came out narrower than the sheet (they share one column); a category name
 did not fit on one line (the count sits under the name).
 
 Checked by this session only: desktop and phone screenshots of Explore, My knowledge, a category,
-and an article; "Copy link" and "Not useful" pressed in a capture; 116 tests. A copied section link was also opened cold in a separate headless Chrome. That caught a real
+and an article; "Copy link" and "Not useful" pressed in a capture; 118 tests. A copied section link was also opened cold in a separate headless Chrome. That caught a real
 fault: the page reached the section, then fonts arrived and pushed the heading off the top of the
 screen. The page now lands once more when fonts and pictures are in, and the heading sits under
 the bars (measured on two sections and on the question at the end). Not checked: a real phone, a
@@ -213,10 +213,25 @@ Asked a fourth time (request `fr-14aeac6d`), it found four more:
 
 All four have tests. After this pass the services were also searched for the same three kinds of
 fault (an outcome announced without checking the result, the signed-in person read after a wait,
-work that does not survive a reload) and no more were found. The review has been asked for a
-fifth time. Every pass so far has read a different part of a diff of about 48,000 lines and found
-something new, so this record does not claim the code is clean. It claims that what was found is
-fixed.
+work that does not survive a reload) and no more were found. 
+
+## Favor Review on commit 903ef9f
+
+Asked a fifth time (request `fr-d924d163`), it found two more and repeated one:
+
+15. With an edited summary, B3's record still held the question as first typed. Fixed: B3 is
+    given only what the person confirmed.
+16. A streaming reply could overwrite a follow-up from B3 that arrived mid-turn. Fixed: a turn
+    writes to its own reply.
+
+It also raised the image-generation point again (number 10). The rule is now in `CLAUDE.md` as
+well as `AGENTS.md`. The vendored agent file is still not edited, because `AGENTS.md` keeps the
+vendored set identical to upstream. If the founder would rather remove that agent from the
+repository, that is a one-line decision.
+
+The review has been asked for a sixth time. Five passes have each read a different part of a diff
+of about 48,000 lines and found something new, and none has approved. This record does not claim
+the code is clean. It claims that what was found is fixed.
 
 # Second pass, 2026-12-10
 

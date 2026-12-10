@@ -226,6 +226,28 @@ describe('a reply', () => {
     expect(again.messages.filter((m) => m.from === 'you')).toHaveLength(1);
   }, 15000);
 
+  it('is written into its own message, and leaves alone what B3 sends while it is being written', async () => {
+    const ask = 'I need a sign-up form for our volunteer orientation night.';
+    const id = startConversation(ask);
+    const fromB3 = { id: 'm-b3', from: 'idk' as const, text: 'B3 came back about your earlier question.', followUp: 'gap-earlier' };
+    demo.failNext = true;
+    const turn = runTurn(id, ask);
+    await new Promise((r) => setTimeout(r, 60));
+    actions.patchConversation(id, (c) => ({ ...c, messages: [...c.messages, fromB3] }));
+    await turn;
+    // B3's message is untouched, and the reply that failed is the one before it.
+    expect(conv(id).messages.at(-1)).toEqual(fromB3);
+    expect(conv(id).messages.at(-2)).toMatchObject({ from: 'idk', failed: true, streaming: false, opened: 'form' });
+
+    await runTurn(id, ask, [], { again: true });
+    const after = conv(id).messages;
+    // Trying again replaces the failed reply only, and still knows it was the opening.
+    expect(after.filter((m) => m.id === 'm-b3')).toEqual([fromB3]);
+    expect(after.filter((m) => m.failed)).toHaveLength(0);
+    expect(after.at(-1)).toMatchObject({ from: 'idk', card: true, streaming: false });
+    expect(after.at(-1)!.suggestedReply).toBeTruthy();
+  }, 15000);
+
   it('answers a question only from an article the asker may read', async () => {
     actions.signIn('member');
     const id = startConversation('Which template do I use for an email?');
