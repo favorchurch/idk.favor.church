@@ -3,6 +3,7 @@
 // (object storage, secrets, a scanner, filing, delivery) is refused clearly, never faked.
 import type { Worker } from '../../ports/idk/access.js';
 import type { Database } from '../../ports/idk/database.js';
+import type { FieldCipher } from '../../ports/idk/encryption.js';
 import type { FilingProvider, DelegatedAuthorizer, SecretStore } from '../../ports/idk/filing.js';
 import type { ObjectStore, UploadScanner } from '../../ports/idk/object-store.js';
 import type { ModelGateway } from '../../model-gateway/gateway.js';
@@ -17,6 +18,9 @@ import { search } from './knowledge/read.js';
 import { createKnowledgeRoutes } from './knowledge/routes.js';
 import { createSteward } from './steward/index.js';
 import { createOwnAgentRoutes } from './own-agent/index.js';
+import { purgeExpiredAttachments } from './attachments/index.js';
+import { Sealer } from './sealing.js';
+import { rewrapBatch } from './sealing-rewrap.js';
 import type { StewardConfig } from './steward/config.js';
 // Dots bridge (OAuth + MCP for Bananabot's dot): docs/architecture/idk-dots-bridge.md.
 import { createDotsBridgeRoutes, type DotsBridge } from './oauth/index.js';
@@ -25,6 +29,11 @@ export const CONTRIBUTION_JOB = 'knowledge.contribution';
 
 export interface IdkApplicationDependencies {
   readonly db: Database;
+  /**
+   * The environment's key for private content (`IDK_DATA_KEYS`). Required: without it idk is not
+   * mounted, so nothing private is ever written in clear.
+   */
+  readonly cipher: FieldCipher;
   readonly identity: IdentityDependencies;
   readonly serviceOrigin: string;
   readonly gateway: ModelGateway;
@@ -131,6 +140,7 @@ export function createIdkApplication(deps: IdkApplicationDependencies): IdkAppli
   const { retriever, savedAnswers } = knowledgeForAsk(deps.db);
   const stewardWorker: Worker = { kind: 'worker', id: deps.steward.stewardSubject };
   const objects = deps.objects;
+  const sealer = new Sealer(deps.cipher);
 
   const steward = createSteward({
     db: deps.db,
@@ -140,6 +150,13 @@ export function createIdkApplication(deps: IdkApplicationDependencies): IdkAppli
     config: deps.steward,
     cronSecret: deps.cronSecret,
     clock: now,
+    sealer,
+    batches: {
+      // The 30-day purge: shreds each file's key first, then deletes the object (ADR 0018).
+      'attachments.purge': async () => ({ ...(await purgeExpiredAttachments(deps.db, objects ?? UNBOUND_OBJECTS, now())) }),
+      // Rotation: moves sealed rows onto the active key without decrypting content.
+      'data.rewrap': async () => ({ ...(await rewrapBatch(deps.db, deps.cipher)) }),
+    },
     // Bananabot's asset uploads: refused until both a private store and a scanner are bound.
     ...(deps.objects !== undefined && deps.scanner !== undefined ? { objects: deps.objects, scanner: deps.scanner } : {}),
     handlers: {
@@ -167,6 +184,7 @@ export function createIdkApplication(deps: IdkApplicationDependencies): IdkAppli
       templates: deps.templates,
       objects: deps.objects ?? UNBOUND_OBJECTS,
       scanner: deps.scanner ?? REJECTING_SCANNER,
+      sealer,
       secrets: deps.secrets ?? UNBOUND_SECRETS,
       filing: deps.filing === undefined ? { mode: 'disabled' } : { mode: 'enabled', ...deps.filing },
       ...(deps.connections === undefined || deps.secrets === undefined ? {} : { connections: deps.connections }),

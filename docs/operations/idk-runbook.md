@@ -21,9 +21,64 @@ Preview and production never share credentials, schemas, buckets, cron secrets o
 ## Configuration (names only; values live in Vercel, never in git)
 
 `RI_ENVIRONMENT`, `RI_MODEL_CALLS`, `IDK_DATABASE_APP_URL`, `IDK_DATABASE_WORKER_URL`,
-`IDK_DATABASE_SYSTEM_URL`, `IDK_CRON_SECRET`, `IDK_WORKER_PUBLIC_KEY`, `IDK_FILING`,
+`IDK_DATABASE_SYSTEM_URL`, `IDK_DATA_KEYS` (Secret, see "Keys for private content"),
+`IDK_CRON_SECRET`, `IDK_WORKER_PUBLIC_KEY`, `IDK_FILING`,
 `IDK_STEWARD_DELIVERY`, Auth0 client settings from PR 43 (see `.env.example`), and the object
 store binding once chosen. `IDK_DATABASE_MIGRATOR_URL` is never set on Vercel.
+
+## Keys for private content
+
+Conversations, messages, request drafts, questions sent to B3, operator answers, file names and
+file bytes are sealed in the application before they reach the database or the object store
+(privacy audit option B, migration 0013). The key that makes them readable lives only in Vercel,
+as `IDK_DATA_KEYS`, one value per environment. **Without it idk does not mount.**
+
+Format (never paste a real value anywhere but Vercel and the escrow):
+
+```json
+{ "activeKeyId": "preview-2026a", "keys": { "preview-2026a": "<base64 of 32 random bytes>" } }
+```
+
+**Generate** (Marco, or a Vercel Owner he names; on a trusted machine, never in a shared shell
+history): `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"`. Key
+ids are lowercase letters, digits and hyphens, and name the environment and when:
+`preview-2026a`, `production-2027a`. Preview and production never share a key or a key id.
+
+**Store:** in the idk Vercel project as a **Secret** (write-only) variable scoped to one
+environment; turn on "Separate Production Secret Values". Never in Supabase, git, an issue, a pull
+request or chat.
+
+**Escrow:** the same JSON goes, the moment it is generated, to the offline escrow Marco chooses (for
+example the organisation's password manager, owner-only). Record in the escrow the date and which
+key ids are in it.
+
+**Losing it is permanent.** Every sealed value in that environment, including every backup and
+dump, becomes unreadable for good. There is no recovery path, by design: that is what keeps
+Supabase's administrators out. Rotating does not help a lost key; only the escrow does.
+
+**Rotate** (yearly, or at once if a key may have leaked):
+
+1. Generate a new key. Add it to `IDK_DATA_KEYS` with the old one still listed, and make the new
+   one `activeKeyId`. Update the escrow first, then Vercel. Redeploy.
+2. New writes now use the new key; everything still reads under either.
+3. Run `POST /internal/jobs/run?kind=data.rewrap` (cron secret) until every count in
+   `result.remaining` is 0. It rewraps each value's small header; it never decrypts content and
+   never rewrites a stored file. `failed` above 0 means a value whose key is not listed, or one that
+   was tampered with: find it (`SELECT ... WHERE key_id = '<old id>'`) before going on.
+4. Keep the old key listed, and in escrow, until the oldest backup or dump that holds headers
+   wrapped by it has expired (Supabase 7 days, idk dumps 14 days). Then remove it from Vercel and
+   redeploy. Keep it in escrow until then too.
+
+If a key leaked, also treat it as an incident (below): whoever has it and a copy of the database
+can read what it wrapped until rotation and the backup window are both done.
+
+**Restore** needs the keys that were active for every header in the dump. A dump restored without
+them restores ciphertext that nobody can read. Keep retired keys in escrow at least as long as the
+dumps they could open.
+
+**Sealing is required** (`idk.sealing_policy.required = true`, set by 0013). The database refuses
+plaintext in any private column, from any role. Turning it off is an incident, done only by the
+migrator with a reason in the row.
 
 ## Deploy
 
@@ -81,12 +136,19 @@ them would roll back the other apps too. **Never** restore the project to recove
   on a disposable database, run `tests/` against it, record the time taken (RTO) and the dump age
   (RPO) in `docs/preflight/evidence-matrix.md`. Unmeasured is reported as unknown.
 - Deletion: a person's deleted conversation, cleared history or expired file stays in dumps for up
-  to 14 days and in Supabase's own backups for their retention. This is a documented limitation.
+  to 14 days and in Supabase's own backups for their retention, as ciphertext. This is a documented
+  limitation. An expired or removed file's key is destroyed at once, so its bytes are unreadable
+  everywhere from that moment.
+- A dump is only as readable as the keys kept for it: see "Keys for private content".
 
 ## Retention jobs
 
-Cron calls `POST /internal/jobs/run?kind=attachments.purge` every 10 minutes. Expiry is enforced at
-every read regardless of the job. Purge lag over 1 hour pages the operator; over 24 hours is a
+Cron calls `POST /internal/jobs/run?kind=attachments.purge` every 10 minutes. It first destroys each
+due file's key (`attachments.bytes_header`), then deletes the object and records the verified
+cleanup; a store outage leaves the object for the next run but the key is already gone. Expiry is
+enforced at every read regardless of the job. Both this and `data.rewrap` run as the system login
+(`IDK_DATABASE_SYSTEM_URL`), which is not provisioned yet (#61); until then they answer
+`batch_failed`. Purge lag over 1 hour pages the operator; over 24 hours is a
 retention incident. Conversations and reading history are kept until the person removes them.
 
 ## Capacity and cost

@@ -1,8 +1,10 @@
+import { randomUUID } from 'node:crypto';
 import type { GapResolution, GapStatus } from '../../../domain/idk/steward.js';
 import type { Database } from '../../../ports/idk/database.js';
 import type { PersonAccessDirectory } from '../../../ports/idk/steward-runtime.js';
 import type { Lease } from '../jobs/queue.js';
 import { PermanentJobError, type JobHandler } from '../jobs/runner.js';
+import { at, type Sealer } from '../sealing.js';
 
 /**
  * `gap.follow-up`: a message into the conversation a question came from, queued only when
@@ -28,6 +30,8 @@ export interface FollowUpOptions {
   readonly db: Database;
   readonly people: PersonAccessDirectory;
   readonly clock: () => number;
+  /** The message is sealed like every other message in the conversation. */
+  readonly sealer: Sealer;
 }
 
 interface Payload {
@@ -57,7 +61,7 @@ function standardText(payload: Payload, linked: boolean): string {
   return FOLLOW_UP_TEXT.researching;
 }
 
-export function followUpHandler({ db, people, clock }: FollowUpOptions): JobHandler {
+export function followUpHandler({ db, people, clock, sealer }: FollowUpOptions): JobHandler {
   return async (lease) => {
     if (lease.owner?.kind !== 'person') throw new PermanentJobError('A follow-up acts for the person who asked, and has none.');
     const asker = lease.owner.id;
@@ -86,11 +90,13 @@ export function followUpHandler({ db, people, clock }: FollowUpOptions): JobHand
       const text = payload.text ?? standardText(payload, slug !== null);
       const now = new Date(clock()).toISOString();
       const detail = { followUp: payload.receiptId, ...(slug !== null ? { sources: [slug] } : {}) };
+      const id = randomUUID();
       const inserted = await tx.query(
-        `INSERT INTO idk.messages (owner_id, conversation_id, id, role, body, sent_at, status, detail, client_key, updated_at)
-         VALUES ($1, $2, gen_random_uuid(), 'assistant', $3, $4::timestamptz, 'complete', $5::jsonb, $6, $4::timestamptz)
+        `INSERT INTO idk.messages (owner_id, conversation_id, id, role, body_enc, sent_at, status, detail_enc, key_id, client_key, updated_at)
+         VALUES ($1, $2, $3, 'assistant', $4, $5::timestamptz, 'complete', $6, $7, $8, $5::timestamptz)
          ON CONFLICT (owner_id, conversation_id, client_key) WHERE client_key IS NOT NULL DO NOTHING`,
-        [asker, row.conversation_id, text, now, JSON.stringify(detail), `follow-up:${lease.id}`]);
+        [asker, row.conversation_id, id, await sealer.text(text, at.messageBody(asker, row.conversation_id, id)), now,
+          await sealer.json(detail, at.messageDetail(asker, row.conversation_id, id)), sealer.keyId, `follow-up:${lease.id}`]);
       if (inserted.rowCount === 1) {
         // The conversation moves to the top of the asker's list: that is how they find out.
         await tx.query('UPDATE idk.conversations SET updated_at = $3::timestamptz WHERE owner_id = $1 AND id = $2',

@@ -1,7 +1,8 @@
 import type { Conversation, Message, Step } from '../../../contract/idk.js';
 import type { ActorScope, Queryable } from '../../../ports/idk/database.js';
 import type { PersonContext } from '../../../ports/idk/request-context.js';
-import { ATTACHMENT_COLUMNS, attachmentView, finishRemoval, type AttachmentRow } from '../attachments/index.js';
+import { ATTACHMENT_COLUMNS, attachmentView, finishRemoval, openAttachments, type AttachmentRow, type StoredAttachment } from '../attachments/index.js';
+import { at, unlessWithheld, type Sealer } from '../sealing.js';
 import type { AskDependencies } from './dependencies.js';
 import { currentDraft, draftAttachments, latestAttempt, projectArtifact, type ArtifactView } from './drafts.js';
 
@@ -35,8 +36,49 @@ export interface MessageRow {
   readonly updated_at: Date;
 }
 
-export const MESSAGE_COLUMNS = `id, conversation_id, role, body, sent_at, status, turn_id, client_key, detail,
+/** A message as stored: its text and detail are sealed (migration 0013). */
+export type StoredMessage = Omit<MessageRow, 'body' | 'detail'> & {
+  readonly body_enc: Uint8Array | null;
+  readonly detail_enc: Uint8Array | null;
+};
+
+export const MESSAGE_COLUMNS = `id, conversation_id, role, body_enc, sent_at, status, turn_id, client_key, detail_enc,
   assistant_provenance, updated_at`;
+
+/** The message opened, or null when it cannot be: it is then left out, never shown in part. */
+export async function openMessage(sealer: Sealer, ownerId: string, row: StoredMessage): Promise<MessageRow | null> {
+  return unlessWithheld(async () => {
+    const { body_enc: body, detail_enc: detail, ...rest } = row;
+    return {
+      ...rest,
+      body: await sealer.openText(body, at.messageBody(ownerId, row.conversation_id, row.id)),
+      detail: await sealer.openJson<MessageDetail>(detail, at.messageDetail(ownerId, row.conversation_id, row.id)),
+    };
+  });
+}
+
+/** Read messages with `SELECT ${MESSAGE_COLUMNS}`, opened; any that cannot be opened are withheld. */
+export async function selectMessages(
+  tx: Queryable, sealer: Sealer, ownerId: string, sql: string, params: readonly unknown[],
+): Promise<MessageRow[]> {
+  const rows = await tx.query<StoredMessage>(sql, params);
+  const opened: MessageRow[] = [];
+  for (const row of rows.rows) {
+    const message = await openMessage(sealer, ownerId, row);
+    if (message !== null) opened.push(message);
+  }
+  return opened;
+}
+
+/** A message's text and detail, sealed for its row. */
+export async function sealMessage(
+  sealer: Sealer, ownerId: string, conversationId: string, id: string, content: { body: string; detail: MessageDetail },
+): Promise<{ body: Buffer; detail: Buffer }> {
+  return {
+    body: await sealer.text(content.body, at.messageBody(ownerId, conversationId, id)),
+    detail: await sealer.json(content.detail, at.messageDetail(ownerId, conversationId, id)),
+  };
+}
 
 export const WITHHELD_TEXT = 'This answer came from an article you can no longer read, so it is not shown.';
 export const NEW_TITLE = 'New conversation';
@@ -53,12 +95,63 @@ export interface ConversationRow {
   readonly updated_at: Date;
 }
 
-export async function ownedConversation(tx: Queryable, ownerId: string, id: string): Promise<ConversationRow | null> {
+interface StoredConversation {
+  readonly id: string;
+  readonly title_enc: Uint8Array | null;
+  readonly started_at: Date;
+  readonly updated_at: Date;
+}
+
+async function openConversation(sealer: Sealer, ownerId: string, row: StoredConversation): Promise<ConversationRow | null> {
+  return unlessWithheld(async () => ({
+    id: row.id,
+    title: await sealer.openText(row.title_enc, at.conversationTitle(ownerId, row.id)),
+    started_at: row.started_at,
+    updated_at: row.updated_at,
+  }));
+}
+
+/** The person's own live conversation. One whose title cannot be opened is withheld: not found. */
+export async function ownedConversation(tx: Queryable, sealer: Sealer, ownerId: string, id: string): Promise<ConversationRow | null> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
-  const rows = await tx.query<ConversationRow>(
-    `SELECT id, title, started_at, updated_at FROM idk.conversations WHERE owner_id = $1 AND id = $2 AND deleted_at IS NULL`,
+  const rows = await tx.query<StoredConversation>(
+    `SELECT id, title_enc, started_at, updated_at FROM idk.conversations WHERE owner_id = $1 AND id = $2 AND deleted_at IS NULL`,
     [ownerId, id]);
-  return rows.rows[0] ?? null;
+  const row = rows.rows[0];
+  return row === undefined ? null : openConversation(sealer, ownerId, row);
+}
+
+/** How many of the owner's most recent conversations a title search opens. ~120 a year each. */
+export const TITLE_SEARCH_SCAN = 2000;
+const LIST_LIMIT = 200;
+
+/**
+ * The owner's conversations, newest first. Titles are sealed, so a search opens the owner's own
+ * titles in the application and matches there: titles only, and only ever the caller's own rows.
+ */
+export async function listConversations(tx: Queryable, sealer: Sealer, ownerId: string, query: string): Promise<ConversationRow[]> {
+  const q = query.trim().toLowerCase();
+  const rows = await tx.query<StoredConversation>(
+    `SELECT id, title_enc, started_at, updated_at FROM idk.conversations
+     WHERE owner_id = $1 AND deleted_at IS NULL ORDER BY updated_at DESC, id LIMIT $2`,
+    [ownerId, q === '' ? LIST_LIMIT : TITLE_SEARCH_SCAN]);
+  const out: ConversationRow[] = [];
+  for (const row of rows.rows) {
+    const opened = await openConversation(sealer, ownerId, row);
+    if (opened === null || (q !== '' && !opened.title.toLowerCase().includes(q))) continue;
+    out.push(opened);
+    if (out.length === LIST_LIMIT) break;
+  }
+  return out;
+}
+
+/** Start a conversation with its title sealed. */
+export async function insertConversation(
+  tx: Queryable, sealer: Sealer, ownerId: string, id: string, title: string, createdAt: string,
+): Promise<void> {
+  await tx.query(
+    `INSERT INTO idk.conversations (owner_id, id, title_enc, key_id, started_at, updated_at) VALUES ($1, $2, $3, $4, $5, $5)`,
+    [ownerId, id, await sealer.text(title, at.conversationTitle(ownerId, id)), sealer.keyId, createdAt]);
 }
 
 /**
@@ -128,13 +221,13 @@ export async function grantName(tx: Queryable, ownerId: string): Promise<string 
 export async function artifactFor(
   tx: Queryable, deps: AskDependencies, ownerId: string, conversationId: string, now: number,
 ): Promise<ArtifactView | null> {
-  const row = await currentDraft(tx, ownerId, conversationId);
+  const row = await currentDraft(tx, deps.sealer, ownerId, conversationId);
   if (row === null) return null;
   const templates = await deps.templates.list();
   return projectArtifact({
     row,
     template: templates.find((template) => template.id === row.template_id) ?? null,
-    attachments: await draftAttachments(tx, row),
+    attachments: await draftAttachments(tx, deps.sealer, row),
     actingAs: await grantName(tx, ownerId),
     attempt: await latestAttempt(tx, row.id),
     now,
@@ -145,14 +238,14 @@ export async function readConversation(
   tx: Queryable, deps: AskDependencies, person: PersonContext, conversation: ConversationRow, now: number,
 ): Promise<Conversation & { artifact: ArtifactView | null }> {
   const owner = person.principal.id;
-  const messages = await tx.query<MessageRow>(
+  const messages = await selectMessages(tx, deps.sealer, owner,
     `SELECT ${MESSAGE_COLUMNS} FROM idk.messages WHERE owner_id = $1 AND conversation_id = $2 ORDER BY sent_at, id`,
     [owner, conversation.id]);
-  const files = await tx.query<AttachmentRow>(
+  const files = await tx.query<StoredAttachment>(
     `SELECT ${ATTACHMENT_COLUMNS} FROM idk.attachments WHERE owner_id = $1 AND conversation_id = $2`, [owner, conversation.id]);
-  const byId = new Map(files.rows.map((file) => [file.id, file]));
+  const byId = new Map((await openAttachments(deps.sealer, files.rows)).map((file) => [file.id, file]));
   const projected: Message[] = [];
-  for (const row of messages.rows) projected.push(await projectMessage(tx, deps, person, row, byId, now));
+  for (const row of messages) projected.push(await projectMessage(tx, deps, person, row, byId, now));
   return {
     id: conversation.id,
     owner,
@@ -161,7 +254,10 @@ export async function readConversation(
     title: conversation.title,
     messages: projected,
     artifact: await artifactFor(tx, deps, owner, conversation.id, now),
-    busy: messages.rows.some((row) => row.status === 'streaming'),
+    // A reply still streaming keeps the conversation busy even if its text cannot be opened.
+    busy: (await tx.query(
+      `SELECT 1 FROM idk.messages WHERE owner_id = $1 AND conversation_id = $2 AND status = 'streaming' LIMIT 1`,
+      [owner, conversation.id])).rows.length > 0,
   };
 }
 
@@ -181,9 +277,9 @@ export type DeleteOutcome =
 export async function deleteConversation(deps: AskDependencies, person: PersonContext, id: string, now: number): Promise<DeleteOutcome> {
   const scope = scopeOf(person);
   const owner = person.principal.id;
-  const at = new Date(now).toISOString();
+  const deletedAt = new Date(now).toISOString();
   const result = await deps.db.transaction(scope, async (tx) => {
-    const conversation = await ownedConversation(tx, owner, id);
+    const conversation = await ownedConversation(tx, deps.sealer, owner, id);
     if (conversation === null) return { kind: 'not_found' as const };
     const unresolved = await tx.query(
       `SELECT 1 FROM idk.filing_attempts f JOIN idk.request_drafts d ON d.id = f.draft_id
@@ -194,10 +290,10 @@ export async function deleteConversation(deps: AskDependencies, person: PersonCo
       `DELETE FROM idk.filing_attempts WHERE draft_id IN (SELECT id FROM idk.request_drafts WHERE owner_id = $1 AND conversation_id = $2)`,
       [owner, id]);
     await tx.query(`DELETE FROM idk.request_drafts WHERE owner_id = $1 AND conversation_id = $2`, [owner, id]);
-    const files = await tx.query<AttachmentRow>(
+    const files = await tx.query<{ id: string; object_key: string }>(
       `UPDATE idk.attachments SET delete_requested_at = coalesce(delete_requested_at, $3)
-       WHERE owner_id = $1 AND conversation_id = $2 AND cleanup_verified_at IS NULL RETURNING ${ATTACHMENT_COLUMNS}`,
-      [owner, id, at]);
+       WHERE owner_id = $1 AND conversation_id = $2 AND cleanup_verified_at IS NULL RETURNING id, object_key`,
+      [owner, id, deletedAt]);
     const kept = await tx.query<{ receipts: string; files: string }>(
       `SELECT (SELECT count(*) FROM idk.gap_receipts WHERE owner_id = $1 AND conversation_id = $2) AS receipts,
               (SELECT count(*) FROM idk.attachments WHERE owner_id = $1 AND conversation_id = $2) AS files`, [owner, id]);
@@ -205,8 +301,9 @@ export async function deleteConversation(deps: AskDependencies, person: PersonCo
     if (receipts === 0 && Number(kept.rows[0]?.files ?? 0) === 0) {
       await tx.query(`DELETE FROM idk.conversations WHERE owner_id = $1 AND id = $2`, [owner, id]);
     } else {
-      await tx.query(`UPDATE idk.conversations SET deleted_at = $3, title = '', updated_at = $3 WHERE owner_id = $1 AND id = $2`,
-        [owner, id, at]);
+      // Kept only as an anchor for what still points at it: the sealed title goes too.
+      await tx.query(`UPDATE idk.conversations SET deleted_at = $3, title_enc = NULL, updated_at = $3 WHERE owner_id = $1 AND id = $2`,
+        [owner, id, deletedAt]);
     }
     return { kind: 'deleted' as const, receipts, files: files.rows };
   });

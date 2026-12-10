@@ -3,6 +3,7 @@ import { supportedUploadTypes, uploadLimitBytes } from '../../../domain/idk/atta
 import type { Database, Queryable } from '../../../ports/idk/database.js';
 import type { ObjectStore, UploadScanner } from '../../../ports/idk/object-store.js';
 import type { PersonContext } from '../../../ports/idk/request-context.js';
+import { at, unlessWithheld, type Sealer } from '../sealing.js';
 
 /**
  * Files a person adds to a conversation (ADR 0018: kept 30 days, then really deleted). Supersedes
@@ -13,6 +14,11 @@ import type { PersonContext } from '../../../ports/idk/request-context.js';
  * enforced at every use: download, reading it for the model, attaching it to a request, filing it,
  * retrying a turn, and in the purge job, which deletes the object and every derivative and records
  * that the deletion was verified.
+ *
+ * Names and bytes are sealed (migration 0013). The object store only ever holds ciphertext; the
+ * row holds the file's wrapped key (`bytes_header`). Removal and the 30-day purge destroy that key
+ * first, so every copy of the object, in the store, a cache or a backup, is unreadable from then on
+ * even before (or if never) the object itself is confirmed gone.
  */
 
 export const KEPT_FOR_MS = 30 * 24 * 60 * 60 * 1000;
@@ -32,10 +38,44 @@ export interface AttachmentRow {
   readonly name: string;
   readonly kind: 'image' | 'file';
   readonly message_id: string | null;
+  /** The file's wrapped data key. Null once shredded. */
+  readonly bytes_header: Uint8Array | null;
 }
 
+/** A file as stored: its name is sealed. */
+export type StoredAttachment = Omit<AttachmentRow, 'name'> & { readonly name_enc: Uint8Array | null };
+
 export const ATTACHMENT_COLUMNS = `id, owner_id, conversation_id, object_key, media_type, size_bytes, created_at, expires_at,
-  state, cleanup_verified_at, delete_requested_at, name, kind, message_id`;
+  state, cleanup_verified_at, delete_requested_at, name_enc, kind, message_id, bytes_header`;
+
+/** The files whose names open. One that does not is withheld: left out, never shown or sent. */
+export async function openAttachments(sealer: Sealer, rows: readonly StoredAttachment[]): Promise<AttachmentRow[]> {
+  const opened: AttachmentRow[] = [];
+  for (const row of rows) {
+    const { name_enc: sealed, ...rest } = row;
+    const name = await unlessWithheld(() => sealer.openText(sealed, at.attachmentName(row.owner_id, row.id)));
+    if (name !== null) opened.push({ ...rest, name });
+  }
+  return opened;
+}
+
+/** Read files with `SELECT ${ATTACHMENT_COLUMNS}`, opened. */
+export async function selectAttachments(
+  tx: Queryable, sealer: Sealer, sql: string, params: readonly unknown[],
+): Promise<AttachmentRow[]> {
+  return openAttachments(sealer, (await tx.query<StoredAttachment>(sql, params)).rows);
+}
+
+/**
+ * The file's bytes from the store, opened. Null if the object is gone, its key was shredded, or
+ * the object does not open under this file's binding (moved, swapped or tampered).
+ */
+export async function readAttachmentBytes(sealer: Sealer, objects: ObjectStore, row: AttachmentRow): Promise<Uint8Array | null> {
+  if (row.bytes_header === null) return null;
+  const body = await objects.get(row.object_key);
+  if (body === null) return null;
+  return unlessWithheld(() => sealer.openBytes(row.bytes_header, body, at.attachmentBytes(row.owner_id, row.id)));
+}
 
 const time = (value: Date | string) => (value instanceof Date ? value.getTime() : Date.parse(value));
 
@@ -101,6 +141,7 @@ export class AttachmentService {
     private readonly db: Database,
     private readonly objects: ObjectStore,
     private readonly scanner: UploadScanner,
+    private readonly sealer: Sealer,
     private readonly now: () => number,
     private readonly newId: () => string,
   ) {}
@@ -124,11 +165,12 @@ export class AttachmentService {
       if (conversation.rows.length === 0) return { ok: false as const, error: 'not_found' as const };
       const row = await tx.query<{ expires_at: Date }>(
         `INSERT INTO idk.attachments (id, owner_id, conversation_id, object_key, media_type, size_bytes, created_at,
-           expires_at, state, name, kind)
-         VALUES ($1, $2, $3, $4, $5, $6, $7::timestamptz, $7::timestamptz + interval '720 hours', 'pending', $8, $9)
+           expires_at, state, name_enc, key_id, kind)
+         VALUES ($1, $2, $3, $4, $5, $6, $7::timestamptz, $7::timestamptz + interval '720 hours', 'pending', $8, $9, $10)
          RETURNING expires_at`,
         [id, person.principal.id, input.conversationId, `attachments/${this.newId()}`, input.type, input.size, createdAt,
-          name, input.type.startsWith('image/') ? 'image' : 'file']);
+          await this.sealer.text(name, at.attachmentName(person.principal.id, id)), this.sealer.keyId,
+          input.type.startsWith('image/') ? 'image' : 'file']);
       const keptUntil = new Date(time(row.rows[0]?.expires_at ?? createdAt)).toISOString();
       return { ok: true as const, id, uploadUrl: `/v1/attachments/${id}/content`, keptUntil };
     });
@@ -147,12 +189,14 @@ export class AttachmentService {
         `UPDATE idk.attachments SET state = 'rejected' WHERE id = $1 AND owner_id = $2 AND state = 'pending'`, [id, person.principal.id]));
       return { ok: false, error: 'rejected' };
     }
-    await this.objects.put(row.object_key, bytes, row.media_type);
-    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    // Only ciphertext leaves this process. The digest is of what is stored, not of the file.
+    const sealed = await this.sealer.bytes(bytes, at.attachmentBytes(person.principal.id, id));
+    await this.objects.put(row.object_key, sealed.body, 'application/octet-stream');
+    const sha256 = createHash('sha256').update(sealed.body).digest('hex');
     const updated = await this.db.transaction(this.#scope(person), (tx) => tx.query(
-      `UPDATE idk.attachments SET state = 'ready', sha256 = $3
+      `UPDATE idk.attachments SET state = 'ready', sha256 = $3, bytes_header = $5
        WHERE id = $1 AND owner_id = $2 AND state = 'pending' AND delete_requested_at IS NULL AND expires_at > $4`,
-      [id, person.principal.id, sha256, new Date(this.now()).toISOString()]));
+      [id, person.principal.id, sha256, new Date(this.now()).toISOString(), sealed.header]));
     if (updated.rowCount === 0) {
       // Removed or expired meanwhile: the bytes must not outlive the row's say-so.
       await this.objects.remove(row.object_key).catch(() => undefined);
@@ -165,7 +209,7 @@ export class AttachmentService {
   async download(person: PersonContext, id: string): Promise<{ bytes: Uint8Array; type: string; name: string } | null> {
     const row = await this.#owned(person, id);
     if (row === null || !attachmentUsable(row, this.now())) return null;
-    const bytes = await this.objects.get(row.object_key);
+    const bytes = await readAttachmentBytes(this.sealer, this.objects, row);
     // Checked again after the read: a file that expired during it is not handed over.
     if (bytes === null || !attachmentUsable(row, this.now())) return null;
     return { bytes, type: row.media_type, name: row.name };
@@ -173,12 +217,12 @@ export class AttachmentService {
 
   /** Remove now. The row is kept as inventory until the object's absence is verified. */
   async remove(person: PersonContext, id: string): Promise<boolean> {
-    const at = new Date(this.now()).toISOString();
+    const removedAt = new Date(this.now()).toISOString();
     const row = await this.db.transaction(this.#scope(person), async (tx) => {
-      const marked = await tx.query<AttachmentRow>(
+      const marked = await tx.query<{ id: string; object_key: string }>(
         `UPDATE idk.attachments SET delete_requested_at = coalesce(delete_requested_at, $3)
-         WHERE id = $1 AND owner_id = $2 AND cleanup_verified_at IS NULL RETURNING ${ATTACHMENT_COLUMNS}`,
-        [id, person.principal.id, at]);
+         WHERE id = $1 AND owner_id = $2 AND cleanup_verified_at IS NULL RETURNING id, object_key`,
+        [id, person.principal.id, removedAt]);
       if (marked.rows[0] !== undefined) await dropFromOpenDrafts(tx, [id], 'removed');
       return marked.rows[0] ?? null;
     });
@@ -190,9 +234,9 @@ export class AttachmentService {
   async #owned(person: PersonContext, id: string): Promise<AttachmentRow | null> {
     if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
     return this.db.transaction(this.#scope(person), async (tx) => {
-      const rows = await tx.query<AttachmentRow>(
+      const rows = await selectAttachments(tx, this.sealer,
         `SELECT ${ATTACHMENT_COLUMNS} FROM idk.attachments WHERE id = $1 AND owner_id = $2`, [id, person.principal.id]);
-      return rows.rows[0] ?? null;
+      return rows[0] ?? null;
     });
   }
 }
@@ -217,10 +261,16 @@ export async function dropFromOpenDrafts(tx: Queryable, ids: readonly string[], 
   return updated.rowCount;
 }
 
+/**
+ * Destroy the file's key, then delete the object and every derivative, then record the verified
+ * cleanup. The key goes first and at once: from here on no copy of the bytes can be opened.
+ */
 export async function finishRemoval(
-  db: Database, objects: ObjectStore, scope: Parameters<Database['transaction']>[0], row: AttachmentRow, now: number,
+  db: Database, objects: ObjectStore, scope: Parameters<Database['transaction']>[0],
+  row: { readonly id: string; readonly object_key: string }, now: number,
 ): Promise<boolean> {
   const keys = await db.transaction(scope, async (tx) => {
+    await tx.query(`UPDATE idk.attachments SET bytes_header = NULL WHERE id = $1 AND bytes_header IS NOT NULL`, [row.id]);
     const derived = await tx.query<{ object_key: string }>(
       `SELECT object_key FROM idk.attachment_objects WHERE attachment_id = $1`, [row.id]);
     return [row.object_key, ...derived.rows.map((entry) => entry.object_key)];
@@ -254,13 +304,16 @@ export async function purgeExpiredAttachments(
   db: Database, objects: ObjectStore, now: number, limit = 50,
 ): Promise<{ verified: number; retry: number }> {
   const system = { role: 'system' as const, actorId: null, audiences: [] };
-  const at = new Date(now).toISOString();
+  const dueAt = new Date(now).toISOString();
   const due = await db.transaction(system, async (tx) => {
-    const rows = await tx.query<AttachmentRow>(
-      `SELECT ${ATTACHMENT_COLUMNS} FROM idk.attachments
+    const rows = await tx.query<{ id: string; object_key: string; expires_at: Date }>(
+      `SELECT id, object_key, expires_at FROM idk.attachments
        WHERE cleanup_verified_at IS NULL AND (expires_at <= $1 OR delete_requested_at IS NOT NULL)
-       ORDER BY expires_at LIMIT $2 FOR UPDATE SKIP LOCKED`, [at, limit]);
-    const expired = rows.rows.filter((row) => attachmentExpired(row, now)).map((row) => row.id);
+       ORDER BY expires_at LIMIT $2 FOR UPDATE SKIP LOCKED`, [dueAt, limit]);
+    const expired = rows.rows.filter((row) => now >= time(row.expires_at)).map((row) => row.id);
+    // Crypto-shredding: at 30 days the key goes in this transaction, before anything else is tried.
+    await tx.query(`UPDATE idk.attachments SET bytes_header = NULL WHERE id = ANY($1::uuid[]) AND bytes_header IS NOT NULL`,
+      [rows.rows.map((row) => row.id)]);
     await dropFromOpenDrafts(tx, expired, 'expired');
     return rows.rows;
   });

@@ -259,10 +259,12 @@ describe('saved grounded answers', () => {
 
   it('shows a saved answer only while every revision it rests on is still published and readable', async () => {
     const guideIsGone = await h.current(A.staff);
-    await h.db.admin(`INSERT INTO idk.conversations (owner_id, id, title, updated_at) VALUES ('person:synthetic-ben', $1, 'Synthetic', now())`, [CONV]);
+    // Visibility reads ids and provenance only; the sealed columns hold an opaque stand-in.
+    await h.db.admin(`INSERT INTO idk.conversations (owner_id, id, title_enc, key_id, updated_at)
+      VALUES ('person:synthetic-ben', $1, '\\x01'::bytea, 'test-2026a', now())`, [CONV]);
     for (const [id, provenance] of [[M_ok, 'knowledge'], [M_replaced, 'knowledge'], [M_none, 'knowledge'], [M_independent, 'independent']]) {
-      await h.db.admin(`INSERT INTO idk.messages (owner_id, conversation_id, id, role, body, sent_at, assistant_provenance)
-        VALUES ('person:synthetic-ben', $1, $2, 'assistant', 'A synthetic reply.', now(), $3)`, [CONV, id, provenance]);
+      await h.db.admin(`INSERT INTO idk.messages (owner_id, conversation_id, id, role, body_enc, detail_enc, key_id, sent_at, assistant_provenance)
+        VALUES ('person:synthetic-ben', $1, $2, 'assistant', '\\x01'::bytea, '\\x01'::bytea, 'test-2026a', now(), $3)`, [CONV, id, provenance]);
     }
     const emailNow = await h.current(A.email);
     const firstEmail = (await h.db.admin<{ id: string }>(`SELECT id FROM idk.revisions WHERE article_id = $1 AND version = 1 AND change <> 'contribution'`, [A.email]))[0]?.id;

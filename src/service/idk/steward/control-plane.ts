@@ -9,7 +9,9 @@ import type { ObjectStore, UploadScanner } from '../../../ports/idk/object-store
 import type { KnowledgePublisher, PublishInput, PublishOutcome } from '../../../ports/idk/publisher.js';
 import type { WorkerContext } from '../../../ports/idk/request-context.js';
 import type { ArticleRetirer } from '../../../ports/idk/steward-runtime.js';
+import { openAnswers } from '../gaps/admin.js';
 import { FOLLOW_UP_KIND } from '../gaps/follow-up.js';
+import { at as sealedAt, unlessWithheld, type Sealer } from '../sealing.js';
 import type { JobQueue } from '../jobs/queue.js';
 import type { StewardConfig } from './config.js';
 import { fail, iso, workerScope } from './http.js';
@@ -23,6 +25,9 @@ import { CHAT_KIND, type StoredRecipient } from './outbox.js';
  * (only what a person chose to send, never their conversation), provenance and revision history
  * (every write through the one publisher, against the version read), rollback, an audit row per
  * write, and the `steward` kill switch, which stops every write.
+ *
+ * What a person sent is sealed in the database (migration 0013). Bananabot never holds the
+ * environment key: idk opens a kept payload here, for this tool call only.
  */
 
 export const KILL_SWITCH = 'steward';
@@ -36,6 +41,7 @@ export interface ControlPlaneOptions {
   /** Asset storage. Absent until a private store and a scanner are bound: uploads are refused. */
   readonly objects?: ObjectStore | undefined;
   readonly scanner?: UploadScanner | undefined;
+  readonly sealer: Sealer;
 }
 
 export interface GapFilter {
@@ -126,8 +132,14 @@ interface CaseRow {
   receipt_id: string;
   status: GapStatus;
   resolution: GapResolution | null;
-  payload: { summary?: string; messages?: { text: string }[] } | null;
   cleared_at: string | Date | null;
+}
+
+/** A kept payload, opened for this call. Null when there is none, or when it will not open. */
+async function openPayload<T>(sealer: Sealer, row: { id: string; payload_enc: Uint8Array | null; asker_id: string | null }):
+  Promise<T | null> {
+  if (row.payload_enc === null || row.asker_id === null) return null;
+  return unlessWithheld(() => sealer.openJson<T>(row.payload_enc, sealedAt.casePayload(row.asker_id ?? '', row.id)));
 }
 
 export class StewardControlPlane {
@@ -207,19 +219,22 @@ export class StewardControlPlane {
   async readGap(worker: WorkerContext, caseId: string) {
     return this.#read(worker, async (tx) => {
       const found = await tx.query<{ id: string; status: GapStatus; resolution: GapResolution | null; triage: GapTriage | null;
-        payload: unknown; attachment_ids: string[]; created_at: string | Date; updated_at: string | Date;
-        expected_by: string | Date | null }>(
-        `SELECT id, status, resolution, triage, payload, attachment_ids, created_at, updated_at, expected_by FROM idk.gap_cases
-         WHERE id = $1 AND cleared_at IS NULL AND payload IS NOT NULL`, [caseId]);
+        payload_enc: Uint8Array | null; asker_id: string | null; attachment_ids: string[]; created_at: string | Date;
+        updated_at: string | Date; expected_by: string | Date | null }>(
+        `SELECT c.id, c.status, c.resolution, c.triage, c.payload_enc, r.owner_id AS asker_id, c.attachment_ids, c.created_at,
+           c.updated_at, c.expected_by
+         FROM idk.gap_cases c LEFT JOIN idk.gap_receipts r ON r.id = c.receipt_id
+         WHERE c.id = $1 AND c.cleared_at IS NULL AND c.payload_enc IS NOT NULL`, [caseId]);
       const row = found.rows[0];
-      if (row === undefined) return fail(404, 'not_found');
-      const answers = await tx.query<{ id: string; contributor_id: string; body: string; links: string[]; created_at: string | Date }>(
-        'SELECT id, contributor_id, body, links, created_at FROM idk.gap_answers WHERE case_id = $1 ORDER BY created_at, id', [caseId]);
+      const payload = row === undefined ? null : await openPayload<unknown>(this.options.sealer, row);
+      // Not kept, or kept but it will not open (moved, tampered): either way there is nothing to read.
+      if (row === undefined || payload === null) return fail(404, 'not_found');
+      const answers = await openAnswers(tx, this.options.sealer, caseId);
       return {
-        id: row.id, status: row.status, resolution: row.resolution, triage: row.triage, payload: row.payload,
+        id: row.id, status: row.status, resolution: row.resolution, triage: row.triage, payload,
         attachmentIds: row.attachment_ids, createdAt: iso(row.created_at), updatedAt: iso(row.updated_at),
         expectedBy: iso(row.expected_by),
-        operatorAnswers: answers.rows.map((a) => ({ id: a.id, contributorId: a.contributor_id, body: a.body, links: a.links,
+        operatorAnswers: answers.map((a) => ({ id: a.id, contributorId: a.contributor_id, body: a.body, links: a.links,
           createdAt: iso(a.created_at) })),
       };
     });
@@ -279,6 +294,7 @@ export class StewardControlPlane {
       const purge = resolutionPurges(input.resolution);
       await tx.query(`UPDATE idk.gap_cases SET status = $2, resolution = $3, triage = coalesce($4, triage),
           payload = CASE WHEN $5::boolean THEN NULL ELSE payload END,
+          payload_enc = CASE WHEN $5::boolean THEN NULL ELSE payload_enc END,
           attachment_ids = CASE WHEN $5::boolean THEN '{}'::uuid[] ELSE attachment_ids END,
           cleared_at = CASE WHEN $5::boolean THEN $6::timestamptz ELSE cleared_at END,
           expected_by = NULL, updated_at = $6::timestamptz
@@ -352,12 +368,17 @@ export class StewardControlPlane {
       if (before !== undefined) return { id: before.record_id, state: before.state, created: false };
       const caseId = input.recipient.caseId ?? null;
       if (caseId !== null) {
-        const found = await tx.query<CaseRow>(
-          'SELECT id, receipt_id, status, resolution, payload, cleared_at FROM idk.gap_cases WHERE id = $1', [caseId]);
+        const found = await tx.query<CaseRow & { payload_enc: Uint8Array | null; asker_id: string | null }>(
+          `SELECT c.id, c.receipt_id, c.status, c.resolution, c.payload_enc, r.owner_id AS asker_id, c.cleared_at
+           FROM idk.gap_cases c LEFT JOIN idk.gap_receipts r ON r.id = c.receipt_id WHERE c.id = $1`, [caseId]);
         const kase = found.rows[0];
         if (kase === undefined) return fail(404, 'not_found');
         if (kase.status === 'withdrawn') return fail(409, 'case_closed');
-        const shared = [kase.payload?.summary ?? '', ...(kase.payload?.messages ?? []).map((m) => m.text)];
+        type Shared = { summary?: string; messages?: { text: string }[] };
+        const payload = await openPayload<Shared>(this.options.sealer, kase);
+        // A kept payload that will not open cannot be checked against, so nothing is queued.
+        if (kase.payload_enc !== null && payload === null) return fail(409, 'case_unreadable');
+        const shared = [payload?.summary ?? '', ...(payload?.messages ?? []).map((m) => m.text)];
         if (carriesSharedText(input.text, shared)) {
           fail(422, 'carries_conversation', ['A message from B3 is in its own words. It does not pass on what a person shared.']);
         }
@@ -624,7 +645,7 @@ export async function switchedOff(tx: Queryable, name = KILL_SWITCH): Promise<bo
 /** A kept question, locked. Taken back, or closed and deleted, answers 409: nothing more is written. */
 async function lockCase(tx: Queryable, caseId: string): Promise<CaseRow> {
   const found = await tx.query<CaseRow>(
-    'SELECT id, receipt_id, status, resolution, payload, cleared_at FROM idk.gap_cases WHERE id = $1 FOR UPDATE', [caseId]);
+    'SELECT id, receipt_id, status, resolution, cleared_at FROM idk.gap_cases WHERE id = $1 FOR UPDATE', [caseId]);
   const row = found.rows[0];
   if (row === undefined) return fail(404, 'not_found');
   if (row.cleared_at !== null || gapIsFinal(row.status, row.resolution)) return fail(409, 'case_closed');

@@ -95,18 +95,20 @@ describe('the operator’s view of questions sent to B3', () => {
     const mine = await w.handler(asPerson(ANA, 'GET', '/v1/me/gaps'));
     expect(JSON.stringify(await json(mine))).not.toContain('volunteer folder');
     await expect(w.db.transaction({ role: 'app', actorId: ANA, audiences: ['signed-in'] },
-      (tx) => tx.query('SELECT body FROM idk.gap_answers'))).rejects.toThrow(/permission denied/);
+      (tx) => tx.query('SELECT body_enc FROM idk.gap_answers'))).rejects.toThrow(/permission denied/);
   });
 
   it('keeps each actor to its own part of the answers table', async () => {
     const { caseId } = await sendSummary(w);
     // Bananabot cannot write an answer as an operator.
     await expect(w.db.transaction({ role: 'worker', actorId: 'worker:synthetic-bananabot', audiences: [] }, (tx) => tx.query(
-      `INSERT INTO idk.gap_answers (id, case_id, contributor_id, body, created_at) VALUES (gen_random_uuid(), $1, $2, 'x', now())`,
+      `INSERT INTO idk.gap_answers (id, case_id, contributor_id, body_enc, key_id, created_at)
+       VALUES (gen_random_uuid(), $1, $2, '\\x01'::bytea, 'test-2026a', now())`,
       [caseId, MARCO]))).rejects.toThrow(/row-level security/);
     // An operator cannot write in someone else's name.
     await expect(w.db.transaction({ role: 'worker', actorId: MARCO, audiences: [] }, (tx) => tx.query(
-      `INSERT INTO idk.gap_answers (id, case_id, contributor_id, body, created_at) VALUES (gen_random_uuid(), $1, $2, 'x', now())`,
+      `INSERT INTO idk.gap_answers (id, case_id, contributor_id, body_enc, key_id, created_at)
+       VALUES (gen_random_uuid(), $1, $2, '\\x01'::bytea, 'test-2026a', now())`,
       [caseId, BEN]))).rejects.toThrow(/row-level security/);
   });
 

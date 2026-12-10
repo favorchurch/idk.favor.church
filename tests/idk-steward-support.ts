@@ -8,6 +8,8 @@ import { createService } from '../src/service/router.js';
 import { createSteward, type StewardDependencies } from '../src/service/idk/steward/index.js';
 import type { StewardConfig } from '../src/service/idk/steward/config.js';
 import { STEWARD_SCOPES } from '../src/service/idk/steward/routes.js';
+import type { Sealer } from '../src/service/idk/sealing.js';
+import { sealedAttachmentName, sealedConversation, sealedMessage, testSealer } from './idk-sealing-support.js';
 
 export const ORIGIN = 'https://idk.example.test';
 // Synthetic and built at run time, so it reads as what it is: not a credential.
@@ -106,9 +108,11 @@ export interface World {
   publisher: FakePublisher;
   steward: ReturnType<typeof createSteward>;
   handler: (request: Request) => Promise<Response>;
+  /** This run's environment key, as the service holds it. */
+  sealer: Sealer;
 }
 
-export async function seed(db: PgliteDatabase, nowMs: number): Promise<void> {
+export async function seed(db: PgliteDatabase, nowMs: number, sealer: Sealer): Promise<void> {
   const created = new Date(nowMs - 3_600_000).toISOString();
   const expires = new Date(nowMs - 3_600_000 + 720 * 3_600_000).toISOString();
   const longAgo = new Date(nowMs - 40 * 86_400_000).toISOString();
@@ -125,25 +129,26 @@ export async function seed(db: PgliteDatabase, nowMs: number): Promise<void> {
   [OPEN_ARTICLE, STAFF_ARTICLE, DRAFT_ARTICLE, OPEN_REVISION, STAFF_REVISION, DRAFT_REVISION]);
   await db.admin(`UPDATE idk.articles SET published_revision_id = CASE id WHEN $1::uuid THEN $3::uuid ELSE $4::uuid END,
     current_version = 1 WHERE id IN ($1, $2)`, [OPEN_ARTICLE, STAFF_ARTICLE, OPEN_REVISION, STAFF_REVISION]);
-  await db.admin(`INSERT INTO idk.conversations (owner_id, id, title, updated_at) VALUES
-    ($1, $3, 'Ana asks', $5::timestamptz), ($2, $4, 'Ben asks', $5::timestamptz)`, [ANA, BEN, ANA_CONVERSATION, BEN_CONVERSATION, created]);
-  const message = (owner: string, conversation: string, role: string, body: string, offsetMs: number, detail = '{}') =>
-    db.admin(`INSERT INTO idk.messages (owner_id, conversation_id, id, role, body, sent_at, detail)
-      VALUES ($1, $2, gen_random_uuid(), $3, $4, $5::timestamptz, $6::jsonb)`,
-    [owner, conversation, role, body, new Date(nowMs - 3_000_000 + offsetMs).toISOString(), detail]);
+  await sealedConversation(db, sealer, ANA, ANA_CONVERSATION, 'Ana asks', created);
+  await sealedConversation(db, sealer, BEN, BEN_CONVERSATION, 'Ben asks', created);
+  const message = (owner: string, conversation: string, role: 'person' | 'assistant', body: string, offsetMs: number) =>
+    sealedMessage(db, sealer, { owner, conversation, id: randomUUID(), role, body, sentAt: new Date(nowMs - 3_000_000 + offsetMs).toISOString() });
   await message(ANA, ANA_CONVERSATION, 'person', ANA_PRIVATE, 0);
   await message(ANA, ANA_CONVERSATION, 'assistant', 'Synthetic: idk has no article that answers that.', 1000);
   await message(ANA, ANA_CONVERSATION, 'person', ANA_QUESTION, 2000);
   await message(ANA, ANA_CONVERSATION, 'assistant', 'Synthetic: idk. I could not find an article that answers that.', 3000);
   await message(BEN, BEN_CONVERSATION, 'person', 'Synthetic: Ben asks something else entirely, about badges.', 0);
   await db.admin(`INSERT INTO idk.attachments (id, owner_id, conversation_id, object_key, media_type, size_bytes, created_at,
-      expires_at, state, name, kind) VALUES
-    ($1, $5, $6, 'synthetic/f1', 'image/png', 1200, $8::timestamptz, $9::timestamptz, 'ready', 'synthetic-roster.png', 'image'),
-    ($2, $5, $6, 'synthetic/f2', 'application/pdf', 3400, $8::timestamptz, $9::timestamptz, 'ready', 'synthetic-private.pdf', 'file'),
-    ($3, $5, $6, 'synthetic/f3', 'image/png', 500, $10::timestamptz, $11::timestamptz, 'ready', 'synthetic-old.png', 'image'),
-    ($4, $7, $12, 'synthetic/f4', 'image/png', 500, $8::timestamptz, $9::timestamptz, 'ready', 'synthetic-ben.png', 'image')`,
+      expires_at, state, name_enc, key_id, kind) VALUES
+    ($1, $5, $6, 'synthetic/f1', 'image/png', 1200, $8::timestamptz, $9::timestamptz, 'ready', $13, $17, 'image'),
+    ($2, $5, $6, 'synthetic/f2', 'application/pdf', 3400, $8::timestamptz, $9::timestamptz, 'ready', $14, $17, 'file'),
+    ($3, $5, $6, 'synthetic/f3', 'image/png', 500, $10::timestamptz, $11::timestamptz, 'ready', $15, $17, 'image'),
+    ($4, $7, $12, 'synthetic/f4', 'image/png', 500, $8::timestamptz, $9::timestamptz, 'ready', $16, $17, 'image')`,
   [ANA_FILE_TICKED, ANA_FILE_UNTICKED, ANA_FILE_EXPIRED, BEN_FILE, ANA, ANA_CONVERSATION, BEN, created, expires, longAgo, expiredAt,
-    BEN_CONVERSATION]);
+    BEN_CONVERSATION, await sealedAttachmentName(sealer, ANA, ANA_FILE_TICKED, 'synthetic-roster.png'),
+    await sealedAttachmentName(sealer, ANA, ANA_FILE_UNTICKED, 'synthetic-private.pdf'),
+    await sealedAttachmentName(sealer, ANA, ANA_FILE_EXPIRED, 'synthetic-old.png'),
+    await sealedAttachmentName(sealer, BEN, BEN_FILE, 'synthetic-ben.png'), sealer.keyId]);
 }
 
 type Overrides = Partial<StewardConfig> & Partial<Pick<StewardDependencies, 'chat' | 'objects' | 'scanner'>>;
@@ -152,7 +157,7 @@ type Overrides = Partial<StewardConfig> & Partial<Pick<StewardDependencies, 'cha
 export function configure(w: World, overrides: Overrides = {}): void {
   const { chat, objects, scanner, ...config } = overrides;
   w.steward = createSteward({
-    db: w.db, auth: fakeAuth, publisher: w.publisher, people: w.people, clock: w.clock, cronSecret: CRON_SECRET,
+    db: w.db, auth: fakeAuth, publisher: w.publisher, people: w.people, clock: w.clock, cronSecret: CRON_SECRET, sealer: w.sealer,
     config: {
       serviceOrigin: ORIGIN, gapSendsPerDay: 10, gapMaxPayloadBytes: 131_072, chatMessagesPerDay: 5,
       followUpsPerQuestion: 10, operatorAnswersPerDay: 50, deliveryEnabled: false, chatSpaces: ['synthetic-tech'],
@@ -169,8 +174,9 @@ export function configure(w: World, overrides: Overrides = {}): void {
 export async function world(overrides: Overrides = {}): Promise<World> {
   const db = await PgliteDatabase.create();
   const now = { ms: Date.now() };
-  await seed(db, now.ms);
-  const w = { db, now, clock: () => now.ms, people: new FakePeople(), publisher: new FakePublisher(db) } as World;
+  const sealer = testSealer();
+  await seed(db, now.ms, sealer);
+  const w = { db, now, clock: () => now.ms, people: new FakePeople(), publisher: new FakePublisher(db), sealer } as World;
   configure(w, overrides);
   return w;
 }
@@ -191,7 +197,7 @@ export async function reset(w: World, overrides: Overrides = {}): Promise<void> 
     `SELECT format('%I.%I', schemaname, tablename) AS name FROM pg_tables WHERE schemaname = 'idk'`);
   await w.db.admin(`TRUNCATE ${tables.map((t) => t.name).join(', ')} RESTART IDENTITY CASCADE`);
   w.now.ms = Date.now();
-  await seed(w.db, w.now.ms);
+  await seed(w.db, w.now.ms, w.sealer);
   w.people.unknown.clear();
   w.publisher.calls = [];
   configure(w, overrides);

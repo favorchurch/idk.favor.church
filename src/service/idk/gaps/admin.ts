@@ -4,6 +4,7 @@ import type { GapResolution, GapStatus, GapTriage } from '../../../domain/idk/st
 import type { ActorScope, Database, Queryable } from '../../../ports/idk/database.js';
 import type { PersonContext, RequestAuthenticator } from '../../../ports/idk/request-context.js';
 import { jsonResponse, type RouteDefinition, type RouteParams } from '../../router.js';
+import { at as sealedAt, unlessWithheld, type Sealer } from '../sealing.js';
 import type { StewardConfig } from '../steward/config.js';
 import { fail, iso, personRoute, readJson, UUID, uuidParam } from '../steward/http.js';
 import type { GapPayload } from './intake.js';
@@ -23,6 +24,9 @@ import type { GapPayload } from './intake.js';
  * operator scope: the `idk_worker` login, with the operator's own person id as actor. Migration
  * 0010's policies let that actor add answers in its own name and append `admin.*` audit rows as
  * itself, and nothing else new.
+ *
+ * Payloads and answers are sealed (migration 0013). The service opens them here for the operator;
+ * a payload or answer that will not open (moved, tampered) is withheld, never shown in part.
  */
 
 export const OPERATE = 'operate';
@@ -33,6 +37,7 @@ export interface AdminGapOptions {
   readonly serviceOrigin: string | null;
   readonly clock: () => number;
   readonly config: Pick<StewardConfig, 'operatorAnswersPerDay'>;
+  readonly sealer: Sealer;
 }
 
 interface CaseRow {
@@ -48,9 +53,37 @@ interface CaseRow {
   answers: number | string;
 }
 
-const CASE_SELECT = `SELECT c.id, c.status, c.resolution, c.triage, c.payload, c.cleared_at, c.created_at, c.updated_at,
-    c.expected_by, (SELECT count(*) FROM idk.gap_answers a WHERE a.case_id = c.id) AS answers
-  FROM idk.gap_cases c`;
+type StoredCase = Omit<CaseRow, 'payload'> & { payload_enc: Uint8Array | null; asker_id: string | null };
+
+// The asker's id is read only to open the payload (it is bound to them); it is never shown.
+const CASE_SELECT = `SELECT c.id, c.status, c.resolution, c.triage, c.payload_enc, r.owner_id AS asker_id, c.cleared_at,
+    c.created_at, c.updated_at, c.expected_by, (SELECT count(*) FROM idk.gap_answers a WHERE a.case_id = c.id) AS answers
+  FROM idk.gap_cases c LEFT JOIN idk.gap_receipts r ON r.id = c.receipt_id`;
+
+/** The case with its payload opened, or null when a kept payload will not open. */
+async function openCase(sealer: Sealer, row: StoredCase): Promise<CaseRow | null> {
+  const { payload_enc: sealed, asker_id: asker, ...rest } = row;
+  if (sealed === null) return { ...rest, payload: null };
+  if (asker === null) return null;
+  const payload = await unlessWithheld(() => sealer.openJson<GapPayload>(sealed, sealedAt.casePayload(asker, row.id)));
+  return payload === null ? null : { ...rest, payload };
+}
+
+interface StoredAnswer { id: string; case_id: string; contributor_id: string; body_enc: Uint8Array | null; links: string[];
+  created_at: string | Date }
+
+/** The answers on a case that open, oldest first. */
+export async function openAnswers(tx: Queryable, sealer: Sealer, caseId: string) {
+  const rows = await tx.query<StoredAnswer>(
+    'SELECT id, case_id, contributor_id, body_enc, links, created_at FROM idk.gap_answers WHERE case_id = $1 ORDER BY created_at, id',
+    [caseId]);
+  const answers: { id: string; contributor_id: string; body: string; links: string[]; created_at: string | Date }[] = [];
+  for (const { body_enc: sealed, case_id: kase, ...row } of rows.rows) {
+    const body = await unlessWithheld(() => sealer.openText(sealed, sealedAt.answerBody(row.contributor_id, kase, row.id)));
+    if (body !== null) answers.push({ ...row, body });
+  }
+  return answers;
+}
 
 const Answer = z.object({
   body: z.string().trim().min(1).max(8000),
@@ -100,11 +133,16 @@ export class AdminGaps {
 
   async list(person: PersonContext, filter: { status: GapStatus | null; before: string | null; limit: number }) {
     return this.options.db.transaction(operatorScope(person), async (tx) => {
-      const rows = await tx.query<CaseRow>(
+      const rows = await tx.query<StoredCase>(
         `${CASE_SELECT} WHERE ($1::text IS NULL OR c.status = $1) AND ($2::timestamptz IS NULL OR c.created_at < $2::timestamptz)
          ORDER BY c.created_at DESC, c.id LIMIT $3`, [filter.status, filter.before, filter.limit]);
       await audit(tx, person, this.#now(), 'admin.gap.list', 'list', { status: filter.status, count: rows.rows.length });
-      const gaps = rows.rows.map(shown);
+      const opened: CaseRow[] = [];
+      for (const row of rows.rows) {
+        const kase = await openCase(this.options.sealer, row);
+        if (kase !== null) opened.push(kase);
+      }
+      const gaps = opened.map(shown);
       const last = gaps.at(-1);
       return { gaps, next: gaps.length === filter.limit && last !== undefined ? last.sentAt : null };
     });
@@ -112,24 +150,25 @@ export class AdminGaps {
 
   async read(person: PersonContext, caseId: string) {
     return this.options.db.transaction(operatorScope(person), async (tx) => {
-      const row = (await tx.query<CaseRow>(`${CASE_SELECT} WHERE c.id = $1`, [caseId])).rows[0];
-      if (row === undefined) return fail(404, 'not_found');
-      const answers = await tx.query<{ id: string; contributor_id: string; body: string; links: string[]; created_at: string | Date }>(
-        'SELECT id, contributor_id, body, links, created_at FROM idk.gap_answers WHERE case_id = $1 ORDER BY created_at, id', [caseId]);
+      const stored = (await tx.query<StoredCase>(`${CASE_SELECT} WHERE c.id = $1`, [caseId])).rows[0];
+      const row = stored === undefined ? null : await openCase(this.options.sealer, stored);
+      if (row === null) return fail(404, 'not_found');
+      const answers = await openAnswers(tx, this.options.sealer, caseId);
       await audit(tx, person, this.#now(), 'admin.gap.read', caseId);
       return {
         gap: shown(row),
-        answers: answers.rows.map((a) => ({ id: a.id, mine: a.contributor_id === person.principal.id, body: a.body,
+        answers: answers.map((a) => ({ id: a.id, mine: a.contributor_id === person.principal.id, body: a.body,
           links: a.links, createdAt: iso(a.created_at) })),
       };
     });
   }
 
   async answer(person: PersonContext, caseId: string, input: { body: string; links: readonly string[] }) {
-    const { db, clock, config } = this.options;
+    const { db, clock, config, sealer } = this.options;
     return db.transaction(operatorScope(person), async (tx) => {
       const found = await tx.query<{ kept: boolean }>(
-        'SELECT cleared_at IS NULL AND payload IS NOT NULL AS kept FROM idk.gap_cases WHERE id = $1 FOR SHARE', [caseId]);
+        `SELECT cleared_at IS NULL AND (payload IS NOT NULL OR payload_enc IS NOT NULL) AS kept FROM idk.gap_cases
+         WHERE id = $1 FOR SHARE`, [caseId]);
       const kase = found.rows[0];
       if (kase === undefined) return fail(404, 'not_found');
       if (!kase.kept) return fail(409, 'not_kept', ['This question was taken back or closed. There is nothing to answer.']);
@@ -140,8 +179,10 @@ export class AdminGaps {
       if (Number(recent.rows[0]?.n ?? 0) >= config.operatorAnswersPerDay) fail(429, 'too_many');
       const id = randomUUID();
       const at = new Date(now).toISOString();
-      await tx.query(`INSERT INTO idk.gap_answers (id, case_id, contributor_id, body, links, created_at)
-        VALUES ($1, $2, $3, $4, $5::text[], $6::timestamptz)`, [id, caseId, person.principal.id, input.body, [...input.links], at]);
+      await tx.query(`INSERT INTO idk.gap_answers (id, case_id, contributor_id, body_enc, key_id, links, created_at)
+        VALUES ($1, $2, $3, $4, $5, $6::text[], $7::timestamptz)`,
+      [id, caseId, person.principal.id, await sealer.text(input.body, sealedAt.answerBody(person.principal.id, caseId, id)),
+        sealer.keyId, [...input.links], at]);
       await tx.query('UPDATE idk.gap_cases SET updated_at = $2::timestamptz WHERE id = $1', [caseId, at]);
       await audit(tx, person, at, 'admin.gap.answer', caseId, { answer: id, links: input.links.length });
       return { id, caseId, createdAt: at };

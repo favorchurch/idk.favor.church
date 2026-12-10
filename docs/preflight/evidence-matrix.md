@@ -251,3 +251,14 @@ nothing here duplicates one.
 | The Ask Rock page still carries PR 43's copy prompt | Read rock-pages `feat/ask-rock-page` `tests/core_checks.js` through `gh`; SHA-256 test here | Same pin `a15171...fc24` on both sides. Not applied or re-run on Rock |
 | The proposed template catalog is structurally valid and the own-agent prompt, Ask Rock builder and native Ask settings behave as described | `pnpm run check`, `tests/idk-request-parity.test.ts` (32 tests, offline, every transport refuses calls) | Passed locally. Not CI. No Basecamp, Rock, Auth0, Chat or model call |
 | The template wording matches Basecamp today | Not re-read; derived from the 2026-12-01 audit | **Not tested** |
+
+## Private content sealed at rest (2026-12-10, lane `engineering/idk-lane-enc`)
+
+| Claim | How it was checked | Result |
+|---|---|---|
+| A database administrator sees no plaintext for any private column after normal use | `tests/idk-sealed-storage.test.ts`: send a message with a file, open and edit a draft, stream a knowledge answer, send a question to B3, add an operator answer; then the PGlite superuser dumps every row of every `idk` table | **Verified offline.** None of the private words appear; every plaintext column is NULL; the object store holds ciphertext; the owner, operator and Bananabot read everything back through the service |
+| A sealed value moved to another owner, record or case does not open, and the service does not crash | Same file: titles, messages, a gap payload and two files moved or swapped by the superuser | **Verified offline.** Withheld: lists answer 200 without them, reads answer 404 |
+| The database refuses plaintext in private columns | `tests/idk-database.test.ts` (runtime role and superuser) and `db/check-local.sh` | **Verified offline and on local PostgreSQL 17.12.** The base commit's `check-local.sh` already failed on `gap_answers` (not forced RLS since 0010); the check now names it with `helpfulness` and `sealing_policy` |
+| Rotation rewraps without decrypting content, and the old key can then be retired | `tests/idk-sealed-storage.test.ts`, "key rotation" | **Verified offline.** Bodies and stored objects byte-identical before and after; everything opens with the new key alone |
+| idk refuses to mount without a valid `IDK_DATA_KEYS` and never logs key material | `tests/idk-application.test.ts` | **Verified offline** |
+| Sealing works against Supabase, Vercel Secrets and a real object store | Nothing is provisioned | **Not tested** |

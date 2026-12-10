@@ -5,6 +5,7 @@ import {
   BEN_CONVERSATION, BEN_FILE, CRON_SECRET, OPEN_ARTICLE, ORIGIN, STAFF_ARTICLE,
   asPerson, asWorker, json, sendSummary, sharedWorld, reset, configure, type World,
 } from './idk-steward-support.js';
+import { openedMessages, openedPayload } from './idk-sealing-support.js';
 
 describe('questions sent to Bananabot', () => {
   let w: World;
@@ -17,10 +18,14 @@ describe('questions sent to Bananabot', () => {
     w.handler(asPerson(person, 'POST', `/v1/conversations/${conversation}/gaps`, body));
   const cron = (kind: string) => w.handler(new Request(`${ORIGIN}/internal/jobs/run?kind=${kind}`,
     { method: 'POST', headers: { authorization: `Bearer ${CRON_SECRET}` } }));
-  const caseRow = async (id: string) => (await w.db.admin<{ payload: Record<string, unknown> | null; attachment_ids: string[];
-    status: string; cleared_at: Date | null }>('SELECT payload, attachment_ids, status, cleared_at FROM idk.gap_cases WHERE id = $1', [id]))[0];
-  const messages = async () => w.db.admin<{ body: string; detail: Record<string, unknown> }>(
-    'SELECT body, detail FROM idk.messages WHERE conversation_id = $1 ORDER BY sent_at, id', [ANA_CONVERSATION]);
+  // The stored case and messages, opened with this run's key the way the service opens them.
+  const caseRow = async (id: string) => {
+    const row = (await w.db.admin<{ attachment_ids: string[]; status: string; cleared_at: Date | null }>(
+      'SELECT attachment_ids, status, cleared_at FROM idk.gap_cases WHERE id = $1', [id]))[0];
+    return row === undefined ? undefined : { ...row, payload: await openedPayload<Record<string, unknown>>(w.db, w.sealer, id) };
+  };
+  const messages = async () => (await openedMessages(w.db, w.sealer, ANA, ANA_CONVERSATION))
+    .map((m) => ({ body: m.body, detail: m.detail as Record<string, unknown> }));
 
   describe('the consent payload', () => {
     it('previews exactly what would be sent, stores nothing, and lists expired files apart', async () => {
@@ -58,11 +63,11 @@ describe('questions sent to Bananabot', () => {
       expect(receipt.messages).toBe(4);
       expect(receipt.files).toEqual([]);
       expect(receipt.question).toBe(ANA_QUESTION);
-      const [row] = await w.db.admin<{ payload: { messages: { from: string; text: string }[]; files: unknown[] } }>(
-        'SELECT c.payload FROM idk.gap_cases c WHERE c.receipt_id = $1', [receipt.id]);
-      expect(row?.payload.messages.map((m) => m.text)).toContain(ANA_PRIVATE);
-      expect(row?.payload.messages.some((m) => m.text === 'Sent to B3.')).toBe(false);
-      expect(row?.payload.files).toEqual([]);
+      const [stored] = await w.db.admin<{ id: string }>('SELECT id FROM idk.gap_cases WHERE receipt_id = $1', [receipt.id]);
+      const row = { payload: await openedPayload<{ messages: { from: string; text: string }[]; files: unknown[] }>(w.db, w.sealer, stored?.id ?? '') };
+      expect(row.payload?.messages.map((m) => m.text)).toContain(ANA_PRIVATE);
+      expect(row.payload?.messages.some((m) => m.text === 'Sent to B3.')).toBe(false);
+      expect(row.payload?.files).toEqual([]);
     });
 
     it('refuses a send whose digest is not what is rebuilt now, and writes nothing', async () => {
@@ -133,7 +138,7 @@ describe('questions sent to Bananabot', () => {
       expect(receipt).toMatchObject({ retention: { kept: true, note: expect.stringContaining('Deleting the conversation does not take it back') } });
       // The asker deletes the conversation (the ask lane empties it and keeps its row while a receipt points at it).
       await w.db.admin('DELETE FROM idk.messages WHERE conversation_id = $1', [ANA_CONVERSATION]);
-      await w.db.admin('UPDATE idk.conversations SET deleted_at = now(), title = $2 WHERE id = $1', [ANA_CONVERSATION, '']);
+      await w.db.admin('UPDATE idk.conversations SET deleted_at = now(), title_enc = NULL WHERE id = $1', [ANA_CONVERSATION]);
       expect((await w.handler(asWorker('GET', `/v1/steward/gaps/${caseId}`))).status).toBe(200);
       const mine = await json<{ gaps: { status: string; retention: { kept: boolean } }[] }>(await w.handler(asPerson(ANA, 'GET', '/v1/me/gaps')));
       expect(mine.gaps[0]).toMatchObject({ status: 'received', retention: { kept: true } });
