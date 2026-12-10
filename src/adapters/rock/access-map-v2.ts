@@ -1,14 +1,6 @@
 import { z } from 'zod';
 import type { GrantEnvironment } from '../../ports/idk/identity.js';
-
-export type AccessMapGrantKind = 'tier-leaders' | 'tier-staff' | 'view' | 'edit' | 'bots' | 'ask-testers' | 'operate';
-export interface AccessMapGrant {
-  readonly grant: AccessMapGrantKind;
-  readonly principalKind: 'SecurityRole' | 'GroupRole';
-  readonly principalGuid: string;
-  readonly groupGuid?: string;
-  readonly campus: 'MNL' | 'BNE' | 'SEL' | 'GLB';
-}
+import type { AccessMapGrant, AccessMapGrantKind } from '../../domain/idk/access-v2.js';
 const GRANTS: readonly string[] = ['tier-leaders', 'tier-staff', 'view', 'edit', 'bots', 'ask-testers', 'operate'];
 import { createRockGet, idBatches, type RockReaderOptions } from './rest.js';
 
