@@ -59,14 +59,30 @@ export const MODEL_PROVIDER_FAILURES = [
   'timeout',
   'connection',
   'unexpected_response',
+  /** The caller stopped the call part-way (a person pressed stop). It may still have been billed. */
+  'aborted',
   'unknown',
 ] as const;
 export type ModelProviderFailure = (typeof MODEL_PROVIDER_FAILURES)[number];
+
+/** How a streamed call hands text back as it arrives, and how its caller stops it. */
+export interface ModelStreamOptions {
+  /** Called with each piece of text in order. A rejection stops the call. */
+  readonly onDelta: (text: string) => void | Promise<void>;
+  /** Aborting stops the call. Text already handed to `onDelta` stands. */
+  readonly signal?: AbortSignal;
+}
 
 /** The port every model backend implements. */
 export interface ModelProvider {
   readonly kind: 'mock' | 'live';
   complete(request: ModelRequest): Promise<ModelResult>;
+  /**
+   * Optional streaming. Resolves with the whole result once the call ends, and rejects with
+   * `ModelAbortedError` if `signal` aborts first. A provider without it is served by `complete`,
+   * and the gateway hands its whole text over as one piece.
+   */
+  stream?(request: ModelRequest, options: ModelStreamOptions): Promise<ModelResult>;
 }
 
 /**

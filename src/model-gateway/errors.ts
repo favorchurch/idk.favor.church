@@ -48,3 +48,15 @@ export class ModelProviderError extends Error {
     );
   }
 }
+
+/**
+ * The caller stopped a streamed call before it finished. Text already delivered stands. The
+ * attempt may have been billed, so a live gateway records it with unknown usage.
+ */
+export class ModelAbortedError extends Error {
+  override readonly name = 'ModelAbortedError';
+
+  constructor() {
+    super('The model call was stopped before it finished.');
+  }
+}
