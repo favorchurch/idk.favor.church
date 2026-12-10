@@ -371,3 +371,15 @@ closing #67 as superseded unless Sol's inventory recorded something section 2 do
    given that they can read every credential and deploy any code?
 6. **Other apps' credentials** (not idk's to change): ask the owners of vote, lab and found to check
    the `VITE_` exposure, rotate, and reconnect as Secret without Development.
+
+### Follow-up check of the vote app's public bundle (2026-12-10, integration owner)
+
+Fetched the public production page `https://vote.favor.church/`, its entry script and the one
+script it references (two files), decoded every JWT found and printed only their `role` claims and
+whether any secret-key or database-password pattern appeared. Nothing was stored. Result: two
+`anon` tokens (public by design), **no `service_role` token, no `sb_secret_` key, no Postgres
+URL with a password.** So there is no evidence that the shared project's admin credentials are
+served to browsers today. The remaining risk is hygiene, not a live leak: five projects hold the
+shared project's admin credentials, three of them in a scope that cannot be a write-only Secret,
+and any build that starts referencing a `VITE_` name would publish it. Only the entry path was
+checked, not every route or past deployment.
