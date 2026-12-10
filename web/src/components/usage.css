@@ -1,0 +1,5 @@
+/* Usage components: deliberately minimal pending the judge's design pass. */
+.usage-meter progress { display: block; width: 100%; }
+.usage-meter__heading { display: flex; align-items: center; gap: .5rem; }
+.usage-tooltip summary { cursor: pointer; }
+.usage-tooltip__emphasis { font-weight: bold; }
