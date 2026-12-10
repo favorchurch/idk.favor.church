@@ -106,6 +106,7 @@ describe('the control plane', () => {
       expect(draft.status).toBe(409);
       expect(await json(draft)).toEqual({ error: 'not_published' });
       expect((await outcome(caseId, { resolution: 'resolved' })).status).toBe(400);
+      expect(await json(await outcome(caseId, { resolution: 'resolved', articleId: STAFF_ARTICLE }))).toEqual({ error: 'not_published' });
       const ok = await outcome(caseId, { resolution: 'resolved', articleId: OPEN_ARTICLE });
       expect(await json(ok)).toEqual({ id: caseId, status: 'answered', resolution: 'resolved', kept: true });
       expect(await caseRow(caseId)).toMatchObject({ status: 'answered', resolution: 'resolved', cleared_at: null });

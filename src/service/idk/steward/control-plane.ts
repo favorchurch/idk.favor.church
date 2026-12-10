@@ -1,3 +1,4 @@
+import { parseView, views, type ArticleScope } from '../../../domain/idk/access-v2.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { b3Kinds, maxActivityTtlMs, activityFutureSkewMs, type B3Kind } from '../../../domain/idk/activity.js';
 import {
@@ -132,6 +133,7 @@ interface CaseRow {
   receipt_id: string;
   status: GapStatus;
   resolution: GapResolution | null;
+  view_scope: unknown;
   cleared_at: string | Date | null;
 }
 
@@ -219,10 +221,10 @@ export class StewardControlPlane {
   async readGap(worker: WorkerContext, caseId: string) {
     return this.#read(worker, async (tx) => {
       const found = await tx.query<{ id: string; status: GapStatus; resolution: GapResolution | null; triage: GapTriage | null;
-        payload_enc: Uint8Array | null; asker_id: string | null; attachment_ids: string[]; created_at: string | Date;
+        payload_enc: Uint8Array | null; asker_id: string | null; attachment_ids: string[]; created_at: string | Date; view_scope: unknown;
         updated_at: string | Date; expected_by: string | Date | null }>(
         `SELECT c.id, c.status, c.resolution, c.triage, c.payload_enc, r.owner_id AS asker_id, c.attachment_ids, c.created_at,
-           c.updated_at, c.expected_by
+           c.updated_at, c.expected_by, c.view_scope
          FROM idk.gap_cases c LEFT JOIN idk.gap_receipts r ON r.id = c.receipt_id
          WHERE c.id = $1 AND c.cleared_at IS NULL AND c.payload_enc IS NOT NULL`, [caseId]);
       const row = found.rows[0];
@@ -232,7 +234,7 @@ export class StewardControlPlane {
       const answers = await openAnswers(tx, this.options.sealer, caseId);
       return {
         id: row.id, status: row.status, resolution: row.resolution, triage: row.triage, payload,
-        attachmentIds: row.attachment_ids, createdAt: iso(row.created_at), updatedAt: iso(row.updated_at),
+        viewScope: parseView(row.view_scope), attachmentIds: row.attachment_ids, createdAt: iso(row.created_at), updatedAt: iso(row.updated_at),
         expectedBy: iso(row.expected_by),
         operatorAnswers: answers.map((a) => ({ id: a.id, contributorId: a.contributor_id, body: a.body, links: a.links,
           createdAt: iso(a.created_at) })),
@@ -282,10 +284,7 @@ export class StewardControlPlane {
       let articleId: string | null = null;
       if (input.resolution === 'resolved') {
         if (input.articleId === undefined) fail(400, 'article_required');
-        const article = await tx.query(
-          `SELECT id FROM idk.articles WHERE id = $1 AND state = 'active' AND published_revision_id IS NOT NULL`,
-          [input.articleId]);
-        if (article.rows.length !== 1) fail(409, 'not_published');
+        await checkGapArticle(tx, input.articleId, kase.view_scope);
         articleId = input.articleId ?? null;
       } else if (input.articleId !== undefined) {
         fail(400, 'article_only_when_resolved');
@@ -321,19 +320,15 @@ export class StewardControlPlane {
   async followUp(worker: WorkerContext, caseId: string, input: FollowUpInput) {
     const { clock, queue, config } = this.options;
     return this.#write(worker, async (tx) => {
-      const found = await tx.query<{ receipt_id: string; status: GapStatus; resolution: GapResolution | null }>(
-        'SELECT receipt_id, status, resolution FROM idk.gap_cases WHERE id = $1 FOR UPDATE', [caseId]);
+      const found = await tx.query<{ receipt_id: string; status: GapStatus; resolution: GapResolution | null; view_scope: unknown }>(
+        'SELECT receipt_id, status, resolution, view_scope FROM idk.gap_cases WHERE id = $1 FOR UPDATE', [caseId]);
       const kase = found.rows[0];
       if (kase === undefined) return fail(404, 'not_found');
       if (kase.status === 'withdrawn') return fail(409, 'case_closed');
       const receipt = await tx.query<{ owner_id: string }>('SELECT owner_id FROM idk.gap_receipts WHERE id = $1', [kase.receipt_id]);
       const owner = receipt.rows[0]?.owner_id;
       if (owner === undefined) return fail(409, 'case_closed');
-      if (input.articleId !== undefined) {
-        const article = await tx.query(`SELECT 1 FROM idk.articles WHERE id = $1 AND state = 'active'
-          AND published_revision_id IS NOT NULL`, [input.articleId]);
-        if (article.rows.length === 0) fail(409, 'not_published');
-      }
+      if (input.articleId !== undefined) await checkGapArticle(tx, input.articleId, kase.view_scope);
       const sent = await tx.query<{ n: number | string }>(
         `SELECT count(*) AS n FROM idk.jobs WHERE kind = $1 AND payload->>'receiptId' = $2`, [FOLLOW_UP_KIND, kase.receipt_id]);
       const { id, created } = await queue.enqueue(tx, {
@@ -670,10 +665,20 @@ export async function switchedOff(tx: Queryable, name = KILL_SWITCH): Promise<bo
   return found.rows[0]?.engaged === true;
 }
 
+async function checkGapArticle(tx: Queryable, articleId: string, snapshot: unknown): Promise<void> {
+  const article = (await tx.query<ArticleScope>(
+    `SELECT a.campuses, a.audiences FROM idk.articles a
+     JOIN idk.revisions r ON r.article_id = a.id AND r.id = a.published_revision_id
+     WHERE a.id = $1 AND a.state IN ('active','outdated') AND r.change <> 'contribution' FOR SHARE OF a`,
+    [articleId])).rows[0];
+  const view = parseView(snapshot);
+  if (article === undefined || view === null || !views(view, article)) fail(409, 'not_published');
+}
+
 /** A kept question, locked. Taken back, or closed and deleted, answers 409: nothing more is written. */
 async function lockCase(tx: Queryable, caseId: string): Promise<CaseRow> {
   const found = await tx.query<CaseRow>(
-    'SELECT id, receipt_id, status, resolution, cleared_at FROM idk.gap_cases WHERE id = $1 FOR UPDATE', [caseId]);
+    'SELECT id, receipt_id, status, resolution, cleared_at, view_scope FROM idk.gap_cases WHERE id = $1 FOR UPDATE', [caseId]);
   const row = found.rows[0];
   if (row === undefined) return fail(404, 'not_found');
   if (row.cleared_at !== null || gapIsFinal(row.status, row.resolution)) return fail(409, 'case_closed');

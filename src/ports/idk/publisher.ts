@@ -22,6 +22,7 @@ export interface VariantSettings extends ArticleScope {
  */
 export interface PublishInput {
   readonly actor: Principal;
+  readonly gapCaseId?: string | undefined;
   readonly settings?: VariantSettings | undefined;
   readonly create?: { readonly slug: string; readonly familyOf?: string | undefined; readonly nodeId?: string | undefined; readonly proposerId?: string | undefined } | undefined;
   readonly articleId: string;

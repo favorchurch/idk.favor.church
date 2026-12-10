@@ -42,6 +42,7 @@ export interface SourceInput {
 /** Everything one publication needs. `author` wrote the text; `actor` publishes it. */
 export interface CoreInput {
   readonly actor: Principal;
+  readonly gapCaseId?: string;
   readonly author: Principal;
   readonly articleId: string;
   readonly baseRevisionId: string | null;
@@ -69,6 +70,7 @@ export async function killSwitchEngaged(tx: Queryable): Promise<boolean> {
 /** The checks every text passes before it may reach readers. Returns words a writer can act on. */
 export async function checkPublishable(tx: Queryable, input: {
   readonly actor: Principal;
+  readonly gapCaseId?: string;
   readonly articleId: string;
   readonly scope: ArticleScope;
   readonly inheritUnboundAssets?: boolean;
@@ -160,6 +162,12 @@ export async function publishInTx(tx: Queryable, input: CoreInput, now: number, 
   const settings: VariantSettings = input.settings ?? locked;
   if (!validSettings(settings) || (settings.state === 'proposed' && locked.proposer_id === null)) {
     return refuse('invalid', 'Choose a valid variant state, Kind, View scope, and authorship.');
+  }
+  if (input.gapCaseId !== undefined) {
+    const linked = (await tx.query<{ view_scope: unknown }>(
+      'SELECT view_scope FROM idk.gap_cases WHERE id = $1 AND cleared_at IS NULL FOR SHARE', [input.gapCaseId])).rows[0];
+    const declared = parseView(linked?.view_scope);
+    if (declared === null || !withinView(declared, settings)) return refuse('forbidden', 'Keep the answer within the asker’s View.');
   }
   if (input.actor.kind === 'person' && (input.access === undefined || !edits(input.access, locked, settings) ||
       settings.state === 'proposed' || (settings.agentVersion !== undefined && input.rollbackOf === undefined))) {
@@ -267,7 +275,8 @@ const blocksOf = (value: unknown): unknown[] => (Array.isArray(value) ? value : 
  * the reason. History is never erased; the record keeps both.
  */
 export async function rollbackInTx(tx: Queryable, input: {
-  readonly actor: Principal; readonly articleId: string; readonly expectedRevisionId: string; readonly reason: string; readonly access?: KnowledgeAccess;
+  readonly actor: Principal;
+  readonly gapCaseId?: string; readonly articleId: string; readonly expectedRevisionId: string; readonly reason: string; readonly access?: KnowledgeAccess;
 }, now: number, linkHosts: readonly string[]): Promise<PublishOutcome> {
   if (typeof input.reason !== 'string' || input.reason.trim() === '' || input.reason.length > 1000) {
     return refuse('invalid', 'A rollback needs a reason of at most 1000 characters.');
@@ -360,6 +369,7 @@ export class PostgresKnowledgePublisher implements KnowledgePublisher {
         sources: input.sources,
         writtenByAi: true,
         ...(input.settings === undefined ? {} : { settings: input.settings }),
+        ...(input.gapCaseId === undefined ? {} : { gapCaseId: input.gapCaseId }),
       }, this.deps.now(), this.deps.linkHosts);
       if (!result.ok && input.create !== undefined) throw new RefusedCreate(result);
       return result;

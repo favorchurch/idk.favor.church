@@ -61,6 +61,7 @@ const Chat = z.object({
 const Publish = z.object({
   articleId: uuid,
   baseRevisionId: uuid.nullable(),
+  gapCaseId: uuid.optional(),
   settings: SettingsBody.extend({ agentVersion: AgentVersionBody.nullable().optional() }).optional(),
   create: z.object({ slug: slugId, familyOf: uuid.optional(), nodeId: slugId.optional(), proposerId: text(150).optional() }).strict().optional(),
   title: text(200),
