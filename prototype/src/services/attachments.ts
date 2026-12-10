@@ -47,6 +47,14 @@ export function keptUntil(now = Date.now()): string {
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 }
 
+/**
+ * Lets go of a picture's preview. The address keeps the file alive in the tab for as long as it
+ * exists, so a file that was removed, deleted, or expired is only really gone once this is done.
+ */
+export function release(a: Pick<Attachment, 'preview'>) {
+  if (a.preview?.startsWith('blob:') && typeof URL.revokeObjectURL === 'function') URL.revokeObjectURL(a.preview);
+}
+
 export function fromFile(file: File): Attachment {
   const image = IMAGES.includes(file.type);
   return {

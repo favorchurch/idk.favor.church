@@ -169,6 +169,31 @@ describe('files on a request', () => {
     expect(conv('c-form').artifact).toMatchObject({ state: 'submitted' });
   }, 15000);
 
+  it('have their preview let go when the file expires or its conversation is deleted, so the tab keeps no copy', async () => {
+    const revoke = vi.spyOn(URL, 'revokeObjectURL');
+    try {
+      const one = URL.createObjectURL(new Blob(['one']));
+      const two = URL.createObjectURL(new Blob(['two']));
+      const ask = 'The team schedule page shows last month for me.';
+      const first = startConversation(ask);
+      await runTurn(first, ask, [{ ...file('expires'), preview: one }]);
+      const second = startConversation(ask);
+      await runTurn(second, ask, [{ ...file('deleted'), preview: two }]);
+      // Sending lets nothing go: the conversation shows the picture.
+      expect(revoke).not.toHaveBeenCalled();
+
+      actions.deleteConversation('staff', second);
+      expect(revoke.mock.calls.map((c) => c[0])).toEqual([two]);
+
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(Date.now() + (KEEP_DAYS + 1) * 86_400_000);
+      actions.sweepFiles();
+      expect(revoke.mock.calls.map((c) => c[0])).toEqual([two, one]);
+    } finally {
+      revoke.mockRestore();
+    }
+  }, 15000);
+
   it('lose their local preview when a conversation is saved and restored', () => {
     const c: Conversation = {
       ...conv('c-question'),

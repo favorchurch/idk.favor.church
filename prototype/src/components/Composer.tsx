@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import type { Attachment } from '../data/types';
 import { STARTERS } from '../services/askService';
-import { ACCEPT, ACCEPT_IMAGES, again, fmtSize, fromFile, MAX_FILES, play, SAMPLES } from '../services/attachments';
+import { ACCEPT, ACCEPT_IMAGES, again, fmtSize, fromFile, MAX_FILES, play, release, SAMPLES } from '../services/attachments';
 import { fmtDate, Icon, Menu, type MenuItem } from './ui';
 
 export function AttachmentChip({
@@ -98,6 +98,8 @@ export function Composer({ value, onChange, onSend, onStop, hint, placeholder, b
 
   const held = useRef(files);
   held.current = files;
+  // Leaving with files still in the composer: they were never sent, so their previews go too.
+  useEffect(() => () => held.current.forEach(release), []);
 
   function add(incoming: Attachment[]) {
     const room = Math.max(MAX_FILES - held.current.length, 0);
@@ -112,6 +114,9 @@ export function Composer({ value, onChange, onSend, onStop, hint, placeholder, b
   function remove(id: string) {
     cancels.current.get(id)?.();
     cancels.current.delete(id);
+    // Taken off before it was sent, so nothing else holds its preview.
+    held.current.filter((a) => a.id === id).forEach(release);
+    held.current = held.current.filter((a) => a.id !== id);
     setFiles((list) => list.filter((a) => a.id !== id));
     setNudge('');
   }
@@ -187,6 +192,9 @@ export function Composer({ value, onChange, onSend, onStop, hint, placeholder, b
       );
     }
     setNudge('');
+    // What is sent belongs to the conversation from here. A file that was not ready does not go, so its preview is let go.
+    files.filter((a) => a.status !== 'ready').forEach(release);
+    held.current = [];
     onSend(message, files);
     onChange('');
     setFiles([]);

@@ -150,9 +150,10 @@ them, in screenshots at desktop and phone sizes, and by the prototype's tests.
 
 Favor Review read commit `7fadffb` and asked for changes, with four findings. It read `c818f4c`
 and found two more, then `3d0a0e2` and found four more, then `c131ce7` and found four more, then
-`903ef9f` and found two more and repeated one. All sixteen were real. Fifteen are fixed in the
-prototype with tests, and one is a rule in `AGENTS.md` and `CLAUDE.md`. Each pass reads a different part of a very large diff, so a later pass may find
-more. They matter to engineering because the real service needs the same
+`903ef9f` and found two more, then `4204083` and found three more. All nineteen were real.
+Eighteen are fixed in the prototype with tests, and one is a rule in `AGENTS.md` and `CLAUDE.md`
+that the review has raised three times (see "What is waiting on Marco"). Each pass reads a
+different part of a very large diff, so a later pass may find more. They matter to engineering because the real service needs the same
 rules.
 
 | Finding | Fix in the prototype | Rule for the real build |
@@ -173,6 +174,8 @@ rules.
 | B3's work on a question used whoever was signed in when it finished, not the person who asked | The asker is read from the question for the whole of the work | A background job carries its owner's identity and access with it. It never reads "the current user" |
 | With an edited summary, B3's record still held the question as first typed, and B3's work item was titled with it | B3's record is built only from what the consent sheet showed and the person confirmed | Everything B3 receives comes from the confirmed payload. Nothing is read from the conversation behind it |
 | A streaming reply was written into "the last message from idk", so a follow-up from B3 that arrived mid-turn was overwritten | A turn writes to its own reply by id, and trying again replaces only that reply | Address a streamed message by its id. Never by position |
+| A question that was taken back, or closed as "not ours", kept its words and file names in B3's record after the person was told they were deleted | Taking a question back, and B3 closing one, both clear the question, the summary, and the file names from the record. The person's own conversation still has their words | "Deleted from B3's side" means the stored record no longer holds the content. Keep the asker's receipt and B3's record as two things, so one can be emptied without the other |
+| A picture's preview was never released, so a removed, deleted, or expired file stayed alive in the tab | Previews are released when a file is taken off the composer, when a change removes it from the conversations, and when it expires | Release every local copy at the same moments the server copy is deleted |
 
 ## 4. Impeccable
 
@@ -208,7 +211,7 @@ scope.
 
 **Verified by running it**
 
-- `pnpm run check` in `prototype/`: typecheck, 118 tests, build.
+- `pnpm run check` in `prototype/`: typecheck, 120 tests, build.
 - `pnpm run check` at the root: typecheck, lint, boundaries, 363 tests, build. It does not cover
   `prototype/`.
 - `gitleaks dir . --config .gitleaks.toml --redact`: no leaks. `git diff --check`: clean.
@@ -248,6 +251,11 @@ Only what needs founder authority. Routine design decisions were made and are in
    Today it does not, and the dialog says so.
 7. **`impeccable design-compact`**, if you want `DESIGN.md` compacted.
 8. **Pull request 50** is superseded by this one. It was left open, with a note, for you to close.
+9. **The image-generation agent.** Impeccable ships `.claude/agents/impeccable-asset-producer.md`,
+   which makes pictures with an image model. Your hard limit forbids that here, and `AGENTS.md`
+   and `CLAUDE.md` now say so. Favor Review has asked three times for more than a rule. The
+   choices are to leave it (the rule wins), to remove that one agent from the repository, or to
+   edit it, which ends "identical to upstream" for that file.
 
 ## 7. What this session did not do
 

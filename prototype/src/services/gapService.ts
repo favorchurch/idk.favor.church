@@ -230,7 +230,8 @@ async function play(id: string, resumed: boolean) {
     });
     publish(context, 'published', { ttl: 4500 });
   } else {
-    actions.patchGap(id, { status: 'closed', outcome: 'B3 looked, and this is not something Favor’s knowledge base or Tech covers. Nothing was written or opened.' });
+    // "Deleted from B3's side" has to be true of the record: the words and file names go with it.
+    actions.patchGap(id, { status: 'closed', question: '', summary: '', files: [], messages: 0, outcome: 'B3 looked, and this is not something Favor’s knowledge base or Tech covers. Nothing was written or opened.' });
     say('B3 looked into this, and it is not something Favor’s knowledge base or Tech covers. B3 did not write anything or open anything.\n\nWhat you shared has been deleted from B3’s side. Your conversation is still here.');
     stop(context);
   }

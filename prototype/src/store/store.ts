@@ -9,6 +9,7 @@ import { SEED_CONTRIBUTIONS, SEED_ESCALATIONS, SEED_FLAGS } from '../data/articl
 import { ARTICLES } from '../data/catalog';
 import { emptyPersonal, SEED_CONVERSATIONS, SEED_GAPS, seedPersonal } from '../data/conversations';
 import { person, VISITOR } from '../data/people';
+import { release } from '../services/attachments';
 import { validateArticle, type Issue } from '../services/content';
 import type {
   Article,
@@ -200,7 +201,24 @@ function load(): State {
 let state = load();
 const listeners = new Set<() => void>();
 
+const previewsOf = (s: State) =>
+  s.conversations.flatMap((c) => c.messages.flatMap((m) => (m.attachments ?? []).filter((a) => a.preview?.startsWith('blob:'))));
+
+/**
+ * A picture's preview keeps its file alive in the tab. When a change takes a preview out of the
+ * conversations (a deleted conversation, an expired file, a reset), it is let go here, in the
+ * one place every change passes through.
+ */
+function letGo(before: State, after: State) {
+  if (before.conversations === after.conversations) return;
+  const kept = new Set(previewsOf(after).map((a) => a.preview));
+  previewsOf(before)
+    .filter((a) => !kept.has(a.preview))
+    .forEach(release);
+}
+
 function commit(next: State) {
+  letGo(state, next);
   state = next;
   try {
     localStorage.setItem(KEY, JSON.stringify(state, (k, v) => (k === 'preview' ? undefined : (v as unknown))));
@@ -468,7 +486,7 @@ export const actions = {
       ...s,
       gaps: s.gaps.map((g) =>
         g.id === id && g.owner === who && g.status !== 'answered' && g.status !== 'closed'
-          ? { ...g, status: 'withdrawn', summary: '', files: [], messages: 0, updatedAt: new Date().toISOString() }
+          ? { ...g, status: 'withdrawn', question: '', summary: '', files: [], messages: 0, updatedAt: new Date().toISOString() }
           : g,
       ),
     }));

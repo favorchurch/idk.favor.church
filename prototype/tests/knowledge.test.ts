@@ -422,6 +422,23 @@ describe('a question idk could not answer', () => {
     expect(conv('c-issue').messages.some((m) => m.followUp === id)).toBe(false);
   });
 
+  it('leaves none of the shared words or file names in B3’s record once it is taken back', async () => {
+    vi.useFakeTimers();
+    const offer = offerFor(conv('c-issue'));
+    const secret = 'My password for the tablet is hunter-synthetic-2.';
+    const id = sendToB3('c-issue', { shared: 'summary', summary: secret, files: [offer.files[0]!.id] })!;
+    expect(JSON.stringify(gapFor(getState(), person('staff'), id))).toContain('hunter-synthetic-2');
+    await vi.advanceTimersByTimeAsync(1000);
+    withdraw(id);
+    const record = JSON.stringify(gapFor(getState(), person('staff'), id));
+    expect(record).not.toContain('hunter-synthetic-2');
+    expect(record).not.toContain(offer.files[0]!.name);
+    // The same holds whole-conversation: the question as first typed goes too.
+    const whole = sendToB3('c-issue', { shared: 'conversation', summary: '', files: [] })!;
+    withdraw(whole);
+    expect(JSON.stringify(gapFor(getState(), person('staff'), whole))).not.toContain(offer.question);
+  });
+
   const play = async (next: Parameters<typeof actions.setNextGap>[0]) => {
     vi.useFakeTimers();
     actions.setNextGap(next);
@@ -528,6 +545,9 @@ describe('a question idk could not answer', () => {
     const neither = await play('neither');
     expect(neither.gap).toMatchObject({ status: 'closed' });
     expect(neither.gap.article ?? neither.gap.workItem).toBeUndefined();
+    // B3 says what was shared has been deleted from its side, so it has been.
+    expect(neither.gap).toMatchObject({ question: '', summary: '', files: [], messages: 0 });
+    expect(JSON.stringify(neither.gap)).not.toContain('A question.');
   });
 
   it('tells Marco only as the exception, and says that it did', async () => {

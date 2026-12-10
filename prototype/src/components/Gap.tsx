@@ -293,7 +293,10 @@ export function GapRow({ gap, full }: { gap: Gap; full?: boolean }) {
       <div className="row row--static">
         <span className="row__main">
           <strong>
-            <Link to={`/ask/${gap.conversationId}`}>{gap.question}</Link>
+            {/* Once B3's copy is deleted the words are gone from here too. They are still in the person's own conversation. */}
+            <Link to={`/ask/${gap.conversationId}`}>
+              {gap.question || (gap.status === 'withdrawn' ? 'A question you took back' : 'A question B3 closed')}
+            </Link>
           </strong>
           <span>{gap.outcome ?? 'B3 has it, and has not started yet.'}</span>
         </span>

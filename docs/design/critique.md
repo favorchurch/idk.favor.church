@@ -150,7 +150,7 @@ ledger came out narrower than the sheet (they share one column); a category name
 did not fit on one line (the count sits under the name).
 
 Checked by this session only: desktop and phone screenshots of Explore, My knowledge, a category,
-and an article; "Copy link" and "Not useful" pressed in a capture; 118 tests. A copied section link was also opened cold in a separate headless Chrome. That caught a real
+and an article; "Copy link" and "Not useful" pressed in a capture; 120 tests. A copied section link was also opened cold in a separate headless Chrome. That caught a real
 fault: the page reached the section, then fonts arrived and pushed the heading off the top of the
 screen. The page now lands once more when fonts and pictures are in, and the heading sits under
 the bars (measured on two sections and on the question at the end). Not checked: a real phone, a
@@ -229,9 +229,22 @@ well as `AGENTS.md`. The vendored agent file is still not edited, because `AGENT
 vendored set identical to upstream. If the founder would rather remove that agent from the
 repository, that is a one-line decision.
 
-The review has been asked for a sixth time. Five passes have each read a different part of a diff
-of about 48,000 lines and found something new, and none has approved. This record does not claim
-the code is clean. It claims that what was found is fixed.
+## Favor Review on commit 4204083
+
+Asked a sixth time (request `fr-a44578bd`), it found three more, all about promises to delete:
+
+17. A question that was taken back kept its words in B3's record. Fixed.
+18. A question B3 closed as "not ours" kept its words and file names, after telling the asker
+    they were deleted. Fixed.
+19. Picture previews were never released, so a deleted or expired file stayed alive in the tab.
+    Fixed.
+
+It raised the image-generation point a third time. The rule stands in `AGENTS.md` and
+`CLAUDE.md`. Whether to also remove or edit the vendored agent is with the founder.
+
+The review has been asked for a seventh time. Six passes have each read a different part of a
+diff of about 48,000 lines and found something new, and none has approved. This record does not
+claim the code is clean. It claims that what was found is fixed.
 
 # Second pass, 2026-12-10
 
