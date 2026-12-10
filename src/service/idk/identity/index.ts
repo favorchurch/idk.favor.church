@@ -208,7 +208,7 @@ export function createIdentity(deps: IdentityDependencies): Identity {
             id: context.principal.id,
             name: context.displayName,
             first: context.firstName,
-            role: describeRole(context.capabilities),
+            role: context.audiences.includes('admins') ? 'Admin' : describeRole(context.capabilities),
           },
           capabilities: orderedCapabilities(context.capabilities),
           audiences: context.audiences,

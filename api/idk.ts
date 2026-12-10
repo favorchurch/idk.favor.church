@@ -8,7 +8,9 @@ import { PgDatabase, PostgresSessionStore, SUPABASE_ROOT_CA_2021 } from '../src/
 import { PostgresCapabilityGrants } from '../src/adapters/postgres/identity-grants.js';
 import { createIdkSignInFromEnv } from '../src/adapters/auth0/idk.js';
 import { createIdkRockReaders } from '../src/adapters/rock/idk.js';
-import { createRockAccessMap } from '../src/adapters/rock/access-map.js';
+import { createRockAccessMapV2 } from '../src/adapters/rock/access-map-v2.js';
+import { createRockFamilyCampus } from '../src/adapters/rock/family-campus.js';
+import { createRockPrincipalMemberships, createRockRoleLabels } from '../src/adapters/rock/principal-memberships.js';
 import { AesGcmEnvelopeCipher, keyringFromEnvironment } from '../src/adapters/crypto/aes-gcm-envelope.js';
 import type { DeployedEnvironment } from '../src/config/environment.js';
 import { PostgresSpendLedger } from '../src/adapters/postgres/spend-ledger.js';
@@ -130,13 +132,17 @@ export function createIdkFromEnv(
     log(`idk is not mounted: ${error.message}`);
     return undefined;
   }
-  const rock = createIdkRockReaders({ apiUrl: rockUrl, apiKey: rockKey, transport: (url, init) => fetch(url, init) });
+  const rockOptions = { apiUrl: rockUrl, apiKey: rockKey, transport: (url: string, init: RequestInit) => fetch(url, init) };
+  const rock = createIdkRockReaders(rockOptions);
   const switches = new PostgresCapabilityGrants(db);
-  const grants = createRockAccessMap({
-    apiUrl: rockUrl, apiKey: rockKey, transport: (url, init) => fetch(url, init),
-    definedTypeGuid: env['IDK_ROCK_ACCESS_MAP_GUID']?.trim() ?? '', environment: grantEnvironment,
-    killSwitchEngaged: (name, reader) => switches.killSwitchEngaged(name, reader), now, log,
-  });
+  const accessMap = {
+    ...createRockAccessMapV2({
+      ...rockOptions, definedTypeGuid: env['IDK_ROCK_ACCESS_MAP_GUID']?.trim() ?? '', environment: grantEnvironment, now, log,
+    }),
+    familyCampus: createRockFamilyCampus(rockOptions),
+    activePrincipals: createRockPrincipalMemberships(rockOptions),
+    roleLabels: createRockRoleLabels(rockOptions),
+  };
 
   // ---- Dots bridge: off unless IDK_MCP_CLIENT_IDS and IDK_MCP_REDIRECT_URIS are set. A bad setting
   // leaves it off and says so; it never widens anything.
@@ -160,10 +166,10 @@ export function createIdkFromEnv(
       embedOrigins: list(env['IDK_EMBED_ORIGINS']),
       signIn,
       sessions,
-      grants,
+      grants: { forEnvironment: () => Promise.resolve([]), killSwitchEngaged: (name, reader) => switches.killSwitchEngaged(name, reader) },
+      accessMap,
       memberships: rock.memberships,
       personStanding: rock.personStanding,
-      internalAccess: rock.internalAccess,
       workerTokens: eitherWorkerVerifier(workerTokens(env, now, log), dots?.minter.verifier),
       now,
     },
