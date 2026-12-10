@@ -18,17 +18,20 @@ describe('who can see which articles', () => {
   });
 
   it('shows a signed-in member only what everyone signed in may read', () => {
-    expect(slugs('member')).toEqual(['basecamp-101', 'how-idk-works']);
+    const seen = visibleArticles(getState(), person('member'));
+    expect(seen.map((a) => a.slug)).toEqual(expect.arrayContaining(['basecamp-101', 'how-idk-works']));
+    expect(seen.every((a) => a.visibility === 'signed-in')).toBe(true);
   });
 
   it('adds leader articles for a captain, and nothing that is staff only', () => {
-    expect(slugs('captain')).toEqual([
-      'basecamp-101',
-      'captains-start-here',
-      'how-idk-works',
-      'label-wont-print',
-      'running-check-in',
-    ]);
+    const seen = visibleArticles(getState(), person('captain'));
+    expect(seen.map((a) => a.slug)).toEqual(
+      expect.arrayContaining(['basecamp-101', 'captains-start-here', 'how-idk-works', 'label-wont-print', 'running-check-in']),
+    );
+    expect(seen.some((a) => a.visibility === 'leaders')).toBe(true);
+    expect(seen.some((a) => a.visibility === 'staff')).toBe(false);
+    // Every article that is staff only is one the captain cannot list.
+    expect(slugs('staff').filter((slug) => getState().articles[slug]!.visibility === 'staff').some((slug) => slugs('captain').includes(slug))).toBe(false);
   });
 
   it('treats an unknown tier as no access', () => {

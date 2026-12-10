@@ -5,18 +5,23 @@
 // stored against the signed-in person. `access.ts` holds the rules so the UI never lists what
 // the viewer may not see, but hiding in the browser is not the boundary. See the handover.
 import { useSyncExternalStore } from 'react';
-import { ARTICLES, SEED_CONTRIBUTIONS, SEED_ESCALATIONS, SEED_FLAGS } from '../data/articles';
-import { emptyPersonal, SEED_CONVERSATIONS, seedPersonal } from '../data/conversations';
+import { SEED_CONTRIBUTIONS, SEED_ESCALATIONS, SEED_FLAGS } from '../data/articles';
+import { ARTICLES } from '../data/catalog';
+import { emptyPersonal, SEED_CONVERSATIONS, SEED_GAPS, seedPersonal } from '../data/conversations';
 import { person, VISITOR } from '../data/people';
 import type {
   Article,
+  Attachment,
   Block,
   Contribution,
   Conversation,
   Escalation,
   Flag,
+  Gap,
+  GapTriage,
   Person,
   Personal,
+  Revision,
   Signal,
   Source,
 } from '../data/types';
@@ -27,7 +32,7 @@ const params = () => (typeof location === 'undefined' ? new URLSearchParams() : 
  * `?as=` and `?frame=` give a window its own saved state, so the design stage can show a desktop,
  * a phone and a Rock-embedded window side by side without one overwriting another.
  */
-const KEY = ['idk-prototype-v2', params().get('as'), params().get('frame')].filter(Boolean).join(':');
+const KEY = ['idk-prototype-v3', params().get('as'), params().get('frame')].filter(Boolean).join(':');
 
 export interface State {
   viewerId: string;
@@ -36,6 +41,8 @@ export interface State {
   contributions: Contribution[];
   escalations: Escalation[];
   conversations: Conversation[];
+  /** Questions people chose to send to B3. Each belongs to the person who sent it. */
+  gaps: Gap[];
   basecampConnected: boolean;
   /** One record per person. A person only ever reads their own. */
   personal: Record<string, Personal>;
@@ -43,6 +50,8 @@ export interface State {
   sidebar: boolean;
   /** Prototype only: what B3's check does with the next contribution a writer sends. */
   nextCheck: 'publish' | 'return' | 'escalate';
+  /** Prototype only: what B3 decides the next question it is sent is. */
+  nextGap: GapTriage | 'founder';
 }
 
 function seed(): State {
@@ -53,12 +62,14 @@ function seed(): State {
     contributions: structuredClone(SEED_CONTRIBUTIONS),
     escalations: structuredClone(SEED_ESCALATIONS),
     conversations: structuredClone(SEED_CONVERSATIONS),
+    gaps: structuredClone(SEED_GAPS),
     basecampConnected: true,
     personal: seedPersonal(),
     // `?settled=1` starts with B3 already hatched, so a capture of something else is not a capture of the hatch.
     b3: { minimized: false, paused: false, hatched: params().has('settled') },
     sidebar: true,
     nextCheck: 'publish',
+    nextGap: 'knowledge',
   };
 }
 
@@ -75,7 +86,7 @@ export function restore(conversations: Conversation[]): Conversation[] {
       ...c,
       busy: false,
       messages: c.messages.map((m) => {
-        const attachments = m.attachments?.map(({ preview: _preview, ...a }) => a);
+        const attachments = m.attachments?.map(({ preview: _preview, ...a }) => expire(a));
         return m.streaming || m.steps?.some((s) => s.status === 'running')
           ? {
               ...m,
@@ -89,7 +100,32 @@ export function restore(conversations: Conversation[]): Conversation[] {
       }),
       artifact:
         c.artifact?.state === 'submitting' ? { ...c.artifact, state: 'ready_for_review' as const } : c.artifact,
-    }));
+    }))
+    .map(dropExpired);
+}
+
+/** How long a file is kept. A founder decision: 30 days, then it is really deleted. */
+export const FILE_DAYS = 30;
+
+/** A file past its date is gone. Its name stays, so the conversation still makes sense. */
+function expire<T extends Pick<Attachment, 'status' | 'keptUntil'>>(a: T): T {
+  return a.status === 'ready' && a.keptUntil && a.keptUntil < today() ? { ...a, status: 'expired' as const } : a;
+}
+
+/**
+ * A request that is not filed yet cannot carry a file that no longer exists. The file comes off
+ * the draft, which is a change, so a confirmation that was waiting is void. A filed request is
+ * left alone: its copy is in Basecamp.
+ */
+function dropExpired(c: Conversation): Conversation {
+  const gone = new Set(c.messages.flatMap((m) => m.attachments ?? []).filter((a) => a.status === 'expired').map((a) => a.id));
+  const art = c.artifact;
+  if (!art || !gone.size) return c;
+  if (art.state === 'submitted') {
+    return { ...c, artifact: { ...art, attachments: art.attachments.map((a) => (gone.has(a.id) ? { ...a, expired: true } : a)) } };
+  }
+  if (!art.attachments.some((a) => gone.has(a.id))) return c;
+  return { ...c, artifact: { ...art, revision: art.revision + 1, attachments: art.attachments.filter((a) => !gone.has(a.id)) } };
 }
 
 /**
@@ -98,7 +134,10 @@ export function restore(conversations: Conversation[]): Conversation[] {
  * never keep answering with its old text.
  */
 export function answerFrom(summary: string, blocks: Block[]): string {
-  const paragraphs = blocks.filter((b) => b.t === 'p').map((b) => b.text);
+  // An article that states its short answer is answered with exactly that.
+  const stated = blocks.find((b) => b.t === 'answer');
+  if (stated && stated.t === 'answer') return stated.text.replace(/\*\*/g, '');
+  const paragraphs = blocks.filter((b) => b.t === 'p' || b.t === 'lead').map((b) => (b as { text: string }).text);
   const pick = paragraphs.find((t) => t.includes('**')) ?? paragraphs[0] ?? summary;
   return pick.replace(/\*\*/g, '');
 }
@@ -114,7 +153,10 @@ function load(): State {
       // A check that was running when the page closed is over. Nothing is left "checking".
       for (const a of Object.values(saved.articles)) if (a.watch?.state === 'checking') a.watch = null;
       saved.contributions = saved.contributions.map((c) => (c.status === 'checking' ? { ...c, status: 'draft' } : c));
-      return { ...seed(), ...saved };
+      const fresh = seed();
+      // A saved record from before a field existed gets that field's default.
+      const personal = Object.fromEntries(Object.entries(saved.personal ?? {}).map(([id, p]) => [id, { ...emptyPersonal(), ...p }]));
+      return { ...fresh, ...saved, personal };
     }
   } catch {
     // Private mode or a corrupt record: start clean.
@@ -188,6 +230,7 @@ function publishVersion(
   text: Pick<Draft, 'title' | 'summary' | 'blocks' | 'sources'>,
   by: { writtenBy: string; publishedBy: string; action: 'updated' | 'corrected' | 'published' | 'decided'; note: string },
   fresh?: Pick<Article, 'topic' | 'visibility'>,
+  action?: Revision['action'],
 ): State {
   const previous = s.articles[slug];
   if (!previous && !fresh) return s;
@@ -196,6 +239,7 @@ function publishVersion(
     ...(previous ?? {
       slug,
       topic: fresh!.topic,
+      kind: 'guide' as const,
       visibility: fresh!.visibility,
       related: ['basecamp-101'],
       keywords: [],
@@ -217,7 +261,14 @@ function publishVersion(
     watch: null,
     // A stamp stays where it was given. It now names an earlier version, and the article says so.
     stamp: previous?.stamp ?? null,
-    history: [...(previous?.history ?? []), { version, at: today(), by: by.publishedBy, action: by.action, note: by.note }],
+    // The text this version replaces, so it can be put back.
+    previous: previous
+      ? { version: previous.version, title: previous.title, summary: previous.summary, blocks: previous.blocks, sources: previous.sources }
+      : undefined,
+    history: [
+      ...(previous?.history ?? []),
+      { version, at: today(), by: by.publishedBy, action: action ?? by.action, note: by.note },
+    ],
   };
   return {
     ...s,
@@ -247,6 +298,9 @@ export const actions = {
   },
   setNextCheck(nextCheck: State['nextCheck']) {
     update((s) => ({ ...s, nextCheck }));
+  },
+  setNextGap(nextGap: State['nextGap']) {
+    update((s) => ({ ...s, nextGap }));
   },
 
   // ----- A person's own corner -----
@@ -327,6 +381,62 @@ export const actions = {
   setQuickLinks(who: string, quickLinks: string[] | null) {
     update((s) => mine(s, who, (p) => ({ ...p, quickLinks })));
   },
+  setCampus(who: string, campus: string | null) {
+    update((s) => mine(s, who, (p) => ({ ...p, campus })));
+  },
+  /** Whether idk may use what this person does in Rock. Off until they turn it on. */
+  setRockUsage(who: string, rockUsage: boolean) {
+    update((s) => mine(s, who, (p) => ({ ...p, rockUsage })));
+  },
+  /** A tick on a checklist inside an article. Kept for this person only. */
+  tick(who: string, list: string, index: number) {
+    update((s) =>
+      mine(s, who, (p) => {
+        const had = p.ticks[list] ?? [];
+        return { ...p, ticks: { ...p.ticks, [list]: had.includes(index) ? had.filter((i) => i !== index) : [...had, index] } };
+      }),
+    );
+  },
+
+  // ----- Questions a person chose to send to B3 -----
+
+  /** Only ever called after the person read exactly what would go, and confirmed. */
+  sendGap(gap: Gap) {
+    update((s) => (s.gaps.some((g) => g.id === gap.id) ? s : { ...s, gaps: [gap, ...s.gaps] }));
+  },
+  patchGap(id: string, patch: Partial<Gap>) {
+    update((s) => ({ ...s, gaps: s.gaps.map((g) => (g.id === id ? { ...g, ...patch, updatedAt: new Date().toISOString() } : g)) }));
+  },
+  /** Taking a question back. B3 stops, and what was shared is deleted from its side. */
+  withdrawGap(who: string, id: string) {
+    update((s) => ({
+      ...s,
+      gaps: s.gaps.map((g) =>
+        g.id === id && g.owner === who && g.status !== 'answered' && g.status !== 'closed'
+          ? { ...g, status: 'withdrawn', summary: '', files: [], messages: 0, updatedAt: new Date().toISOString() }
+          : g,
+      ),
+    }));
+  },
+  /** Prototype only: 31 days pass, so every file this person attached is past its date. */
+  expireFiles(who: string) {
+    update((s) => ({
+      ...s,
+      conversations: s.conversations.map((c) =>
+        c.owner !== who
+          ? c
+          : dropExpired({
+              ...c,
+              messages: c.messages.map((m) => ({
+                ...m,
+                attachments: m.attachments?.map((a) =>
+                  a.status === 'ready' ? { ...a, status: 'expired' as const, preview: undefined, keptUntil: a.keptUntil ?? today() } : a,
+                ),
+              })),
+            }),
+      ),
+    }));
+  },
 
   // ----- Conversations: each belongs to one person -----
 
@@ -388,18 +498,44 @@ export const actions = {
       flags: s.flags.map((f) => (f.slug === slug ? { ...f, status: 'resolved' } : f)),
     }));
   },
-  /** B3 publishes an update on its own. Only called for a change its sources settle. */
-  autoUpdate(slug: string, blocks: Block[], note: string) {
-    update((s) => {
-      const a = s.articles[slug];
-      if (!a) return s;
-      return publishVersion(s, slug, { title: a.title, summary: a.summary, blocks, sources: a.sources }, {
+  /**
+   * B3 publishes an update on its own. Only called for a change its sources settle. `from` is the
+   * version B3 read when it started. If the article has moved on since, B3's text was written
+   * against something readers no longer see, so nothing is published and the caller starts again.
+   */
+  autoUpdate(slug: string, blocks: Block[], note: string, from?: number): boolean {
+    const a = state.articles[slug];
+    if (!a || (from !== undefined && a.version !== from)) return false;
+    update((s) =>
+      publishVersion(s, slug, { title: a.title, summary: a.summary, blocks, sources: a.sources }, {
         writtenBy: 'b3',
         publishedBy: 'b3',
         action: 'updated',
         note,
-      });
-    });
+      }),
+    );
+    return true;
+  },
+  /**
+   * B3 takes its own update back. The earlier text is published again as a NEW version, so the
+   * history keeps the mistake and the fix: nothing is erased. A stamp stays with the version it
+   * was given to.
+   */
+  rollBack(slug: string, note: string): boolean {
+    const a = state.articles[slug];
+    if (!a?.previous) return false;
+    const back = a.previous;
+    update((s) =>
+      publishVersion(
+        s,
+        slug,
+        back,
+        { writtenBy: 'b3', publishedBy: 'b3', action: 'updated', note: `${note} Put back the text of version ${back.version}.` },
+        undefined,
+        'rolled-back',
+      ),
+    );
+    return true;
   },
   escalate(e: Omit<Escalation, 'id' | 'raisedAt' | 'status'>) {
     update((s) => ({

@@ -398,6 +398,8 @@ main,
   border: 2px solid var(--ink);
   border-radius: var(--r-m);
   box-shadow: var(--shadow);
+  /* The same arrival as a dialog. Reduced motion drops the travel with every other animation. */
+  animation: rise 200ms var(--ease);
 }
 .menu__who {
   display: grid;
@@ -593,12 +595,15 @@ dialog[open]::backdrop {
 .home {
   flex: 1;
   display: grid;
+  /* The column is the screen, never the widest thing in it. */
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   padding: var(--s7) var(--gutter) var(--s9);
   background: var(--yellow);
 }
 .home__in {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s5);
   width: 100%;
   max-width: 720px;
@@ -610,6 +615,7 @@ dialog[open]::backdrop {
 }
 .starts {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
   gap: var(--s3);
 }
@@ -640,44 +646,42 @@ dialog[open]::backdrop {
 .asklink:hover {
   background: color-mix(in srgb, var(--ink) 10%, transparent);
 }
+/* One line for a request of yours that is not filed yet. Words, not a card. */
 .pickup {
-  display: flex;
+  display: inline-flex;
+  justify-self: center;
   align-items: center;
-  gap: var(--s3);
-  margin-top: var(--s3);
-  padding: var(--s3) var(--s4);
-  border: 2px solid var(--ink);
-  border-radius: var(--r-m);
-  background: var(--paper);
+  gap: 2px;
+  max-width: 100%;
+  margin-top: var(--s2);
+  padding: 6px var(--s2);
+  border-radius: 4px;
   color: var(--ink);
+  font-size: 0.9375rem;
   text-decoration: none;
   transition: background-color var(--fast) var(--ease);
 }
-/* Where the sidebar is pinned open, your unfiled request is already its first line. */
+/* With the sidebar pinned, the same request is already in view there. */
 .app[data-side='open']:not([data-overlay]) .pickup {
   display: none;
 }
 .pickup:hover {
-  background: var(--surface);
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
   color: var(--ink);
 }
 .pickup__text {
-  flex: 1;
-  display: grid;
   min-width: 0;
-  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.pickup__text span {
-  color: var(--ink-2);
-  font-size: 0.9375rem;
+.pickup__text strong {
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.2em;
 }
-.pickup__go {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
+.pickup .icon {
   flex: none;
-  font-size: 0.9375rem;
-  font-weight: 700;
 }
 
 /* ---------- Composer ---------- */
@@ -940,28 +944,22 @@ dialog[open]::backdrop {
   border-top: 1px solid var(--rule);
   background: var(--paper);
 }
-/* A strip of the dock for B3's tab, when B3 cannot stand in the corner. */
+/* Where there is no gutter, B3 stands on the top edge of the composer's dock, at its right end.
+   The strip has no height of its own: B3 rises from the rule, and the thread leaves it room. */
 .talk__slot {
   position: relative;
-  display: none;
-  justify-content: flex-end;
-  margin-top: calc(var(--s1) * -1);
-  padding-bottom: var(--s2);
-}
-.app[data-b3='tab'] .talk__slot {
-  display: flex;
+  height: 0;
 }
 .dock[data-inflow] {
-  position: relative;
-  right: auto;
-  bottom: auto;
-  z-index: 1;
-  pointer-events: auto;
-}
-.dock[data-inflow] .dock__peek {
   position: absolute;
   right: 0;
-  bottom: calc(100% + 8px);
+  bottom: var(--s3);
+  z-index: 1;
+}
+/* The room is B3's whether it stands, is minimized, or is away for the keyboard, so none of those
+   changes the length of the page under a reader. */
+.app:is([data-b3='stand'], [data-b3='tab'], [data-b3='away']) .log {
+  padding-bottom: max(var(--s8), calc(var(--b3-h) + var(--s6)));
 }
 /* The tab steps back with the conversation it sits in, once, not twice. */
 .work[data-confirming] .talk .dock {
@@ -1201,9 +1199,7 @@ dialog[open]::backdrop {
   border-radius: var(--r-s);
   background: var(--paper);
 }
-.pickup .req__logo {
-  background: var(--surface);
-}
+
 .req__kind {
   flex: 1;
   font-weight: 700;
@@ -1468,7 +1464,7 @@ dialog[open]::backdrop {
   padding-inline: clamp(16px, 4vw, 48px);
 }
 
-/* Blue is knowledge. The library opens on it. */
+/* Blue is knowledge. Knowledge opens on it. */
 .band--know {
   background: var(--blue);
   color: var(--paper);
@@ -1821,7 +1817,7 @@ a.row:hover strong {
 /* Written, checked, stamped: three claims, each on its own row. */
 .ledger {
   width: 100%;
-  max-width: 760px;
+  max-width: var(--measure);
   border-top: 2px solid var(--ink);
 }
 .ledger__row {
@@ -1868,7 +1864,7 @@ a.row:hover strong {
 
 .art__grid {
   display: grid;
-  grid-template-columns: minmax(0, 68ch) minmax(0, 220px);
+  grid-template-columns: minmax(0, var(--measure)) minmax(0, 220px);
   align-items: start;
   gap: var(--s8);
   padding-top: var(--s7);
@@ -1993,7 +1989,7 @@ a.row:hover strong {
 .art__foot {
   display: grid;
   gap: var(--s7);
-  max-width: 68ch;
+  max-width: var(--measure);
   margin-top: var(--s8);
 }
 .art__foot > section {
@@ -2457,7 +2453,7 @@ a.row:hover strong {
     z-index: 45;
   }
   .art__grid {
-    grid-template-columns: minmax(0, 68ch);
+    grid-template-columns: minmax(0, var(--measure));
     gap: var(--s6);
   }
   .toc {
@@ -2473,48 +2469,55 @@ a.row:hover strong {
   }
 }
 
-/* B3's tab has a shelf of its own wherever it is not standing and no composer owns the bottom
-   edge, so it never sits on a line of text. */
-.dock[data-shelf] {
-  left: 0;
-  right: 0;
-  bottom: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s2);
-  min-height: 46px;
-  padding: 5px 12px calc(5px + env(safe-area-inset-bottom));
-  border-top: 1px solid var(--rule);
-  background: var(--paper);
-  pointer-events: auto;
+/* B3 without a gutter: compact, in the corner, over a small clearing of the page's own ground so
+   it never stands on a legible line. Every page ends with room for it. */
+.dock[data-mode='stand']:not([data-inflow]),
+.dock[data-mode='tab']:not([data-inflow]) {
+  right: max(12px, env(safe-area-inset-right));
+  bottom: max(12px, env(safe-area-inset-bottom));
 }
-.app[data-side='open']:not([data-overlay]) .dock[data-shelf] {
-  left: var(--side-w);
+.app:is([data-b3='stand'], [data-b3='tab'], [data-b3='away']) .view:not(:has(.work)) {
+  padding-bottom: calc(var(--b3-h) + var(--s6));
 }
-.dock[data-shelf] .dock__peek {
+/* Compact B3 has a tile of its own: the bigger sibling of the minimized tab. Its edge is drawn,
+   so whatever scrolls under it is plainly behind it, and B3's pixels never mix with a line of text.
+   Everything that is B3's stays inside that edge, its one control included. */
+.dock[data-mode='stand'] .dock__stand {
+  position: relative;
+  align-items: flex-end;
+  gap: 0;
+  padding: 4px 4px 2px;
+  border: 2px solid var(--ink);
+  border-radius: var(--r-l);
+  background: var(--surface);
+}
+/* The control sits in the corner of the sprite that B3 leaves empty. 24 to look at, and the
+   target grows inward, over the tile, never outward over the page. */
+.dock[data-mode='stand'] .dock__more {
   position: absolute;
-  right: 12px;
-  bottom: calc(100% + 8px);
+  left: 1px;
+  top: 1px;
+  z-index: 1;
 }
-.dock__shelfcap {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
+.dock__more {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  color: var(--ink);
 }
-.dock[data-shelf] .dock__tab {
-  margin-left: auto;
+.dock__more:hover {
+  background: var(--hover);
 }
-/* Room for the shelf under every page that has one. */
-.app[data-b3='shelf'] .view {
-  padding-bottom: 46px;
+.dock__more::after {
+  content: '';
+  position: absolute;
+  inset: 0 -10px -10px 0;
 }
-.app:has(.home) .dock[data-shelf],
-.app:has(.signin) .dock[data-shelf] {
-  border-color: transparent;
-  background: var(--yellow);
+.dock[data-mode='stand'] .dock__caption {
+  min-height: 0;
 }
 
 @media (max-width: 440px) {

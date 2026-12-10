@@ -1,0 +1,1066 @@
+/* Knowledge: the half that is yours, the tree that is everyone's, and a question sent to B3.
+   Same rules as the rest of idk: blue is knowledge, lists are ruled, nothing is a card unless it
+   is one thing you act on. Mint belongs to B3, so only what B3 holds sits on it. */
+
+/* ---------- The band and its two ways in ---------- */
+
+.know .band__in {
+  padding-bottom: var(--s5);
+}
+.know__tabs {
+  display: flex;
+  gap: var(--s1);
+  margin-bottom: -2px; /* the current tab sits on the band's own rule and opens onto the page */
+}
+.know__tabs a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: 48px;
+  padding: 0 var(--s5);
+  border: 2px solid transparent;
+  border-bottom: 0;
+  border-radius: var(--r-m) var(--r-m) 0 0;
+  color: var(--paper);
+  font-size: 1.0625rem;
+  font-weight: 700;
+  text-decoration: none;
+  transition: background-color var(--fast) var(--ease);
+}
+/* The tab you are not on is still a tab: a deeper blue, so its words pass on contrast (6:1). */
+.know__tabs a:not([aria-current='page']) {
+  background: var(--blue-text);
+}
+.know__tabs a:hover {
+  background: color-mix(in srgb, var(--blue-text) 82%, var(--ink));
+  color: var(--paper);
+}
+.know__tabs a[aria-current='page'] {
+  border-color: var(--ink);
+  background: var(--paper);
+  color: var(--ink);
+}
+
+/* ---------- Where you are ---------- */
+
+.crumbs ol {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1);
+}
+.crumbs li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+}
+.crumbs [aria-current] {
+  color: var(--ink-2);
+}
+
+/* ---------- My knowledge ---------- */
+
+.marks__group .label a {
+  color: inherit;
+  text-decoration: none;
+}
+.marks__group .label a:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+.lib .quiet {
+  max-width: 64ch;
+  margin-top: var(--s3);
+}
+.lib .more,
+.cat .more {
+  margin-top: var(--s3);
+}
+.lib__side select,
+.finder select {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 2px solid var(--ink);
+  border-radius: var(--r-m);
+  background: var(--surface);
+  font-weight: 700;
+}
+.lib__side .quick {
+  margin-top: var(--s3);
+}
+
+/* The way through to the other half: the categories, as a ruled list in two columns. */
+.doorway {
+  display: grid;
+  justify-items: start;
+  gap: var(--s3);
+}
+.doorway__cats {
+  justify-self: stretch;
+  border-top: 2px solid var(--ink);
+}
+.doorway__cats li {
+  border-bottom: 1px solid var(--rule);
+}
+.doorway__cats a {
+  display: block;
+  margin-inline: calc(var(--s2) * -1);
+  padding: 10px var(--s2);
+  color: var(--ink);
+  font-weight: 700;
+  text-decoration: none;
+  transition: background-color var(--fast) var(--ease);
+}
+.doorway__cats a:hover {
+  background: var(--surface);
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.16em;
+}
+
+/* How big the knowledge base is, said once, where a person starts browsing. */
+.extent {
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+}
+/* One step above the category names under it. */
+.title--step {
+  font-size: 2.25rem;
+}
+
+/* ---------- Finding ---------- */
+
+.finder {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s3);
+  width: 100%;
+  min-width: 0;
+}
+.finder__field {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  height: 52px;
+  padding: 0 var(--s5);
+  border: 2px solid var(--ink);
+  border-radius: var(--pill);
+  background: var(--surface);
+  color: var(--ink-2);
+}
+.finder__field:focus-within {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.finder__field input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-size: 1.0625rem;
+  outline: 0;
+}
+.finder__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3) var(--s5);
+}
+.finder__kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  min-width: 0;
+  max-width: 100%;
+}
+.finder__campus {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  white-space: nowrap;
+}
+.finder__campus select {
+  width: auto;
+  min-height: 36px;
+  padding: 4px 10px;
+}
+
+/* ---------- The tree ---------- */
+
+.dir {
+  margin-top: var(--s5);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s7) var(--s8);
+}
+.dir__cat h3 {
+  font-family: var(--display);
+  font-size: 1.5rem;
+  letter-spacing: -0.025em;
+  line-height: 1.05;
+}
+.dir__cat h3 a {
+  color: var(--ink);
+  text-decoration: none;
+}
+.dir__cat h3 a:hover {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.14em;
+}
+.dir__cat > p {
+  margin-top: var(--s1);
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+.dir__cat ul {
+  margin-top: var(--s3);
+  border-top: 2px solid var(--ink);
+}
+.dir__cat li {
+  border-bottom: 1px solid var(--rule);
+}
+.dir__cat li a {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s3);
+  margin-inline: calc(var(--s2) * -1);
+  padding: 10px var(--s2);
+  color: var(--ink);
+  font-weight: 700;
+  text-decoration: none;
+  transition: background-color var(--fast) var(--ease);
+}
+.dir__cat li a:hover {
+  background: var(--surface);
+}
+.dir__n {
+  color: var(--ink-2);
+  font-size: 0.875rem;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A category, a section, the index, a path, the record: one page shape. */
+.cat {
+  gap: var(--s6);
+}
+.cat__head {
+  display: grid;
+  justify-items: start;
+  gap: var(--s3);
+  width: 100%;
+}
+.cat__head .title {
+  max-width: 20ch;
+}
+.cat__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 240px;
+  align-items: start;
+  gap: var(--s8);
+  width: 100%;
+}
+.cat__main {
+  display: grid;
+  gap: var(--s7);
+  min-width: 0;
+}
+.cat__main > section > .quiet {
+  margin-bottom: var(--s4);
+}
+.cat__nav .label:not(:first-child) {
+  margin-top: var(--s6);
+}
+.shelf + .shelf {
+  margin-top: var(--s5);
+}
+.shelf .label {
+  margin-bottom: var(--s2);
+  color: var(--ink);
+  font-size: 1rem;
+}
+
+.letters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.letters a {
+  display: grid;
+  place-items: center;
+  min-width: 36px;
+  height: 36px;
+  border-radius: var(--r-s);
+  color: var(--ink);
+  font-weight: 700;
+  text-decoration: none;
+}
+.letters a:hover {
+  background: var(--ink);
+  color: var(--paper);
+}
+.index {
+  display: grid;
+  gap: var(--s6);
+  width: 100%;
+}
+.index section {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  align-items: start;
+}
+.index__letter {
+  position: sticky;
+  top: calc(var(--mock-h) + var(--top-h) + var(--s4));
+  font-family: var(--display);
+  font-size: 2.75rem;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+
+/* A reading path: numbered, in order, with how far you have got. */
+.path__go {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s3) var(--s4);
+  margin-top: var(--s2);
+}
+.path {
+  width: 100%;
+  max-width: 860px;
+  border-top: 2px solid var(--ink);
+}
+.path li {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--s4);
+  border-bottom: 1px solid var(--rule);
+}
+.path li[data-done] .ab-num {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+.path .row {
+  margin-inline: 0;
+}
+
+/* ---------- The record of what changed ---------- */
+
+.days {
+  display: grid;
+  gap: var(--s6);
+  width: 100%;
+  max-width: 920px;
+}
+.record {
+  border-top: 2px solid var(--ink);
+}
+.record__line {
+  display: grid;
+  grid-template-columns: minmax(0, 220px) minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 2px var(--s4);
+  padding: var(--s3) 0;
+  border-bottom: 1px solid var(--rule);
+}
+.record__who {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s2);
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+}
+.record__what {
+  color: var(--ink);
+  font-weight: 700;
+}
+.record__when {
+  color: var(--ink-2);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+.record__note {
+  grid-column: 2 / -1;
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  text-wrap: pretty;
+}
+.record--side .record__line {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.record--side .record__who {
+  grid-column: 1;
+  font-size: 0.875rem;
+}
+.record--side .record__when {
+  grid-column: 2;
+  grid-row: 1;
+}
+.record--side .record__what {
+  grid-column: 1 / -1;
+}
+.record--side .record__note {
+  display: none;
+}
+
+/* ---------- The article page, around the body ---------- */
+
+.art__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.art__tags .tag {
+  gap: 4px;
+}
+.toc > ol > li {
+  display: grid;
+  gap: var(--s1);
+}
+.toc__line {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s2);
+}
+.toc ol.toc__subs {
+  gap: 2px;
+  padding-left: var(--s3);
+  border-left: 0;
+}
+.toc__subs a {
+  color: var(--ink-2);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+.toc__subs a:hover {
+  color: var(--ink);
+}
+ol.sources li > span:first-child {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--s2);
+}
+ol.sources li:target {
+  background: var(--surface);
+  box-shadow: 0 0 0 2px var(--ink);
+}
+
+/* On a phone: the article's own tools, in reach of a thumb. Hidden on anything wider. */
+.readbar {
+  display: none;
+}
+
+/* ---------- A question sent to B3 ---------- */
+
+.gapsheet {
+  width: min(600px, calc(100vw - 24px));
+  max-height: calc(100dvh - 32px);
+}
+.gapsheet .ask__in {
+  max-height: inherit;
+  padding-bottom: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+/* The way out and the send stay in reach however short the screen is. What scrolls is the detail. */
+.gapsheet .ask__acts {
+  position: sticky;
+  bottom: 0;
+  margin: 0 calc(var(--s5) * -1);
+  padding: var(--s3) var(--s5) var(--s4);
+  border-top: 2px solid var(--ink);
+  background: var(--surface);
+}
+.gapsheet__pick {
+  display: grid;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-family: var(--sans);
+}
+/* Floated, so it is an ordinary row with the rule under it and not a notch in a border. */
+.gapsheet__pick legend {
+  float: left;
+  width: 100%;
+  padding: 0 0 var(--s2);
+  border-bottom: 2px solid var(--ink);
+  font-weight: 700;
+}
+.gapsheet__pick label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--s3);
+  min-height: 48px;
+  padding: var(--s3) 0;
+  border-bottom: 1px solid var(--rule);
+  cursor: pointer;
+}
+.gapsheet__pick input {
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+  accent-color: var(--ink);
+}
+.gapsheet__pick label > span {
+  display: grid;
+  gap: 2px;
+}
+.gapsheet__pick small,
+.gapsheet__gone {
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+}
+.gapsheet__gone {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s2);
+  padding: var(--s3) 0;
+  border-bottom: 1px solid var(--rule);
+}
+.gapsheet__gone .icon {
+  margin-top: 3px;
+}
+/* The one boxed thing in the sheet: the exact payload. Mint, because it is what B3 will hold. */
+.gapsheet__preview {
+  padding: var(--s4);
+  border: 1.5px solid var(--ink);
+  border-radius: var(--r-m);
+  background: var(--mint-soft);
+  font-family: var(--sans);
+}
+.gapsheet__preview dl,
+.gap__dl {
+  display: grid;
+  gap: var(--s3);
+}
+.gapsheet__preview dl > div,
+.gap__dl > div {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr);
+  gap: var(--s3);
+}
+.gapsheet__preview dt,
+.gap__dl dt {
+  color: var(--ink-2);
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+.gapsheet__preview textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 2px solid var(--ink);
+  border-radius: var(--r-m);
+  background: var(--surface);
+  resize: vertical;
+}
+.gapsheet__log {
+  display: grid;
+  gap: var(--s2);
+  max-height: 200px;
+  overflow-y: auto;
+  padding-right: var(--s2);
+}
+.gapsheet__log li {
+  display: grid;
+  gap: 0;
+  font-size: 0.9375rem;
+}
+.gapsheet__log span {
+  white-space: pre-line;
+}
+.gapsheet__terms {
+  display: grid;
+  gap: var(--s2);
+  padding-left: 1.1em;
+  list-style: disc;
+  color: var(--ink-2);
+  font-family: var(--sans);
+  font-size: 0.9375rem;
+}
+
+/* The receipt in the conversation. */
+.gap {
+  display: grid;
+  gap: var(--s3);
+  max-width: 62ch;
+  padding: var(--s4);
+  border: 1.5px solid var(--ink);
+  border-radius: var(--r-m);
+  background: var(--mint-soft);
+}
+.gap__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2) var(--s3);
+}
+.gap__what {
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+}
+.gap__outcome {
+  font-weight: 700;
+  text-wrap: pretty;
+}
+.gap__line {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--s2);
+  font-size: 0.9375rem;
+}
+.gap__line .icon {
+  margin-top: 3px;
+}
+.gap__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s2) var(--s4);
+}
+.gap__shared {
+  flex: 1 1 260px;
+}
+.gaprow .row strong a {
+  color: var(--ink);
+  text-decoration: none;
+}
+.gaprow .row strong a:hover {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.16em;
+}
+.gaprow__more {
+  display: grid;
+  gap: var(--s3);
+  max-width: 66ch;
+  padding-bottom: var(--s4);
+}
+
+/* ---------- Narrower screens ---------- */
+
+@media (max-width: 1100px) {
+  .cat__grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s7);
+  }
+  .cat__nav {
+    position: static;
+    order: -1;
+  }
+  .cat__nav ol {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s2) var(--s4);
+    padding-left: 0;
+    border-left: 0;
+  }
+  .cat__nav .label:not(:first-child),
+  .cat__nav .label:not(:first-child) + ol {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .title--step {
+    font-size: 1.875rem;
+  }
+  .dir {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s6);
+  }
+  .record__line {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .record__who {
+    grid-column: 1;
+  }
+  .record__when {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .record__what,
+  .record__note {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 640px) {
+  .know .band__in {
+    padding-top: var(--s5);
+  }
+  /* Two ways in, side by side, each a full thumb's width. */
+  .know__tabs {
+    gap: 0;
+  }
+  .know__tabs a {
+    flex: 1;
+    justify-content: center;
+    padding: var(--s2) var(--s2);
+    font-size: 0.9375rem;
+    line-height: 1.2;
+    text-align: center;
+  }
+  .finder__row {
+    align-items: stretch;
+  }
+  /* Kinds scroll sideways on one line, so the list under them starts sooner. */
+  .finder__kinds {
+    flex-wrap: nowrap;
+    width: 100%;
+    padding-block: 3px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    /* The row fades at its right edge, so it reads as one that carries on. */
+    mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  }
+  .finder__kinds .btn {
+    flex: none;
+  }
+  .finder__campus {
+    width: 100%;
+  }
+  .finder__campus select {
+    flex: 1;
+    min-height: 44px;
+  }
+  .index section {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .index__letter {
+    position: static;
+    margin-bottom: var(--s2);
+    font-size: 2rem;
+  }
+  .letters a {
+    min-width: 44px;
+    height: 44px;
+  }
+  .path li {
+    grid-template-columns: 34px minmax(0, 1fr);
+    gap: var(--s3);
+    align-items: start;
+  }
+  .path li .ab-num {
+    margin-top: var(--s3);
+  }
+  .gapsheet__preview dl > div,
+  .gap__dl > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+
+  /* The reading bar. On a phone the bottom edge carries one object: the article's tools at the
+     left and B3 standing at the right, on the bar's own paper, so nothing scrolls under either. */
+  .readbar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 29;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s2);
+    min-height: 60px;
+    padding: 4px max(12px, env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom))
+      max(6px, env(safe-area-inset-left));
+    border-top: 2px solid var(--ink);
+    background: var(--paper);
+  }
+  .app[data-b3='away'] .readbar {
+    display: none;
+  }
+  .readbar__tools {
+    display: flex;
+    gap: 2px;
+  }
+  .readbar__btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 48px;
+    min-height: 48px;
+    padding: 0 var(--s3);
+    border-radius: var(--pill);
+    color: var(--ink);
+    font-size: 0.875rem;
+    font-weight: 700;
+    text-decoration: none;
+  }
+  .readbar__btn:active,
+  .readbar__btn:hover {
+    background: var(--hover);
+    color: var(--ink);
+  }
+  .readbar__b3 {
+    display: flex;
+    align-items: flex-end;
+  }
+  .readbar .dock[data-inflow] {
+    position: relative;
+    inset: auto;
+  }
+  .readbar .dock__caption {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + var(--s3));
+    width: max-content;
+    max-width: 70vw;
+  }
+  /* In the bar B3 needs no tile: the bar is its ground. */
+  .readbar .dock[data-mode='stand'] .dock__stand {
+    align-items: center;
+    gap: var(--s1);
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+  .readbar .dock[data-mode='stand'] .dock__more {
+    position: relative;
+    inset: auto;
+    width: 40px;
+    height: 40px;
+  }
+  /* Room at the foot of the article, so the last line clears the bar and B3. */
+  .art {
+    padding-bottom: calc(var(--s9) + 72px);
+  }
+}
+@media (max-width: 420px) {
+  .readbar__btn:not(:first-child) span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* ---------- Ask: the request starters, and what happens when idk does not know ---------- */
+
+.home__scope {
+  max-width: 46ch;
+  margin: calc(var(--s2) * -1) auto 0;
+  color: var(--on-yellow-2);
+  font-size: 1.0625rem;
+  line-height: 1.45;
+  text-align: center;
+  text-wrap: balance;
+}
+.starts__req {
+  display: grid;
+  justify-items: center;
+  gap: var(--s2);
+}
+.starts__label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+.unsure {
+  display: grid;
+  gap: var(--s3);
+  max-width: 62ch;
+}
+.unsure > p {
+  color: var(--ink-2);
+}
+.msg__by {
+  font-size: 0.875rem;
+}
+/* A file that has expired: still named, plainly gone. No preview, no way to open it. */
+.att[data-status='expired'] {
+  border-style: dashed;
+  border-color: var(--ink-2);
+  background: transparent;
+  max-width: 340px;
+}
+.att[data-status='expired'] .att__name {
+  color: var(--ink-2);
+  text-decoration: line-through;
+}
+.att[data-status='expired'] .att__meta {
+  white-space: normal;
+}
+
+/* Where a request goes, and as whom. One quiet line above your account. */
+.side__bc {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  margin: 0 var(--s3);
+  padding: var(--s3) var(--s2);
+  border-top: 1px solid var(--rule);
+  color: var(--ink-2);
+  font-size: 0.875rem;
+  line-height: 1.3;
+  text-decoration: none;
+}
+.side__bc strong {
+  color: var(--ink);
+}
+.side__bc:hover span {
+  text-decoration: underline;
+}
+.you select {
+  flex: none;
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 2px solid var(--ink);
+  border-radius: var(--r-m);
+  background: var(--surface);
+  font-weight: 700;
+}
+
+/* On a phone the second way in is one word. Its full name is still what a screen reader says. */
+@media (max-width: 640px) {
+  .know__long {
+    display: none;
+  }
+}
+
+/* A tag after a title in a row keeps its distance from the last word. */
+.row strong > .tag {
+  margin-left: var(--s2);
+  vertical-align: 0.12em;
+}
+
+@media (max-width: 640px) {
+  /* A row's own actions keep to the left on a phone, clear of the corner B3 stands in. */
+  .sugg__foot,
+  .gap__foot {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+    gap: var(--s2);
+  }
+}
+
+/* ---------- The ledger, folded for a phone ---------- */
+
+.prov {
+  width: 100%;
+}
+.prov__fold {
+  display: none;
+}
+@media (max-width: 640px) {
+  .prov__fold {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s3);
+    width: 100%;
+    min-height: 48px;
+    padding: var(--s2) 0;
+    border-top: 2px solid var(--ink);
+    border-bottom: 1px solid var(--rule);
+    color: var(--ink-2);
+    font-size: 0.875rem;
+    line-height: 1.45;
+    text-align: left;
+  }
+  .prov__facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--s3);
+  }
+  .prov__facts strong {
+    color: var(--ink);
+  }
+  .prov__fold .icon {
+    flex: none;
+    transition: rotate var(--fast) var(--ease);
+  }
+  .prov[data-open] .prov__fold .icon {
+    rotate: 180deg;
+  }
+  .prov:not([data-open]) .ledger {
+    display: none;
+  }
+  .prov[data-open] .ledger {
+    border-top: 0;
+  }
+  /* The contents list waits at the end of the body on a phone, one tap away from the bar's
+     "on this page", so the answer is what the first screen shows. */
+  .art__grid .toc {
+    order: 1;
+  }
+  .prov__facts .b3tag {
+    vertical-align: baseline;
+  }
+  /* Star and ask live in the bar at the bottom edge on a phone. */
+  .art__inbar {
+    display: none;
+  }
+  .art__acts:not(:has(> :not(.art__inbar))) {
+    display: none;
+  }
+
+  /* The landing stays one calm column: the questions are one quiet line that scrolls sideways. */
+  .starts__row--quiet {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+    mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+  }
+  .starts__row--quiet::-webkit-scrollbar {
+    display: none;
+  }
+  .starts__row--quiet > * {
+    flex: none;
+  }
+  .starts__row--quiet .asklink {
+    font-weight: 400;
+    white-space: nowrap;
+  }
+}
+
+/* ---------- Where you left off leads the page ---------- */
+
+/* The first thing to pick up is the page's focal point: its title steps up to the display face,
+   and how far you read is drawn in knowledge blue, the one place below the header blue works. */
+.rows > li:first-child > .row--resume strong {
+  font-family: var(--display);
+  font-size: 1.5rem;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+.rows > li:first-child > .row--resume {
+  padding-block: var(--s4);
+}
+.row--resume .row__bar {
+  background: var(--blue);
+}
+/* Your place on a reading path, in the same blue. */
+.path li[data-here] .ab-num {
+  background: var(--blue-text);
+}
+
+/* The band's one field. On My knowledge it opens search everywhere; on Explore it is the finder's
+   own field. Same place and size in both, so the tabs do not move when you change tab. */
+.band__field {
+  width: min(100%, 420px);
+}

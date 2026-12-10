@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-09T18:12:01Z",
+  "generatedAt": "2026-12-10T17:00:00Z",
   "title": "Design System: idk.favor.church",
   "extensions": {
     "colorMeta": {
@@ -400,7 +400,7 @@
       {
         "name": "float",
         "value": "0 2px 4px rgb(18 20 17 / 0.08), 0 14px 32px -12px rgb(18 20 17 / 0.28)",
-        "purpose": "Menus, dialogs, search, the sidebar as a drawer, the request as a panel over the conversation, and B3's peek. Each keeps its 2px ink border."
+        "purpose": "Menus, dialogs, search, the sidebar as a drawer, the request as a panel over the conversation and menus. Each keeps its 2px ink border."
       }
     ],
     "motion": [
@@ -422,7 +422,7 @@
       {
         "name": "overlay",
         "value": "200ms",
-        "purpose": "Search, a confirmation and B3's peek rise 8px. The drawer slides in over 220ms."
+        "purpose": "Search, a confirmation and a menu rise 8px. The drawer slides in over 220ms."
       },
       {
         "name": "page",
@@ -463,8 +463,8 @@
       },
       {
         "name": "roomy",
-        "value": "1040px of main area",
-        "purpose": "From here B3 stands in the corner. Below it, B3 is a tab."
+        "value": "880px of main area",
+        "purpose": "From here pages keep a gutter and B3 stands free at 96px. Below it, B3 stands at its compact, pixel-exact size in an ink-bordered tile in the same corner."
       },
       {
         "name": "drawer",
@@ -474,7 +474,7 @@
       {
         "name": "phone",
         "value": "640px",
-        "purpose": "Type steps down once. Rows, ledger rows and request fields stack."
+        "purpose": "Type steps down once. Rows, ledger rows and request fields stack. A row's actions keep left. An article gets one bar along the bottom edge: its tools at the left, B3 at the right. The ledger folds to one line."
       }
     ]
   },
@@ -553,7 +553,7 @@
     {
       "name": "Ink Seal",
       "kind": "custom",
-      "description": "A person stamped this version. Optional, and never a condition of publishing. The outline form marks a stamp on an earlier version.",
+      "description": "A person stamped this version. Optional, and never a condition of publishing. Drawn only for a stamp on the version being read, never for an earlier one.",
       "html": "<div class=\"ds-prov\"><svg class=\"ds-seal\" width=\"76\" height=\"76\" viewBox=\"0 0 100 100\" aria-hidden=\"true\"><g fill=\"currentColor\"><circle cx=\"84.00\" cy=\"50.00\" r=\"13.5\"/><circle cx=\"79.44\" cy=\"67.00\" r=\"13.5\"/><circle cx=\"67.00\" cy=\"79.44\" r=\"13.5\"/><circle cx=\"50.00\" cy=\"84.00\" r=\"13.5\"/><circle cx=\"33.00\" cy=\"79.44\" r=\"13.5\"/><circle cx=\"20.56\" cy=\"67.00\" r=\"13.5\"/><circle cx=\"16.00\" cy=\"50.00\" r=\"13.5\"/><circle cx=\"20.56\" cy=\"33.00\" r=\"13.5\"/><circle cx=\"33.00\" cy=\"20.56\" r=\"13.5\"/><circle cx=\"50.00\" cy=\"16.00\" r=\"13.5\"/><circle cx=\"67.00\" cy=\"20.56\" r=\"13.5\"/><circle cx=\"79.44\" cy=\"33.00\" r=\"13.5\"/><circle cx=\"50\" cy=\"50\" r=\"36\"/></g><path d=\"M33 51l11.5 11.5L68 39\" fill=\"none\" stroke=\"var(--paper, #fef1e8)\" stroke-width=\"8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg><p><strong>Reviewed by a person on Dec 3</strong><span>Drafted by B3, updated 3 days ago.</span></p></div>",
       "css": ".ds-prov { display: flex; align-items: center; gap: 16px; margin-top: 40px; padding-block: 16px; border-top: 2px solid var(--ink, #121411); border-bottom: 1px solid var(--rule, #ded8d1); font-family: var(--sans, 'Favor Sans', 'Helvetica Neue', Arial, sans-serif); color: var(--ink, #121411); } .ds-seal { flex: none; color: var(--ink, #121411); rotate: -8deg; margin-top: -52px; } .ds-prov p { flex: 1; display: grid; gap: 2px; margin: 0; } .ds-prov span { color: var(--ink-2, #625f59); font-size: 0.9375rem; }"
     },
@@ -570,7 +570,7 @@
       "kind": "nav",
       "refersTo": "side-link",
       "description": "New conversation in yellow, links, then your own conversations. Ink says where you are.",
-      "html": "<nav class=\"ds-side\"><a class=\"ds-side-new\" href=\"#\">+ new conversation</a><a class=\"ds-side-link\" href=\"#\">search</a><a class=\"ds-side-link\" aria-current=\"page\" href=\"#\">library</a><p class=\"ds-side-label\">Your conversations</p><a class=\"ds-side-conv\" href=\"#\"><span>Sign-up form for volunteer orientation</span><small>draft</small></a><a class=\"ds-side-conv\" href=\"#\"><span>What does Awaiting Reply mean?</span></a></nav>",
+      "html": "<nav class=\"ds-side\"><a class=\"ds-side-new\" href=\"#\">+ new conversation</a><a class=\"ds-side-link\" href=\"#\">search</a><a class=\"ds-side-link\" aria-current=\"page\" href=\"#\">knowledge</a><p class=\"ds-side-label\">Your conversations</p><a class=\"ds-side-conv\" href=\"#\"><span>Sign-up form for volunteer orientation</span><small>draft</small></a><a class=\"ds-side-conv\" href=\"#\"><span>What does Awaiting Reply mean?</span></a></nav>",
       "css": ".ds-side { display: grid; gap: 2px; width: 264px; padding: 12px; background: #fef1e8; border-right: 2px solid #121411; font-family: var(--sans, 'Favor Sans', 'Helvetica Neue', Arial, sans-serif); } .ds-side-new { display: flex; align-items: center; min-height: 44px; margin-bottom: 8px; padding: 0 14px; border: 2px solid #121411; border-radius: 999px; background: #ffb42a; color: #121411; font-weight: 700; text-decoration: none; transition: background-color 160ms cubic-bezier(0.2, 0.7, 0.2, 1); } .ds-side-new:hover { background: #f2a417; } .ds-side-link { display: flex; align-items: center; min-height: 40px; padding: 0 14px; border-radius: 10px; color: #121411; font-weight: 700; text-decoration: none; } .ds-side-link:hover { background: color-mix(in srgb, #121411 6%, transparent); } .ds-side-link[aria-current='page'] { background: #121411; color: #fef1e8; } .ds-side-label { margin: 16px 14px 4px; color: #625f59; font-size: 0.8125rem; font-weight: 700; } .ds-side-conv { display: flex; align-items: baseline; gap: 8px; min-height: 36px; padding: 7px 14px; border-radius: 10px; color: #121411; font-size: 0.9375rem; text-decoration: none; } .ds-side-conv span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ds-side-conv small { color: #625f59; font-size: 0.75rem; font-weight: 700; } .ds-side-conv:hover { background: color-mix(in srgb, #121411 6%, transparent); }"
     },
     {
@@ -595,12 +595,12 @@
       "refersTo": "",
       "description": "Three claims, never merged: who wrote this version, when B3 last checked it, whether a person stamped it.",
       "html": "<dl class=\"ds-ledger\"><div><dt>Written</dt><dd>B3 wrote version 4 from 3 sources, 3 days ago.<small>B3 published it without a person reading it first.</small></dd></div><div><dt>Checked</dt><dd>B3 checked it automatically yesterday: all 3 sources still match.</dd></div><div><dt>Stamped</dt><dd><span>No person has stamped this version.</span></dd></div></dl>",
-      "css": ".ds-ledger { max-width: 760px; margin: 0; border-top: 2px solid #121411; font-family: var(--sans, 'Favor Sans', 'Helvetica Neue', Arial, sans-serif); } .ds-ledger div { display: grid; grid-template-columns: 124px minmax(0, 1fr); align-items: baseline; gap: 12px; padding: 12px 0; border-bottom: 1px solid #ded8d1; } .ds-ledger dt { color: #625f59; font-size: 0.875rem; font-weight: 700; } .ds-ledger dd { display: grid; gap: 4px; margin: 0; color: #121411; } .ds-ledger small, .ds-ledger dd span { color: #625f59; font-size: 0.9375rem; }"
+      "css": ".ds-ledger { max-width: 39rem; margin: 0; border-top: 2px solid #121411; font-family: var(--sans, 'Favor Sans', 'Helvetica Neue', Arial, sans-serif); } .ds-ledger div { display: grid; grid-template-columns: 124px minmax(0, 1fr); align-items: baseline; gap: 12px; padding: 12px 0; border-bottom: 1px solid #ded8d1; } .ds-ledger dt { color: #625f59; font-size: 0.875rem; font-weight: 700; } .ds-ledger dd { display: grid; gap: 4px; margin: 0; color: #121411; } .ds-ledger small, .ds-ledger dd span { color: #625f59; font-size: 0.9375rem; }"
     }
   ],
   "narrative": {
     "northStar": "Your own assistant, set in Favor's print",
-    "overview": "The shape is the one people already know from an assistant: a sidebar with your own conversations,\none conversation in the middle, one composer. The material is Favor Church's 2026 print language:\na paper ground, ink type and rules, white work surfaces with ink borders, lowercase titles that end\nin a period. Colour arrives in whole fields and in small marks, and each colour does one job, so a\nperson can tell what a thing is by its colour before reading it.\n\nA new conversation is one yellow field with a greeting by name and the composer. Once you have\nasked, the yellow is in your own words and the page is paper. The library opens on a blue header.\nOrange appears once, on the button that files or publishes.\n\nNothing on any page is communal. There is no activity feed, no count of what other people did, and\nno list of other people's work. Shared knowledge is read through the reader's own library.\n\nB3 is Astra's character, used unmodified from the `b3-pet` repository at commit `ad0b298`. It lives\nin one place, the lower-right corner. How it is embedded, when it moves and what each pose means is\nspecified in [docs/design/b3-integration.md](docs/design/b3-integration.md). This file does not\nrepeat that.\n\nThe interface moves like print. Colour changes take 160ms on Favor's curve\n(`cubic-bezier(0.2, 0.7, 0.2, 1)`). There is no bounce and there are no section entrances. With\nreduced motion on, the states still change and the travel is dropped.",
+    "overview": "The shape is the one people already know from an assistant: a sidebar with your own conversations,\none conversation in the middle, one composer. The material is Favor Church's 2026 print language:\na paper ground, ink type and rules, white work surfaces with ink borders, lowercase titles that end\nin a period. Colour arrives in whole fields and in small marks, and each colour does one job, so a\nperson can tell what a thing is by its colour before reading it.\n\nA new conversation is one yellow field with a greeting by name and the composer. Once you have\nasked, the yellow is in your own words and the page is paper. Knowledge opens on a blue header.\nOrange appears once, on the button that files or publishes.\n\nNothing personal is communal. There is no activity feed, no count of what other people did, and no\nlist of other people's work. Knowledge has two halves under one blue header: **my knowledge**,\nwhich is the reader's own, and **explore the knowledge base**, the shared tree as far as the reader\nmay read it. The knowledge base shows that it is kept through a dated record of what changed to\narticles. It never shows who read or asked what.\n\nB3 is Astra's character, used unmodified from the `b3-pet` repository at commit `ad0b298`. It lives\nin one place, the lower-right corner, on every screen size, and is there by default. How it is embedded, when it moves and what each pose means is\nspecified in [docs/design/b3-integration.md](docs/design/b3-integration.md). This file does not\nrepeat that.\n\nThe interface moves like print. Colour changes take 160ms on Favor's curve\n(`cubic-bezier(0.2, 0.7, 0.2, 1)`). There is no bounce and there are no section entrances. With\nreduced motion on, the states still change and the travel is dropped.",
     "keyCharacteristics": [
       "A familiar assistant shape: sidebar, conversation, composer.",
       "Paper ground, ink type, white work surfaces with ink borders.",
@@ -608,7 +608,8 @@
       "Lowercase display titles that end in a period.",
       "Ruled lists and tables for content.",
       "Three provenance claims, never merged: written, checked, stamped.",
-      "B3 in one place, at whole multiples of its own pixel grid.",
+      "Articles built from one closed set of components, never from markup.",
+      "B3 in one place on every screen, at a whole number of device pixels per sprite pixel.",
       "Flat. Borders and rules carry structure."
     ],
     "rules": [
@@ -642,11 +643,15 @@
       },
       {
         "name": "The Yours First Rule",
-        "body": "A page shows what belongs to the reader before anything shared: their unfinished reading, their suggestions, their stars and bookmarks, then everything they can read. No page lists what other people did."
+        "body": "Knowledge opens on what belongs to the reader: their unfinished reading, their suggestions, their stars and bookmarks, their history, what they sent to B3. The shared tree is one tab away and is never buried under it. No page lists what other people did."
       },
       {
         "name": "The Step Back Rule",
         "body": "Emphasis is made by quieting everything else, never by lifting the thing. While a request is being confirmed or filed, the conversation, the sidebar and B3 drop to 32% opacity and half saturation over 240ms, and the conversation is inert."
+      },
+      {
+        "name": "The Kept, Not Busy Rule",
+        "body": "The knowledge base shows that it is maintained through facts about articles: a \"New\" or \"Updated\" tag, a \"checked\" date, and a dated record of what was published, updated, corrected or rolled back. It never shows counts, streaks, charts, leaderboards, or anything about readers."
       }
     ],
     "dos": [
@@ -657,7 +662,10 @@
       "Do keep written, checked and stamped on three rows, and draw the solid seal only for the version being read.",
       "Do say why, wherever idk suggests something, and put the off switch beside the reason.",
       "Do confirm what cannot be taken back, naming what happens and what does not.",
-      "Do render B3 at 96px, 192px or 288px wide and nothing between.",
+      "Do render B3 at a whole number of device pixels per sprite pixel: 96, 192 or 288px wide, or the compact width for the screen (48px at 2x, 64px at 3x).",
+      "Do build an article only from the component set, and let a component that cannot be shown say so.",
+      "Do show a person exactly what will be shared before anything goes to B3.",
+      "Do say whose a Basecamp item is: a request is filed as the person, a work item is B3's own.",
       "Do keep every state change working with reduced motion on."
     ],
     "donts": [
@@ -669,7 +677,11 @@
       "Don't set labels, buttons or tags in uppercase or with letter-spacing.",
       "Don't add a shadow to anything that is part of the page.",
       "Don't add bounce, entrance animations on sections, or motion on scroll.",
-      "Don't put B3 anywhere but the corner, and don't redraw, recolour, crop or fractionally scale it.",
+      "Don't put B3 anywhere but the corner, don't remove it to simplify a small screen, and don't redraw, recolour, crop or fractionally scale it.",
+      "Don't render markup or run anything from an article. Text is text.",
+      "Don't turn the record of what changed into a dashboard: no counts, charts or reader activity.",
+      "Don't imply a person approved what B3 published, or that B3's work waits on one.",
+      "Don't show a preview, a download or a \"restore\" for a file that has expired.",
       "Don't move the pajama stripe as decoration. If B3 is not working, it is still."
     ]
   }

@@ -379,7 +379,8 @@ td {
 /* The pajama stripe. Still: B3 made this. Moving: B3 is working right now. */
 .b3tag {
   display: inline-flex;
-  align-items: center;
+  /* Its words sit on the baseline of the sentence it is set in. The swatch centres on them. */
+  align-items: baseline;
   gap: 6px;
   padding: 1px 8px 1px 4px;
   border-radius: 4px;
@@ -394,6 +395,7 @@ td {
   white-space: nowrap;
 }
 .b3tag__swatch {
+  align-self: center;
   width: 18px;
   height: 12px;
   border-radius: 2px;
@@ -676,6 +678,8 @@ tbody th {
   }
 }
 
+/* The group ends with the fade, so a page change is 180ms and not the browser's 250ms. */
+::view-transition-group(root),
 ::view-transition-old(root),
 ::view-transition-new(root) {
   animation-duration: 180ms;

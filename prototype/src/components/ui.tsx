@@ -1,8 +1,11 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Link } from '../app/router';
 import { person } from '../data/people';
+import { parseInline, safeHref } from '../services/content';
 
 const PATHS: Record<string, ReactNode> = {
   up: <path d="M12 19V5M6 11l6-6 6 6" />,
+  ask: <path d="M6.500 5h11A1.500 1.500 0 0 1 19 6.500v8a1.500 1.500 0 0 1-1.500 1.500H11.500L7.500 19.500V16h-1A1.500 1.500 0 0 1 5 14.500v-8A1.500 1.500 0 0 1 6.500 5Z" />,
   search: (
     <>
       <circle cx="11" cy="11" r="6.5" />
@@ -84,6 +87,48 @@ const PATHS: Record<string, ReactNode> = {
     </>
   ),
   leave: <path d="M14 4.500h3.500A1.500 1.500 0 0 1 19 6v12a1.500 1.500 0 0 1-1.500 1.500H14M10 8l-4 4 4 4M6 12h9" />,
+  bulb: <path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.800 10.650c.700.600 1.100 1.350 1.300 2.350h5c.200-1 .600-1.750 1.300-2.350A6 6 0 0 0 12 3Z" />,
+  alert: (
+    <>
+      <path d="M12 4 2.800 19.500h18.400L12 4Z" />
+      <path d="M12 10v4.500M12 17v.500" />
+    </>
+  ),
+  bang: (
+    <>
+      <circle cx="12" cy="12" r="8" />
+      <path d="M12 7.500V13M12 16v.500" />
+    </>
+  ),
+  download: <path d="M12 4v11M7 10.500l5 5 5-5M5 19.500h14" />,
+  pin: (
+    <>
+      <path d="M12 21s6.500-5.800 6.500-11a6.500 6.500 0 0 0-13 0c0 5.200 6.500 11 6.500 11Z" />
+      <circle cx="12" cy="10" r="2.300" />
+    </>
+  ),
+  list: <path d="M9 7h10M9 12h10M9 17h10M5 7h.500M5 12h.500M5 17h.500" />,
+  history: (
+    <>
+      <path d="M4.500 12a7.500 7.500 0 1 0 2.300-5.400M4.500 5v4h4" />
+      <path d="M12 8v4.500l2.800 1.700" />
+    </>
+  ),
+  send: <path d="M20 4 3.500 10.500l6.500 3 3 6.500L20 4ZM10 13.500 20 4" />,
+  back: <path d="M15 6l-6 6 6 6" />,
+  compass: (
+    <>
+      <circle cx="12" cy="12" r="8" />
+      <path d="m15 9-1.800 4.200L9 15l1.800-4.200L15 9Z" />
+    </>
+  ),
+  folder: <path d="M4 7.500A1.500 1.500 0 0 1 5.500 6h4l2 2.500h7A1.500 1.500 0 0 1 20 10v7.500a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 4 17.500v-10Z" />,
+  lock: (
+    <>
+      <rect x="6" y="11" width="12" height="9" rx="2" />
+      <path d="M8.500 11V8.500a3.500 3.500 0 0 1 7 0V11" />
+    </>
+  ),
   hand: <path d="M8 13V6.500a1.500 1.500 0 0 1 3 0V11m0-5.500a1.500 1.500 0 0 1 3 0V11m0-4a1.500 1.500 0 0 1 3 0v7.500a6 6 0 0 1-6 6h-.500a6 6 0 0 1-5.200-3L4 15.500a1.500 1.500 0 0 1 2.600-1.500L8 16" />,
 };
 
@@ -223,13 +268,42 @@ export function ago(iso: string): string {
   return fmtDate(iso);
 }
 
-/** Inline text: **bold** only. Article and reply text is data, never markup. */
-export function Inline({ text }: { text: string }) {
+/**
+ * Inline text. The whole grammar is **bold**, `code`, [words](address) and [^1] for a source,
+ * parsed in services/content.ts. Article and reply text is data and is never set as markup: an
+ * address that is not approved is shown as its words, with no link.
+ */
+export function Inline({ text, cites = false }: { text: string; cites?: boolean }) {
   return (
     <>
-      {text.split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
-        part.startsWith('**') ? <strong key={i}>{part.slice(2, -2)}</strong> : <Fragment key={i}>{part}</Fragment>,
-      )}
+      {parseInline(text).map((t, i) => {
+        if (t.k === 'bold') return <strong key={i}>{t.text}</strong>;
+        if (t.k === 'code') return <code key={i}>{t.text}</code>;
+        if (t.k === 'cite') {
+          return cites ? (
+            <sup key={i} className="cite">
+              <a href={`#source-${t.n}`} aria-label={`Source ${t.n}`}>
+                {t.n}
+              </a>
+            </sup>
+          ) : null;
+        }
+        if (t.k === 'link') {
+          const href = safeHref(t.href);
+          if (!href) return <Fragment key={i}>{t.text}</Fragment>;
+          return href.kind === 'internal' ? (
+            <Link key={i} to={href.to}>
+              {t.text}
+            </Link>
+          ) : (
+            <a key={i} href={href.to} target="_blank" rel="noopener noreferrer">
+              {t.text}
+              <span className="sr"> (opens outside idk)</span>
+            </a>
+          );
+        }
+        return <Fragment key={i}>{t.text}</Fragment>;
+      })}
     </>
   );
 }
@@ -291,7 +365,7 @@ export function Switch({
 }: {
   on: boolean;
   onChange: (on: boolean) => void;
-  label: string;
+  label: ReactNode;
   note?: ReactNode;
   disabled?: boolean;
 }) {

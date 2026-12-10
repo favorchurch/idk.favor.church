@@ -11,7 +11,7 @@ import type { Article } from '../data/types';
 import { canStamp, stampState } from '../store/access';
 import { actions, useViewer } from '../store/store';
 import { activityCaption, useActivity } from './B3';
-import { ago, Byline, Confirm, fmtDate, Seal, Stripe } from './ui';
+import { ago, Byline, Confirm, fmtDate, Icon, Seal, Stripe } from './ui';
 
 export function checkWords(a: Pick<Article, 'check' | 'sources' | 'updatedAt' | 'version'>): string {
   const n = a.sources.length;
@@ -42,7 +42,27 @@ export function Provenance({ article, newer }: { article: Article; newer?: Newer
   const doing = activityCaption(useActivity(`article:${article.slug}`));
   const checking = article.watch?.state === 'checking';
 
+  // On a phone the three claims fold into one line, still three, and open on a tap. Anything that
+  // needs the reader's attention (a newer version, a check under way, a stamp to give) keeps it open.
+  const [unfolded, setUnfolded] = useState(false);
+  const open = unfolded || Boolean(newer) || checking || may;
+  const stampedBy = stamp === 'current' ? person(article.stamp!.by).name : null;
+
   return (
+    <div className="prov" data-open={open || undefined}>
+      <button className="prov__fold" aria-expanded={open} onClick={() => setUnfolded(!unfolded)}>
+        <span className="prov__facts">
+          <span>
+            {writer.isBot ? <Stripe>B3</Stripe> : <strong>{writer.name}</strong>} wrote it
+          </span>
+          <span>
+            <Stripe>B3</Stripe> checked it {ago(article.check.at)}
+          </span>
+          <span>{stampedBy ? <><strong>{stampedBy}</strong> stamped it</> : 'no person stamped it'}</span>
+        </span>
+        <Icon name="down" size={16} />
+        <span className="sr">{open ? 'Hide where this version came from' : 'Show where this version came from'}</span>
+      </button>
     <dl className="ledger" aria-label="Where this version came from">
       <div className="ledger__row">
         <dt>Written</dt>
@@ -96,8 +116,7 @@ export function Provenance({ article, newer }: { article: Article; newer?: Newer
             </span>
           )}
           {stamp === 'earlier' && (
-            <span className="ledger__stamp">
-              <Seal size={44} hollow />
+            <span className="ledger__none">
               <span>
                 {person(article.stamp!.by).name} stamped version {article.stamp!.version} on{' '}
                 <span className="nb">{fmtDate(article.stamp!.at)}.</span> This is version {article.version}. No person has
@@ -151,5 +170,6 @@ export function Provenance({ article, newer }: { article: Article; newer?: Newer
         </Confirm>
       )}
     </dl>
+    </div>
   );
 }

@@ -1,6 +1,6 @@
 ---
 name: idk.favor.church
-description: Second design pass, 2026-12-10, waiting for the founder's gold stamp. Favor's 2026 campaign print put to work as a personal assistant with a sidebar of your own conversations, one conversation, and your own library.
+description: Third design pass, 2026-12-10, waiting for the founder's gold stamp. Favor's 2026 campaign print put to work as a personal assistant with a sidebar of your own conversations, one request-first conversation, your own knowledge, and a knowledge base anyone can explore.
 colors:
   paper: "#fef1e8"
   surface: "#ffffff"
@@ -234,14 +234,17 @@ in a period. Colour arrives in whole fields and in small marks, and each colour 
 person can tell what a thing is by its colour before reading it.
 
 A new conversation is one yellow field with a greeting by name and the composer. Once you have
-asked, the yellow is in your own words and the page is paper. The library opens on a blue header.
+asked, the yellow is in your own words and the page is paper. Knowledge opens on a blue header.
 Orange appears once, on the button that files or publishes.
 
-Nothing on any page is communal. There is no activity feed, no count of what other people did, and
-no list of other people's work. Shared knowledge is read through the reader's own library.
+Nothing personal is communal. There is no activity feed, no count of what other people did, and no
+list of other people's work. Knowledge has two halves under one blue header: **my knowledge**,
+which is the reader's own, and **explore the knowledge base**, the shared tree as far as the reader
+may read it. The knowledge base shows that it is kept through a dated record of what changed to
+articles. It never shows who read or asked what.
 
 B3 is Astra's character, used unmodified from the `b3-pet` repository at commit `ad0b298`. It lives
-in one place, the lower-right corner. How it is embedded, when it moves and what each pose means is
+in one place, the lower-right corner, on every screen size, and is there by default. How it is embedded, when it moves and what each pose means is
 specified in [docs/design/b3-integration.md](docs/design/b3-integration.md). This file does not
 repeat that.
 
@@ -256,7 +259,8 @@ reduced motion on, the states still change and the travel is dropped.
 - Lowercase display titles that end in a period.
 - Ruled lists and tables for content.
 - Three provenance claims, never merged: written, checked, stamped.
-- B3 in one place, at whole multiples of its own pixel grid.
+- Articles built from one closed set of components, never from markup.
+- B3 in one place on every screen, at a whole number of device pixels per sprite pixel.
 - Flat. Borders and rules carry structure.
 
 ## Colors
@@ -273,7 +277,7 @@ two pajama greens.
   request field, an added line in a diff, and the page while a file is held over it.
 
 ### Secondary
-- **Knowledge Blue** (`blue`): the ground of the library's header. Text on it is paper, and only at
+- **Knowledge Blue** (`blue`): the ground of the knowledge header, and the wash of an article's short answer. Text on it is paper, and only at
   display or large sizes (24px and up), because paper on this blue measures 4.08:1.
 - **Link Blue** (`blue-text`): text links on paper and on white, and the "Updated" tag. It measures
   6.06:1 on paper. Links turn ink on hover.
@@ -335,7 +339,7 @@ The scale is fixed, in rem, because this is a tool people work in. It steps down
 
 ### Hierarchy
 - **Hero** (700, 5.5rem, 0.92, -0.035em; 3.25rem on a phone): the sign-in line only.
-- **Title XL** (700, 4rem, 0.92; 3rem on a phone): `your library.` and the greeting on a new
+- **Title XL** (700, 4rem, 0.92; 3rem on a phone): `knowledge.` and the greeting on a new
   conversation. "idk that page." is set at 6rem, the top of the scale.
 - **Title L** (700, 3rem, 0.96; 2.25rem on a phone): article and task page titles. Article titles
   hold to 18ch.
@@ -366,43 +370,81 @@ Buttons and sidebar items are lowercase. Labels and tags are sentence case.
 ## Layout
 
 A 288px paper sidebar behind a 2px ink rule, and one main area. The sidebar holds, top to bottom:
-the `idk.` wordmark and its close button, `new conversation`, `search`, `library`, `needs a person`
-(section owners only), then "Your conversations" grouped by day, and the account at the foot. It
+the `idk.` wordmark and its close button, `new conversation`, `search`, `knowledge`, `needs a person`
+(section owners only), then "Your conversations" grouped by day, one line saying requests file to
+Basecamp as you (people who may file only), and the account at the foot. It
 is sticky and full height. Spacing is in multiples of 4px (`s1` to `s9`), the same module B3's
 pixels scale by.
 
-- **A new conversation:** the main area is one yellow field. The greeting, the composer (720px at
-  most), request starters as chips, questions as a quieter row of links, and one line for a request
-  of yours that is not filed yet. Nothing else.
+- **A new conversation:** the main area is one yellow field. The greeting, one line of scope (idk
+  drafts the Basecamp request with you, or answers how something works), the composer (720px at
+  most), then "Start a request to Tech" with the Basecamp mark over five white chips (an issue, a
+  feature, a form, an email, an app), questions as a quieter row of links, and one line for a
+  request of yours that is not filed yet. Nothing else. A chip opens the sentence and leaves it for
+  the person to finish.
 - **A conversation:** a 56px sticky head (title, the request toggle), a message column 760px wide
   centred in the main area, and the composer sticky at the bottom. When a request exists, a 440px
   panel opens at the right, full height, behind a 2px ink rule, and the conversation makes room.
 - **Request fields:** table density. A 148px label column and a value column, 12px of padding,
   1px rules.
-- **Library and task pages:** content in a column 1120px wide at most. The library is a main column
-  of ruled sections and a 300px aside. Task pages hold to 860px.
-- **Article:** a 68ch reading column with "On this page" beside it, 64px apart. The provenance
-  ledger sits under the title, 760px at most.
+- **Knowledge and task pages:** content in a column 1120px wide at most. Both halves of Knowledge
+  share the blue header, whose two tabs sit on its bottom rule: the current one is paper and opens
+  onto the page, and the other is the deeper knowledge blue (#00647f) under paper words, which
+  passes contrast at 6:1. My knowledge opens its aside with the way into Explore: how many
+  articles and categories there are, the categories, and one ink button. Each half is a main column of ruled sections and a 300px aside. Task pages hold to
+  860px.
+- **Explore:** the blue header holds the finder's own 52px field, in the place and at the size My
+  knowledge keeps its search, so the header and its tabs do not move between the two. It is the
+  page's only search field. Under the tabs: kind chips, a campus select, and one line saying how
+  many articles and categories there are. Then the categories as
+  a two-column directory: a Favorvetica name ending in a period, one line of what is in it, and its
+  sections as ruled rows with a count. The aside holds reading paths, your campus, and the five
+  most recent changes. A category, a section, the A to Z index, a reading path and the record of
+  what changed share one page shape: breadcrumbs, a Title L, a dek, ruled rows, and a 240px list of
+  siblings where there are any.
+- **Article:** breadcrumbs (knowledge, category, section), the title, the dek, one row of tags
+  (kind in ink, subtopic, campus, who can read it), the provenance ledger, then the reading column
+  with "On this page" beside it, 64px apart. The ledger, the body and the foot of the article
+  share one measure, 39rem, so the page has one right edge. The contents list shows a
+  section's sub-headings while you are in it.
 
 Responsive behaviour, as built:
 - **1100px and below:** the request is a panel from the right, over the conversation behind a
-  scrim: 440px wide, or the whole screen on a phone. The article and the library collapse to one
-  column.
+  scrim: 440px wide, or the whole screen on a phone. The article, Knowledge and Explore collapse to
+  one column.
 - **900px and below, and whenever idk is embedded in Rock:** the sidebar is a drawer that starts
   shut. A 52px bar keeps the way back, the wordmark, search and new conversation.
-- **Wherever B3 cannot stand** (under 1040px of main area): B3 is a tab. It has a 46px shelf along
-  the bottom edge, or in a conversation a strip of the composer's own dock. It never sits on a line
-  of text. Where there is room, pages keep a gutter for B3, standing or minimized.
-- **640px and below:** type steps down once. Rows, ledger rows and request fields stack.
+- **B3 is always in the lower-right corner.** With 880px or more of main area, pages keep a 116px
+  gutter and B3 stands in it at 96px, free. With less, B3 stands at its compact size (48px on a 2x
+  screen, 64px on a 3x screen) in a white tile with a 2px ink border and 18px corners, 12px from
+  the corner and inside the safe area, and every page ends with room for it. In a conversation the
+  tile stands on the top rule of the composer's dock, at its right end, and the thread leaves it
+  room. While an on-screen keyboard is up, B3 is not shown. Minimized, by the person only, it is a
+  small tab in the same place.
+- **640px and below:** type steps down once. Rows, ledger rows and request fields stack, and a
+  row's own actions keep to the left, clear of B3's corner. The second Knowledge tab shortens to
+  "explore". On the landing the questions are one quiet line that scrolls sideways. An article
+  gets one bar along the bottom edge, on paper under a 2px ink rule: "on this page", star and
+  "ask idk" at the left, and B3 standing at the right with its options button beside it, so
+  nothing scrolls under either. The provenance ledger folds to one line that still says all three
+  things (who wrote it, when B3 checked it, whether a person stamped it) and opens on a tap. It
+  stays open when a newer version, a check under way or a stamp to give needs the reader. The
+  contents list moves to the end of the body, one tap from the bar's "on this page", so the short
+  answer is what the first screen shows.
 
 **The Lists Not Cards Rule.** Repeated content is a ruled list or a table: a 2px ink rule on top and
 a 1px rule under each row. It is never a grid of cards. A bordered white box is used only for one
 object a person is working on or must notice: the composer, the request card in a conversation, an
 attachment, an input, a callout, a diff, a dialog.
 
-**The Yours First Rule.** A page shows what belongs to the reader before anything shared: their
-unfinished reading, their suggestions, their stars and bookmarks, then everything they can read. No
-page lists what other people did.
+**The Yours First Rule.** Knowledge opens on what belongs to the reader: their unfinished reading,
+their suggestions, their stars and bookmarks, their history, what they sent to B3. The shared tree
+is one tab away and is never buried under it. No page lists what other people did.
+
+**The Kept, Not Busy Rule.** The knowledge base shows that it is maintained through facts about
+articles: a "New" or "Updated" tag, a "checked" date, and a dated record of what was published,
+updated, corrected or rolled back. It never shows counts, streaks, charts, leaderboards, or
+anything about readers.
 
 ## Elevation & Depth
 
@@ -428,13 +470,13 @@ corners: 18px for the composer, message bubbles and dialogs; 10px for inputs, ca
 attachments, the request card and sidebar items; 6px for small hit areas inside them. Marks on data
 are nearly square (4px): tags, B3 tags, inline code, `kbd`, and the focus ring.
 
-Borders are ink. They are 2px on the things that carry a page (the sidebar's edge, the library
+Borders are ink. They are 2px on the things that carry a page (the sidebar's edge, the knowledge
 header, the composer, the request panel, inputs, section rules) and 1.5px on small things (chips,
 status pills, callouts, attachments). Row dividers are 1px in the rule colour.
 
 Two silhouettes belong to the system. The **ink seal** is a twelve-lobed scalloped circle with a
-paper tick, tilted 8 degrees, drawn to match Favor's Scalloped Circle motif. Its outline form marks
-a stamp given to an earlier version. The **pajama stripe** is an 18px by 12px swatch of 3px jade
+paper tick, tilted 8 degrees, drawn to match Favor's Scalloped Circle motif. It is drawn only for a
+stamp on the version being read, never for an earlier one. The **pajama stripe** is an 18px by 12px swatch of 3px jade
 and mint bars.
 
 ## Components
@@ -475,7 +517,10 @@ A 1.5px ink-bordered chip, 10px corners: a 40px thumbnail or file icon, the name
 line of state.
 - **Uploading:** "Uploading, 42%" and a 3px ink rule growing along the bottom edge.
 - **Processing:** "Checking the file".
-- **Ready:** the size.
+- **Ready:** the size. Once sent, the size and the day it is kept until: "482 KB, kept until Jan 6".
+- **Expired:** a dashed `ink-2` border on no ground, a clock in place of the thumbnail, the name
+  struck through, and "Expired Nov 29. idk keeps files for 30 days." There is no preview and
+  nothing to open, because there is no copy.
 - **Error:** `bad` border, `bad-bg` ground, and words that say what happened and what to do. A
   failed upload offers retry. A message cannot be sent while a file is still attaching or has failed.
 
@@ -508,8 +553,9 @@ Three rows under an article's title, at table density, behind a 2px ink rule.
   published it, it says "without a person reading it first".
 - **Checked:** when B3 last compared it with its sources, automatically, and what it found.
 - **Stamped:** one of three states. A solid seal and "*name* read this version and stamped it on
-  *date*". An outline seal and "stamped version *n*. This is version *m*. No person has stamped
-  it." Or no seal and "No person has stamped this version."
+  *date*". No seal and "*name* stamped version *n*. This is version *m*. No person has stamped
+  it." Or no seal and "No person has stamped this version." A seal beside the words "no person has
+  stamped it" would say two things at once, so there is none.
 
 ### The ink seal
 A person stamped this version. Solid at 44px in the ledger, where it lands as a stamp (240ms, from
@@ -538,9 +584,46 @@ confirmation dialog has 18px corners, a Title S question, the consequences in th
 two buttons with the way out focused first. Search is a dialog 660px wide: a field, then "Your
 conversations" and "Knowledge" as two labelled groups, the selected row in ink.
 
+### Article components
+An article is a list of typed components from one closed set: structure (lead, three heading
+levels, paragraph, lists), emphasis (the short answer, note, four callouts, a quote from a source),
+doing (before you start, steps, checklist, troubleshooting, start a request), reference (key facts,
+table, comparison, definitions, questions and answers, timeline, campus guidance), technical (code,
+fields), and pictures and files (picture with numbered marks, gallery, links, downloads). Every one
+is specified, with its states, in
+[docs/design/article-components.md](docs/design/article-components.md), and all of them are on one
+page of the prototype at `/article-components`. The rules that hold across them:
+- **Words name the kind, not colour.** A callout says Note, Tip, Important or Warning beside an
+  icon. Only the warning takes a ground of its own: ink, with paper text. It is used rarely.
+- **The short answer** is the one blue thing in a body: a `blue` 12% wash, no border.
+- **Steps** carry an ink numeral in a 34px disc and a 2px rule joining them. A step may hold a
+  picture and end with a tip.
+- **Start a request** is the one yellow thing in a body, and the way from reading to asking.
+- **A picture** is a drawn stand-in in the prototype and says so under every one, always with a
+  description. A mark is an ink disc numbered to match a list under the picture. It stands beside
+  what it marks, in space the picture leaves empty, joined by a short line, and never covers it.
+- **Callouts** are told apart by form as well as by word: a tip has no box, a note has a hairline,
+  important has a 2px ink edge and an ink disc, and a warning is ink.
+- **A component that cannot be shown** (unknown, or failing its rules) is replaced by one plain
+  line that says so. It is never guessed at and never rendered as markup.
+
+### Sent to B3
+- **The offer:** under "idk.", one sentence saying what sending does, then `send this to B3` in
+  ink beside the two older ways on (`search knowledge`, `start a request to Tech`).
+- **The sheet:** a dialog 600px wide. What to send (a summary to edit, or the conversation), files
+  each off until ticked, then "Exactly what B3 will receive" in the one boxed area, on `mint-soft`,
+  which updates as choices change. Three plain terms, the simulated label, and two buttons with
+  the way out focused first.
+- **The receipt:** a `mint-soft` box with a 1.5px ink border in the conversation: the stripe tag
+  "Sent to B3", a status pill, what was shared in one sentence, B3's finding in bold, an article
+  or a work item when there is one, "See what you shared", and `take it back` while it is open.
+- **A work item B3 opened** always reads "opened in Basecamp by B3 as bananabot@favor.church" and
+  "B3's own item, not a request from you". It never uses the request card.
+
 ### B3
-B3 is a `<b3-pet>` element at 96px wide in the lower-right corner, or a small tab with the stripe
-when the corner is needed. See [docs/design/b3-integration.md](docs/design/b3-integration.md).
+B3 is a `<b3-pet>` element in the lower-right corner: 96px wide and free-standing where there is a
+gutter, compact in an ink-bordered white tile where there is not, or a small tab with the stripe
+once the person minimizes it. See [docs/design/b3-integration.md](docs/design/b3-integration.md).
 
 ### Authored motion
 - **The request arrives:** the panel's column opens from 0 to 440px over 240ms and the conversation
@@ -551,10 +634,11 @@ when the corner is needed. See [docs/design/b3-integration.md](docs/design/b3-in
 - **Nothing moves under a reader:** the ledger's rows keep their height when a seal lands and while
   B3 checks. If B3 publishes a new version while you are reading, the page keeps the version you
   opened; the Checked row says a new one is out, and it appears when you ask for it. Minimizing B3
-  moves nothing either: its gutter stays.
+  moves nothing either: its gutter stays. B3 leaving for the keyboard and coming back is a change
+  of state with no travel.
 - **Wash:** a newly filled request field holds `yellow-soft` and fades over 1.5s.
 - **Step back** and **stamp:** as described above.
-- **Overlays:** search, dialogs and B3's peek rise 8px over 200ms. The drawer slides in over 220ms.
+- **Overlays:** search, dialogs and menus rise 8px over 200ms. The drawer slides in over 220ms.
 - **Page change:** a 180ms cross-fade.
 - **Loops, only while true:** the working periods (1.2s, stepped), the streaming period (0.9s,
   stepped), the live stripe (0.5s, six steps).
@@ -571,7 +655,12 @@ when the corner is needed. See [docs/design/b3-integration.md](docs/design/b3-in
   version being read.
 - **Do** say why, wherever idk suggests something, and put the off switch beside the reason.
 - **Do** confirm what cannot be taken back, naming what happens and what does not.
-- **Do** render B3 at 96px, 192px or 288px wide and nothing between.
+- **Do** render B3 at a whole number of device pixels per sprite pixel: 96, 192 or 288px wide, or
+  the compact width for the screen (48px at 2x, 64px at 3x).
+- **Do** build an article only from the component set, and let a component that cannot be shown
+  say so.
+- **Do** show a person exactly what will be shared before anything goes to B3.
+- **Do** say whose a Basecamp item is: a request is filed as the person, a work item is B3's own.
 - **Do** keep every state change working with reduced motion on.
 
 ### Don't:
@@ -584,5 +673,10 @@ when the corner is needed. See [docs/design/b3-integration.md](docs/design/b3-in
 - **Don't** set labels, buttons or tags in uppercase or with letter-spacing.
 - **Don't** add a shadow to anything that is part of the page.
 - **Don't** add bounce, entrance animations on sections, or motion on scroll.
-- **Don't** put B3 anywhere but the corner, and don't redraw, recolour, crop or fractionally scale it.
+- **Don't** put B3 anywhere but the corner, don't remove it to simplify a small screen, and don't
+  redraw, recolour, crop or fractionally scale it.
+- **Don't** render markup or run anything from an article. Text is text.
+- **Don't** turn the record of what changed into a dashboard: no counts, charts or reader activity.
+- **Don't** imply a person approved what B3 published, or that B3's work waits on one.
+- **Don't** show a preview, a download or a "restore" for a file that has expired.
 - **Don't** move the pajama stripe as decoration. If B3 is not working, it is still.

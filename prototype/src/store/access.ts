@@ -8,7 +8,20 @@
 //   one person. There is no tier that opens somebody else's.
 // Both checks run on the server in the real application. Unknown means no.
 import { QUICK_LINKS, defaultQuickLinks, SIGNALS } from '../data/people';
-import type { Article, Contribution, Conversation, Escalation, Person, QuickLink, Signal, Tier, Visibility } from '../data/types';
+import type {
+  Article,
+  ArticleKind,
+  Contribution,
+  Conversation,
+  Escalation,
+  Gap,
+  Person,
+  QuickLink,
+  Revision,
+  Signal,
+  Tier,
+  Visibility,
+} from '../data/types';
 import { personalOf, type State } from './store';
 
 const RANK: Record<Tier, number> = { anonymous: 0, member: 1, leader: 2, staff: 3 };
@@ -130,7 +143,10 @@ export interface Suggestion {
 export function signalsFor(s: State, p: Person): Signal[] {
   const mine = personalOf(s, p.id);
   if (!mine.suggestions) return [];
-  return (SIGNALS[p.id] ?? []).filter((sig) => !mine.signalsOff.includes(sig.kind));
+  return (SIGNALS[p.id] ?? []).filter(
+    // What a person does in Rock is used only if they turned that on. It is off for everyone by default.
+    (sig) => !mine.signalsOff.includes(sig.kind) && (sig.kind !== 'feature' || mine.rockUsage),
+  );
 }
 
 /**
@@ -166,4 +182,63 @@ export function quickLinksFor(s: State, p: Person): QuickLink[] {
 /** Every quick link this person could add. */
 export function availableQuickLinks(s: State, p: Person): QuickLink[] {
   return QUICK_LINKS.filter((l) => l.external || readable(s, p, l.href.slice(1)) !== null);
+}
+
+// ----- Exploring the shared knowledge base: always through what this viewer may read -----
+
+export interface Browse {
+  kind?: ArticleKind | 'all';
+  /** 'all', 'central' for articles that are not about one campus, or a campus name. */
+  campus?: string;
+}
+
+/** Narrows a list the viewer may already see. It never widens one. */
+export function narrow(list: Article[], f: Browse): Article[] {
+  return list.filter(
+    (a) =>
+      (!f.kind || f.kind === 'all' || a.kind === f.kind) &&
+      (!f.campus || f.campus === 'all' || (f.campus === 'central' ? !a.campus : !a.campus || a.campus === f.campus)),
+  );
+}
+
+/** New to the knowledge base: a first version, published in the last two weeks. */
+export function isNew(a: Article): boolean {
+  const first = a.history.find((h) => h.action === 'published');
+  return a.version === 1 && Boolean(first) && Date.now() - new Date(first!.at).getTime() < 14 * 86400000;
+}
+
+export interface RecordEntry {
+  article: Article;
+  entry: Omit<Revision, 'by'> & { by: string | null };
+}
+
+/** What counts as maintenance: text reached readers, or a person put their name on it. */
+const MAINTAINED: Revision['action'][] = ['published', 'updated', 'corrected', 'rolled-back', 'decided', 'stamped'];
+
+/**
+ * The record of what changed in the knowledge base, newest first, for articles this viewer may
+ * read and no others. It is the same history each article shows, gathered in one place: a
+ * ledger of the work, not a feed of who did what.
+ */
+export function recordFor(s: State, p: Person): RecordEntry[] {
+  return visibleArticles(s, p)
+    .flatMap((article) =>
+      historyFor(article, p)
+        .filter((h) => MAINTAINED.includes(h.action))
+        .map((entry, i) => ({ article, entry, i })),
+    )
+    .sort((x, y) => y.entry.at.localeCompare(x.entry.at) || y.entry.version - x.entry.version || x.i - y.i)
+    .map(({ article, entry }) => ({ article, entry }));
+}
+
+// ----- Questions a person sent to B3: theirs alone -----
+
+/** The questions this person chose to send to B3, newest first. Nobody else can list them. */
+export function gapsOf(s: State, p: Person): Gap[] {
+  return s.gaps.filter((g) => g.owner === p.id).sort((a, b) => b.sentAt.localeCompare(a.sentAt));
+}
+
+/** One of this person's own questions, or nothing. Somebody else's id answers like a missing one. */
+export function gapFor(s: State, p: Person, id: string | undefined): Gap | null {
+  return s.gaps.find((g) => g.id === id && g.owner === p.id) ?? null;
 }

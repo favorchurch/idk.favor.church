@@ -1,18 +1,23 @@
-// Knowledge, as one person's library. The articles are shared and permission-controlled. What
-// this page shows first is yours: where you stopped reading, what you starred and bookmarked,
-// and what suits your work, with the reason. Nothing here lists what other people did.
+// Knowledge, the half that is yours. The articles are shared and permission-controlled. What
+// this page shows is your own: where you stopped reading, what you starred and bookmarked, what
+// you opened, what you sent to B3, and what suits your work, with the reason. Nothing here lists
+// what other people did. The other half, the whole tree, is pages/Explore.tsx.
 import { useEffect, useRef, useState } from 'react';
+import { useMedia } from '../app/media';
 import { Link, navigate } from '../app/router';
-import { TOPICS } from '../data/articles';
 import { SIGNAL_KIND } from '../data/people';
+import { CAMPUSES, CATEGORIES, KIND, subName } from '../data/taxonomy';
 import type { Article } from '../data/types';
-import { ArticleBody, anchor } from '../components/ArticleBody';
+import { ArticleBody, anchor, outline } from '../components/ArticleBody';
+import { GapRow } from '../components/Gap';
+import { ArticleRow, Crumbs, KnowBand, trailTo } from '../components/Know';
 import { checkWords, Provenance } from '../components/Provenance';
 import { ago, Byline, fmtDate, Icon, Seal, Title } from '../components/ui';
 import {
   availableQuickLinks,
   canStamp,
   contributionsOf,
+  gapsOf,
   historyFor,
   openFlags,
   quickLinksFor,
@@ -22,32 +27,9 @@ import {
   visibleArticles,
   type Suggestion,
 } from '../store/access';
-import { setCorner, setSearching } from '../store/layout';
+import { setCorner } from '../store/layout';
 import { actions, personalOf, useStore, useViewer } from '../store/store';
 import { NotFound } from './States';
-
-function Meta({ a }: { a: Article }) {
-  return (
-    <span className="row__meta">
-      <span>{a.topic}</span>
-      <span>checked {ago(a.check.at)}</span>
-    </span>
-  );
-}
-
-function ArticleRow({ a, note }: { a: Article; note?: string }) {
-  return (
-    <li>
-      <Link to={`/${a.slug}`} className="row">
-        <span className="row__main">
-          <strong>{a.title}</strong>
-          <span>{note ?? a.summary}</span>
-        </span>
-        <Meta a={a} />
-      </Link>
-    </li>
-  );
-}
 
 function SuggestionRow({ s }: { s: Suggestion }) {
   const viewer = useViewer();
@@ -59,7 +41,10 @@ function SuggestionRow({ s }: { s: Suggestion }) {
           <strong>{s.article.title}</strong>
           <span>{s.article.summary}</span>
         </span>
-        <Meta a={s.article} />
+        <span className="row__meta">
+          <span>{KIND[s.article.kind].name}</span>
+          <span>{s.article.topic}</span>
+        </span>
       </Link>
       <div className="sugg__foot">
         <details className="why">
@@ -70,7 +55,7 @@ function SuggestionRow({ s }: { s: Suggestion }) {
           <div className="why__body">
             <p>
               idk knows this from <strong>{s.signal.source.charAt(0).toLowerCase() + s.signal.source.slice(1)}</strong>.
-              It is about you only. Nobody else sees what idk suggests to you. <span className="sim">synthetic signal</span>
+              It is about you only, and nobody else sees what idk suggests to you. <span className="sim">synthetic signal</span>
             </p>
             <div className="why__acts">
               <button className="btn btn--line btn--s" onClick={() => actions.setSignalKind(viewer.id, s.signal.kind, false)}>
@@ -153,13 +138,14 @@ function QuickLinks() {
   );
 }
 
-export function LibraryPage() {
+export function MyKnowledgePage() {
   const viewer = useViewer();
   const state = useStore((s) => s);
   const mine = personalOf(state, viewer.id);
-  const all = visibleArticles(state, viewer);
+  const [allHistory, setAllHistory] = useState(false);
 
-  useEffect(() => setCorner({ context: 'library', slot: null, inset: 0, pose: null }), []);
+  useEffect(() => setCorner({ context: 'knowledge', slot: null, inset: 0, pose: null }), []);
+
 
   // Everything personal is read through `readable`, so an article that stopped being yours to
   // read drops out of your stars, bookmarks and history without a trace.
@@ -168,33 +154,42 @@ export function LibraryPage() {
     .filter((x): x is { r: (typeof mine.reading)[string]; a: Article } => x.a !== null)
     .sort((x, y) => y.r.at.localeCompare(x.r.at));
   const unfinished = opened.filter(({ r, a }) => (r.progress > 0.05 && r.progress < 0.95) || r.version < a.version);
-  const recent = opened.filter((x) => !unfinished.includes(x)).slice(0, 5);
+  const finished = opened.filter((x) => !unfinished.includes(x));
+  const recent = allHistory ? finished : finished.slice(0, 5);
   const stars = mine.stars.map((slug) => readable(state, viewer, slug)).filter((a) => a !== null);
   const bookmarks = mine.bookmarks
     .map((b) => ({ b, a: readable(state, viewer, b.slug) }))
     .filter((x): x is { b: (typeof mine.bookmarks)[number]; a: Article } => x.a !== null);
+  const marked = [...new Set(bookmarks.map((x) => x.a.slug))].map((slug) => bookmarks.filter((x) => x.a.slug === slug));
   const suggestions = suggestionsFor(state, viewer);
-  const starters = ['how-idk-works', 'basecamp-101']
+  const starters = ['how-idk-works', 'basecamp-101', 'how-b3-keeps-knowledge']
     .map((slug) => readable(state, viewer, slug))
     .filter((a): a is Article => a !== null && !(mine.reading[a.slug]?.progress ?? 0));
   const writing = contributionsOf(state, viewer);
   const drafts = writing.filter((c) => c.status === 'draft').length;
+  const sent = gapsOf(state, viewer);
+  const all = visibleArticles(state, viewer);
+  const cats = CATEGORIES.filter((c) => all.some((a) => c.sections.some((x) => x.name === a.topic)));
+  const empty = !opened.length && !stars.length && !bookmarks.length;
 
   return (
     <>
-      <header className="band band--know">
-        <div className="page__in band__in">
-          <Title className="title--xl">your library</Title>
-          <button className="searchbtn" onClick={() => setSearching(true)}>
-            <Icon name="search" size={20} />
-            <span>Search what Favor knows</span>
-            <kbd>⌘K</kbd>
-          </button>
-        </div>
-      </header>
+      <KnowBand here="mine" />
 
       <div className="page__in lib">
         <div className="lib__main">
+          {empty && (
+            <section aria-labelledby="hello">
+              <Title as="h2" className="title--m" id="hello">
+                this half is yours
+              </Title>
+              <p className="lede">
+                What you read, star, and bookmark collects here, and only you can see it. Start with one of these, or{' '}
+                <Link to="/knowledge/explore">explore the knowledge base</Link>.
+              </p>
+            </section>
+          )}
+
           {unfinished.length > 0 && (
             <section aria-labelledby="keep">
               <Title as="h2" className="title--m" id="keep">
@@ -243,6 +238,12 @@ export function LibraryPage() {
                   <SuggestionRow key={s.article.slug} s={s} />
                 ))}
               </ul>
+              {!mine.rockUsage && (
+                <p className="quiet">
+                  These come from your role and your own requests here. idk does not look at what you do in Rock.{' '}
+                  <Link to="/you#suggestions">You can turn that on</Link>
+                </p>
+              )}
             </section>
           )}
           {suggestions.length === 0 && mine.suggestions && starters.length > 0 && (
@@ -252,7 +253,7 @@ export function LibraryPage() {
               </Title>
               <ul className="rows">
                 {starters.map((a) => (
-                  <ArticleRow key={a.slug} a={a} />
+                  <ArticleRow key={a.slug} a={a} where />
                 ))}
               </ul>
             </section>
@@ -276,7 +277,7 @@ export function LibraryPage() {
             {stars.length > 0 ? (
               <ul className="rows">
                 {stars.map((a) => (
-                  <ArticleRow key={a.slug} a={a} />
+                  <ArticleRow key={a.slug} a={a} where />
                 ))}
               </ul>
             ) : (
@@ -286,50 +287,52 @@ export function LibraryPage() {
             )}
           </section>
 
-          {bookmarks.length > 0 && (
-            <section aria-labelledby="marks">
-              <Title as="h2" className="title--m" id="marks">
-                bookmarks
-              </Title>
+          <section aria-labelledby="marks">
+            <Title as="h2" className="title--m" id="marks">
+              bookmarks
+            </Title>
+            {marked.length > 0 ? (
               <div className="marks">
-                {TOPICS.map((topic) => {
-                  const list = bookmarks.filter((x) => x.a.topic === topic);
-                  if (!list.length) return null;
-                  return (
-                    <div key={topic} className="marks__group">
-                      <h3 className="label">{topic}</h3>
-                      <ul>
-                        {list.map(({ a, b }) => (
-                          <li key={`${b.slug}:${b.section}`}>
-                            <Link to={`/${a.slug}#${anchor(b.section)}`}>
-                              <Icon name="bookmark" size={16} fill />
-                              <span>
-                                <strong>{b.section}</strong>
-                                <small>in {a.title}</small>
-                              </span>
-                            </Link>
-                            <button
-                              className="iconbtn"
-                              aria-label={`Remove your bookmark on “${b.section}”`}
-                              onClick={() => actions.toggleBookmark(viewer.id, b.slug, b.section)}
-                            >
-                              <Icon name="x" size={16} />
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  );
-                })}
+                {marked.map((list) => (
+                  <div key={list[0]!.a.slug} className="marks__group">
+                    <h3 className="label">
+                      <Link to={`/${list[0]!.a.slug}`}>{list[0]!.a.title}</Link>
+                    </h3>
+                    <ul>
+                      {list.map(({ a, b }) => (
+                        <li key={`${b.slug}:${b.section}`}>
+                          <Link to={`/${a.slug}#${anchor(b.section)}`}>
+                            <Icon name="bookmark" size={16} fill />
+                            <span>
+                              <strong>{b.section}</strong>
+                              <small>saved {ago(b.at)}</small>
+                            </span>
+                          </Link>
+                          <button
+                            className="iconbtn"
+                            aria-label={`Remove your bookmark on “${b.section}”`}
+                            onClick={() => actions.toggleBookmark(viewer.id, b.slug, b.section)}
+                          >
+                            <Icon name="x" size={16} />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
               </div>
-            </section>
-          )}
+            ) : (
+              <p className="empty">
+                No bookmarks yet. Hover a section heading in any article and press the bookmark to save that section.
+              </p>
+            )}
+          </section>
 
-          {recent.length > 0 && (
+          {finished.length > 0 && (
             <section aria-labelledby="recent">
               <div className="sect__head">
                 <Title as="h2" className="title--m" id="recent">
-                  recently viewed
+                  {allHistory ? 'your reading history' : 'recently viewed'}
                 </Title>
                 <Link to="/you#history" className="textbtn">
                   manage your history
@@ -349,6 +352,12 @@ export function LibraryPage() {
                   </li>
                 ))}
               </ul>
+              {finished.length > 5 && (
+                <button className="textbtn more" onClick={() => setAllHistory(!allHistory)} aria-expanded={allHistory}>
+                  {allHistory ? 'show the last 5' : `show all ${finished.length}`}
+                </button>
+              )}
+              <p className="quiet">Kept until you clear it. Only you can see it.</p>
             </section>
           )}
           {mine.historyPaused && (
@@ -360,40 +369,71 @@ export function LibraryPage() {
             </p>
           )}
 
-          <section aria-labelledby="browse">
-            <Title as="h2" className="title--m" id="browse">
-              everything you can read
-            </Title>
-            <div className="topics">
-              {TOPICS.map((topic) => {
-                const list = all.filter((a) => a.topic === topic);
-                // A section with nothing this viewer may see is not shown at all, not shown empty.
-                if (!list.length) return null;
-                return (
-                  <div key={topic} className="topic">
-                    <h3>{topic}.</h3>
-                    <ul>
-                      {list.map((a) => (
-                        <li key={a.slug}>
-                          <Link to={`/${a.slug}`}>{a.title}</Link>
-                          {mine.stars.includes(a.slug) && (
-                            <span title="Starred">
-                              <Icon name="star" size={14} fill />
-                              <span className="sr">starred</span>
-                            </span>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
+          {sent.length > 0 && (
+            <section aria-labelledby="sent">
+              <div className="sect__head">
+                <Title as="h2" className="title--m" id="sent">
+                  questions you sent to B3
+                </Title>
+                {sent.length > 3 && (
+                  <Link to="/knowledge/sent" className="textbtn">
+                    all {sent.length}
+                  </Link>
+                )}
+              </div>
+              <ul className="rows">
+                {sent.slice(0, 3).map((g) => (
+                  <GapRow key={g.id} gap={g} />
+                ))}
+              </ul>
+              <p className="quiet">
+                idk said it did not know, and you chose to send these on. <Link to="/knowledge/sent">See what you shared</Link>
+              </p>
+            </section>
+          )}
+
         </div>
 
         <aside className="lib__side">
+          {/* The whole knowledge base is one step from what is yours, and says how big it is. */}
+          <section aria-labelledby="browse" className="doorway">
+            <Title as="h2" className="title--s" id="browse">
+              explore the knowledge base
+            </Title>
+            <p className="quiet">
+              {all.length} articles you can read, in {cats.length} categories. B3 keeps them, and checks each one against its
+              sources.
+            </p>
+            <ul className="doorway__cats">
+              {cats.map((c) => (
+                <li key={c.id}>
+                  <Link to={`/knowledge/explore/${c.id}`}>{c.name}</Link>
+                </li>
+              ))}
+            </ul>
+            <Link to="/knowledge/explore" className="btn btn--ink btn--s">
+              explore it all <Icon name="chev" size={16} />
+            </Link>
+          </section>
           <QuickLinks />
+          <section aria-labelledby="campus">
+            <Title as="h2" className="title--s" id="campus">
+              your campus
+            </Title>
+            <label className="sr" htmlFor="my-campus">
+              Show guidance for
+            </label>
+            <select id="my-campus" value={mine.campus ?? ''} onChange={(e) => actions.setCampus(viewer.id, e.target.value || null)}>
+              <option value="">Not chosen</option>
+              {CAMPUSES.map((c) => (
+                <option key={c}>{c}</option>
+              ))}
+            </select>
+            <p className="quiet">
+              Articles show your campus’s guidance first. The central standard is always shown too.{' '}
+              <span className="sim">placeholder campuses</span>
+            </p>
+          </section>
           {viewer.canWrite && (
             <section aria-labelledby="writing">
               <Title as="h2" className="title--s" id="writing">
@@ -411,15 +451,6 @@ export function LibraryPage() {
               </div>
             </section>
           )}
-          <section aria-labelledby="kept">
-            <Title as="h2" className="title--s" id="kept">
-              kept by B3
-            </Title>
-            <p className="quiet">
-              B3 writes these articles from sources and checks them on its own. A stamp means a person read that version
-              too. <Link to="/how-idk-works">How idk works</Link>
-            </p>
-          </section>
         </aside>
       </div>
     </>
@@ -450,7 +481,10 @@ function Flagging({ slug }: { slug: string }) {
       >
         <label htmlFor="wrong">What looks wrong or out of date?</label>
         <textarea id="wrong" rows={3} value={note} onChange={(e) => setNote(e.target.value)} required autoFocus />
-        <p className="help">Your note goes to B3 and to the owner of this section. Other readers do not see it, or your name.</p>
+        <p className="help">
+          Your note goes to B3, which checks the sources and fixes the article or says why it stands. Other readers do not
+          see your note, or your name.
+        </p>
         <div className="acts">
           <button className="btn btn--ink" disabled={!note.trim()}>
             send it
@@ -479,8 +513,9 @@ const ACTION_WORDS: Record<string, string> = {
   stamped: 'stamped',
   'stamp-withdrawn': 'withdrew a stamp',
   flagged: 'flagged',
-  escalated: 'sent to a person',
+  escalated: 'asked a person about',
   decided: 'decided',
+  'rolled-back': 'rolled back',
 };
 
 export function ArticlePage({ slug }: { slug: string }) {
@@ -508,7 +543,13 @@ export function ArticlePage({ slug }: { slug: string }) {
   const [here, setHere] = useState<string | null>(null);
   const exists = Boolean(article);
 
-  useEffect(() => setCorner({ context: `article:${slug}`, slot: null, inset: 0, pose: null }), [slug]);
+  // On a phone the article has one bar along the bottom edge, and B3 stands in it beside the tools.
+  const phone = useMedia('(max-width: 640px)');
+  const bar = useRef<HTMLSpanElement>(null);
+  useEffect(
+    () => setCorner({ context: `article:${slug}`, slot: phone ? bar.current : null, inset: 0, pose: null }),
+    [slug, phone, exists],
+  );
 
   // Reading progress is the reader's own record. It is kept only while they have history on.
   useEffect(() => {
@@ -540,8 +581,14 @@ export function ArticlePage({ slug }: { slug: string }) {
   if (!article) return <NotFound />;
 
   const flags = openFlags(state, slug);
-  const sections = article.blocks.filter((b) => b.t === 'h2');
+  const sections = outline(article.blocks);
   const related = article.related.map((s) => readable(state, viewer, s)).filter((a) => a !== null);
+  // More from the same shelf, for a reader who came for the subject and not this one page.
+  const shelf = visibleArticles(state, viewer)
+    .filter((a) => a.topic === article.topic && a.slug !== slug && !article.related.includes(a.slug))
+    .sort((a, b) => Number(b.sub === article.sub) - Number(a.sub === article.sub))
+    .slice(0, 4);
+  const sub = subName(article);
   const starred = mine.stars.includes(slug);
   const marked = mine.bookmarks.filter((b) => b.slug === slug).map((b) => b.section);
   const updatedSince = resume && resume.version < article.version;
@@ -553,21 +600,34 @@ export function ArticlePage({ slug }: { slug: string }) {
   return (
     <article className="art page__in">
       <header className="art__head">
-        <nav className="crumbs" aria-label="Breadcrumb">
-          <Link to="/knowledge">library</Link>
-          <Icon name="chev" size={14} />
-          <span>{article.topic}</span>
-          <span className="tag">{VISIBILITY_LABEL[article.visibility]}</span>
-        </nav>
+        <Crumbs trail={trailTo(article)} />
         <Title className="title--l">{article.title}</Title>
         <p className="dek">{article.summary}</p>
+        <p className="art__tags">
+          <span className="tag tag--ink">{KIND[article.kind].name}</span>
+          {sub && <span className="tag">{sub}</span>}
+          {article.campus ? (
+            <span className="tag">
+              <Icon name="pin" size={13} /> {article.campus} only
+            </span>
+          ) : (
+            article.topic === 'central standards' && <span className="tag">Every campus</span>
+          )}
+          <span className="tag">
+            <Icon name="lock" size={13} /> {VISIBILITY_LABEL[article.visibility]}
+          </span>
+        </p>
 
         <div className="art__acts">
-          <button className="btn btn--line btn--s" aria-pressed={starred} onClick={() => actions.toggleStar(viewer.id, slug)}>
+          <button
+            className="btn btn--line btn--s art__inbar"
+            aria-pressed={starred}
+            onClick={() => actions.toggleStar(viewer.id, slug)}
+          >
             <Icon name="star" size={16} fill={starred} /> {starred ? 'starred' : 'star'}
           </button>
           <button
-            className="btn btn--line btn--s"
+            className="btn btn--line btn--s art__inbar"
             onClick={() => navigate(`/?about=${slug}`)}
           >
             ask idk about this
@@ -628,22 +688,39 @@ export function ArticlePage({ slug }: { slug: string }) {
 
       <div className="art__grid">
         <div className="reading" ref={body}>
-          <ArticleBody blocks={article.blocks} marked={marked} onMark={(section) => actions.toggleBookmark(viewer.id, slug, section)} />
+          <ArticleBody
+            blocks={article.blocks}
+            sources={article.sources}
+            marked={marked}
+            onMark={(section) => actions.toggleBookmark(viewer.id, slug, section)}
+          />
         </div>
         {sections.length > 1 && (
-          <nav className="toc" aria-label="On this page">
+          <nav className="toc" aria-label="On this page" id="toc">
             <h2 className="label">On this page</h2>
             <ol>
               {sections.map((b) => (
                 <li key={b.text} data-here={here === b.text || undefined}>
-                  <a href={`#${anchor(b.text)}`} aria-current={here === b.text ? 'location' : undefined}>
-                    {b.text}
-                  </a>
-                  {marked.includes(b.text) && (
-                    <span title="Bookmarked">
-                      <Icon name="bookmark" size={13} fill />
-                      <span className="sr">bookmarked</span>
-                    </span>
+                  <span className="toc__line">
+                    <a href={`#${anchor(b.text)}`} aria-current={here === b.text ? 'location' : undefined}>
+                      {b.text}
+                    </a>
+                    {marked.includes(b.text) && (
+                      <span title="Bookmarked">
+                        <Icon name="bookmark" size={13} fill />
+                        <span className="sr">bookmarked</span>
+                      </span>
+                    )}
+                  </span>
+                  {/* The headings inside a section show while you are in it, and for short articles. */}
+                  {b.subs.length > 0 && (here === b.text || sections.length <= 4) && (
+                    <ol className="toc__subs">
+                      {b.subs.map((t) => (
+                        <li key={t}>
+                          <a href={`#${anchor(t)}`}>{t}</a>
+                        </li>
+                      ))}
+                    </ol>
                   )}
                 </li>
               ))}
@@ -657,15 +734,21 @@ export function ArticlePage({ slug }: { slug: string }) {
           <Title as="h2" className="title--s" id="src">
             where this came from
           </Title>
-          <ul className="sources">
-            {article.sources.map((src) => (
-              <li key={src.title}>
-                <span>{src.title}</span>
+          <ol className="sources">
+            {article.sources.map((src, n) => (
+              <li key={src.title} id={`source-${n + 1}`} tabIndex={-1}>
+                <span>
+                  <span className="ab-num" aria-hidden="true">
+                    {n + 1}
+                  </span>
+                  <span className="sr">Source {n + 1}: </span>
+                  {src.title}
+                </span>
                 <span className="tag">{src.kind}</span>
                 <span className="sources__date">checked {fmtDate(src.checked)}</span>
               </li>
             ))}
-          </ul>
+          </ol>
           <p className="quiet">
             B3 checked this article against {article.sources.length === 1 ? 'this source' : 'these sources'}{' '}
             {ago(article.check.at)}: {checkWords(article)}.
@@ -711,12 +794,47 @@ export function ArticlePage({ slug }: { slug: string }) {
             </Title>
             <ul className="rows rows--tight">
               {related.map((a) => (
+                <ArticleRow key={a.slug} a={a} where />
+              ))}
+            </ul>
+          </section>
+        )}
+        {shelf.length > 0 && (
+          <section aria-labelledby="shelf">
+            <div className="sect__head">
+              <Title as="h2" className="title--s" id="shelf">
+                {`more in ${article.topic}`}
+              </Title>
+              <Link to={trailTo(article).at(-1)!.to!} className="textbtn">
+                the whole section
+              </Link>
+            </div>
+            <ul className="rows rows--tight">
+              {shelf.map((a) => (
                 <ArticleRow key={a.slug} a={a} />
               ))}
             </ul>
           </section>
         )}
       </footer>
+
+      {/* On a phone the bottom edge is one object: the article's tools at the left, B3 at the right. */}
+      <div className="readbar">
+        <div className="readbar__tools" role="toolbar" aria-label="This article">
+        {sections.length > 1 && (
+          <a className="readbar__btn" href="#toc">
+            <Icon name="list" size={20} /> <span>on this page</span>
+          </a>
+        )}
+        <button className="readbar__btn" aria-pressed={starred} onClick={() => actions.toggleStar(viewer.id, slug)}>
+          <Icon name="star" size={20} fill={starred} /> <span>{starred ? 'starred' : 'star'}</span>
+        </button>
+        <button className="readbar__btn" onClick={() => navigate(`/?about=${slug}`)}>
+          <Icon name="ask" size={20} /> <span>ask idk</span>
+        </button>
+        </div>
+        <span className="readbar__b3" ref={bar} />
+      </div>
     </article>
   );
 }

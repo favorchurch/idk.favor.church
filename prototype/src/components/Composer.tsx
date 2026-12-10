@@ -2,9 +2,9 @@
 // Whether this is a request or a question is idk's job to work out, not the person's to declare.
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import type { Attachment } from '../data/types';
-import { DEMO_EMAIL, DEMO_FORM, DEMO_ISSUE } from '../services/askService';
+import { STARTERS } from '../services/askService';
 import { ACCEPT, ACCEPT_IMAGES, again, fmtSize, fromFile, MAX_FILES, play, SAMPLES } from '../services/attachments';
-import { Icon, Menu, type MenuItem } from './ui';
+import { fmtDate, Icon, Menu, type MenuItem } from './ui';
 
 export function AttachmentChip({
   a,
@@ -22,11 +22,21 @@ export function AttachmentChip({
         ? 'Checking the file'
         : a.status === 'error'
           ? (a.error ?? 'That did not attach.')
-          : fmtSize(a.size);
+          : a.status === 'expired'
+            ? `Expired${a.keptUntil ? ` ${fmtDate(a.keptUntil)}` : ''}. idk keeps files for 30 days.`
+            : a.keptUntil
+              ? `${fmtSize(a.size)}, kept until ${fmtDate(a.keptUntil)}`
+              : fmtSize(a.size);
   return (
     <li className="att" data-status={a.status}>
       <span className="att__thumb">
-        {a.preview ? <img src={a.preview} alt="" /> : <Icon name={a.kind === 'image' ? 'image' : 'doc'} size={20} />}
+        {a.status === 'expired' ? (
+          <Icon name="clock" size={20} />
+        ) : a.preview ? (
+          <img src={a.preview} alt="" />
+        ) : (
+          <Icon name={a.kind === 'image' ? 'image' : 'doc'} size={20} />
+        )}
       </span>
       <span className="att__text">
         <span className="att__name">{a.name}</span>
@@ -200,9 +210,13 @@ export function Composer({ value, onChange, onSend, onStop, hint, placeholder, b
     { label: 'Add photos', icon: 'image', onSelect: () => photoPick.current?.click() },
     ...(templates
       ? [
-          { label: 'Report an issue', icon: 'doc', group: 'Start from a request template', onSelect: () => fill(DEMO_ISSUE) },
-          { label: 'Request a form', icon: 'doc', group: 'Start from a request template', onSelect: () => fill(DEMO_FORM) },
-          { label: 'Request an email', icon: 'doc', group: 'Start from a request template', onSelect: () => fill(DEMO_EMAIL) },
+          ...STARTERS.map((t) => ({
+            label: `${t.label[0]!.toUpperCase()}${t.label.slice(1)}`,
+            icon: 'doc' as const,
+            group: 'Start from a sample request',
+            sim: true,
+            onSelect: () => fill(t.sample),
+          })),
         ]
       : []),
     ...SAMPLES.map((s) => ({

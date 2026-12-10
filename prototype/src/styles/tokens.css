@@ -76,6 +76,8 @@
   --r-s: 6px;
   --r-m: 10px;
   --r-l: 18px;
+  /* One reading measure. The ledger, the body and the foot of an article share a right edge. */
+  --measure: 39rem;
   --pill: 999px;
 
   /* Motion: Favor's curve for colour, a longer settle for arrivals */

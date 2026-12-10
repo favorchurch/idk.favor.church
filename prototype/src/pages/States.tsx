@@ -19,7 +19,7 @@ export function SignIn() {
           idk.
         </p>
         <h1 className="hero">idk who you are yet.</h1>
-        <p className="hero__sub">Sign in with your Rock account. Your conversations and your library are waiting for you.</p>
+        <p className="hero__sub">Sign in with your Rock account. Your conversations and your knowledge are waiting for you.</p>
         {choosing ? (
           <div className="signin__pick">
             <p className="sim sim--block">Prototype: there is no real sign-in. Choose who to be.</p>
@@ -60,7 +60,7 @@ export function NotFound() {
           ask idk
         </Link>
         <Link className="btn btn--line" to="/knowledge">
-          open your library
+          open your knowledge
         </Link>
       </div>
     </div>

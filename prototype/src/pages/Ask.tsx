@@ -6,18 +6,9 @@ import { Link, navigate, useRoute } from '../app/router';
 import type { Attachment, Conversation, Message } from '../data/types';
 import { AttachmentChip, Composer } from '../components/Composer';
 import { RequestPanel, STATE_LABEL, STATE_TONE } from '../components/RequestPanel';
+import { GapReceipt, GapSheet } from '../components/Gap';
 import { ago, BasecampMark, Dots, Icon, Prose, Stripe } from '../components/ui';
-import {
-  contextOf,
-  DEMO_EMAIL,
-  DEMO_FORM,
-  DEMO_ISSUE,
-  REQUEST_OPENER,
-  retry,
-  runTurn,
-  startConversation,
-  stopTurn,
-} from '../services/askService';
+import { contextOf, REQUEST_OPENER, retry, runTurn, startConversation, STARTERS, stopTurn } from '../services/askService';
 import { conversationsOf, readable, stampState } from '../store/access';
 import { setCorner, setSearching } from '../store/layout';
 import { useStore, useViewer } from '../store/store';
@@ -28,8 +19,12 @@ export function HomePage() {
   const viewer = useViewer();
   const state = useStore((s) => s);
   // "Ask idk about this" on an article starts the message for you. Only for an article you may read.
-  const about = readable(state, viewer, useRoute().query.get('about') ?? '');
-  const [text, setText] = useState(about ? `About “${about.title}”: ` : '');
+  const query = useRoute().query;
+  const about = readable(state, viewer, query.get('about') ?? '');
+  // A request block in an article hands over the kind of request. It opens the sentence; the
+  // person finishes it. Only for someone who may file requests.
+  const start = viewer.idkRock ? STARTERS.find((s) => s.kind === query.get('start')) : undefined;
+  const [text, setText] = useState(start ? start.text : about ? `About “${about.title}”: ` : '');
 
   useEffect(() => setCorner({ context: 'home', slot: null, inset: 0, pose: null }), []);
 
@@ -38,11 +33,6 @@ export function HomePage() {
     (c) => c.artifact && c.artifact.state !== 'submitted' && c.artifact.state !== 'submitting',
   );
 
-  const requests = [
-    { label: 'report an issue', text: DEMO_ISSUE },
-    { label: 'request a form', text: DEMO_FORM },
-    { label: 'request an email', text: DEMO_EMAIL },
-  ];
   const questions = viewer.idkRock
     ? [
         { label: 'which template do I use?', text: 'Which template do I use for an email?' },
@@ -75,6 +65,11 @@ export function HomePage() {
     <div className="home">
       <div className="home__in">
         <h1 className="title home__hi">what do you need, {viewer.first.toLowerCase()}?</h1>
+        <p className="home__scope">
+          {viewer.idkRock
+            ? 'Tell idk what you need from Tech and it drafts the Basecamp request with you. Or ask how anything works at Favor.'
+            : 'Ask how anything works at Favor. idk answers from what B3 has checked, and says so when it does not know.'}
+        </p>
         <Composer
           value={text}
           onChange={setText}
@@ -86,12 +81,17 @@ export function HomePage() {
         />
         <div className="starts">
           {viewer.idkRock && (
-            <div className="starts__row" role="group" aria-label="Start a request">
-              {requests.map((s) => (
-                <button key={s.label} className="chip" onClick={() => fill(s.text)}>
-                  {s.label}
-                </button>
-              ))}
+            <div className="starts__req" role="group" aria-labelledby="starts-req">
+              <p className="starts__label" id="starts-req">
+                <BasecampMark size={16} /> Start a request to Tech
+              </p>
+              <div className="starts__row">
+                {STARTERS.map((s) => (
+                  <button key={s.kind} className="chip chip--paper" onClick={() => fill(s.text)}>
+                    {s.label.replace(/^(report|request) /, '')}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
           <div className="starts__row starts__row--quiet" role="group" aria-label={viewer.idkRock ? 'Or ask a question' : 'Things to ask'}>
@@ -105,17 +105,12 @@ export function HomePage() {
         </div>
         {waiting?.artifact && (
           <Link className="pickup" to={`/ask/${waiting.id}`}>
-            <span className="req__logo">
-              <BasecampMark size={16} />
-            </span>
             <span className="pickup__text">
-              <strong>{waiting.artifact.title}</strong>
-              <span>
-                Your {waiting.artifact.template.label.toLowerCase()} is not filed yet. {STATE_LABEL[waiting.artifact.state]}.
-              </span>
+              Not filed yet: <strong>{waiting.artifact.title}</strong>
             </span>
-            <span className="pickup__go">
-              pick it up <Icon name="chev" size={16} />
+            <Icon name="chev" size={16} />
+            <span className="sr">
+              {STATE_LABEL[waiting.artifact.state]}. Pick up your {waiting.artifact.template.label.toLowerCase()}.
             </span>
           </Link>
         )}
@@ -169,6 +164,7 @@ function Reply({
   const viewer = useViewer();
   const state = useStore((s) => s);
   const [copied, setCopied] = useState(false);
+  const [sending, setSending] = useState(false);
   const running = m.steps?.find((s) => s.status === 'running');
   const working = Boolean(m.streaming) && !m.text;
   // An answer only ever cites what the asker may read. Checked again here, at the moment of showing.
@@ -182,8 +178,22 @@ function Reply({
     setTimeout(() => setCopied(false), 1600);
   }
 
+  // A receipt is not a reply. It is the record of what the person chose to send, and where it is.
+  if (m.gap) {
+    return (
+      <li className="msg msg--idk">
+        <GapReceipt id={m.gap} />
+      </li>
+    );
+  }
+
   return (
     <li className="msg msg--idk">
+      {m.followUp && (
+        <p className="msg__by">
+          <Stripe>B3 looked into the question you sent</Stripe>
+        </p>
+      )}
       {(working || running) && (
         <p className="working" role="status">
           <span className="working__mark" aria-hidden="true">
@@ -247,16 +257,26 @@ function Reply({
         </div>
       )}
 
-      {done && m.uncertain && last && (
-        <div className="msg__acts">
-          <button className="btn btn--line" onClick={() => setSearching(true)}>
-            search knowledge
-          </button>
-          {viewer.idkRock && (
-            <button className="btn btn--line" onClick={() => onFill('I need ')}>
-              start a request to Tech
+      {done && m.uncertain && last && !conv.busy && (
+        <div className="unsure">
+          <p>
+            You can send this to <Stripe>B3</Stripe>, which keeps the knowledge base. B3 looks for the answer and writes it
+            down for the next person. You see exactly what would go before anything does.
+          </p>
+          <div className="msg__acts">
+            <button className="btn btn--ink" onClick={() => setSending(true)}>
+              <Icon name="send" size={16} /> send this to B3
             </button>
-          )}
+            <button className="btn btn--line" onClick={() => setSearching(true)}>
+              search knowledge
+            </button>
+            {viewer.idkRock && (
+              <button className="btn btn--line" onClick={() => onFill('I need ')}>
+                start a request to Tech
+              </button>
+            )}
+          </div>
+          {sending && <GapSheet conv={conv} onClose={() => setSending(false)} />}
         </div>
       )}
 

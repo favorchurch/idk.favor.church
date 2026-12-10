@@ -11,7 +11,6 @@ export function day(ago: number): string {
   return new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 }
 
-export const TOPICS = ['requests', 'tools and accounts', 'serving teams', 'new here', 'about idk'] as const;
 
 const guide = (checked: string): Source => ({ title: 'The GUIDE list in Basecamp', kind: 'Basecamp', checked });
 
@@ -23,7 +22,8 @@ const rev = (version: number, ago: number, by: string, action: Revision['action'
   note,
 });
 
-export const ARTICLES: Article[] = [
+/** The first eleven articles. data/catalog.ts gives each its kind and subtopic, and adds the rest. */
+export const CORE: Omit<Article, 'kind'>[] = [
   {
     slug: 'basecamp-101',
     title: 'Basecamp 101',

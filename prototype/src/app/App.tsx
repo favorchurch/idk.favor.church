@@ -1,7 +1,8 @@
 import { useEffect } from 'react';
 import { Shell } from '../components/Shell';
 import { ConversationPage, HomePage } from '../pages/Ask';
-import { ArticlePage, LibraryPage } from '../pages/Knowledge';
+import { CategoryPage, CollectionPage, CollectionsPage, ExplorePage, IndexPage, RecordPage, SentPage } from '../pages/Explore';
+import { ArticlePage, MyKnowledgePage } from '../pages/Knowledge';
 import { StagePage } from '../pages/Stage';
 import { SignIn } from '../pages/States';
 import { EditorPage, EscalationPage, EscalationsPage, YoursPage } from '../pages/Stewardship';
@@ -16,8 +17,24 @@ function page(route: Route) {
       return <HomePage />;
     case 'conversation':
       return <ConversationPage id={route.id!} />;
-    case 'library':
-      return <LibraryPage />;
+    case 'knowledge':
+      return <MyKnowledgePage />;
+    case 'explore':
+      return <ExplorePage />;
+    case 'category':
+      return <CategoryPage id={route.id!} />;
+    case 'section':
+      return <CategoryPage id={route.id!} section={route.section} />;
+    case 'index':
+      return <IndexPage />;
+    case 'collections':
+      return <CollectionsPage />;
+    case 'collection':
+      return <CollectionPage id={route.id!} />;
+    case 'record':
+      return <RecordPage />;
+    case 'sent':
+      return <SentPage />;
     case 'article':
       return <ArticlePage slug={route.slug!} />;
     case 'edit':
@@ -50,7 +67,7 @@ export function App() {
   // Signed out, every address answers with the same sign-in page.
   return (
     <Shell>
-      <div key={`${viewer.id}:${route.path}:${route.query.get('about') ?? ''}`} className="view" data-route={route.name}>
+      <div key={`${viewer.id}:${route.path}:${route.query.get('about') ?? ''}:${route.query.get('start') ?? ''}`} className="view" data-route={route.name}>
         {signedIn(viewer) ? page(route) : <SignIn />}
       </div>
     </Shell>

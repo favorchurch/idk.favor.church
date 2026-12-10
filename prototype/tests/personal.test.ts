@@ -100,7 +100,7 @@ describe('suggestions', () => {
   });
 });
 
-describe('a person’s library', () => {
+describe('a person’s own knowledge page', () => {
   it('keeps stars and bookmarks per person', () => {
     actions.toggleStar('captain', 'basecamp-101');
     actions.toggleBookmark('captain', 'basecamp-101', 'where requests live');
@@ -124,7 +124,7 @@ describe('a person’s library', () => {
     expect(getState().articles['basecamp-101']!.version).toBe(5);
     actions.recordReading('staff', 'basecamp-101', 0.6, null, 4);
     expect(personalOf(getState(), 'staff').reading['basecamp-101']).toMatchObject({ version: 4, progress: 0.6 });
-    // So the library still says there is an update to read.
+    // So their knowledge page still says there is an update to read.
     actions.recordReading('staff', 'basecamp-101', 0.2, null);
     expect(personalOf(getState(), 'staff').reading['basecamp-101']).toMatchObject({ version: 5, progress: 0.2 });
   });

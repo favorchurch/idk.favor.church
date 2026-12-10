@@ -1,7 +1,7 @@
 import { day } from './articles';
-import type { Conversation, Personal } from './types';
+import type { Conversation, Gap, Personal } from './types';
 
-// Synthetic history, so a personal sidebar and a personal library can be judged with something
+// Synthetic history, so a personal sidebar and a personal knowledge page can be judged with something
 // in them. All of it belongs to one sample person. Nobody else's account has any.
 
 const at = (ago: number, time = '09:12:00') => `${day(ago)}T${time}.000Z`;
@@ -219,7 +219,7 @@ export const SEED_CONVERSATIONS: Conversation[] = [
         from: 'you',
         text: "The team schedule page still shows last week's services for our volunteers. It should show this Sunday.",
         attachments: [
-          { id: 'a-i1', name: 'schedule-page.png', size: 482_000, kind: 'image', type: 'image/png', status: 'ready', progress: 1 },
+          { id: 'a-i1', name: 'schedule-page.png', size: 482_000, kind: 'image', type: 'image/png', status: 'ready', progress: 1, keptUntil: day(-27) },
         ],
       },
       {
@@ -326,6 +326,126 @@ export const SEED_CONVERSATIONS: Conversation[] = [
       },
     ],
   },
+  {
+    // A question idk could not answer, not sent anywhere yet. The offer to send it to B3 is showing.
+    id: 'c-prayer',
+    owner: 'staff',
+    startedAt: at(1, '16:20:00'),
+    updatedAt: at(1, '16:21:00'),
+    title: 'Can I book the prayer room?',
+    busy: false,
+    artifact: null,
+    messages: [
+      { id: 'm-r1', from: 'you', text: 'Can I book the prayer room for a team night, and who do I ask?' },
+      {
+        id: 'm-r2',
+        from: 'idk',
+        text: "idk. I couldn't find an article that answers that, and I'd rather say so than guess.",
+        steps: [{ id: 's-r1', label: 'Looking through the articles you can read', status: 'done' }],
+        uncertain: true,
+      },
+    ],
+  },
+  {
+    // A question idk could not answer, which its asker chose to send to B3. B3 is still on it.
+    id: 'c-projector',
+    owner: 'staff',
+    startedAt: at(2, '11:05:00'),
+    updatedAt: at(2, '11:09:00'),
+    title: 'How do I book the portable projector?',
+    busy: false,
+    artifact: null,
+    messages: [
+      { id: 'm-p1', from: 'you', text: 'How do I book the portable projector?' },
+      {
+        id: 'm-p2',
+        from: 'idk',
+        text: "idk. I couldn't find an article that answers that, and I'd rather say so than guess.",
+        steps: [{ id: 's-p1', label: 'Looking through the articles you can read', status: 'done' }],
+        uncertain: true,
+      },
+      { id: 'm-p3', from: 'idk', text: 'Sent to B3.', gap: 'gap-projector' },
+    ],
+  },
+  {
+    // An older one, finished. Its photo is past 30 days, so the file is gone and its name stays.
+    id: 'c-tablet',
+    owner: 'staff',
+    startedAt: at(41, '08:40:00'),
+    updatedAt: at(36, '15:10:00'),
+    title: "The welcome desk tablet won't charge",
+    busy: false,
+    artifact: null,
+    messages: [
+      {
+        id: 'm-t1',
+        from: 'you',
+        text: "The tablet at the welcome desk won't charge. Who looks after that?",
+        attachments: [
+          {
+            id: 'a-t1',
+            name: 'tablet-cable.jpg',
+            size: 1_310_000,
+            kind: 'image',
+            type: 'image/jpeg',
+            status: 'expired',
+            progress: 1,
+            keptUntil: day(11),
+          },
+        ],
+      },
+      {
+        id: 'm-t2',
+        from: 'idk',
+        text: "idk. I couldn't find an article that answers that, and I'd rather say so than guess.",
+        steps: [{ id: 's-t1', label: 'Looking through the articles you can read', status: 'done' }],
+        uncertain: true,
+      },
+      { id: 'm-t3', from: 'idk', text: 'Sent to B3.', gap: 'gap-tablet' },
+      {
+        id: 'm-t4',
+        from: 'idk',
+        text: 'B3 looked into this, and it was two things.\n\nNobody had written down who looks after shared devices, so B3 wrote it into **who to ask for what**. The short answer: Tech does.\n\nThe tablet itself needed a person, so B3 opened a work item for Tech under its own name. That is B3’s to-do, not a request from you.',
+        followUp: 'gap-tablet',
+        sources: ['who-to-ask'],
+      },
+    ],
+  },
+];
+
+export const SEED_GAPS: Gap[] = [
+  {
+    id: 'gap-projector',
+    owner: 'staff',
+    conversationId: 'c-projector',
+    sentAt: at(2, '11:09:00'),
+    question: 'How do I book the portable projector?',
+    shared: 'summary',
+    summary: 'I asked how to book the portable projector. idk had no article that answers it.',
+    messages: 0,
+    files: [],
+    status: 'researching',
+    triage: 'knowledge',
+    outcome: 'This is a gap in the knowledge base. B3 is finding out who keeps the booking list.',
+    updatedAt: at(1, '09:30:00'),
+  },
+  {
+    id: 'gap-tablet',
+    owner: 'staff',
+    conversationId: 'c-tablet',
+    sentAt: at(41, '08:44:00'),
+    question: "The tablet at the welcome desk won't charge. Who looks after that?",
+    shared: 'conversation',
+    summary: '',
+    messages: 2,
+    files: ['tablet-cable.jpg'],
+    status: 'answered',
+    triage: 'both',
+    outcome: 'B3 wrote the answer into an article, and opened a work item for the tablet under its own name.',
+    article: 'who-to-ask',
+    workItem: { reference: 'SYNTHETIC-B3-0007', title: 'Welcome desk tablet will not charge', openedAt: at(40, '10:00:00') },
+    updatedAt: at(36, '15:10:00'),
+  },
 ];
 
 export function emptyPersonal(): Personal {
@@ -338,6 +458,9 @@ export function emptyPersonal(): Personal {
     signalsOff: [],
     suggestions: true,
     quickLinks: null,
+    campus: null,
+    rockUsage: false,
+    ticks: {},
   };
 }
 

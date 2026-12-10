@@ -1,6 +1,7 @@
 # Design pruning assessment
 
-Status: decided at the design level on 2026-12-10, in the second design pass. The founder
+Status: decided at the design level on 2026-12-10, in the second design pass, and amended in the
+third (see "Design pass 3" below). The founder
 authorized these calls: "make design-level pruning decisions using your own judgment rather than
 waiting for Marco to approve each individual candidate." This closes the design half of
 [Task: prune the idk design before engineering starts](https://github.com/favorchurch/idk.favor.church/issues/48).
@@ -54,6 +55,39 @@ cost more than it gives.
 | "Start here" as a fixed, shared list on the knowledge index | Replaced by suggestions with a reason, and a short starter list only for someone with nothing personal yet |
 | Per-article quick links | The article's own text and "On this page" do that job |
 | "Sign out" as a section of the settings page | It is in the account menu |
+
+## Design pass 3: what changed about these calls
+
+Pass 3 (2026-12-10) follows the founder's later direction. Four calls above are superseded. They
+are left as written so the record is honest, and corrected here.
+
+| Call above | Now | Why |
+|---|---|---|
+| 3. "Tell the editors it's missing" cut, and "a missing answer is a signal Bananabot can take from the conversation itself" | **Replaced by "send this to B3", with consent** | The founder decided the flow: the person is offered the option, inspects what is shared, and chooses. Nothing is taken from a conversation by itself. There is still no queue for editors: the question goes to Bananabot, and the asker gets a receipt. See [knowledge-gaps.md](knowledge-gaps.md) |
+| 4. "Fresh from B3" cut as communal publication activity | **Still cut as a feed.** A dated record of what changed to articles exists at `/knowledge/record`, and "New" and "Updated" tags on rows | The mission asks that the knowledge base be seen to grow and be maintained, "without turning it into an organizational activity dashboard". The record is about articles, never readers, with no counts |
+| "Start here" as a fixed shared list, cut | **Back as a category** in Explore, and as the fallback when someone has no suggestions | Explore needs a front door for new people. It is a place in the tree, not a pinned list on a personal page |
+| B3 as a tab wherever the corner was needed | **B3 stands on every screen** | The founder: enabled and visible by default on desktop and mobile. See [b3-integration.md](b3-integration.md) |
+
+Also in pass 3:
+
+| Changed | Why |
+|---|---|
+| "Library" retired for "Knowledge" | The founder's word |
+| The landing's starters are the five request kinds again, under "Start a request to Tech" | The request-first emphasis of the original Ask Rock. One labelled row, so the landing is not busy |
+| "People plan around this" removed as a reason B3 stops | It made a person approve routine updates. Bananabot publishes what a source settles |
+| The 46px shelf and B3's "peek" panel | Removed with the tab-by-default. Compact B3 needs neither |
+| Reading history "12 months, rolling" | Replaced by the founder's decision: kept until cleared |
+
+Considered and left out of pass 3:
+
+| Left out | Why |
+|---|---|
+| A count of articles published this week, a "B3 has been busy" strip, charts | That is the dashboard the mission rules out |
+| Notifying the asker outside idk when Bananabot follows up | Contacting staff needs the founder's say-so. Listed as open |
+| A person rolling back an article | Bananabot owns corrections and rollback. A person's lever is "needs updating" |
+| People making their own reading paths | Stars and bookmarks already do the personal job |
+| Tags as a second taxonomy | Three levels, a kind and a campus already filter. A fourth axis costs more than it gives |
+| Syntax colouring in code | Colour is spoken for in this system |
 
 ## Kept on purpose
 

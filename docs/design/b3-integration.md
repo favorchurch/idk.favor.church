@@ -1,6 +1,6 @@
 # B3: integration and motion specification
 
-Status: **second design pass, 2026-12-10, waiting for the founder's gold stamp.** It describes what
+Status: **design pass 3, 2026-12-10, waiting for the founder's gold stamp.** It describes what
 the prototype in `prototype/` does today and what the real application should do. Where the two
 differ, it says so. Section 10 is what is still open.
 
@@ -100,7 +100,7 @@ There are two streams. A page listens to exactly one.
 | **Your own turn** | `conversation:{id}` | The steps of the reply idk is writing for you | The owner of that conversation, and nobody else |
 | **Bananabot's stewardship** | `article:{slug}` | Checks, revisions and publications of an article | Anyone who may read that article |
 
-Elsewhere (a new conversation, the library, settings) B3 has no stream and only keeps company.
+Elsewhere (a new conversation, knowledge, settings) B3 has no stream and only keeps company.
 
 ### Your own turn
 
@@ -138,31 +138,71 @@ disagree, and nothing is inserted above the text being read:
 
 `published` is sent only after the new version is really in front of readers, with a short expiry.
 
+### What changed in pass 3
+
+The founder's direction: B3 is enabled and visible by default on desktop **and** on mobile, in the
+lower-right corner, and is not removed from small screens to simplify them.
+
+| Pass 2 | Pass 3 |
+|---|---|
+| B3 stood only with 1040 px of main area. At a common laptop width with the sidebar open, and on every phone, it was a tab | **B3 stands on every screen.** The gutter starts at 880 px. Below that B3 stands at its compact size |
+| On a phone, a 46 px shelf held a tab, and B3 itself appeared only when the tab was tapped | Compact B3 in the corner, or on the composer's edge. The shelf and the "peek" are gone |
+| The tab was the default on small screens | The tab appears only when the person minimizes B3 |
+| Nothing about the keyboard | B3 is not shown while an on-screen keyboard is up |
+
 ## 6. The corner
 
-- A 96 by 94 px slot, `position: fixed`, 20 px from the right and 14 px from the bottom, plus the
-  safe-area insets. Whole multiples only: B3 renders at 96 px here and nowhere between sizes.
-- **Pause** and **minimize** sit beside B3 and appear on hover, on keyboard focus, and always on
-  touch screens. Both are real buttons with names. Both are also in "what idk knows about you", and
-  pause is in the account menu.
-- The page tells the corner what it needs (`store/layout.ts`): which stream to listen to, how much
-  of the right edge a request panel takes, and, in a conversation, the strip of the composer's dock
-  where B3's tab goes.
+B3 is in the lower-right corner on every page and every screen size, by default. The only things
+that take it away are the person minimizing it, and an on-screen keyboard.
 
-**B3 stands when the corner is free, and folds into a tab when it is not.**
+**Size.** B3 is drawn on a 96 by 94 grid and is only ever shown at a whole number of device pixels
+per sprite pixel, so Astra's art stays exact.
+
+| Screen | Full | Compact |
+|---|---|---|
+| 1x | 96 px | 96 px (there is no smaller exact size) |
+| 2x | 96 px | 48 px |
+| 3x | 96 px | 64 px |
+
+The rule is `compactWidth` in `prototype/src/app/b3size.ts`, with a test: the smallest exact width
+that is at least 44 CSS px. `<b3-pet>` is unmodified. Only its width is set.
+
+**Where it stands.**
 
 | Situation | B3 is |
 |---|---|
-| The main area is at least 1040 px wide, clear of any request panel | Standing, at 96 px |
-| Narrower than that, or a request panel leaves less than 1040 px | A tab: the stripe and "B3" |
-| A conversation, as a tab | The tab is in a strip of the composer's own dock, in the page's flow, so it cannot drift onto a reply or the composer |
-| Anywhere else, as a tab | The tab has a 46 px shelf along the bottom edge, with the caption at its left. Text ends at the shelf |
-| Standing | Pages keep a 116 px gutter at the right for it, so it never stands on content |
-| Minimized by the person, where there is room to stand | The tab, in the same gutter B3 stood in, so the page does not move. The choice is remembered |
+| The main area is at least 880 px wide, clear of any request panel | Standing free at 96 px, 20 px from the right and 14 px from the bottom. Pages keep a 116 px gutter for it, so it never stands on content |
+| Narrower than that: a phone, a small window, a conversation with its request open beside it | Standing at its compact size in a white tile (2 px ink border, 18 px corners), 12 px from the corner and inside the safe-area insets. Every page ends with room for it |
+| A conversation, without a gutter | The tile stands on the top rule of the composer's dock, at its right end. It is part of the dock, so it moves with the composer and can never drift onto it. The thread leaves room above the dock, so the last message clears it |
+| Reading an article on a phone | The tile keeps the bottom right. The article's own tools are an ink bar at the bottom left ("on this page", star, "ask idk"). The article ends with room for both |
+| An on-screen keyboard is up | Not shown. The screen is too short to share. B3 returns when the keyboard closes. Detected from the visual viewport, and from a focused text field on a touch screen. `?typing=1` shows the state at any width |
+| Minimized by the person | A small tab with the stripe and "B3", in the same place, so nothing moves. The choice is remembered. The stripe still moves when work is happening |
 | A request is being confirmed | Stepped back with everything else |
+| A dialog, the search, the drawer or the request sheet is open | Underneath it, like the rest of the page |
 
-Tapping the tab opens B3 in a small white panel above it, with the same two controls. The tab's
-stripe moves when work is happening, so a minimized B3 still tells the truth.
+Why a tile on small screens: a fixed sprite with a transparent ground would put B3's pixels on top
+of whatever line of text scrolls under it. The tile gives it an edge, so content is plainly behind
+it, the way it is behind any floating control. Where there is a gutter, B3 needs no tile and
+stands free.
+
+**Controls.**
+
+- With a gutter: **pause** and **minimize** sit beside B3 and appear on hover and on keyboard focus.
+- Compact: one button inside the tile's top left corner, in the part of the sprite B3 leaves
+  empty (24 px to look at, and the touch target grows inward over the tile, never outward over
+  the page), opens a menu: pause or resume
+  B3's motion, minimize B3, and "What B3 does". There is no hover on a phone, so nothing is hidden
+  behind one.
+- Tapping B3 itself still says hello: that is Astra's own button.
+- On a phone article B3 has no tile. It stands in the article's bottom bar, at the right, with the
+  same options button beside it at 40 px. The bar is its ground, so nothing scrolls under it. The
+  page hands B3 a slot (`setCorner({ slot })`) exactly as a conversation's composer does.
+- Both settings are also in "what idk knows about you", and pause is in the account menu.
+- Minimizing moves focus to the tab, and restoring moves it back, so a keyboard user is never
+  dropped at the top of the page.
+
+The page tells the corner what it needs (`store/layout.ts`): which stream to listen to, how much
+of the right edge a request panel takes, and, in a conversation, the dock B3 stands on.
 
 ## 7. The activity contract, as the host uses it
 
@@ -206,7 +246,7 @@ The interface moves like print. B3 is where the life is.
 | Highlighter wash | This field is new or just changed | 1.5 s, fading from yellow |
 | Stepping back | A request is being confirmed or filed | 240 ms, to 32% opacity |
 | The stamp | A person stamped this version | 240 ms, lands rotated 8 degrees |
-| Overlays | Search, a confirmation, the drawer, B3's peek | 200 to 220 ms |
+| Overlays | Search, a confirmation, the drawer, a menu | 200 to 220 ms |
 | Page change | Continuity between pages | 180 ms cross-fade |
 | `idk...` | idk is working on your turn | 1.2 s, stepped, only while true |
 | The stripe | B3 is working | 0.5 s per period, 6 steps, only while true |
@@ -234,7 +274,10 @@ The independent motion review of this pass, and what it found, is in
   ring (Astra's).
 - Work has a text equivalent in a polite live region: the caption, or the conversation's working
   line. Presence is never announced.
-- Pause and minimize have names, work by keyboard, and are reachable without hovering.
+- Pause and minimize have names, work by keyboard and by touch, and are reachable without
+  hovering. On a small screen they are one tap away, in a menu with a 44 px target.
+- B3 never covers a control: the reading bar, the composer and the send button each keep their own
+  place, and B3 leaves while the keyboard is up.
 - Nothing about B3 is needed to use the product. Every state B3 shows is also said in words.
 
 ## 10. Open for decision
@@ -246,3 +289,7 @@ The independent motion review of this pass, and what it found, is in
    not been checked on a dark ground.
 4. How Bananabot's real worker emits stewardship events, and which of its jobs count as "working on
    this article". Opus and whoever onboards Bananabot decide.
+5. On a 1x screen without a gutter (a small desktop window) compact B3 is 96 px, because no
+   smaller exact size exists. A person there can minimize it. Whether a 1x compact size is wanted
+   is Astra's call: it would need a smaller sprite, not a scaled one.
+6. Inside Rock's own frame on a phone, whether Rock's chrome leaves the corner free.

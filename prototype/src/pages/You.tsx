@@ -1,12 +1,14 @@
 // "What idk knows about you": one page for everything that is yours. What idk may use to suggest
-// things, your history, your Basecamp connection, and B3's motion. Every control acts on your
+// things, your history and how long it is kept, what you sent to B3, your Basecamp connection, and
+// B3's motion. Every control acts on your
 // own records only. Permissions are shown here and cannot be changed here: Rock Security owns them.
 import { useEffect, useState } from 'react';
 import { Link, navigate } from '../app/router';
 import { SIGNAL_KIND, SIGNALS } from '../data/people';
 import type { Signal } from '../data/types';
 import { Confirm, Switch, Title } from '../components/ui';
-import { canSee, conversationsOf, VISIBILITY_LABEL } from '../store/access';
+import { CAMPUSES } from '../data/taxonomy';
+import { canSee, conversationsOf, gapsOf, VISIBILITY_LABEL } from '../store/access';
 import { setCorner } from '../store/layout';
 import { actions, personalOf, useStore, useViewer } from '../store/store';
 
@@ -19,10 +21,18 @@ export function YouPage() {
   const [asking, setAsking] = useState<Asking>(null);
   const conversations = conversationsOf(state, viewer);
   const filed = conversations.filter((c) => c.artifact?.state === 'submitted').length;
-  const files = conversations.reduce((n, c) => n + c.messages.reduce((m, msg) => m + (msg.attachments?.length ?? 0), 0), 0);
+  const attached = conversations.flatMap((c) => c.messages.flatMap((m) => m.attachments ?? []));
+  const files = attached.filter((a) => a.status !== 'expired').length;
+  const expired = attached.length - files;
+  const sent = gapsOf(state, viewer);
+  // With B3 means B3 has not come back yet. An answered question, or one that became work for Tech, is not waiting.
+  const withB3 = sent.filter((g) => g.status === 'received' || g.status === 'researching').length;
   const opened = Object.keys(mine.reading).length;
   const signals = SIGNALS[viewer.id] ?? [];
-  const kinds = [...new Set(signals.map((s) => s.kind))] as Signal['kind'][];
+  // What a person does in Rock is its own switch, below, and is off until they turn it on.
+  const kinds = ([...new Set(signals.map((s) => s.kind))] as Signal['kind'][]).filter((k) => k !== 'feature');
+  const rock = signals.filter((s) => s.kind === 'feature');
+  const rockOn = mine.suggestions && mine.rockUsage;
   const tiers = (['signed-in', 'leaders', 'staff'] as const).filter((v) => canSee(viewer, v));
 
   useEffect(() => setCorner({ context: 'you', slot: null, inset: 0, pose: null }), []);
@@ -79,13 +89,14 @@ export function YouPage() {
           suggestions
         </Title>
         <p className="quiet">
-          idk can suggest articles from your own work in Rock. It uses only what is about you, it never suggests an article
-          you cannot open, and nobody else sees what it suggests. <span className="sim">every signal here is synthetic</span>
+          idk can suggest articles from your role and your own requests here. It never suggests an article you cannot open,
+          and nobody else sees what it suggests. It does not look at what you do in Rock unless you turn that on.{' '}
+          <span className="sim">every signal here is synthetic</span>
         </p>
         <div className="settings">
           <Switch
             label="Suggest articles for me"
-            note="Off means idk uses nothing below, and your library shows no suggestions."
+            note="Off means idk uses nothing below, and your knowledge page shows no suggestions."
             on={mine.suggestions}
             onChange={(on) => actions.setSuggestions(viewer.id, on)}
           />
@@ -116,6 +127,48 @@ export function YouPage() {
             );
           })}
           {kinds.length === 0 && <p className="empty">idk has nothing about you to suggest from yet.</p>}
+          <Switch
+            label={
+              <>
+                {SIGNAL_KIND.feature.name} <span className="tag">Off unless you turn it on</span>
+              </>
+            }
+            disabled={!mine.suggestions}
+            on={rockOn}
+            onChange={(next) => actions.setRockUsage(viewer.id, next)}
+            note={
+              <>
+                Which Rock features you use, and where you get stuck, so idk can suggest the guide for it. This is off for
+                everyone until they choose it. Turn it off again and idk stops at once and forgets what it had.
+                {rockOn && rock.length > 0 && (
+                  <span className="signals">
+                    {rock.map((s) => (
+                      <span key={s.id}>
+                        <strong>{s.label}.</strong> From {s.source.charAt(0).toLowerCase() + s.source.slice(1)}.
+                      </span>
+                    ))}
+                  </span>
+                )}
+              </>
+            }
+          />
+          <div className="setting">
+            <div className="switch__text">
+              <label className="switch__label" htmlFor="you-campus">
+                My campus
+              </label>
+              <span className="switch__note">
+                Articles show your campus’s guidance first. You choose it here. idk does not work it out from Rock.{' '}
+                <span className="sim">placeholder campuses</span>
+              </span>
+            </div>
+            <select id="you-campus" value={mine.campus ?? ''} onChange={(e) => actions.setCampus(viewer.id, e.target.value || null)}>
+              <option value="">Not chosen</option>
+              {CAMPUSES.map((c) => (
+                <option key={c}>{c}</option>
+              ))}
+            </select>
+          </div>
         </div>
         {mine.dismissed.length > 0 && (
           <p className="quiet">
@@ -138,9 +191,9 @@ export function YouPage() {
               <span className="switch__note">
                 {conversations.length === 0
                   ? 'You have none.'
-                  : `${conversations.length} ${conversations.length === 1 ? 'conversation' : 'conversations'}, with ${files} ${files === 1 ? 'file' : 'files'} attached. Delete one from the sidebar, or all of them here.`}{' '}
-                Deleting takes the messages, the request drafts, and the files. A request you already filed stays in
-                Basecamp.
+                  : `${conversations.length} ${conversations.length === 1 ? 'conversation' : 'conversations'}. Delete one from the sidebar, or all of them here.`}{' '}
+                <strong>Kept until you delete them.</strong> Deleting takes the messages, the request drafts, and the
+                files. A request you already filed stays in Basecamp.
               </span>
             </div>
             <button className="btn btn--line btn--s" disabled={!conversations.length} onClick={() => setAsking('conversations')}>
@@ -149,7 +202,7 @@ export function YouPage() {
           </div>
           <Switch
             label="Remember what I read"
-            note="Powers “keep reading” and “recently viewed” in your library. Off means nothing you open is remembered."
+            note="Powers “keep reading” and “recently viewed” on your knowledge page. Off means nothing you open is remembered."
             on={!mine.historyPaused}
             onChange={(on) => actions.setHistoryPaused(viewer.id, !on)}
           />
@@ -157,24 +210,53 @@ export function YouPage() {
             <div className="switch__text">
               <span className="switch__label">Reading history</span>
               <span className="switch__note">
-                {opened === 0 ? 'Nothing is remembered.' : `${opened} ${opened === 1 ? 'article' : 'articles'} remembered.`} Your stars
-                and bookmarks are kept separately and are not cleared.
+                {opened === 0 ? 'Nothing is remembered.' : `${opened} ${opened === 1 ? 'article' : 'articles'} remembered.`}{' '}
+                <strong>Kept until you clear it.</strong> Your stars and bookmarks are kept separately and are not cleared.
               </span>
             </div>
             <button className="btn btn--line btn--s" disabled={!opened} onClick={() => setAsking('reading')}>
               clear
             </button>
           </div>
-          <div className="setting setting--note">
+          <div className="setting" id="files">
             <div className="switch__text">
-              <span className="switch__label">
-                How long idk keeps it <span className="tag">Not decided</span>
-              </span>
+              <span className="switch__label">Files and attachments</span>
               <span className="switch__note">
-                This design proposes: your conversations and files are kept until you delete them, and reading history for 12
-                months. The real periods are an engineering and policy decision that is still open.
+                {attached.length === 0
+                  ? 'You have attached none.'
+                  : `${files} kept now${expired ? `, ${expired} expired` : ''}.`}{' '}
+                <strong>Kept for 30 days, then deleted.</strong> The conversation keeps the file’s name, so you can see what
+                was there. idk has no hidden copy, so an expired file cannot be brought back: attach it again if you need
+                it. A file you filed with a request stays in Basecamp.
               </span>
             </div>
+          </div>
+        </div>
+        <p className="quiet">
+          These periods are Favor’s decision. If a storage limit ever put them at risk, Tech is told first, and nothing of
+          yours is removed early without telling you. <Link to="/your-privacy-in-idk">Your privacy in idk</Link>
+        </p>
+      </section>
+
+      <section aria-labelledby="y-sent">
+        <Title as="h2" className="title--m" id="y-sent">
+          questions you sent to B3
+        </Title>
+        <div className="settings">
+          <div className="setting">
+            <div className="switch__text">
+              <span className="switch__label">Sent to B3</span>
+              <span className="switch__note">
+                {sent.length === 0
+                  ? 'You have sent none.'
+                  : `${sent.length} sent, ${withB3} still with B3.`}{' '}
+                Nothing from a conversation reaches B3 unless you send it, and you see exactly what goes first. Take one back
+                and B3 deletes what you shared.
+              </span>
+            </div>
+            <Link className="btn btn--line btn--s" to="/knowledge/sent">
+              see them
+            </Link>
           </div>
         </div>
       </section>
@@ -225,7 +307,7 @@ export function YouPage() {
           />
           <Switch
             label="Show B3 in the corner"
-            note="Off folds B3 into a small tab. The tab still shows when B3 is working."
+            note="On for everyone to start with, on every screen. Off folds B3 into a small tab that still shows when B3 is working. B3 also steps aside while your keyboard is up."
             on={!state.b3.minimized}
             onChange={(on) => actions.setB3({ minimized: !on })}
           />
@@ -245,7 +327,7 @@ export function YouPage() {
         >
           <p>
             All {conversations.length} go for good, with their messages, {files} attached {files === 1 ? 'file' : 'files'}, and
-            any request drafts.
+            any request drafts. Questions you already sent to B3 are separate: take those back from your knowledge page.
           </p>
           {filed > 0 && (
             <p>

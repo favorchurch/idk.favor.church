@@ -16,6 +16,31 @@ const contextOf = (slug: string) => `article:${slug}`;
 
 export type CheckOutcome = 'match' | 'update' | 'escalate';
 
+/**
+ * B3 finds its own last update was wrong and takes it back. The earlier text is published again as
+ * a new version, so the record keeps both the mistake and the fix. No person approves this.
+ */
+export async function runRollBack(slug: string, viewerMaySee = true): Promise<boolean> {
+  const article = getState().articles[slug];
+  if (!article?.previous || article.watch?.state === 'checking') return false;
+  const context = contextOf(slug);
+  actions.setWatch(slug, { state: 'checking', reason: 'B3 is checking its last change against the sources.' });
+  simulate(context, 'verifying', viewerMaySee);
+  await wait(1600);
+  simulate(context, 'revising', viewerMaySee);
+  await wait(1200);
+  const now = getState().articles[slug];
+  // Same rule as an update: act only on the version that was read.
+  if (!now || now.version !== article.version) {
+    actions.setWatch(slug, null);
+    simulate(context, 'idle', viewerMaySee);
+    return false;
+  }
+  const done = actions.rollBack(slug, 'B3’s last update did not match the source after all.');
+  if (done && viewerMaySee) publish(context, 'published', { ttl: 4500 });
+  return done;
+}
+
 /** Adds one sentence to the first paragraph, so an automatic update has something to show. */
 function withUpdate(blocks: Block[]): Block[] {
   const index = blocks.findIndex((b) => b.t === 'p');
@@ -50,10 +75,18 @@ export async function runCheck(slug: string, outcome: CheckOutcome, viewerMaySee
   if (outcome === 'update') {
     simulate(context, 'revising', viewerMaySee);
     await wait(1800);
-    actions.autoUpdate(slug, withUpdate(article.blocks), 'A source changed. Updated to match it and published.');
+    // B3 read one version and wrote against it. If a person or another check published a newer
+    // one in the meantime, this result is about text nobody is reading any more. It is thrown
+    // away, never merged, and the article is checked again from what readers see now.
+    const done = actions.autoUpdate(slug, withUpdate(article.blocks), 'A source changed. Updated to match it and published.', article.version);
+    if (!done) {
+      actions.setWatch(slug, null);
+      simulate(context, 'idle', viewerMaySee);
+      return 'stale';
+    }
     // Published is earned: it is sent only after the new version is really in front of readers.
     if (viewerMaySee) publish(context, 'published', { ttl: 4500 });
-    return;
+    return 'published';
   }
 
   simulate(context, 'uncertain', viewerMaySee);
@@ -109,16 +142,16 @@ export async function checkContribution(id: string) {
   if (next === 'escalate') {
     actions.patchContribution(id, {
       status: 'escalated',
-      outcome: 'This changes a date people plan around, so a person decides. It is with the owner of the section.',
+      outcome: 'Your correction and a source B3 trusts say different things. B3 does not pick between them, so the owner of the section decides.',
     });
     actions.escalate({
       slug: c.slug,
       topic: c.topic,
       visibility: c.visibility,
-      reason: 'consequential',
+      reason: 'conflict',
       summary: `Publish a correction to “${c.title}”.`,
-      why: 'The correction changes a date or a rule people plan around. B3 checks it, and a person decides.',
-      evidence: c.sources.map((src) => ({ source: src.title, kind: src.kind, says: 'Agrees with the correction. (simulated)' })),
+      why: 'The correction says one thing and a source B3 treats as authoritative says another. B3 does not choose between them.',
+      evidence: c.sources.map((src) => ({ source: src.title, kind: src.kind, says: 'Says something different from the correction. (simulated)' })),
       proposal: { title: c.title, summary: c.summary, blocks: c.blocks, sources: c.sources, writtenBy: c.by },
       contributionId: c.id,
       isNew: c.isNew,

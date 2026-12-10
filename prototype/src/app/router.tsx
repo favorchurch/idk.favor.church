@@ -2,11 +2,20 @@
 // (`/basecamp-101`), so every other route name is reserved.
 import { useSyncExternalStore, type AnchorHTMLAttributes, type MouseEvent } from 'react';
 import { flushSync } from 'react-dom';
+import { land } from './fragment';
 
 export type RouteName =
   | 'home'
   | 'conversation'
-  | 'library'
+  | 'knowledge'
+  | 'explore'
+  | 'category'
+  | 'section'
+  | 'index'
+  | 'collections'
+  | 'collection'
+  | 'record'
+  | 'sent'
   | 'article'
   | 'edit'
   | 'new'
@@ -20,6 +29,8 @@ export interface Route {
   name: RouteName;
   slug?: string;
   id?: string;
+  /** A section inside a category, on a section page. */
+  section?: string;
   query: URLSearchParams;
   path: string;
 }
@@ -28,7 +39,7 @@ export interface Route {
 export const RESERVED = ['ask', 'knowledge', 'you', 'design', 'sign-in', 'api', 'b3', 'fonts', 'assets', 'embed'];
 
 /** Parameters that follow the viewer from page to page: the window's own saved state and the Rock embed. */
-const STICKY = ['as', 'frame', 'embed', 'bare', 'slow', 'settled'];
+const STICKY = ['as', 'frame', 'embed', 'bare', 'slow', 'settled', 'typing'];
 
 export function parse(url: string): Route {
   const u = new URL(url, location.origin);
@@ -42,7 +53,15 @@ export function parse(url: string): Route {
   if (a === 'knowledge' && b === 'new') return { name: 'new', ...base };
   if (a === 'knowledge' && b === 'needs-a-person' && c) return { name: 'escalation', id: c, ...base };
   if (a === 'knowledge' && b === 'needs-a-person') return { name: 'escalations', ...base };
-  if (a === 'knowledge') return { name: 'library', ...base };
+  if (a === 'knowledge' && b === 'explore' && c && parts[3]) return { name: 'section', id: c, section: parts[3], ...base };
+  if (a === 'knowledge' && b === 'explore' && c) return { name: 'category', id: c, ...base };
+  if (a === 'knowledge' && b === 'explore') return { name: 'explore', ...base };
+  if (a === 'knowledge' && b === 'index') return { name: 'index', ...base };
+  if (a === 'knowledge' && b === 'collections' && c) return { name: 'collection', id: c, ...base };
+  if (a === 'knowledge' && b === 'collections') return { name: 'collections', ...base };
+  if (a === 'knowledge' && b === 'record') return { name: 'record', ...base };
+  if (a === 'knowledge' && b === 'sent') return { name: 'sent', ...base };
+  if (a === 'knowledge') return { name: 'knowledge', ...base };
   if (a === 'you') return { name: 'you', ...base };
   if (a === 'design') return { name: 'stage', ...base };
   if (b === 'edit') return { name: 'edit', slug: a, ...base };
@@ -56,7 +75,28 @@ function emit() {
   current = location.href;
   listeners.forEach((l) => l());
 }
-window.addEventListener('popstate', emit);
+
+let giveUp = () => {};
+/** Ends on the fragment once the destination has rendered, or at the top when there is none. */
+function settle(target: string) {
+  giveUp();
+  giveUp = land(target, {
+    find: (id) => {
+      const el = document.getElementById(id);
+      if (el && !el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
+      return el;
+    },
+    toTop: () => window.scrollTo(0, 0),
+    nextFrame: (fn) => requestAnimationFrame(fn),
+  });
+}
+window.addEventListener('popstate', () => {
+  emit();
+  // Back and forward keep the browser's own scroll position, except onto a fragment.
+  if (location.hash) settle(location.href);
+});
+// A link opened cold lands on its fragment too: the browser looked before the page had rendered.
+if (location.hash) requestAnimationFrame(() => settle(location.href));
 
 export function href(to: string): string {
   const u = new URL(to, location.origin);
@@ -68,13 +108,13 @@ export function href(to: string): string {
   return u.pathname + (u.search || '') + u.hash;
 }
 
-export function navigate(to: string, opts: { replace?: boolean } = {}) {
+/** `keep` leaves the page where it is scrolled: for a filter that only rewrites the address. */
+export function navigate(to: string, opts: { replace?: boolean; keep?: boolean } = {}) {
   const target = href(to);
   const go = () => {
     if (opts.replace) history.replaceState(null, '', target);
     else history.pushState(null, '', target);
     emit();
-    if (!target.includes('#')) window.scrollTo(0, 0);
   };
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const samePage = new URL(target, location.origin).pathname === location.pathname;
@@ -83,6 +123,8 @@ export function navigate(to: string, opts: { replace?: boolean } = {}) {
   } else {
     go();
   }
+  // After the destination is on the page, same page or not: to the section, or to the top.
+  if (!opts.keep) settle(target);
 }
 
 export function useRoute(): Route {

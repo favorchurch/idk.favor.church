@@ -9,7 +9,7 @@
 // formalizes the rules; docs/design/stewardship.md has the proposal.
 import { useEffect, useState } from 'react';
 import { Link, navigate } from '../app/router';
-import { TOPICS } from '../data/articles';
+import { SECTION_NAMES as TOPICS } from '../data/taxonomy';
 import { person } from '../data/people';
 import type { Contribution, EscalationReason, Visibility } from '../data/types';
 import { ArticleBody, diffLines, fromText, plainLines, toText } from '../components/ArticleBody';
@@ -32,7 +32,7 @@ export function YoursPage() {
   const viewer = useViewer();
   const state = useStore((s) => s);
   const [deleting, setDeleting] = useState<Contribution | null>(null);
-  useEffect(() => setCorner({ context: 'library', slot: null, inset: 0, pose: null }), []);
+  useEffect(() => setCorner({ context: 'knowledge', slot: null, inset: 0, pose: null }), []);
 
   if (!viewer.canWrite) return <NotFound />;
   const all = contributionsOf(state, viewer);
@@ -80,7 +80,7 @@ export function YoursPage() {
   return (
     <div className="page__in page">
       <nav className="crumbs" aria-label="Breadcrumb">
-        <Link to="/knowledge">library</Link>
+        <Link to="/knowledge">my knowledge</Link>
         <Icon name="chev" size={14} />
         <span>your writing</span>
       </nav>
@@ -143,10 +143,10 @@ export function EditorPage({ slug }: { slug?: string }) {
   const [summary, setSummary] = useState(from?.summary ?? '');
   const [body, setBody] = useState(from ? toText(from.blocks) : '');
   const [note, setNote] = useState(draft?.note ?? '');
-  const [topic, setTopic] = useState<string>(from?.topic ?? TOPICS[0]);
+  const [topic, setTopic] = useState<string>(from?.topic ?? TOPICS[0]!);
   const [visibility, setVisibility] = useState<Visibility>(from?.visibility ?? 'staff');
   const [sending, setSending] = useState(false);
-  useEffect(() => setCorner({ context: slug ? `article:${slug}` : 'library', slot: null, inset: 0, pose: null }), [slug]);
+  useEffect(() => setCorner({ context: slug ? `article:${slug}` : 'knowledge', slot: null, inset: 0, pose: null }), [slug]);
 
   if (slug && !article && !draft) return <NotFound />;
   if (!viewer.canWrite) {
@@ -164,7 +164,7 @@ export function EditorPage({ slug }: { slug?: string }) {
       {
         title: title.trim().replace(/\.$/, ''),
         summary: summary.trim(),
-        blocks: fromText(body),
+        blocks: fromText(body, from?.blocks),
         sources: from?.sources ?? [],
         note: note.trim(),
       },
@@ -177,7 +177,7 @@ export function EditorPage({ slug }: { slug?: string }) {
   return (
     <div className="page__in page page--narrow">
       <nav className="crumbs" aria-label="Breadcrumb">
-        <Link to="/knowledge">library</Link>
+        <Link to="/knowledge">my knowledge</Link>
         <Icon name="chev" size={14} />
         {article ? <Link to={`/${article.slug}`}>{article.title}</Link> : <Link to="/knowledge/yours">your writing</Link>}
       </nav>
@@ -191,8 +191,8 @@ export function EditorPage({ slug }: { slug?: string }) {
       <p className="callout" role="note">
         <Stripe>B3 checks it</Stripe>
         <span>
-          When you send this, B3 checks it against its sources. If it passes, it is published without anyone else reading
-          it first. If B3 is not sure, the owner of the section decides.
+          When you send this, B3 checks it against its sources. If it passes, B3 publishes it. Nobody has to approve it
+          first. B3 only asks a person in the rare case it must not decide alone.
         </span>
       </p>
 
@@ -235,7 +235,8 @@ export function EditorPage({ slug }: { slug?: string }) {
         <label htmlFor="e-body">Article</label>
         <p className="help" id="e-body-help">
           A stand-in editor. <code>## heading</code>, <code>- list</code>, <code>1. steps</code>, <code>&gt; note</code>,{' '}
-          <code>**bold**</code>. The real editor is not decided.
+          <code>**bold**</code>. A line like <code>{'{{ steps #1 }}'}</code> stands for a richer component, such as steps with
+          pictures or a table. Leave it where it is and the component is kept as it was. The real editor is not decided.
         </p>
         <textarea id="e-body" className="mono" rows={16} value={body} onChange={(e) => setBody(e.target.value)} aria-describedby="e-body-help" required />
 
@@ -285,7 +286,7 @@ export function EditorPage({ slug }: { slug?: string }) {
             <strong>it is published for {VISIBILITY_LABEL[article?.visibility ?? visibility].toLowerCase()} without anyone else reading it first</strong>,
             with you named as its writer.
           </p>
-          <p>If B3 is not sure, it goes to the owner of the section, and you will see that in your writing.</p>
+          <p>B3 only stops for a person in a rare case, such as two sources that disagree. You will see that in your writing.</p>
           <p className="sim sim--block">Simulated. Nothing is published anywhere.</p>
         </Confirm>
       )}
@@ -297,13 +298,12 @@ const REASON: Record<EscalationReason, string> = {
   policy: 'Policy',
   conflict: 'Sources disagree',
   'restricted-source': 'Restricted source',
-  consequential: 'People plan around this',
 };
 
 export function EscalationsPage() {
   const viewer = useViewer();
   const state = useStore((s) => s);
-  useEffect(() => setCorner({ context: 'library', slot: null, inset: 0, pose: null }), []);
+  useEffect(() => setCorner({ context: 'knowledge', slot: null, inset: 0, pose: null }), []);
   // Someone who owns no section gets the same page as an address that does not exist.
   if (!viewer.owns.length) return <NotFound />;
   const open = escalationsFor(state, viewer);
@@ -313,8 +313,8 @@ export function EscalationsPage() {
     <div className="page__in page">
       <Title className="title--l">needs a person</Title>
       <p className="dek">
-        B3 keeps the knowledge base on its own. These are the few things it will not decide alone, in the sections you
-        own: {viewer.owns.join(', ')}.
+        B3 writes, checks, publishes, and corrects the knowledge base on its own. Nothing routine waits here. These are
+        the rare things it will not decide alone, in the sections you own: {viewer.owns.join(', ')}.
       </p>
 
       <section aria-labelledby="n-open">
@@ -339,7 +339,7 @@ export function EscalationsPage() {
             ))}
           </ul>
         ) : (
-          <p className="empty">Nothing is waiting on you. B3 is handling the rest.</p>
+          <p className="empty">Nothing is waiting on you, which is the usual state. B3 is handling the rest.</p>
         )}
       </section>
 
@@ -378,7 +378,7 @@ export function EscalationPage({ id }: { id: string }) {
   const [note, setNote] = useState('');
   const [stamp, setStamp] = useState(false);
   const [checked, setChecked] = useState(false);
-  useEffect(() => setCorner({ context: 'library', slot: null, inset: 0, pose: null }), []);
+  useEffect(() => setCorner({ context: 'knowledge', slot: null, inset: 0, pose: null }), []);
 
   if (!e) return <NotFound />;
   const article = state.articles[e.slug];
@@ -476,7 +476,7 @@ export function EscalationPage({ id }: { id: string }) {
             </ul>
           ) : (
             <div className="reading reading--inset">
-              <ArticleBody blocks={e.proposal.blocks} />
+              <ArticleBody blocks={e.proposal.blocks} sources={e.proposal.sources} inert />
             </div>
           )}
         </section>

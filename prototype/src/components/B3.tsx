@@ -44,12 +44,17 @@ interface Props {
   company?: boolean;
   /** Hold one pose. For state screens and the behaviour gallery, never for work. */
   pose?: string | null;
+  /**
+   * The compact width, in CSS pixels. Only ever a value from `compactWidth`, which keeps every
+   * sprite pixel a whole number of device pixels. Anything else would blur Astra's art.
+   */
+  width?: number;
 }
 
 const DOZE_AFTER = 120_000;
 let greeted = typeof location !== 'undefined' && new URLSearchParams(location.search).has('settled');
 
-export function B3({ scale = 1, context, company = false, pose }: Props) {
+export function B3({ scale = 1, context, company = false, pose, width }: Props) {
   const ref = useRef<PetElement>(null);
   const paused = useStore((s) => s.b3.paused);
 
@@ -138,5 +143,12 @@ export function B3({ scale = 1, context, company = false, pose }: Props) {
     };
   }, [context, company, pose]);
 
-  return <b3-pet ref={ref} className={`b3 b3--x${scale}`} paused={paused ? '' : undefined} />;
+  return (
+    <b3-pet
+      ref={ref}
+      className={`b3 b3--x${scale}`}
+      style={width && width !== 96 ? { width: `${width}px` } : undefined}
+      paused={paused ? '' : undefined}
+    />
+  );
 }

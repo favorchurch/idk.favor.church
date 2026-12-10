@@ -24,13 +24,71 @@ export interface Person {
   account?: string;
 }
 
+/** A list item, which may carry one nested list. Two levels is the limit, on purpose. */
+export type Item = string | { text: string; items: string[] };
+
+export type CalloutTone = 'note' | 'tip' | 'important' | 'warning';
+
+/** A picture B3 may place. It names an approved asset by id. It never carries an address. */
+export interface Figure {
+  asset: string;
+  /** What the picture shows, for someone who cannot see it. Required. */
+  alt: string;
+  caption?: string;
+  /**
+   * Numbered marks on the picture. `x` and `y` are the point being marked, in percent of the
+   * picture's width and height. The number stands beside that point, on the side named, in space
+   * the picture leaves empty, and a short line joins the two. A mark never covers what it marks.
+   */
+  marks?: { x: number; y: number; side?: 'e' | 'w'; text: string }[];
+}
+
+/**
+ * The article component vocabulary: everything B3 may compose an article from. It is a closed
+ * list of typed blocks. There is no HTML block, no script block and no embed block, and there
+ * never will be: see docs/design/content-rendering.md.
+ */
 export type Block =
+  // Structure
   | { t: 'h2'; text: string }
+  | { t: 'h3'; text: string }
+  | { t: 'h4'; text: string }
+  | { t: 'lead'; text: string }
   | { t: 'p'; text: string }
-  | { t: 'ul'; items: string[] }
-  | { t: 'ol'; items: string[] }
+  | { t: 'ul'; items: Item[] }
+  | { t: 'ol'; items: Item[] }
+  // Emphasis
+  | { t: 'answer'; text: string }
   | { t: 'note'; text: string }
-  | { t: 'table'; head: string[]; rows: string[][] };
+  | { t: 'callout'; tone: CalloutTone; title?: string; text: string }
+  | { t: 'quote'; text: string; source: number }
+  // Doing
+  | { t: 'prereqs'; title?: string; items: string[] }
+  | { t: 'steps'; items: { title: string; text?: string; figure?: Figure; tip?: string }[] }
+  | { t: 'checklist'; id: string; title?: string; items: string[] }
+  | { t: 'trouble'; items: { symptom: string; cause: string; fix: string[] }[] }
+  | { t: 'request'; kind: RequestKind; text: string }
+  // Reference
+  | { t: 'facts'; items: { label: string; value: string }[] }
+  | { t: 'table'; caption?: string; head: string[]; rows: string[][] }
+  | { t: 'compare'; caption?: string; options: string[]; rows: { label: string; values: string[] }[]; pick?: number }
+  | { t: 'defs'; items: { term: string; text: string }[] }
+  | { t: 'faq'; items: { q: string; a: string }[] }
+  | { t: 'timeline'; items: { when: string; title: string; text?: string }[] }
+  | { t: 'campus'; standard: string; campuses: { name: string; text: string }[] }
+  // Technical
+  | { t: 'code'; lang: string; label?: string; text: string }
+  | { t: 'params'; items: { name: string; type: string; required?: boolean; text: string }[] }
+  // Media and resources
+  | ({ t: 'figure' } & Figure)
+  | { t: 'gallery'; items: Figure[] }
+  | { t: 'links'; title?: string; items: { label: string; href: string; note?: string }[] }
+  | { t: 'downloads'; items: { asset: string; name: string; format: string; size: number; note?: string }[] };
+
+export type BlockType = Block['t'];
+
+/** What kind of article this is. It picks the label a reader sees, and nothing about who may read it. */
+export type ArticleKind = 'guide' | 'sop' | 'tutorial' | 'troubleshooting' | 'policy' | 'reference' | 'onboarding';
 
 export interface Source {
   title: string;
@@ -53,7 +111,8 @@ export interface Revision {
     | 'stamp-withdrawn'
     | 'flagged'
     | 'escalated'
-    | 'decided';
+    | 'decided'
+    | 'rolled-back';
   note: string;
 }
 
@@ -85,13 +144,19 @@ export interface QuickLink {
   note?: string;
 }
 
-export type RequestKind = 'issue' | 'form' | 'email';
+export type RequestKind = 'issue' | 'feature' | 'form' | 'email' | 'app';
 
 export interface Article {
   slug: string;
   title: string;
   summary: string;
+  /** The section it sits in. Sections have owners. The category comes from data/taxonomy.ts. */
   topic: string;
+  /** A subtopic inside the section, when the section has them. */
+  sub?: string;
+  kind: ArticleKind;
+  /** A campus this article is specific to. Absent means it is a central Favor standard. */
+  campus?: string;
   visibility: Visibility;
   blocks: Block[];
   sources: Source[];
@@ -114,6 +179,8 @@ export interface Article {
   answer: string;
   /** Offer to start this kind of request after answering from this article. */
   startsRequest?: RequestKind;
+  /** The text of the version before this one, kept so a bad update can be rolled back. */
+  previous?: { version: number; title: string; summary: string; blocks: Block[]; sources: Source[] };
 }
 
 /** A reader's note that an article looks wrong. It goes to B3, and to the section's owner if B3 escalates. */
@@ -145,7 +212,8 @@ export interface Contribution {
   outcome?: string;
 }
 
-export type EscalationReason = 'policy' | 'conflict' | 'restricted-source' | 'consequential';
+/** The exceptional cases. A change to a date or a rule that a source settles is not one: B3 publishes it. */
+export type EscalationReason = 'policy' | 'conflict' | 'restricted-source';
 
 /** A decision B3 will not make alone. It goes to the owner of the section. */
 export interface Escalation {
@@ -197,7 +265,9 @@ export interface Attachment {
   size: number;
   kind: 'image' | 'file';
   type: string;
-  status: 'uploading' | 'processing' | 'ready' | 'error';
+  status: 'uploading' | 'processing' | 'ready' | 'error' | 'expired';
+  /** ISO date the file is kept until. Files are kept 30 days, then really deleted. */
+  keptUntil?: string;
   /** 0 to 1 while uploading. */
   progress: number;
   error?: string;
@@ -215,7 +285,7 @@ export interface Artifact {
   actingAs: { displayName: string };
   fields: ArtifactField[];
   /** Files that go to Basecamp with the request, and only when it is confirmed. */
-  attachments: Pick<Attachment, 'id' | 'name' | 'size' | 'kind'>[];
+  attachments: (Pick<Attachment, 'id' | 'name' | 'size' | 'kind'> & { expired?: boolean })[];
   problem: { message: string; action: 'reconnect' | 'check_status' | 'retry' | 'none' } | null;
   receipt: { reference: string; filedAt: string } | null;
 }
@@ -249,6 +319,10 @@ export interface Message {
   help?: string[];
   scope?: 'other_team' | 'unrelated';
   uncertain?: boolean;
+  /** A question this person chose to send to B3. The message carries its receipt. */
+  gap?: string;
+  /** B3 came back about a question that was sent to it. */
+  followUp?: string;
   offerRequest?: RequestKind;
   suggestedReply?: string;
   /** This reply started or changed the request, so it carries the request's card. */
@@ -274,6 +348,7 @@ export interface Conversation {
 /** Something idk may use to suggest an article. PROPOSED: no Rock signal is known to exist yet. */
 export interface Signal {
   id: string;
+  /** `feature` is what a person uses in Rock. It is off until the person turns it on. */
   kind: 'role' | 'tenure' | 'feature' | 'requests';
   /** Said to the person, about the person: "You captain a check-in team". */
   label: string;
@@ -293,7 +368,50 @@ export interface Personal {
   dismissed: string[];
   /** Kinds of signal the person switched off. */
   signalsOff: Signal['kind'][];
+  /** The campus this person reads guidance for first. Their own choice. Null means none chosen. */
+  campus: string | null;
+  /** Whether idk may use what this person uses in Rock. Off unless they turn it on. */
+  rockUsage: boolean;
+  /** Ticks on checklists inside articles, by checklist id. Yours only. */
+  ticks: Record<string, number[]>;
   suggestions: boolean;
   /** Quick-link ids the person chose. Null means the defaults for their role. */
   quickLinks: string[] | null;
+}
+
+/** What B3 decided a question it was sent is. */
+export type GapTriage = 'knowledge' | 'operational' | 'both' | 'neither';
+
+export type GapStatus = 'received' | 'researching' | 'answered' | 'working' | 'closed' | 'withdrawn';
+
+/**
+ * A question idk could not answer, which its asker chose to send to B3. PROPOSED. Nothing in it
+ * was shared until the person read exactly what would go and confirmed. It belongs to the person
+ * who sent it: only they, and B3, can open it.
+ */
+export interface Gap {
+  id: string;
+  owner: string;
+  conversationId: string;
+  sentAt: string;
+  /** The question as it was sent. */
+  question: string;
+  /** What was shared: a summary the person could edit, or the conversation as it stood. */
+  shared: 'summary' | 'conversation';
+  summary: string;
+  /** How many messages went, when the conversation was shared. */
+  messages: number;
+  /** Names of the files the person chose to include. Empty unless they ticked them. */
+  files: string[];
+  status: GapStatus;
+  triage: GapTriage | null;
+  /** What B3 said back, in words. */
+  outcome?: string;
+  /** The article B3 wrote or improved because of it. */
+  article?: string;
+  /** A work item B3 opened under its own name. It is not a request from the asker. */
+  workItem?: { reference: string; title: string; openedAt: string };
+  /** B3 told the founder about it in Google Chat. Exceptional, and said so. */
+  toldFounder?: boolean;
+  updatedAt: string;
 }

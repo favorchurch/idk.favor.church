@@ -36,6 +36,11 @@ export const DEMO_ISSUE =
   "The team schedule page still shows last week's services for our volunteers. It should show this Sunday.";
 export const DEMO_FORM = 'I need a sign-up form for our volunteer orientation night.';
 export const DEMO_EMAIL = 'I need an email sent to thank everyone who served this year.';
+export const DEMO_FEATURE = "I'd like a new feature: let captains swap two volunteers on the schedule page themselves.";
+export const DEMO_APP = "I'd like to request an app that lets our team track loaned equipment.";
+export const DEMO_FEATURE_REPLY =
+  'Captains do about 10 swaps a week by messaging us. It would help before the new serving season starts on Jan 10.';
+export const DEMO_APP_REPLY = 'The production team, about 12 people. Today it lives in a shared spreadsheet.';
 export const DEMO_FORM_REPLY = 'Volunteers, and it needs to be live by Friday, Dec 18.';
 export const DEMO_ISSUE_REPLY =
   "One of our team leaders spotted it on Nov 29. It's rock.example.test/team-schedule/42. We can read out the roster by hand for now.";
@@ -44,9 +49,23 @@ export const DEMO_EMAIL_REPLY = "It's for volunteers who served this year, and i
 /** What the composer is filled with when someone moves from a question to a request. */
 export const REQUEST_OPENER: Record<RequestKind, { label: string; text: string }> = {
   issue: { label: 'report an issue', text: "Something isn't working: " },
+  feature: { label: 'request a feature', text: "I'd like a new feature or a change: " },
   form: { label: 'start a form request', text: 'I need a form for ' },
   email: { label: 'start an email request', text: 'I need an email sent to ' },
+  app: { label: 'request an app', text: "I'd like to request an app that " },
 };
+
+/**
+ * The five request starters, in the order of the original Ask Rock page. A starter fills the
+ * composer with the opening words and leaves the sentence for the person to finish.
+ */
+export const STARTERS: { kind: RequestKind; label: string; text: string; sample: string }[] = [
+  { kind: 'issue', label: 'report an issue', text: REQUEST_OPENER.issue.text, sample: DEMO_ISSUE },
+  { kind: 'feature', label: 'request a feature', text: REQUEST_OPENER.feature.text, sample: DEMO_FEATURE },
+  { kind: 'form', label: 'request a form', text: REQUEST_OPENER.form.text, sample: DEMO_FORM },
+  { kind: 'email', label: 'request an email', text: REQUEST_OPENER.email.text, sample: DEMO_EMAIL },
+  { kind: 'app', label: 'request an app', text: REQUEST_OPENER.app.text, sample: DEMO_APP },
+];
 
 interface Template {
   id: string;
@@ -73,6 +92,8 @@ const TITLES: Record<string, string> = {
   [DEMO_ISSUE]: "Team schedule page shows last week's services",
   [DEMO_FORM]: 'Sign-up form for volunteer orientation night',
   [DEMO_EMAIL]: 'Thank-you email to this year’s volunteers',
+  [DEMO_FEATURE]: 'Let captains swap two volunteers on the schedule page',
+  [DEMO_APP]: 'An app to track loaned equipment',
 };
 
 function templates(viewer: Person, text: string): Record<RequestKind, Template> {
@@ -118,6 +139,42 @@ function templates(viewer: Person, text: string): Record<RequestKind, Template> 
       done: "That's everything the template needs. I marked it **S2** because you have a workaround. Change that if weekly operations are affected.\n\nHave a look at the request. When it reads right, submit it to Basecamp.",
       help: ['basecamp-101'],
     },
+    feature: {
+      id: 'feature',
+      label: 'Feature or enhancement request',
+      fields: [
+        ...base,
+        field('change', 'What you would like, and where', 'longtext', { value: text, provenance: 'requester-stated' }),
+        field('why', 'Why it matters', 'longtext', { hint: 'What does this cost you today, and how often?' }),
+        field('needed_by', 'When it would help most', 'text', { hint: 'A date, or “no rush”' }),
+      ],
+      completion: {
+        why: 'Captains do about 10 swaps a week by messaging the team',
+        needed_by: 'Before the new serving season starts on Jan 10',
+      },
+      sample: DEMO_FEATURE_REPLY,
+      ask: "That's something new, not something broken, so I'm setting this up as a **Feature or enhancement request**.\n\nTwo things I still need:\n\n1. Why does it matter: what does this cost you today, and how often?\n2. When would it help most?",
+      done: "That's everything the template needs.\n\nHave a look at the request. When it reads right, submit it to Basecamp. Tech weighs feature requests against everything else in triage, so a clear “why” helps.",
+      help: ['which-request-template'],
+    },
+    app: {
+      id: 'app',
+      label: 'App request',
+      fields: [
+        ...base,
+        field('purpose', 'What the app should do', 'longtext', { value: text, provenance: 'requester-stated' }),
+        field('users', 'Who would use it, and how many', 'text', { hint: 'A team, and a rough number of people' }),
+        field('today', 'How you do this today', 'longtext', { hint: 'A spreadsheet, paper, another tool?' }),
+      ],
+      completion: {
+        users: 'The production team, about 12 people',
+        today: 'A shared spreadsheet',
+      },
+      sample: DEMO_APP_REPLY,
+      ask: "That's an **App request**.\n\nTwo things I still need:\n\n1. Who would use it, and roughly how many people?\n2. How do you do this today?",
+      done: "That's everything the template needs.\n\nHave a look at the request. When it reads right, submit it to Basecamp. A new app is a bigger ask, so Tech will probably come back with questions.",
+      help: ['which-request-template'],
+    },
     form: {
       id: 'form',
       label: 'Form request',
@@ -156,8 +213,13 @@ function templates(viewer: Person, text: string): Record<RequestKind, Template> 
   };
 }
 
+/** Being filed, or filed. From here the request lives in Basecamp, and idk changes nothing about it. */
+export const locked = (artifact: Pick<Artifact, 'state'>) => artifact.state === 'submitting' || artifact.state === 'submitted';
+
 /** A field counts as open when it is required and empty. Attestations stay open until the requester answers. */
 function settle(artifact: Artifact): Artifact {
+  // A request that is being filed, or is filed, is out of idk's hands. Nothing here reopens it.
+  if (locked(artifact)) return artifact;
   const open = artifact.fields.some((f) => f.required && !f.value.trim());
   const state = open ? 'needs_information' : 'ready_for_review';
   return { ...artifact, state, revision: artifact.revision + 1, title: artifact.fields[0]?.value || artifact.title };
@@ -165,6 +227,8 @@ function settle(artifact: Artifact): Artifact {
 
 /** Fills only fields that are still empty. Whatever the requester typed stays. */
 export function complete(artifact: Artifact, facts: Record<string, string>): Artifact {
+  // A turn can finish after the requester has already confirmed and filed. Its facts are dropped.
+  if (locked(artifact)) return artifact;
   return settle({
     ...artifact,
     fields: artifact.fields.map((f) =>
@@ -179,7 +243,7 @@ const forRequest = (files: Attachment[]): Artifact['attachments'] =>
 /** Files join a request only while it can still be changed. Adding one is a change, so it voids a confirmation. */
 export function attach(artifact: Artifact, files: Attachment[]): Artifact {
   const add = forRequest(files).filter((a) => !artifact.attachments.some((x) => x.id === a.id));
-  if (!add.length || artifact.state === 'submitting' || artifact.state === 'submitted') return artifact;
+  if (!add.length || locked(artifact)) return artifact;
   return settle({ ...artifact, attachments: [...artifact.attachments, ...add] });
 }
 
@@ -241,6 +305,8 @@ const OTHER_TEAM = /\b(poster|logo|video edit|photo shoot|graphic|slide design|r
 const QUESTION = /^(how|what|when|where|who|why|which|is|are|can|do|does|should)\b|\?\s*$/i;
 const WANTS_FORM = /\b(form|sign[- ]?up|registration)\b/i;
 const WANTS_EMAIL = /\b(email|e-mail|newsletter|announcement)\b/i;
+const WANTS_APP = /\b(an app|new app|request an app)\b/i;
+const WANTS_FEATURE = /\b(feature|enhancement|i'd like|would like|could we|a change)\b/i;
 
 /** Cut at a word, and say so with an ellipsis. */
 export function shorten(text: string, max: number): string {
@@ -312,7 +378,10 @@ export async function runTurn(id: string, text: string, files: Attachment[] = []
       await step(id, 'Checking the draft against the template', 'verifying', 900);
       const template = Object.values(templates(viewer, text)).find((t) => t.id === artifact.template.id)!;
       if (sent.length) patch(id, (c) => ({ ...c, artifact: c.artifact ? attach(c.artifact, sent) : c.artifact }));
-      if (text.trim() === template.sample) {
+      if (locked(getState().conversations.find((c) => c.id === id)?.artifact ?? artifact)) {
+        // The requester filed it while idk was still reading. The request is not touched again.
+        await say(id, 'You filed that request while I was still reading, so I left it exactly as you confirmed it. It lives in Basecamp now.');
+      } else if (text.trim() === template.sample) {
         // Applied to the draft as it is now, not as it was when the turn began, and only to
         // fields still empty: an edit made in the panel while idk was working is never overwritten.
         patch(id, (c) => ({ ...c, artifact: c.artifact ? complete(c.artifact, template.completion) : c.artifact }));
@@ -329,14 +398,14 @@ export async function runTurn(id: string, text: string, files: Attachment[] = []
       }
     } else if (artifact) {
       await step(id, 'Looking at the request', 'reading', 600);
-      const locked = artifact.state === 'submitted' || artifact.state === 'submitting';
-      if (sent.length && !locked) patch(id, (c) => ({ ...c, artifact: c.artifact ? attach(c.artifact, sent) : c.artifact }));
+      const filed = locked(artifact);
+      if (sent.length && !filed) patch(id, (c) => ({ ...c, artifact: c.artifact ? attach(c.artifact, sent) : c.artifact }));
       await say(
         id,
-        locked
+        filed
           ? 'That request is already filed, so it lives in Basecamp now. Add to it there, or start a new conversation for something new.'
           : `The request is beside this conversation. Edit any field there, and submit it when it reads right.${added}`,
-        { card: !locked },
+        { card: !filed },
       );
     } else if (UNRELATED.test(text)) {
       await step(id, 'Checking what this is about', 'reasoning', 800);
@@ -378,7 +447,15 @@ export async function runTurn(id: string, text: string, files: Attachment[] = []
     } else {
       await step(id, 'Checking this is something Tech handles', 'reasoning', 800);
       const all = templates(viewer, text);
-      const template = WANTS_EMAIL.test(text) ? all.email : WANTS_FORM.test(text) ? all.form : all.issue;
+      const template = WANTS_APP.test(text)
+        ? all.app
+        : WANTS_EMAIL.test(text)
+          ? all.email
+          : WANTS_FORM.test(text)
+            ? all.form
+            : WANTS_FEATURE.test(text)
+              ? all.feature
+              : all.issue;
       await step(id, `Reading the ${template.label} template`, 'reading', 900);
       await step(id, 'Filling in what you told me', 'drafting', 900);
       patch(id, (c) => ({ ...c, artifact: draft(template, viewer, sent) }));
@@ -423,7 +500,7 @@ export function retry(id: string) {
 /** The requester typed this, so it becomes requester-stated and any confirmation is void. */
 export function editField(id: string, key: string, value: string) {
   patch(id, (c) =>
-    c.artifact
+    c.artifact && !locked(c.artifact)
       ? {
           ...c,
           artifact: settle({
@@ -440,7 +517,7 @@ export function editField(id: string, key: string, value: string) {
 /** Taking a file off the request is a change, so it voids a confirmation. The file stays in the conversation. */
 export function detach(id: string, attachmentId: string) {
   patch(id, (c) =>
-    c.artifact && c.artifact.state !== 'submitted' && c.artifact.state !== 'submitting'
+    c.artifact && !locked(c.artifact)
       ? { ...c, artifact: settle({ ...c.artifact, attachments: c.artifact.attachments.filter((a) => a.id !== attachmentId) }) }
       : c,
   );

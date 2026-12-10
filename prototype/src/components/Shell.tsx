@@ -1,19 +1,19 @@
-// The shell: a sidebar that is yours (new conversation, search, your library, your own history),
+// The shell: a sidebar that is yours (new conversation, search, your knowledge, your own history),
 // one main area, and B3 in the lower-right corner. Nothing in it is shared: no feed, no counts of
 // what other people did.
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type CSSProperties } from 'react';
 import { Link, navigate, useRoute } from '../app/router';
 import { PERSONAS } from '../data/people';
 import type { ActivityKind, Conversation } from '../data/types';
 import { lastDecision, simulate, watch } from '../services/activity';
 import { demo } from '../services/askService';
-import { runCheck } from '../services/steward';
+import { runCheck, runRollBack } from '../services/steward';
 import { conversationsOf, escalationsFor, readable, signedIn } from '../store/access';
 import { setSearching, useCorner } from '../store/layout';
 import { actions, getState, useStore, useViewer, type State } from '../store/store';
-import { Dock, ROOMY } from './Dock';
+import { Dock, ROOMY, useB3Width, type DockMode } from './Dock';
 import { Search } from './Search';
-import { Avatar, Confirm, daysAgo, Icon, Menu } from './ui';
+import { Avatar, Confirm, daysAgo, Icon, Menu, BasecampMark } from './ui';
 
 function useQuery(name: string) {
   return useRoute().query.get(name);
@@ -28,6 +28,35 @@ function useNarrow(query: string) {
     return () => mq.removeEventListener('change', on);
   }, [query]);
   return narrow;
+}
+
+/**
+ * True while an on-screen keyboard has the screen. The visual viewport shrinks when one opens;
+ * where that is not reported, a focused text field on a touch screen means the same thing.
+ * `?typing=1` shows the state at any width, so it can be previewed and captured.
+ */
+function useKeyboardUp(): boolean {
+  const forced = useQuery('typing') === '1';
+  const [up, setUp] = useState(false);
+  useEffect(() => {
+    const touch = matchMedia('(hover: none) and (pointer: coarse)');
+    const check = () => {
+      const vv = window.visualViewport;
+      const shrunk = vv ? vv.height < window.innerHeight - 140 : false;
+      const el = document.activeElement;
+      const field = el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && !['checkbox', 'radio', 'button', 'file'].includes(el.type));
+      setUp(shrunk || (touch.matches && field));
+    };
+    window.visualViewport?.addEventListener('resize', check);
+    document.addEventListener('focusin', check);
+    document.addEventListener('focusout', check);
+    return () => {
+      window.visualViewport?.removeEventListener('resize', check);
+      document.removeEventListener('focusin', check);
+      document.removeEventListener('focusout', check);
+    };
+  }, []);
+  return forced || up;
 }
 
 const REQUEST_WORD = {
@@ -139,7 +168,7 @@ function Sidebar({ onClose, embed }: { onClose: () => void; embed: boolean }) {
   const paused = state.b3.paused;
   const conversations = conversationsOf(state, viewer);
   const waiting = escalationsFor(state, viewer).length;
-  const inKnowledge = ['library', 'article', 'edit', 'new', 'yours'].includes(route.name);
+  const inKnowledge = ['knowledge', 'article', 'edit', 'new', 'yours', 'explore', 'category', 'section', 'index', 'collections', 'collection', 'record', 'sent'].includes(route.name);
   const inEscalations = route.name === 'escalations' || route.name === 'escalation';
 
   return (
@@ -165,7 +194,7 @@ function Sidebar({ onClose, embed }: { onClose: () => void; embed: boolean }) {
         </button>
         <Link to="/knowledge" className="side__link" aria-current={inKnowledge ? 'page' : undefined}>
           <Icon name="book" size={18} />
-          library
+          knowledge
         </Link>
         {viewer.owns.length > 0 && (
           <Link to="/knowledge/needs-a-person" className="side__link" aria-current={inEscalations ? 'page' : undefined}>
@@ -198,6 +227,23 @@ function Sidebar({ onClose, embed }: { onClose: () => void; embed: boolean }) {
           ))
         )}
       </div>
+
+      {viewer.idkRock && (
+        <Link to="/you#basecamp" className="side__bc">
+          <BasecampMark size={16} />
+          <span>
+            {state.basecampConnected ? (
+              <>
+                Requests file to Basecamp <strong>as you</strong>
+              </>
+            ) : (
+              <>
+                Basecamp is <strong>not connected</strong>
+              </>
+            )}
+          </span>
+        </Link>
+      )}
 
       {!embed && (
         <div className="side__foot">
@@ -252,6 +298,7 @@ function PrototypeControls({ open }: { open: boolean }) {
   const viewer = useViewer();
   const corner = useCorner();
   const nextCheck = useStore((s) => s.nextCheck);
+  const nextGap = useStore((s) => s.nextGap);
   const [restricted, setRestricted] = useState(false);
   const [fail, setFail] = useState(demo.failNext);
   const [, tick] = useState(0);
@@ -300,6 +347,9 @@ function PrototypeControls({ open }: { open: boolean }) {
             <button onClick={() => void runCheck(article.slug, 'match', !restricted)}>The sources still match</button>
             <button onClick={() => void runCheck(article.slug, 'update', !restricted)}>A source changed: B3 updates it</button>
             <button onClick={() => void runCheck(article.slug, 'escalate', !restricted)}>Sources disagree: B3 stops</button>
+            <button disabled={!article.previous} onClick={() => void runRollBack(article.slug, !restricted)}>
+              B3’s last change was wrong: B3 rolls it back
+            </button>
           </div>
         </fieldset>
       )}
@@ -309,8 +359,27 @@ function PrototypeControls({ open }: { open: boolean }) {
         <select value={nextCheck} onChange={(e) => actions.setNextCheck(e.target.value as State['nextCheck'])} aria-label="What B3’s check does next">
           <option value="publish">It passes, and B3 publishes it</option>
           <option value="return">B3 cannot source it, and returns it</option>
-          <option value="escalate">It needs a person, and B3 escalates it</option>
+          <option value="escalate">A source disagrees with it: the rare case B3 asks a person</option>
         </select>
+      </fieldset>
+
+      <fieldset>
+        <legend>When someone sends B3 a question idk could not answer</legend>
+        <select value={nextGap} onChange={(e) => actions.setNextGap(e.target.value as State['nextGap'])} aria-label="What B3 decides the next question is">
+          <option value="knowledge">A knowledge gap: B3 writes the answer</option>
+          <option value="operational">Work for a person: B3 opens its own item</option>
+          <option value="both">Both: an article and a work item</option>
+          <option value="neither">Neither: B3 closes it</option>
+          <option value="founder">No source: B3 asks Marco in Google Chat</option>
+        </select>
+        <p className="proto__note">To see it: ask “How do I book the youth room projector?”, then send it to B3.</p>
+      </fieldset>
+
+      <fieldset>
+        <legend>Files</legend>
+        <div className="proto__col">
+          <button onClick={() => actions.expireFiles(viewer.id)}>31 days pass: this person’s files expire</button>
+        </div>
       </fieldset>
 
       <fieldset>
@@ -378,12 +447,16 @@ export function Shell({ children }: { children: ReactNode }) {
 
   const toggle = () => (overlay ? setDrawer(!drawer) : actions.setSidebar(!pinned));
 
-  // B3 stands in the corner when there is a clear gutter for it, and minimized it is a tab in that
-  // same gutter, so the page does not move either way. Where there is no gutter it is a tab in a
-  // strip above the composer, or on a shelf of its own. It never sits on content.
+  // B3 is in the lower-right corner on every screen. With a clear gutter it stands there at full
+  // size, and the page keeps that gutter whether B3 is up or minimized, so nothing moves. Without
+  // one it stands at its compact size and the page leaves it the corner. It steps out only while
+  // an on-screen keyboard is up, when the screen is too short to share.
   const minimized = useStore((s) => s.b3.minimized);
   const roomy = width - corner.inset >= ROOMY;
-  const b3 = roomy ? (minimized ? 'mini' : 'full') : corner.slot ? 'tab' : 'shelf';
+  const b3: DockMode = roomy ? (minimized ? 'mini' : 'full') : minimized ? 'tab' : 'stand';
+  const b3w = useB3Width(!roomy);
+  const typing = useKeyboardUp() && !roomy;
+  const b3size = { '--b3-w': `${b3w}px`, '--b3-h': `${(b3w * 94) / 96}px` } as CSSProperties;
 
   return (
     <div
@@ -391,7 +464,8 @@ export function Shell({ children }: { children: ReactNode }) {
       data-embed={embed || undefined}
       data-side={open ? 'open' : 'closed'}
       data-overlay={overlay || undefined}
-      data-b3={b3}
+      data-b3={typing ? 'away' : b3}
+      style={b3size}
     >
       <a className="skip" href="#main">
         Skip to content
@@ -438,7 +512,7 @@ export function Shell({ children }: { children: ReactNode }) {
       </div>
 
       {inside && <Search />}
-      <Dock mode={b3} roomy={roomy} />
+      {!typing && <Dock mode={b3} width={b3w} />}
     </div>
   );
 }

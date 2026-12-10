@@ -2,7 +2,8 @@
 // approving the design, with live previews, the motion language and the tokens.
 import { useEffect, useRef, useState } from 'react';
 import { Link } from '../app/router';
-import { ARTICLES } from '../data/articles';
+import { day } from '../data/articles';
+import { ARTICLES } from '../data/catalog';
 import { PERSONAS } from '../data/people';
 import type { Attachment } from '../data/types';
 import { B3 } from '../components/B3';
@@ -11,12 +12,28 @@ import { Provenance } from '../components/Provenance';
 import { Dots, Seal, Stripe, Title } from '../components/ui';
 
 const SCREENS: { path: string; label: string; as?: string }[] = [
-  { path: '/', label: 'new conversation' },
+  { path: '/', label: 'new conversation', as: 'staff' },
   { path: '/ask/c-form', label: 'a request in progress', as: 'staff' },
   { path: '/ask/c-issue', label: 'a filed request', as: 'staff' },
   { path: '/ask/c-question', label: 'a question', as: 'staff' },
-  { path: '/knowledge', label: 'your library' },
-  { path: '/basecamp-101', label: 'an article' },
+  { path: '/ask/c-prayer', label: 'idk did not know: the offer to send it to B3', as: 'staff' },
+  { path: '/ask/c-projector', label: 'idk did not know: sent to B3', as: 'staff' },
+  { path: '/ask/c-tablet', label: 'B3 followed up, and a file expired', as: 'staff' },
+  { path: '/knowledge', label: 'my knowledge' },
+  { path: '/knowledge/explore', label: 'explore the knowledge base' },
+  { path: '/knowledge/explore/rock', label: 'a category' },
+  { path: '/knowledge/explore/communications/email', label: 'a section', as: 'staff' },
+  { path: '/knowledge/index', label: 'every article, A to Z' },
+  { path: '/knowledge/collections/first-week', label: 'a reading path', as: 'staff' },
+  { path: '/knowledge/record', label: 'what changed' },
+  { path: '/knowledge/sent', label: 'questions you sent to B3', as: 'staff' },
+  { path: '/article-components', label: 'every article component' },
+  { path: '/weekend-email', label: 'a procedure', as: 'staff' },
+  { path: '/build-your-roster', label: 'a tutorial', as: 'captain' },
+  { path: '/check-in-wont-start', label: 'a troubleshooting guide', as: 'captain' },
+  { path: '/using-ai-at-favor', label: 'a policy' },
+  { path: '/email-merge-fields', label: 'a reference', as: 'staff' },
+  { path: '/first-30-days-captain', label: 'an onboarding guide', as: 'captain' },
   { path: '/email-cut-offs', label: 'an article waiting on a person', as: 'staff' },
   { path: '/you', label: 'what idk knows about you' },
   { path: '/knowledge/yours', label: 'your writing', as: 'writer' },
@@ -80,6 +97,8 @@ const ATTS: Attachment[] = [
   { id: 's1', name: 'schedule-page.png', size: 482_000, kind: 'image', type: 'image/png', status: 'uploading', progress: 0.42 },
   { id: 's2', name: 'orientation-night-brief.pdf', size: 1_240_000, kind: 'file', type: 'application/pdf', status: 'processing', progress: 1 },
   { id: 's3', name: 'roster-export.csv', size: 38_000, kind: 'file', type: 'text/csv', status: 'ready', progress: 1 },
+  { id: 's6', name: 'sent-three-days-ago.png', size: 212_000, kind: 'image', type: 'image/png', status: 'ready', progress: 1, keptUntil: day(27) },
+  { id: 's7', name: 'tablet-cable.jpg', size: 880_000, kind: 'image', type: 'image/jpeg', status: 'expired', progress: 1, keptUntil: day(-11) },
   {
     id: 's4',
     name: 'sunday-recording.pdf',
@@ -310,7 +329,8 @@ export function StagePage() {
         </Title>
         <p className="lede">
           Uploading, being checked, ready, and two ways it can go wrong. An error says what happened and what to do. A
-          message cannot be sent while a file is still attaching or has failed.
+          message cannot be sent while a file is still attaching or has failed. A file you sent says how long it is kept.
+          After 30 days it is deleted, and the conversation keeps its name and says so.
         </p>
         <ul className="atts atts--demo">
           {ATTS.map((a) => (
