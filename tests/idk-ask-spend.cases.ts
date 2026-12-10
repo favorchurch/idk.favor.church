@@ -58,10 +58,10 @@ const latch = async () => (await db.admin<{ engaged: boolean }>(`SELECT engaged 
 export function spendCases(shared: () => PgliteDatabase): void {
 beforeAll(() => { db = shared(); });
 describe('the durable spend ledger in Postgres', () => {
-  it('refuses while unarmed, and engages the latch', async () => {
+  it('refuses while unarmed without tripping the latch, since the operator may have just switched off', async () => {
     const ledger = new PostgresSpendLedger(anotherClient(), config);
     await expect(ledger.reserve({ callId: 'c1', model: 'approved-model', purpose: 'p', at: AT })).rejects.toThrow(ModelAccessError);
-    expect(await latch()).toBe(true);
+    expect(await latch()).toBeUndefined();
   });
 
   it('reserves before and settles after, in the period that opened on the 23rd', async () => {

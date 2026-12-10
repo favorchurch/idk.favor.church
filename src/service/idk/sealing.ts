@@ -63,6 +63,9 @@ export const at = {
   /** A question's payload belongs to the person who sent it (the receipt's owner). */
   casePayload: (askerId: string, id: string): FieldBinding =>
     ({ table: 'gap_cases', column: 'payload', ownerId: askerId, recordId: id }),
+  /** The model API key the operator stored. Bound to its environment: it opens nowhere else. */
+  modelCredential: (environment: string): FieldBinding =>
+    ({ table: 'model_credential', column: 'api_key', ownerId: 'service:model', recordId: environment }),
   /** An operator's answer belongs to the operator who wrote it, on that one question. */
   answerBody: (contributorId: string, caseId: string, id: string): FieldBinding =>
     ({ table: 'gap_answers', column: 'body', ownerId: contributorId, recordId: `${caseId}/${id}` }),

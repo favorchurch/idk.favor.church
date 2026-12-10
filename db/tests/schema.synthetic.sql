@@ -64,6 +64,70 @@ BEGIN
   EXCEPTION WHEN check_violation THEN NULL;
   END;
 END $$;
+-- Model credential (0019): shape, who may read the key, and the audit by trigger. Synthetic bytes.
+DO $$
+BEGIN
+  BEGIN
+    INSERT INTO idk.model_credential (environment, api_key_enc, key_id, set_at, set_by)
+      VALUES ('staging', decode(repeat('ab', 40), 'hex'), 'k1', now(), 'person:synthetic');
+    RAISE EXCEPTION 'An unknown environment was accepted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO idk.model_credential (environment, api_key_enc, key_id, set_at, set_by)
+      VALUES ('preview', decode('00', 'hex'), 'k1', now(), 'person:synthetic');
+    RAISE EXCEPTION 'A key too short to be sealed was accepted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  INSERT INTO idk.model_credential (environment, api_key_enc, key_id, set_at, set_by)
+    VALUES ('preview', decode(repeat('ab', 40), 'hex'), 'k1', now(), 'person:synthetic');
+  IF (SELECT count(*) FROM idk.audit_log WHERE action = 'model.credential-set') <> 1 THEN
+    RAISE EXCEPTION 'Setting the key was not audited';
+  END IF;
+  IF EXISTS (SELECT FROM idk.audit_log WHERE detail::text LIKE '%abab%') THEN
+    RAISE EXCEPTION 'Key bytes reached the audit log';
+  END IF;
+END $$;
+SET LOCAL ROLE idk_app;
+SET LOCAL idk.actor_id = 'person:synthetic';
+DO $$
+BEGIN
+  IF EXISTS (SELECT FROM idk.model_credential) THEN RAISE EXCEPTION 'A person read the stored key'; END IF;
+END $$;
+SET LOCAL idk.actor_id = 'service:model-credential';
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT api_key_enc FROM idk.model_credential) THEN RAISE EXCEPTION 'The answering runtime cannot read the key'; END IF;
+END $$;
+RESET ROLE;
+SET LOCAL ROLE idk_worker;
+SET LOCAL idk.actor_id = 'person:synthetic';
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT environment, set_at, set_by FROM idk.model_credential) THEN RAISE EXCEPTION 'The operator path cannot see that a key is set'; END IF;
+  BEGIN
+    PERFORM api_key_enc FROM idk.model_credential;
+    RAISE EXCEPTION 'The operator path read the key';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END $$;
+-- Use the real mutation roles on PostgreSQL 17 as well as the PGlite application tests.
+UPDATE idk.model_credential SET api_key_enc = decode(repeat('cd', 40), 'hex'), set_at = now()
+  WHERE environment = 'preview';
+INSERT INTO idk.kill_switches (name, engaged, reason, set_by, set_at)
+  VALUES ('model-calls', false, '', idk.actor(), now())
+  ON CONFLICT (name) DO UPDATE SET engaged = false, reason = '', set_by = EXCLUDED.set_by, set_at = EXCLUDED.set_at
+  WHERE idk.kill_switches.engaged;
+DELETE FROM idk.model_credential WHERE environment = 'preview';
+DELETE FROM idk.kill_switches WHERE name = 'model-calls' AND NOT engaged;
+RESET ROLE;
+DO $$
+BEGIN
+  IF (SELECT array_agg(action ORDER BY id) FROM idk.audit_log WHERE action LIKE 'model.%')
+    IS DISTINCT FROM ARRAY['model.credential-set', 'model.credential-set', 'model.live-on', 'model.credential-cleared', 'model.live-off'] THEN
+    RAISE EXCEPTION 'Unexpected model settings audit sequence';
+  END IF;
+END $$;
 CREATE ROLE idk_fixture_browser;
 SET LOCAL ROLE idk_fixture_browser;
 DO $$

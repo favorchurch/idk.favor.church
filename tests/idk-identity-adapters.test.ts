@@ -251,8 +251,19 @@ describe('the grant table and kill switches in Postgres', () => {
     await expect(db.transaction({ role: 'app', actorId: app.id, audiences: [] }, (tx) => tx.query(
       `INSERT INTO idk.capability_grants (capability, rock_group_id, environment, added_by, added_at)
        VALUES ('operate', 11, 'preview', 'me', now())`))).rejects.toThrow(/permission denied/);
+    // Bananabot's role may move only the operator's own switch, and only as a person (0019): for
+    // its own subject, and for any other switch, a row policy leaves nothing to change.
+    for (const statement of [
+      `UPDATE idk.kill_switches SET engaged = false WHERE name = 'steward'`,
+      `DELETE FROM idk.kill_switches WHERE name = 'steward'`,
+      `UPDATE idk.kill_switches SET engaged = false WHERE name = 'model-calls'`,
+    ]) {
+      const result = await db.transaction({ role: 'worker', actorId: worker.id, audiences: [] }, (tx) => tx.query(statement));
+      expect(result.rowCount).toBe(0);
+    }
     await expect(db.transaction({ role: 'worker', actorId: worker.id, audiences: [] }, (tx) => tx.query(
-      `UPDATE idk.kill_switches SET engaged = false WHERE name = 'steward'`))).rejects.toThrow(/permission denied/);
+      `INSERT INTO idk.kill_switches (name, engaged, reason, set_by, set_at) VALUES ('model-calls', false, '', $1, now())`, [worker.id]))).rejects.toThrow();
+    expect(await db.admin(`SELECT engaged FROM idk.kill_switches WHERE name = 'steward'`)).toEqual([{ engaged: true }]);
   });
 });
 

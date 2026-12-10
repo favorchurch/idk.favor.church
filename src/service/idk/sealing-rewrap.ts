@@ -72,6 +72,11 @@ export const SEALED_TABLES: readonly SealedTable[] = [
     table: 'gap_answers', key: ['id'], extra: 't.contributor_id, t.case_id',
     packed: { body_enc: (r) => at.answerBody(s(r, 'contributor_id'), s(r, 'case_id'), s(r, 'id')) },
   },
+  {
+    // The operator's stored model key (migration 0019). Moved like everything else, never opened.
+    table: 'model_credential', key: ['environment'],
+    packed: { api_key_enc: (r) => at.modelCredential(s(r, 'environment')) },
+  },
 ];
 
 export interface RewrapSummary {

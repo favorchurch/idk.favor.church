@@ -11,7 +11,7 @@ and a guard that refuses plaintext while `idk.sealing_policy` requires sealing; 
 that drops the plaintext columns is a later migration); 0017 moves idk's person sessions into
 Postgres (`idk.sessions`, reached only by exact key hash through SECURITY DEFINER functions, values
 sealed, purged by `idk_system`) and adds the names directory (`idk.people`, each person writes their
-own row; others' names only through `idk.people_named`). See
+own row; others' names only through `idk.people_named`); 0019 stores the operator's model key (`idk.model_credential`, sealed, forced row security: the operator path writes it as a person and cannot read it back, only the answering runtime reads it) and lets the operator path arm or disarm the `model-calls` switch, with audit rows by trigger. See
 [ADR 0019](../docs/adr/0019-idk-application-runtime.md).
 
 ## Where they run

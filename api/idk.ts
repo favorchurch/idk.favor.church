@@ -1,18 +1,24 @@
 // Builds the idk application from the environment (ADR 0019). Part of the composition root, so it
 // may import adapters. Returns undefined, and idk stays unmounted, unless the deployment has been
 // given idk's database, sign-in, Rock key, origin and its key for private content. Person sessions
-// live in idk's own database (migration 0017): idk needs no Redis. Nothing here enables live model calls,
-// filing, delivery or storage: those stay refused until their gates are opened in code review.
+// live in idk's own database (migration 0017): idk needs no Redis. Live model answers are decided per
+// call from the operator's settings (migration 0019, `src/service/idk/model/`); filing, delivery and
+// storage stay refused until their gates are opened in code review.
 import { PgDatabase, PostgresSessionStore, SUPABASE_ROOT_CA_2021 } from '../src/adapters/postgres/index.js';
 import { PostgresCapabilityGrants } from '../src/adapters/postgres/identity-grants.js';
 import { createIdkSignInFromEnv } from '../src/adapters/auth0/idk.js';
 import { createIdkRockReaders } from '../src/adapters/rock/idk.js';
 import { AesGcmEnvelopeCipher, keyringFromEnvironment } from '../src/adapters/crypto/aes-gcm-envelope.js';
 import type { DeployedEnvironment } from '../src/config/environment.js';
-import { createModelGateway } from '../src/model-gateway/gateway.js';
+import { PostgresSpendLedger } from '../src/adapters/postgres/spend-ledger.js';
+import { createModelGateway, type ModelGateway } from '../src/model-gateway/gateway.js';
+import { ModelAccessError } from '../src/model-gateway/errors.js';
+import { createStoredCredentialGateway } from '../src/model-gateway/stored-credential-gateway.js';
+import { ModelSettings } from '../src/service/idk/model/settings.js';
+import { Sealer } from '../src/service/idk/sealing.js';
 import { createIdkApplication } from '../src/service/idk/compose.js';
 import { createTemplateCatalog, filingTargetsFromEnv, TemplateCatalogError } from '../src/service/idk/ask/template-catalog.js';
-import { NATIVE_ASK_SETTINGS } from '../src/service/idk/ask/native-settings.js';
+import { NATIVE_ASK_SETTINGS, nativeAskDepartures } from '../src/service/idk/ask/native-settings.js';
 import { createWorkerTokenVerifier, type WorkerTokenVerifier } from '../src/service/idk/identity/worker-credentials.js';
 import { stewardConfigFromEnv } from '../src/service/idk/steward/config.js';
 // Dots bridge (docs/architecture/idk-dots-bridge.md).
@@ -49,8 +55,14 @@ export function createIdkFromEnv(
   const appUrl = env['IDK_DATABASE_APP_URL']?.trim();
   if (appUrl === undefined || appUrl === '') return undefined; // not provisioned (issue #61)
   if (modelMode === 'live') {
-    log('idk is not mounted: live model calls need the reviewed activation wiring first.');
-    return undefined;
+    // Live answers are decided per call from the operator's settings, with the pinned model, effort
+    // and US$ budget. A deployment that says anything else is not mounted, and the message names
+    // the setting, never a value.
+    const departures = nativeAskDepartures(env);
+    if (departures.length > 0) {
+      log(`idk is not mounted: live answers need the decided settings (${departures.join('; ')}).`);
+      return undefined;
+    }
   }
   const grantEnvironment = environment === 'deployed-production' ? 'production' : 'preview';
   // Private content is sealed with this environment's own key (privacy audit option B). Missing or
@@ -100,6 +112,23 @@ export function createIdkFromEnv(
   const sessions = new PostgresSessionStore({ db, cipher, environment: grantEnvironment, now });
   // One least-privilege key for every Rock read idk makes: person standing, Ask Rock's internal-Rock
   // rule (ask, request) and the tier memberships. Never Ask Rock's ROCK_API_KEY, never an admin key.
+  const modelSettings = new ModelSettings({ db, sealer: new Sealer(cipher), environment: grantEnvironment, available: modelMode === 'live', now });
+  let gateway: ModelGateway;
+  try {
+    gateway = modelMode === 'live'
+      ? createStoredCredentialGateway({
+        env,
+        source: modelSettings.runtime,
+        spendReservations: (spend) => new PostgresSpendLedger(db, spend),
+        fetch: (url, init) => fetch(url, init),
+        onUsageRecordingError: () => log('A model call could not be recorded; the spend latch is engaged.'),
+      })
+      : createModelGateway({ env });
+  } catch (error) {
+    if (!(error instanceof ModelAccessError)) throw error;
+    log(`idk is not mounted: ${error.message}`);
+    return undefined;
+  }
   const rock = createIdkRockReaders({ apiUrl: rockUrl, apiKey: rockKey, transport: (url, init) => fetch(url, init) });
 
   // ---- Dots bridge: off unless IDK_MCP_CLIENT_IDS and IDK_MCP_REDIRECT_URIS are set. A bad setting
@@ -131,7 +160,8 @@ export function createIdkFromEnv(
       workerTokens: eitherWorkerVerifier(workerTokens(env, now, log), dots?.minter.verifier),
       now,
     },
-    gateway: createModelGateway({ env }),
+    gateway,
+    modelSettings,
     model: NATIVE_ASK_SETTINGS.model,
     linkHosts: list(env['IDK_LINK_HOSTS']),
     templates,
