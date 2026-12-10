@@ -1,4 +1,9 @@
 BEGIN;
+ALTER TABLE idk.delegated_grant_starts DROP CONSTRAINT delegated_grant_starts_return_path_check;
+ALTER TABLE idk.delegated_grant_starts ADD CHECK (return_path ~ '^/([^/]|$)');
+GRANT SELECT (expires_at), DELETE ON idk.delegated_grant_starts TO idk_system;
+CREATE POLICY expire_select ON idk.delegated_grant_starts FOR SELECT TO idk_system USING (expires_at <= now());
+CREATE POLICY expire_delete ON idk.delegated_grant_starts FOR DELETE TO idk_system USING (expires_at <= now());
 CREATE TABLE idk.delegated_secrets (
   id uuid PRIMARY KEY,
   owner_id text NOT NULL,

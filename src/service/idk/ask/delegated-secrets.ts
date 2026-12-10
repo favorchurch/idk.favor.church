@@ -36,7 +36,9 @@ export class EncryptedDelegatedSecrets implements SecretStore {
 }
 
 export async function purgeDelegatedSecrets(db: Database): Promise<{ purged: number }> {
-  const gone = await db.transaction({ role: 'system', actorId: 'system:retention', audiences: [] },
-    (tx) => tx.query('DELETE FROM idk.delegated_secrets WHERE expires_at <= now()'));
-  return { purged: gone.rowCount };
+  return db.transaction({ role: 'system', actorId: 'system:retention', audiences: [] }, async (tx) => {
+    const gone = await tx.query('DELETE FROM idk.delegated_secrets WHERE expires_at <= now()');
+    await tx.query('DELETE FROM idk.delegated_grant_starts WHERE expires_at <= now()');
+    return { purged: gone.rowCount };
+  });
 }
