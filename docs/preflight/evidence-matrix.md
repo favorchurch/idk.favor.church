@@ -293,7 +293,7 @@ response shapes, extra least-privilege GET grants, hosted migration and real mem
 
 | Claim | How checked | Result |
 |---|---|---|
-| Admin credential isolation, Ask-gated usage, shared cache and reason-specific exhaustion | Local `pnpm run check` on merge `c8fcb75`: 61 files, 1,044 tests passed; `pnpm --dir web run check`: 14 files, 86 tests passed. Earlier `sh db/check-local.sh` passed on PostgreSQL 17.12 before the access integration merge | Local verification only; no hosted migrations, actual admin key, provider response, or live model call. Vendor cost and limit availability remain unverified against Favor's account. Console Admin API keys are not read-only. |
+| Admin credential isolation, Ask-gated usage, shared cache and reason-specific exhaustion | Local checks at `d5f52a8`, the reviewed head: `pnpm run check` 62 files, 1,049 tests passed; `pnpm --dir web run check` 14 files, 87 tests passed; `sh db/check-local.sh` passed on PostgreSQL 17.12; synthetic browser journeys 66 passed, with axe finding no violations on the usage screens | Local verification only; no hosted migrations, actual admin key, provider response, or live model call. Vendor cost and limit availability remain unverified against Favor's account. Console Admin API keys are not read-only. |
 
 ## idk preview host and framing (2026-12-10, infra lane)
 
