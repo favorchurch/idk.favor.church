@@ -1,4 +1,4 @@
-// DEVELOPMENT AND TESTS ONLY. An in-memory stand-in for the /v1 API in docs/architecture/b3-api.md,
+// DEVELOPMENT AND TESTS ONLY. An in-memory stand-in for the /v1 API in docs/architecture/idk-api.md,
 // so the web client can be run and tested with no service. It is never part of a production build:
 // main.tsx imports it only behind `import.meta.env.DEV`, and scripts/check-bundle.mjs fails the
 // build if any of it appears in dist/.
@@ -460,7 +460,7 @@ export function createFakeApi(opts: FakeOptions = {}) {
     const replyId = again?.id ?? uid('m');
     const youId = uid('m');
     if (!again) c.messages.push({ id: youId, from: 'you', text, ...(sent.length ? { attachments: sent } : {}) });
-    const reply: Message = { id: replyId, from: 'b3', text: '', steps: [], streaming: true, ...(again?.opened ? { opened: again.opened } : {}) };
+    const reply: Message = { id: replyId, from: 'idk', text: '', steps: [], streaming: true, ...(again?.opened ? { opened: again.opened } : {}) };
     if (again) c.messages = c.messages.map((m) => (m.id === replyId ? reply : m));
     else c.messages.push(reply);
     c.updatedAt = new Date().toISOString();
@@ -559,14 +559,14 @@ export function createFakeApi(opts: FakeOptions = {}) {
           if (hit) {
             await step('Reading the article', 'reading', 800);
             send('sources', { replyId, sources: [hit.slug] });
-            await say(hit.answer, { sources: [hit.slug], ...(p.b3Rock && hit.startsRequest ? { offerRequest: hit.startsRequest } : {}) });
+            await say(hit.answer, { sources: [hit.slug], ...(p.idkRock && hit.startsRequest ? { offerRequest: hit.startsRequest } : {}) });
           } else {
-            await say("I don't know. I couldn't find an article that answers that, and I'd rather say so than guess.", { uncertain: true });
+            await say("idk. I couldn't find an article that answers that, and I'd rather say so than guess.", { uncertain: true });
           }
         } else if (!text.trim()) {
           await step('Looking at what you attached', 'reading', 700);
           await say(`Thanks. What would you like to do with ${names(sent)}? Tell me what you need, or ask a question about it.`);
-        } else if (!p.b3Rock) {
+        } else if (!p.idkRock) {
           await step('Checking what you can do here', 'reasoning', 700);
           await say("Filing requests to Tech isn't switched on for your account. That access comes from Rock Security. I can still answer questions from the articles you can read.");
         } else {
@@ -671,7 +671,7 @@ export function createFakeApi(opts: FakeOptions = {}) {
     const conv = db.conversations.find((c) => c.id === first.conversationId);
     const say = (text: string, extra: Partial<Message> = {}) => {
       if (!conv) return;
-      conv.messages.push({ id: uid('m'), from: 'b3', text, followUp: id, ...extra });
+      conv.messages.push({ id: uid('m'), from: 'idk', text, followUp: id, ...extra });
       conv.updatedAt = new Date().toISOString();
     };
     await wait(2200);
@@ -706,7 +706,7 @@ export function createFakeApi(opts: FakeOptions = {}) {
       say('B3 found the answer, and wrote it down so the next person who asks gets it straight away.\n\nIt is in the article below. B3 checked it against its sources and published it. No person has stamped it.', article ? { sources: [article] } : {});
     } else if (triage === 'operational') {
       patch({ status: 'working', workItem: item, outcome: 'This needed a person, so B3 opened a work item for Tech under its own name.' });
-      say('B3 looked into this. It is not a missing article: it is work for a person.\n\nSo B3 opened a work item for Tech, **under its own name**. That is B3’s to-do, not a request from you, and nothing was filed as you.', asker.b3Rock ? { offerRequest: 'issue' } : {});
+      say('B3 looked into this. It is not a missing article: it is work for a person.\n\nSo B3 opened a work item for Tech, **under its own name**. That is B3’s to-do, not a request from you, and nothing was filed as you.', asker.idkRock ? { offerRequest: 'issue' } : {});
     } else if (triage === 'both') {
       patch({ status: 'answered', article, workItem: item, outcome: 'B3 wrote the answer into an article, and opened a work item for the rest under its own name.' });
       say('B3 looked into this, and it was two things.\n\nThe answer was missing from the knowledge base, so B3 wrote it into the article below.\n\nPart of it needs a person, so B3 also opened a work item for Tech **under its own name**.', article ? { sources: [article] } : {});
@@ -738,7 +738,7 @@ export function createFakeApi(opts: FakeOptions = {}) {
       if (canSee(p, 'signed-in')) caps.push('read-signed-in');
       if (canSee(p, 'leaders')) caps.push('read-leaders');
       if (canSee(p, 'staff')) caps.push('read-staff');
-      if (p.b3Rock) caps.push('request');
+      if (p.idkRock) caps.push('request');
       if (p.canWrite) caps.push('contribute');
       if (p.owns.length) caps.push('endorse', 'decide-escalation');
       const audiences = (['signed-in', 'leaders', 'staff'] as const).filter((v) => canSee(p, v));
@@ -1003,7 +1003,7 @@ export function createFakeApi(opts: FakeOptions = {}) {
         return json({ replyId: z, status: 'stopped' });
       }
       if (y === 'turns' && z && w === 'retry' && method === 'POST') {
-        const reply = c.messages.find((m) => m.id === z && m.from === 'b3');
+        const reply = c.messages.find((m) => m.id === z && m.from === 'idk');
         if (!reply) return NOT_FOUND();
         const said = c.messages.findLast((m) => m.from === 'you');
         return turnStream(p, c, said?.text ?? '', (said?.attachments ?? []).map((a) => a.id), reply);
@@ -1035,7 +1035,7 @@ export function createFakeApi(opts: FakeOptions = {}) {
           if (a.state !== 'ready_for_review' || b.revision !== a.revision || b.fingerprint !== fp) return err(409, 'stale', ['The request changed. Read it again before you file it.']);
           // Files are checked at the moment of filing, whatever the browser believes.
           if (a.attachments.some((f) => (db.files[f.id]?.keptUntil ?? '9999') < today())) {
-            c.artifact = settle({ ...a, attachments: a.attachments.filter((f) => !((db.files[f.id]?.keptUntil ?? '9999') < today())), problem: { message: 'A file on this request passed its 30 days, so B3 deleted it and took it off. Read the request again before you file it.', action: 'none' } });
+            c.artifact = settle({ ...a, attachments: a.attachments.filter((f) => !((db.files[f.id]?.keptUntil ?? '9999') < today())), problem: { message: 'A file on this request passed its 30 days, so idk deleted it and took it off. Read the request again before you file it.', action: 'none' } });
             return err(409, 'stale', ['A file on this request expired.']);
           }
           if (!db.basecamp) {
@@ -1075,7 +1075,7 @@ export function createFakeApi(opts: FakeOptions = {}) {
           updatedAt: new Date().toISOString(),
         };
         db.gaps.unshift(gap);
-        c.messages.push({ id: uid('m'), from: 'b3', text: 'Sent to B3.', gap: gap.id });
+        c.messages.push({ id: uid('m'), from: 'idk', text: 'Sent to B3.', gap: gap.id });
         void workOnGap(gap.id);
         return json({ receipt: gap }, 201);
       }
@@ -1084,7 +1084,7 @@ export function createFakeApi(opts: FakeOptions = {}) {
 
     // ----- Basecamp -----
     if (area === 'connections' && x === 'basecamp') {
-      if (!p.b3Rock) return NOT_FOUND();
+      if (!p.idkRock) return NOT_FOUND();
       if (!y && method === 'GET') return json(db.basecamp ? { status: 'connected', account: `${p.name} (synthetic Basecamp)` } : { status: 'not_connected' });
       if (y === 'start' && method === 'POST') {
         db.basecamp = true;
@@ -1151,14 +1151,14 @@ export function createFakeApi(opts: FakeOptions = {}) {
 
     // ----- Bring your own AI. A synthetic prompt; the real one is the service's (GET /v1/own-agent). -----
     if (area === 'own-agent' && !x && method === 'GET') {
-      if (!p.b3Rock) return err(403, 'forbidden');
+      if (!p.idkRock) return err(403, 'forbidden');
       return json({
         version: '2026-12-10.1',
         prompt: 'Help me file a request to Favor’s Tech team in Basecamp. (A synthetic prompt from the development stand-in.)',
         sha256: '0'.repeat(64),
         instructionsSha256: '0'.repeat(64),
         templates: [],
-        notice: 'Your request goes to your own AI provider, under your own account and its terms. Favor does not see that conversation, and B3 cannot check what your AI files. Nothing is filed until you say yes.',
+        notice: 'Your request goes to your own AI provider, under your own account and its terms. Favor does not see that conversation, and idk cannot check what your AI files. Nothing is filed until you say yes.',
       });
     }
 
@@ -1166,7 +1166,7 @@ export function createFakeApi(opts: FakeOptions = {}) {
   }
 
   async function fetchFake(input: string, init: RequestInit = {}): Promise<Response> {
-    const url = new URL(input, 'http://b3.test');
+    const url = new URL(input, 'http://idk.test');
     const method = (init.method ?? 'GET').toUpperCase();
     let body: unknown;
     let raw: Blob | null = null;
@@ -1203,7 +1203,7 @@ export function createFakeApi(opts: FakeOptions = {}) {
     followUp(conversationId: string, text: string): Message | null {
       const c = db.conversations.find((v) => v.id === conversationId);
       if (!c) return null;
-      const m: Message = { id: uid('m'), from: 'b3', text, followUp: 'gap-test' };
+      const m: Message = { id: uid('m'), from: 'idk', text, followUp: 'gap-test' };
       c.messages.push(m);
       return m;
     },

@@ -12,7 +12,7 @@ pnpm run check     # typecheck, tests, production build, then scripts/check-bund
 
 In development `?as=member|captain|staff|writer|owner|none` picks who the fake signs in. That
 parameter, the fake and its synthetic data exist only behind `import.meta.env.DEV`.
-`VITE_B3_API=real pnpm run dev` turns the fake off.
+`VITE_IDK_API=real pnpm run dev` turns the fake off.
 
 ## How fidelity was checked (2026-12-10)
 
@@ -33,7 +33,7 @@ client does not have. A pixel counts as different when its RGB distance exceeds 
 | `/basecamp-101` article | 0.94% | 4.58% |
 | `/article-components` (all 29 components) | 0.94% | 4.58% |
 | `/ask/c-email` request ready | 14.48% | 26.57% |
-| `/ask/c-prayer` B3 did not know | 4.57% | 22.57% |
+| `/ask/c-prayer` idk did not know | 4.57% | 22.57% |
 | `/you` | 1.04% | 1.90% |
 
 Every difference was then looked at side by side. All of them come from three causes, none from a
@@ -123,7 +123,7 @@ Changed, and why:
 | `src/store/access.ts` no longer filters by tier | The service decides access before it returns anything; the client shapes what arrived |
 | Article lists come from `/v1/knowledge/index`; full text is read when an article opens | The route map splits list and article; a loading state holds the page until it arrives |
 | Search asks `/v1/knowledge/search` and `/v1/conversations?q=`; conversation hits show no snippet | The route map searches conversation titles only (Favor Review fr-f8d2a7f1) |
-| Replies are addressed by the id the service gives in the `message` event | Never "the last message from B3" (Favor Review on pass 3) |
+| Replies are addressed by the id the service gives in the `message` event | Never "the last message from idk" (Favor Review on pass 3) |
 | The second yes shows the service's confirmation, and lists file names | "Shows destination, acting-as and files"; the prototype said "with N files" |
 | An uncertain filing shows "check status"; nothing can file it again until reconciled | Only server-verified receipts count |
 | The send-to-B3 sheet shows the service's preview and sends its digest | Stores nothing until sent; a changed payload is refused |
@@ -137,7 +137,7 @@ Changed, and why:
 ## The API, reconciled (2026-12-10)
 
 The client was built against the in-memory fake before the backend lanes landed. It now talks to the
-composed service (`src/service/b3/compose.ts`), and was run end to end against it (web/E2E.md).
+composed service (`src/service/idk/compose.ts`), and was run end to end against it (web/E2E.md).
 Every answer passes through `src/api/wire.ts`, which holds the service's real shapes and turns each
 into what the pages read (`src/api/types.ts`); the dev fake answers in those same wire shapes, so
 every web test exercises the translation (`tests/wire.test.ts` covers it directly).
@@ -170,7 +170,7 @@ every web test exercises the translation (`tests/wire.test.ts` covers it directl
 ## Remaining gaps after reconciliation
 
 - **Names.** The service names people from its directory (`idk.people`, filled when each person
-  signs in). Someone who has not signed in to B3 since it was added still shows as "Someone".
+  signs in). Someone who has not signed in to idk since it was added still shows as "Someone".
 - **The request list.** The home page's "not filed yet" line only knows requests whose conversation
   has been opened in this tab; the list carries the state, not the title.
 - **Detaching a file from a request** is not in the API.

@@ -1,4 +1,4 @@
-// What the service really sends and takes (src/service/b3/**, reconciled 2026-12-10), and the
+// What the service really sends and takes (src/service/idk/**, reconciled 2026-12-10), and the
 // one place it is turned into the shapes the pages read (./types.ts). Pages never see a wire shape:
 // client.ts calls a `from*` function on every answer. When the service changes a shape, this file
 // and its tests change, and nothing else should have to.
@@ -20,7 +20,7 @@ import type {
   Signal,
   Source,
   Visibility,
-} from '@contract/b3';
+} from '@contract/idk';
 import type {
   ActivityResponse,
   ArticleResponse,
@@ -41,7 +41,7 @@ import type {
 
 // ----- Knowledge -----
 
-/** src/service/b3/knowledge/types.ts ArticleSummary */
+/** src/service/idk/knowledge/types.ts ArticleSummary */
 export interface WireSummary {
   id: string;
   slug: string;
@@ -214,7 +214,7 @@ export interface WireGapPreview {
     from: string;
     shared: Gap['shared'];
     summary: string;
-    messages: { from: 'you' | 'b3'; text: string }[];
+    messages: { from: 'you' | 'idk'; text: string }[];
     files: { id: string; name: string; size: number; kind: 'image' | 'file' }[];
   };
   sharedDescription: string;

@@ -172,15 +172,15 @@ function RequestBlock({ kind, text, inert }: { kind: RequestKind; text: string; 
         <BasecampMark size={16} />
       </span>
       <p>
-        <T text={viewer.b3Rock ? text : 'Connect your Basecamp account to start a request.'} />
-        {viewer.b3Rock && !inert && (
+        <T text={viewer.idkRock ? text : 'Connect your Basecamp account to start a request.'} />
+        {viewer.idkRock && !inert && (
           <>
             {' '}
             <OwnAIButton label="Or use your own AI." />
           </>
         )}
       </p>
-      <button className="btn btn--ink" disabled={inert || !viewer.b3Rock}
+      <button className="btn btn--ink" disabled={inert || !viewer.idkRock}
         onClick={() => navigate(`/?start=${kind}`)} title={REQUEST_OPENER[kind].text}>
         {REQUEST_NAME[kind]}
       </button>
@@ -632,7 +632,7 @@ export function ArticleBody({ blocks, sources = [], share, article, inert }: Pro
                         ) : (
                           <a href={href.to} target="_blank" rel="noopener noreferrer">
                             {inner}
-                            <span className="sr"> (opens outside B3)</span>
+                            <span className="sr"> (opens outside idk)</span>
                           </a>
                         )}
                       </li>

@@ -7,14 +7,14 @@ Read [founder intent](docs/context/founder-intent.md) first. It governs. This
 document describes the shape that intent implies. Anything marked *proposed*
 is a recommendation waiting for its decision ticket, not a settled fact.
 
-## B3 product boundary
+## idk product boundary
 
-B3 contains **Ask** (request-first, preserving Request Intelligence),
+idk contains **Ask** (request-first, preserving Request Intelligence),
 **Knowledge** (permissioned shared articles and a private library), and
 **Bananabot** (autonomous stewardship using a separate service identity
 and runtime). B3 presents authorized activity and has no operational powers.
-See [ADR 0018](docs/adr/0018-b3-autonomy-personal-data-and-intake.md) and
-[engineering boundaries](docs/architecture/b3-foundations.md). The rest of
+See [ADR 0018](docs/adr/0018-idk-autonomy-personal-data-and-intake.md) and
+[engineering boundaries](docs/architecture/idk-foundations.md). The rest of
 this document describes the preserved Request Intelligence bounded context,
 not the permissions or operating scope of Bananabot.
 

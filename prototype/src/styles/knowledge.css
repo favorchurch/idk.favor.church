@@ -1,5 +1,5 @@
 /* Knowledge: the half that is yours, the tree that is everyone's, and a question sent to B3.
-   Same rules as the rest of B3: blue is knowledge, lists are ruled, nothing is a card unless it
+   Same rules as the rest of idk: blue is knowledge, lists are ruled, nothing is a card unless it
    is one thing you act on. Mint belongs to B3, so only what B3 holds sits on it. */
 
 /* ---------- The band and its two ways in ---------- */
@@ -846,7 +846,7 @@ ol.sources li:target {
   }
 }
 
-/* ---------- Ask: the request starters, and what happens when B3 does not know ---------- */
+/* ---------- Ask: the request starters, and what happens when idk does not know ---------- */
 
 .home__scope {
   max-width: 46ch;

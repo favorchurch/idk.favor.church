@@ -30,7 +30,7 @@ export function personFrom(me: MeResponse, owned: string[] = []): Person {
     first: me.person.first,
     role: me.person.role,
     tier,
-    b3Rock: caps.has('request'),
+    idkRock: caps.has('request'),
     canWrite: caps.has('contribute'),
     owns: caps.has('decide-escalation') ? owned : [],
   };
@@ -58,7 +58,7 @@ export async function boot(): Promise<void> {
     me = await api.me();
   } catch (error) {
     if (error instanceof ApiError && error.signedOut) return; // signedOut() already ran
-    // Signed in, but Rock does not hold this person as active: B3 has nothing for them.
+    // Signed in, but Rock does not hold this person as active: idk has nothing for them.
     if (error instanceof ApiError && error.status === 403 && error.code === 'no_access') {
       update((s) => ({ ...s, phase: 'no-access' }));
       return;
@@ -81,7 +81,7 @@ export async function boot(): Promise<void> {
       api.preferences(),
       caps.has('ask') ? api.conversations(first.id) : Promise.resolve({ conversations: [] }),
       caps.has('ask') ? api.myGaps() : Promise.resolve({ gaps: [] }),
-      (first.b3Rock || me.basecampAvailable === true) ? api.basecamp().catch(() => none) : Promise.resolve(none),
+      (first.idkRock || me.basecampAvailable === true) ? api.basecamp().catch(() => none) : Promise.resolve(none),
       // Device protection and the access log. Absent where the service does not offer them.
       caps.has('ask') ? api.privacy().catch(() => null) : Promise.resolve(null),
     ]);

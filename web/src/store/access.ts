@@ -29,7 +29,7 @@ const NEEDS: Record<Visibility, number> = { 'signed-in': 1, leaders: 2, staff: 3
 
 export const signedIn = (p: Person) => RANK[p.tier] > 0;
 
-/** What the viewer's audiences cover. Used only to say it back to them on "what B3 knows about you". */
+/** What the viewer's audiences cover. Used only to say it back to them on "what idk knows about you". */
 export function canSee(p: Person, visibility: Visibility): boolean {
   return RANK[p.tier] >= NEEDS[visibility];
 }

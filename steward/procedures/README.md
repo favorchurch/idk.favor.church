@@ -1,7 +1,7 @@
 # Procedures
 
 Bananabot writes its own procedures (founder decisions #57 and #64). It may keep them in Dots, or
-here by pull request if it wants them reviewable. B3 does not prescribe them; the tools and their
+here by pull request if it wants them reviewable. idk does not prescribe them; the tools and their
 guardrails are in [../API.md](../API.md).
 
 Two pages here are for operators, not for Bananabot's workflow:

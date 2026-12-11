@@ -215,13 +215,13 @@ export function assertStoredKeyConfiguration(env: EnvSource): void {
   refuseIfPresent(
     env,
     [CLAUDE_ENV.credential, CLAUDE_ENV.apiKey, CLAUDE_ENV.authToken, CLAUDE_ENV.profile, ...FEDERATION_NAMES, 'ANTHROPIC_CUSTOM_HEADERS'],
-    "B3 uses only its stored model credential and does not accept SDK header overrides",
+    "idk uses only its stored model credential and does not accept SDK header overrides",
   );
 }
 
 /**
- * The live provider factory for a key the operator typed into B3's settings screen
- * (`src/service/b3/model/`). The key is handed in per call, held only in this closure and the SDK
+ * The live provider factory for a key the operator typed into idk's settings screen
+ * (`src/service/idk/model/`). The key is handed in per call, held only in this closure and the SDK
  * client built from it, and never read from, or reconciled with, the environment: a deployment
  * that also carries an environment credential is refused, so exactly one source of credentials
  * exists. Like every live path it needs a live decision the gateway issued, so a local, test or CI

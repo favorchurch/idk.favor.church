@@ -16,7 +16,7 @@ const CORE_META: Record<string, { kind: ArticleKind; sub?: string }> = {
   'running-check-in': { kind: 'sop', sub: 'check-in' },
   'label-wont-print': { kind: 'troubleshooting', sub: 'check-in' },
   'first-week': { kind: 'onboarding', sub: 'first-days' },
-  'how-b3-works': { kind: 'guide', sub: 'how-it-works' },
+  'how-idk-works': { kind: 'guide', sub: 'how-it-works' },
 };
 
 /** A short article's body, by kind, so each kind still reads as itself. */
@@ -64,7 +64,7 @@ function body(kind: ArticleKind, title: string, summary: string): Block[] {
             { symptom: 'The second thing people see', cause: 'A different cause.', fix: ['Its own fix.'] },
           ],
         },
-        { t: 'request', kind: 'issue', text: 'Still stuck? B3 can turn this into a General issue request.' },
+        { t: 'request', kind: 'issue', text: 'Still stuck? idk can turn this into a General issue request.' },
         sample,
       ];
     case 'policy':
@@ -116,7 +116,7 @@ type Line = [
 ];
 
 const LINES: Line[] = [
-  ['where-things-live', 'where things live', 'Rock, Basecamp, Google Chat, and B3: which one is for what.', 'new here', 'getting-around', 'guide', 'signed-in', 9],
+  ['where-things-live', 'where things live', 'Rock, Basecamp, Google Chat, and idk: which one is for what.', 'new here', 'getting-around', 'guide', 'signed-in', 9],
   ['who-to-ask', 'who to ask for what', 'Tech, Creatives, and your own team: who handles which kind of ask.', 'new here', 'getting-around', 'reference', 'staff', 22],
   ['good-request-title', 'writing a good request title', 'A title that says what and where, so triage takes seconds.', 'requests', 'filing', 'guide', 'staff', 13],
   ['request-status-words', 'what a request’s status means', 'For Triage, In Progress, Awaiting Reply, and Done, in plain words.', 'requests', 'after', 'reference', 'staff', 6],

@@ -1,4 +1,4 @@
-// Sending B3 a question B3 could not answer (docs/design/knowledge-gaps.md). The person chooses
+// Sending B3 a question idk could not answer (docs/design/knowledge-gaps.md). The person chooses
 // what to share; the service builds exactly what would go and returns it with a digest; the sheet
 // shows that payload, word for word; sending names the digest, and the service sends only if the
 // payload it rebuilds now still matches. Nothing is shared by opening the sheet or by previewing.
@@ -28,7 +28,7 @@ export function offerFor(conv: Conversation): Offer {
   const files = conv.messages.flatMap((m) => m.attachments ?? []);
   return {
     question,
-    summary: `I asked: “${shorten(question, 200)}” B3 had no article that answers it.`,
+    summary: `I asked: “${shorten(question, 200)}” idk had no article that answers it.`,
     messages: conv.messages.filter((m) => m.text && !m.gap && !m.followUp).map(({ from, text }) => ({ from, text })),
     files: files.filter((a) => a.status === 'ready').map(({ id, name, size, kind }) => ({ id, name, size, kind })),
     gone: files.filter((a) => a.status === 'expired').map((a) => a.name),

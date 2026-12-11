@@ -4,7 +4,7 @@
 // salt into 32 secret bytes, the same on every device the passkey syncs to (iCloud Keychain,
 // Google Password Manager), and never the same for another passkey or another site. Those bytes go
 // through HKDF-SHA-256 into an AES-256-GCM key that cannot be exported, and live only in this
-// tab's memory. Nothing that could rebuild the key is ever sent to B3: the service gets the
+// tab's memory. Nothing that could rebuild the key is ever sent to idk: the service gets the
 // passkey's signed answer to its challenge, and the ciphertext. Lose every device holding the
 // passkey, and what it sealed is gone. There is no escrow and no reset.
 //
@@ -136,7 +136,7 @@ async function ceremony<T>(run: () => Promise<T | null>): Promise<T> {
 }
 
 /**
- * Turns device protection on: makes a passkey for B3 on this device (or the person's synced
+ * Turns device protection on: makes a passkey for idk on this device (or the person's synced
  * keychain), checks it gives a PRF result, registers it, and unlocks it in this tab.
  */
 export async function enable(env: Env = browser()): Promise<DeviceKey> {
@@ -146,7 +146,7 @@ export async function enable(env: Env = browser()): Promise<DeviceKey> {
     (await env.credentials.create({
       publicKey: {
         challenge: fromB64url(ch.challenge),
-        rp: { id: ch.rpId, name: 'B3' },
+        rp: { id: ch.rpId, name: 'idk' },
         user: { id: fromB64url(ch.user.id), name: ch.user.name, displayName: ch.user.displayName },
         pubKeyCredParams: [
           { type: 'public-key', alg: -7 },
@@ -178,7 +178,7 @@ export async function enable(env: Env = browser()): Promise<DeviceKey> {
 
 /**
  * Unlocks a passkey in this tab: asks it for its PRF result (the person confirms with their
- * fingerprint, face or PIN), and has B3 check its signature. `deviceKeyId` limits the prompt to
+ * fingerprint, face or PIN), and has idk check its signature. `deviceKeyId` limits the prompt to
  * the passkey a conversation needs; without it, any of the person's passkeys will do.
  */
 export async function unlock(deviceKeyId?: string, env: Env = browser()): Promise<string> {
@@ -293,7 +293,7 @@ export async function sealAndStore(c: Conversation, ids: string[], title?: strin
 
 /**
  * Messages this tab holds in words that the service has no sealed copy of yet: settled, not one of
- * B3's notices, and with something to keep. They are handed back at the next chance.
+ * idk's notices, and with something to keep. They are handed back at the next chance.
  */
 export const unsealedIds = (c: Conversation) =>
   c.messages.filter((m) => !m.sealed && !m.streaming && !m.gap && !m.followUp && !m.withheld && m.text.trim()).map((m) => m.id);

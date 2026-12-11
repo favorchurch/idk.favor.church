@@ -194,10 +194,10 @@ function Sidebar({ onClose, embed, theme }: { onClose: () => void; embed: boolea
   const operator = state.capabilities.includes('operate');
 
   return (
-    <nav className="side" aria-label="B3">
+    <nav className="side" aria-label="idk">
       <div className="side__top">
-        <Link to="/" className="wordmark" aria-label="B3, new conversation">
-          B3.
+        <Link to="/" className="wordmark" aria-label="idk, new conversation">
+          idk.
         </Link>
         <button className="iconbtn" onClick={onClose} aria-label="Close the sidebar">
           <Icon name="sidebar" size={20} />
@@ -263,7 +263,7 @@ function Sidebar({ onClose, embed, theme }: { onClose: () => void; embed: boolea
         )}
       </div>
 
-      {(viewer.b3Rock || state.basecampAvailable) && (
+      {(viewer.idkRock || state.basecampAvailable) && (
         <Link to="/you#basecamp" className="side__bc">
           <BasecampMark size={16} />
           <span>
@@ -295,7 +295,7 @@ function Sidebar({ onClose, embed, theme }: { onClose: () => void; embed: boolea
               </p>
             }
             items={[
-              { label: 'What B3 knows about you', icon: 'user', onSelect: () => navigate('/you') },
+              { label: 'What idk knows about you', icon: 'user', onSelect: () => navigate('/you') },
               {
                 label: paused ? 'Resume B3’s motion' : 'Pause B3’s motion',
                 icon: paused ? 'play' : 'pause',
@@ -391,8 +391,8 @@ export function Shell({ children }: { children: ReactNode }) {
               <button className="iconbtn" onClick={toggle} aria-label="Open the sidebar">
                 <Icon name="sidebar" size={20} />
               </button>
-              <Link to="/" className="wordmark" aria-label="B3, new conversation">
-                B3.
+              <Link to="/" className="wordmark" aria-label="idk, new conversation">
+                idk.
               </Link>
               <span className="topbar__gap" />
               <button className="iconbtn" onClick={() => setSearching(true)} aria-label="Search">

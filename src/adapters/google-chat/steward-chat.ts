@@ -1,10 +1,10 @@
 import {
   AmbiguousDeliveryError, RejectedDeliveryError, type StewardChatChannel,
-} from '../../ports/b3/steward-runtime.js';
+} from '../../ports/idk/steward-runtime.js';
 
 /**
  * B3's Google Chat messages, posted to configured spaces through each space's incoming webhook.
- * A message is something Bananabot chose to send (founder decision #59); B3 never sends one on
+ * A message is something Bananabot chose to send (founder decision #59); idk never sends one on
  * its own. The webhook addresses are secrets from the secret store and are never logged. The
  * transport is injected: nothing here reaches a network unless the composition root passes
  * `fetch`, which it does only when `IDK_STEWARD_DELIVERY=enabled` and the spaces are configured.

@@ -2,7 +2,7 @@
 
 Status: Accepted in part
 
-Ratified by: [Decision: Awaiting Reply, completion and QA evidence](https://github.com/favorchurch/b3.favor.church/issues/15)
+Ratified by: [Decision: Awaiting Reply, completion and QA evidence](https://github.com/favorchurch/idk.favor.church/issues/15)
 
 ## Context
 

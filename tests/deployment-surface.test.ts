@@ -78,7 +78,7 @@ describe('what a deployment can serve', () => {
     };
     const service = ts.createLanguageService(host);
     try {
-      for (const path of ['src/service/session.ts', 'src/service/b3/identity/sessions.ts']) {
+      for (const path of ['src/service/session.ts', 'src/service/idk/identity/sessions.ts']) {
         expect(service.getSemanticDiagnostics(`${root}${path}`)).toEqual([]);
       }
     } finally {

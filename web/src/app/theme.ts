@@ -7,8 +7,7 @@ export const choice = (value: string | null): Theme => choices.includes(value as
 export const resolveTheme = (value: Theme, dark: boolean): Colour => value === 'system' ? (dark ? 'dark' : 'light') : value;
 export const rockOrigin = (host: string): string | null => ({
   'idk-preview.favor.church': 'https://rock-preview.favor.church',
-  'b3-preview.favor.church': 'https://rock-preview.favor.church',
-  'b3.favor.church': 'https://rock.favor.church',
+  'idk.favor.church': 'https://rock.favor.church',
 } as Record<string, string>)[host] ?? null;
 export function validThemeMessage(event: MessageEvent, parent: Window, origin: string): event is MessageEvent<{ type: string; version: number; value: Colour }> {
   const data: unknown = event.data;

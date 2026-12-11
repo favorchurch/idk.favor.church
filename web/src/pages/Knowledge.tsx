@@ -57,8 +57,8 @@ function SuggestionRow({ s }: { s: Suggestion }) {
           </summary>
           <div className="why__body">
             <p>
-              B3 knows this from <strong>{s.signal.source.charAt(0).toLowerCase() + s.signal.source.slice(1)}</strong>.
-              It is about you only, and nobody else sees what B3 suggests to you.
+              idk knows this from <strong>{s.signal.source.charAt(0).toLowerCase() + s.signal.source.slice(1)}</strong>.
+              It is about you only, and nobody else sees what idk suggests to you.
             </p>
             <div className="why__acts">
               <button className="btn btn--line btn--s" onClick={() => actions.setSignalKind(viewer.id, s.signal.kind, false)}>
@@ -161,7 +161,7 @@ export function MyKnowledgePage() {
   const recent = allHistory ? finished : finished.slice(0, 5);
   const stars = mine.stars.map((slug) => readable(state, viewer, slug)).filter((a) => a !== null);
   const suggestions = suggestionsFor(state, viewer);
-  const starters = ['how-b3-works', 'basecamp-101', 'how-b3-keeps-knowledge']
+  const starters = ['how-idk-works', 'basecamp-101', 'how-b3-keeps-knowledge']
     .map((slug) => readable(state, viewer, slug))
     .filter((a): a is Article => a !== null && !(mine.reading[a.slug]?.progress ?? 0));
   const writing = contributionsOf(state, viewer);
@@ -229,7 +229,7 @@ export function MyKnowledgePage() {
                   suggested for you
                 </Title>
                 <Link to="/you#suggestions" className="textbtn">
-                  what B3 uses, and how to stop it
+                  what idk uses, and how to stop it
                 </Link>
               </div>
               <ul className="rows">
@@ -239,7 +239,7 @@ export function MyKnowledgePage() {
               </ul>
               {!mine.rockUsage && (
                 <p className="quiet">
-                  These come from your role and your own requests here. B3 does not look at what you do in Rock.{' '}
+                  These come from your role and your own requests here. idk does not look at what you do in Rock.{' '}
                   <Link to="/you#suggestions">You can turn that on</Link>
                 </p>
               )}
@@ -263,7 +263,7 @@ export function MyKnowledgePage() {
                 suggested for you
               </Title>
               <p className="empty">
-                Suggestions are off, so B3 is not using anything about you here.{' '}
+                Suggestions are off, so idk is not using anything about you here.{' '}
                 <Link to="/you#suggestions">Change that</Link>
               </p>
             </section>
@@ -345,7 +345,7 @@ export function MyKnowledgePage() {
                 ))}
               </ul>
               <p className="quiet">
-                B3 said it did not know, and you chose to send these on. <Link to="/knowledge/sent">See what you shared</Link>
+                idk said it did not know, and you chose to send these on. <Link to="/knowledge/sent">See what you shared</Link>
               </p>
             </section>
           )}
@@ -508,7 +508,7 @@ const ACTION_WORDS: Record<string, string> = {
 
 /**
  * An article is read in full when it is opened. Until it arrives the page holds its place; if the
- * service says it is not there, the page is "B3 doesn’t know that page", the same for missing and restricted.
+ * service says it is not there, the page is "idk that page", the same for missing and restricted.
  */
 export function ArticlePage({ slug }: { slug: string }) {
   const ready = useStore((s) => Boolean(s.full[slug]) && !s.missing[slug]);
@@ -657,7 +657,7 @@ function ArticleView({ slug }: { slug: string }) {
             className="btn btn--line btn--s art__inbar"
             onClick={() => navigate(`/?about=${slug}`)}
           >
-            ask B3 about this
+            ask idk about this
           </button>
           <Link className="btn btn--line btn--s" to={`/${slug}/edit`}>
             <Icon name="edit" size={16} /> {article.canEdit ? 'Edit' : 'Suggest a change'}
@@ -874,7 +874,7 @@ function ArticleView({ slug }: { slug: string }) {
           <Icon name="star" size={20} fill={starred} /> <span>{starred ? 'starred' : 'star'}</span>
         </button>
         <button className="readbar__btn" onClick={() => navigate(`/?about=${slug}`)}>
-          <Icon name="ask" size={20} /> <span>ask B3</span>
+          <Icon name="ask" size={20} /> <span>ask idk</span>
         </button>
         </div>
         <span className="readbar__b3" ref={bar} />

@@ -60,8 +60,8 @@ function fakeService() {
     deviceChallenge: async () => ({
       challengeId: 'challenge-1',
       challenge: toB64url(bytes(32, 9)),
-      rpId: 'b3.example.test',
-      user: { id: toB64url(bytes(32, 8)), name: 'B3 · Ana', displayName: 'Ana Synthetic' },
+      rpId: 'idk.example.test',
+      user: { id: toB64url(bytes(32, 8)), name: 'idk · Ana', displayName: 'Ana Synthetic' },
       credentials: keys.filter((k) => !k.disabled).map((k) => ({ id: k.credentialId, deviceKeyId: k.id })),
     }),
     registerDeviceKey: async (body) => {
@@ -85,7 +85,7 @@ const binding = (record: string) => ({ owner: 'person:synthetic-ana', conversati
 beforeEach(() => forget());
 
 describe('device protection with a passkey PRF', () => {
-  it('turns on with a PRF passkey, derives a key that cannot be exported, and sends B3 no secret', async () => {
+  it('turns on with a PRF passkey, derives a key that cannot be exported, and sends idk no secret', async () => {
     const passkey = new FakeAuthenticator(bytes(32, 42));
     const { service, sent } = fakeService();
     const deviceKey = await enable({ credentials: passkey.container, api: service });
@@ -158,8 +158,8 @@ describe('device protection with a passkey PRF', () => {
       protection: 'device' as const, deviceKeyId: deviceKey.id, sealedTitle: await seal(key, at('title'), { title: 'Synthetic title' }),
       messages: [
         { id: 'm-1', from: 'you' as const, text: '', sealed: await seal(key, at('m-1'), { text: 'Synthetic question' }) },
-        { id: 'm-2', from: 'b3' as const, text: '', sealed: await seal(key, at('m-9'), { text: 'moved here' }) },
-        { id: 'm-3', from: 'b3' as const, text: 'Sent to B3.', gap: 'r-1' },
+        { id: 'm-2', from: 'idk' as const, text: '', sealed: await seal(key, at('m-9'), { text: 'moved here' }) },
+        { id: 'm-3', from: 'idk' as const, text: 'Sent to B3.', gap: 'r-1' },
       ],
     };
     const opened = await openConversation(conversation);
@@ -173,8 +173,8 @@ describe('device protection with a passkey PRF', () => {
   it('sends the model only words: never a withheld answer or a notice, and not too much', () => {
     const messages: Message[] = [
       { id: '1', from: 'you', text: 'first' },
-      { id: '2', from: 'b3', text: 'This answer came from an article you can no longer read.', withheld: true },
-      { id: '3', from: 'b3', text: 'Sent to B3.', gap: 'r' },
+      { id: '2', from: 'idk', text: 'This answer came from an article you can no longer read.', withheld: true },
+      { id: '3', from: 'idk', text: 'Sent to B3.', gap: 'r' },
       ...Array.from({ length: 30 }, (_, i) => ({ id: `x${i}`, from: 'you' as const, text: 'y'.repeat(2000) })),
     ];
     const context = contextOf(messages);
@@ -196,9 +196,9 @@ describe('device protection with a passkey PRF', () => {
       id: 'c-1', owner: 'o', startedAt: '', updatedAt: '', title: '', artifact: null, busy: false, protection: 'device' as const,
       messages: [
         { id: 'a', from: 'you' as const, text: 'held here only' },
-        { id: 'b', from: 'b3' as const, text: 'sealed already', sealed: 'AQ==' },
-        { id: 'c', from: 'b3' as const, text: 'still streaming', streaming: true },
-        { id: 'd', from: 'b3' as const, text: 'Sent to B3.', gap: 'r' },
+        { id: 'b', from: 'idk' as const, text: 'sealed already', sealed: 'AQ==' },
+        { id: 'c', from: 'idk' as const, text: 'still streaming', streaming: true },
+        { id: 'd', from: 'idk' as const, text: 'Sent to B3.', gap: 'r' },
       ],
     };
     expect(unsealedIds(conversation)).toEqual(['a']);

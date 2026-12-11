@@ -985,14 +985,14 @@ dialog[open]::backdrop {
 .atts--sent {
   justify-content: flex-end;
 }
-.msg--b3 {
+.msg--idk {
   display: grid;
   justify-items: start;
   gap: var(--s3);
   font-size: 1.0625rem;
   line-height: 1.55;
 }
-/* B3 is working: its own name, with the periods filling in, and the step in words. */
+/* idk is working: its own name, with the periods filling in, and the step in words. */
 .working {
   display: flex;
   align-items: baseline;
@@ -1168,7 +1168,7 @@ dialog[open]::backdrop {
 
 .req {
   position: sticky;
-  /* Under the slim bar when the sidebar is shut or B3 is embedded, so its foot is never cut off. */
+  /* Under the slim bar when the sidebar is shut or idk is embedded, so its foot is never cut off. */
   top: calc(var(--mock-h) + var(--top-h));
   display: flex;
   flex-direction: column;
@@ -1984,7 +1984,7 @@ a.row:hover strong {
   margin-top: 0;
 }
 
-/* ---------- Task pages: your writing, needs a person, what B3 knows about you ---------- */
+/* ---------- Task pages: your writing, needs a person, what idk knows about you ---------- */
 
 .page {
   display: grid;
@@ -2250,14 +2250,14 @@ a.row:hover strong {
 }
 
 /* The friendly "I don't know". */
-.dontknow {
+.idk {
   display: grid;
   justify-items: start;
   gap: var(--s4);
   padding-top: var(--s9);
   padding-bottom: var(--s9);
 }
-.dontknow .title--xl {
+.idk .title--xl {
   font-size: 6rem;
 }
 
@@ -2479,7 +2479,7 @@ a.row:hover strong {
     font-size: 3.25rem;
   }
   .title--xl,
-  .dontknow .title--xl {
+  .idk .title--xl {
     font-size: 3rem;
   }
   .title--l {
