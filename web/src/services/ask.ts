@@ -1,0 +1,346 @@
+// A turn, as the service streams it. The person's message and idk's reply get their ids from the
+// service's first event, and from then on every event names the reply it belongs to. A reply is
+// only ever changed by its own id, never as "the last message from idk": B3 can come back about an
+// earlier question while a turn is running, and that message is B3's, not this reply.
+//
+// NO MODEL IS CALLED FROM HERE. The service decides what idk says, through its model gateway.
+import * as api from '../api/client';
+import { ApiError } from '../api/http';
+import type { TurnEvent } from '../api/types';
+import type { Artifact, Attachment, Conversation, Message, RequestKind, RequestOffer } from '../data/types';
+import { actions, devicePreferred, getState, loadConversation, pastKeep, uid } from '../store/store';
+import { kindOfStep, publish, stop } from './activity';
+import { serverIdOf } from './attachments';
+import * as device from './device';
+
+export const contextOf = (id: string) => `conversation:${id}`;
+
+/** What the composer is filled with when someone moves from a question to a request. */
+export const REQUEST_OPENER: Record<RequestKind, { label: string; text: string }> = {
+  issue: { label: 'report an issue', text: "Something isn't working: " },
+  feature: { label: 'request a feature', text: "I'd like a new feature or a change: " },
+  form: { label: 'start a form request', text: 'I need a form for ' },
+  email: { label: 'start an email request', text: 'I need an email sent to ' },
+  app: { label: 'request an app', text: "I'd like to request an app that " },
+};
+
+/** The five request starters, in the order of the original Ask Rock page. They open the sentence. */
+export const STARTERS: { kind: RequestKind; label: string; text: string }[] = [
+  { kind: 'issue', label: 'report an issue', text: REQUEST_OPENER.issue.text },
+  { kind: 'feature', label: 'request a feature', text: REQUEST_OPENER.feature.text },
+  { kind: 'form', label: 'request a form', text: REQUEST_OPENER.form.text },
+  { kind: 'email', label: 'request an email', text: REQUEST_OPENER.email.text },
+  { kind: 'app', label: 'request an app', text: REQUEST_OPENER.app.text },
+];
+
+/** Being filed, or filed. From here the request lives in Basecamp, and idk changes nothing about it. */
+export const locked = (artifact: Pick<Artifact, 'state'> | null | undefined) =>
+  artifact?.state === 'submitting' || artifact?.state === 'submitted';
+
+/** Cut at a word, and say so with an ellipsis. */
+export function shorten(text: string, max: number): string {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (clean.length <= max) return clean;
+  return `${clean.slice(0, max).replace(/\s+\S*$/, '')}…`;
+}
+
+/**
+ * Starts a conversation on the service. Its title is the person's first words, cut at a word. With
+ * nothing said yet (a file added first), the service titles it from the first message instead.
+ */
+export async function startConversation(text: string, files: Pick<Attachment, 'name'>[] = []): Promise<string> {
+  const conv = devicePreferred(getState())
+    ? await api.startDeviceConversation(await deviceKeyForNew())
+    : await api.startConversation(shorten(text || files[0]?.name || '', 64));
+  actions.putConversation({ ...conv, messages: conv.messages ?? [], busy: false });
+  return conv.id;
+}
+
+/**
+ * Device protection is on: a new conversation is sealed with a passkey unlocked in this tab, and
+ * the person is asked for one if none is. If that fails nothing is started, and the caller says so:
+ * it never quietly falls back to standard protection.
+ */
+async function deviceKeyForNew(): Promise<string> {
+  const active = (getState().privacy?.deviceKeys ?? []).filter((k) => !k.disabled).map((k) => k.id);
+  const unlocked = device.unlockedIds().find((id) => active.includes(id));
+  return unlocked ?? device.unlock();
+}
+
+interface Running {
+  /** The reply's id, once the service has given it. */
+  replyId: string | null;
+  controller: AbortController;
+  stopped: boolean;
+}
+const running = new Map<string, Running>();
+
+const touch = (c: Conversation): Conversation => ({ ...c, updatedAt: new Date().toISOString() });
+
+/** Changes one message, found by its own id, and nothing else in the conversation. */
+export function patchMessage(convId: string, messageId: string, fn: (m: Message) => Message) {
+  actions.patchConversation(convId, (c) => touch({ ...c, messages: c.messages.map((m) => (m.id === messageId ? fn(m) : m)) }));
+}
+
+/** A request that is being filed, or is filed, is never changed by a reply that was still being written. */
+function settleArtifact(c: Conversation, next: Artifact | null | undefined): Conversation {
+  if (next === undefined) return c;
+  if (locked(c.artifact) && next && !locked(next) && c.artifact?.draftId === next.draftId) return c;
+  return { ...c, artifact: next };
+}
+
+/**
+ * Applies one event of a turn. Exported for tests: it is the whole of how a stream changes the page.
+ * `pending` is the reply's placeholder id until the service names it.
+ */
+export function applyTurnEvent(convId: string, e: TurnEvent, turn: { pending: string; youPending?: string; replyId: string | null }) {
+  const at = (replyId: string | undefined) => replyId ?? turn.replyId ?? turn.pending;
+  switch (e.event) {
+    case 'message': {
+      const { youId, replyId, attachments } = e.data;
+      turn.replyId = replyId;
+      actions.patchConversation(convId, (c) =>
+        touch({
+          ...c,
+          messages: c.messages.map((m) => {
+            if (m.id === turn.pending) return { ...m, id: replyId };
+            if (turn.youPending && m.id === turn.youPending) {
+              // The service's copy of the files, with this tab's previews carried across.
+              const merged = attachments?.map((a) => ({ ...a, preview: m.attachments?.find((x) => serverIdOf(x.id) === a.id)?.preview ?? a.preview }));
+              return { ...m, id: youId, ...(merged ? { attachments: merged } : {}) };
+            }
+            return m;
+          }),
+        }),
+      );
+      return;
+    }
+    case 'delta':
+      patchMessage(convId, at(e.data.replyId), (m) => ({ ...m, text: m.text + e.data.text, streaming: true }));
+      return;
+    case 'step': {
+      const { step, kind } = e.data;
+      publish(contextOf(convId), kind ?? kindOfStep(step.label), { ttl: 20000 });
+      patchMessage(convId, at(e.data.replyId), (m) => {
+        const steps = m.steps ?? [];
+        return { ...m, steps: steps.some((s) => s.id === step.id) ? steps.map((s) => (s.id === step.id ? step : s)) : [...steps, step] };
+      });
+      return;
+    }
+    case 'artifact':
+      actions.patchConversation(convId, (c) => touch(settleArtifact(c, e.data.artifact)));
+      patchMessage(convId, at(e.data.replyId), (m) => ({ ...m, card: true }));
+      return;
+    case 'offer':
+      // Device protection: idk offers to start a request. Nothing is written unless the person takes it.
+      patchMessage(convId, at(e.data.replyId), (m) => ({ ...m, offer: e.data.offer }));
+      return;
+    case 'sources':
+      patchMessage(convId, at(e.data.replyId), (m) => ({ ...m, sources: e.data.sources, ...(e.data.help ? { help: e.data.help } : {}) }));
+      return;
+    case 'done': {
+      // The service says how the reply ended. What it saved is read back once the stream closes.
+      const { status, uncertain } = e.data;
+      patchMessage(convId, at(e.data.replyId), (m) => ({
+        ...m,
+        streaming: false,
+        ...(status === 'stopped' ? { stopped: true } : {}),
+        ...(status === 'failed' ? { failed: true } : {}),
+        ...(uncertain ? { uncertain: true } : {}),
+        steps: m.steps?.filter((s) => s.status !== 'running'),
+      }));
+      if (uncertain) publish(contextOf(convId), 'uncertain', { ttl: 6000 });
+      return;
+    }
+    case 'error':
+      if (e.data.error === 'usage_exhausted') window.dispatchEvent(new Event('idk:usage-changed'));
+      patchMessage(convId, at(e.data.replyId), (m) => ({
+        ...m,
+        text: m.text || e.data.message || '',
+        failureCode: e.data.error,
+        streaming: false,
+        failed: true,
+        steps: m.steps?.filter((s) => s.status !== 'running'),
+      }));
+      return;
+  }
+}
+
+async function stream(convId: string, turn: { pending: string; youPending?: string; replyId: string | null }, open: (onEvent: (e: TurnEvent) => void, signal: AbortSignal) => Promise<void>) {
+  const token: Running = { replyId: turn.replyId, controller: new AbortController(), stopped: false };
+  running.set(convId, token);
+  let ended = false;
+  try {
+    await open((e) => {
+      if (e.event === 'message') token.replyId = e.data.replyId;
+      if (e.event === 'done' || e.event === 'error') ended = true;
+      applyTurnEvent(convId, e, turn);
+      // Device protection: the person's words are sealed and handed back as soon as they have an id,
+      // so closing the tab mid-reply does not lose them.
+      if (e.event === 'message' && turn.youPending) void sealAsked(convId, e.data.youId);
+    }, token.controller.signal);
+    if (!ended) throw new Error('The stream ended early.');
+  } catch (error) {
+    const stopped = token.stopped;
+    const id = turn.replyId ?? turn.pending;
+    if (error instanceof ApiError && error.signedOut) return;
+    patchMessage(convId, id, (m) => ({
+      ...m,
+      streaming: false,
+      failed: !stopped,
+      stopped,
+      steps: m.steps?.filter((s) => s.status !== 'running'),
+    }));
+  } finally {
+    if (running.get(convId) === token) running.delete(convId);
+    stop(contextOf(convId));
+    actions.patchConversation(convId, (c) => ({ ...c, busy: false }));
+  }
+  // Device protection: the service kept nothing of this turn it can read. Seal it here and hand it back.
+  // If that fails, what this tab holds stays on screen: reading the service's copy now would blank it.
+  if (!(await sealTurn(convId, turn))) return;
+  // The reply as the service saved it (its sources, the request card, a decline) replaces what streamed.
+  if (!running.has(convId)) await loadConversation(convId, true).catch(() => {});
+}
+
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Seals messages of a device-protected conversation and hands them to the service, trying a few
+ * times. True once the service has them (or there is nothing to hand back). On failure the
+ * conversation is marked unsaved, the page says so, and the next turn tries again.
+ */
+async function handBack(convId: string, ids: string[], title?: string): Promise<boolean> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const c = getState().conversations.find((x) => x.id === convId);
+    if (c?.protection !== 'device') return true;
+    try {
+      const stored = await device.sealAndStore(c, ids, title);
+      actions.patchConversation(convId, (x) => ({
+        ...x,
+        ...(title && !x.title ? { title } : {}),
+        messages: x.messages.map((m) => (stored[m.id] ? { ...m, sealed: stored[m.id] } : m)),
+      }));
+      if (!device.unsealedIds(getState().conversations.find((x) => x.id === convId) ?? c).length) actions.setUnsealed(convId, false);
+      return true;
+    } catch {
+      await pause(400 * 2 ** attempt);
+    }
+  }
+  actions.setUnsealed(convId, true);
+  return false;
+}
+
+/** The person's message (and, the first time, the title), the moment the service names it. */
+async function sealAsked(convId: string, youId: string) {
+  const c = getState().conversations.find((x) => x.id === convId);
+  if (c?.protection !== 'device') return;
+  const asked = c.messages.find((m) => m.id === youId);
+  await handBack(convId, [youId], c.title ? undefined : shorten(asked?.text ?? '', 64) || undefined);
+}
+
+/** The reply, and anything earlier this tab still holds unsealed. True when the service has it all. */
+async function sealTurn(convId: string, turn: { replyId: string | null }): Promise<boolean> {
+  const c = getState().conversations.find((x) => x.id === convId);
+  if (c?.protection !== 'device' || !turn.replyId) return true;
+  const ids = [...new Set([...device.unsealedIds(c), turn.replyId])];
+  const asked = c.messages.find((m) => m.from === 'you' && ids.includes(m.id));
+  return handBack(convId, ids, c.title ? undefined : shorten(asked?.text ?? '', 64) || undefined);
+}
+
+/**
+ * Sends what the person said, and streams idk's reply. Files past their 30 days are not sent,
+ * even from a tab that was open when they passed them.
+ */
+export async function runTurn(id: string, text: string, files: Attachment[] = []) {
+  actions.sweepFiles();
+  const conv = getState().conversations.find((c) => c.id === id);
+  if (!conv || conv.busy) return;
+  const protectedHere = conv.protection === 'device';
+  // A device-protected conversation takes no files: the service would have to seal them itself.
+  const sent = protectedHere ? [] : files.filter((a) => a.status === 'ready' && !pastKeep(a.keptUntil));
+  // The model gets the conversation so far from this tab, which is the only place it can be read.
+  const context = protectedHere ? device.contextOf(conv.messages, text) : undefined;
+  const youPending = uid('you');
+  const pending = uid('reply');
+  const turn = { pending, youPending, replyId: null as string | null };
+  actions.patchConversation(id, (c) =>
+    touch({
+      ...c,
+      busy: true,
+      messages: [
+        ...c.messages.map((m) => ({ ...m, suggestedReply: undefined })),
+        { id: youPending, from: 'you' as const, text, ...(sent.length ? { attachments: sent } : {}) },
+        { id: pending, from: 'idk' as const, text: '', steps: [], streaming: true },
+      ],
+    }),
+  );
+  await stream(id, turn, (onEvent, signal) =>
+    api.turn(id, { clientKey: uid('turn'), text, attachmentIds: sent.map((a) => serverIdOf(a.id)), ...(context ? { context } : {}) }, onEvent, signal),
+  );
+}
+
+/** Stops the reply being written, by its id. What has arrived stays, and is marked stopped. */
+export async function stopTurn(id: string) {
+  const token = running.get(id);
+  if (!token) return;
+  token.stopped = true;
+  if (token.replyId) {
+    try {
+      await api.stopTurn(id, token.replyId);
+      return;
+    } catch {
+      // The service did not hear it. Stop reading here, so the page stops changing.
+    }
+  }
+  token.controller.abort();
+}
+
+/** The reply to the last thing the person said. Anything B3 sent since is not it. */
+export function replyToRetry(c: Conversation): Message | undefined {
+  const said = c.messages.findLastIndex((m) => m.from === 'you');
+  return c.messages.slice(said + 1).findLast((m) => m.from === 'idk' && !m.followUp && !m.gap);
+}
+
+/** Tries the reply again, into the same reply id. The service replays the turn; nothing is re-classified here. */
+export async function retry(id: string) {
+  const conv = getState().conversations.find((c) => c.id === id);
+  if (!conv || conv.busy) return;
+  const reply = replyToRetry(conv);
+  if (!reply) return;
+  // Device protection: the service has neither the question nor the history, so they go again from here.
+  const at = conv.messages.indexOf(reply);
+  const asked = conv.messages.slice(0, at).findLast((m) => m.from === 'you');
+  const again = conv.protection === 'device' && asked
+    ? { text: asked.text, context: device.contextOf(conv.messages.slice(0, conv.messages.indexOf(asked)), asked.text) }
+    : undefined;
+  if (conv.protection === 'device' && !again?.text) return;
+  const turn = { pending: reply.id, replyId: reply.id };
+  actions.patchConversation(id, (c) =>
+    touch({
+      ...c,
+      busy: true,
+      messages: c.messages.map((m) =>
+        m.id === reply.id ? { id: m.id, from: 'idk' as const, text: '', steps: [], streaming: true, ...(m.opened ? { opened: m.opened } : {}) } : m,
+      ),
+    }),
+  );
+  await stream(id, turn, (onEvent, signal) => api.retryTurn(id, reply.id, onEvent, signal, again));
+}
+
+/** Reads the conversation again, for what B3 sent while the page was elsewhere. Never during a turn. */
+export async function refresh(id: string) {
+  if (running.has(id)) return;
+  await loadConversation(id, true).catch(() => {});
+}
+
+/**
+ * Device protection: the person takes idk's offer to start a request. The request is kept with
+ * standard protection from here (it has to be read to be filed); the conversation stays locked.
+ */
+export async function takeOffer(id: string, offer: RequestOffer) {
+  const artifact = await api.takeOffer(id, offer);
+  actions.patchConversation(id, (c) => touch(settleArtifact(c, artifact)));
+  const reply = getState().conversations.find((c) => c.id === id)?.messages.findLast((m) => m.offer?.templateId === offer.templateId);
+  if (reply) patchMessage(id, reply.id, (m) => ({ ...m, card: true }));
+}

@@ -1,5 +1,5 @@
-# Nothing but the function and what it imports is uploaded to the host.
-# The host serves the output directory (public/) as static files, and with no
+# Nothing but the function, what it imports, and the web client it builds is uploaded to the host.
+# The host serves the output directory (web/dist/, the built client) as static files, and with no
 # output directory it would serve the repository root. Staff-only documents,
 # fixtures and tests must never be in a deployment, protected or not.
 /docs
@@ -18,3 +18,7 @@
 /.impeccable
 # Agent tooling (the vendored Impeccable design skill) is never part of a deployment.
 /.claude
+# The web client is built on the host; its tests, end-to-end journeys and notes are not uploaded.
+/web/tests
+/web/e2e
+/web/*.md

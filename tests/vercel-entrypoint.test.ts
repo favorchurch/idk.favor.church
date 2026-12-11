@@ -50,4 +50,16 @@ describe('the Vercel entrypoint', () => {
     expect((await entrypoint.fetch(get('/health'))).status).toBe(503);
     expect(JSON.stringify(errors.mock.calls)).not.toContain('synthetic-token-should-not-be-logged');
   });
+
+  it('refuses to serve when REDIS_KEY_PREFIX is a placeholder, instead of writing outside its namespace', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.stubEnv('RI_ENVIRONMENT', 'deployed-preview');
+    vi.stubEnv('RI_MODEL_CALLS', 'mock');
+    vi.stubEnv('REDIS_URL', 'rediss://:synthetic-redis-pass@redis.example.test:6380');
+    vi.stubEnv('REDIS_KEY_PREFIX', 'XXX');
+    const entrypoint = await loadEntrypoint();
+    expect((await entrypoint.fetch(get('/health'))).status).toBe(503);
+    expect(JSON.stringify(errors.mock.calls)).toContain('REDIS_KEY_PREFIX');
+    expect(JSON.stringify(errors.mock.calls)).not.toContain('synthetic-redis-pass');
+  });
 });

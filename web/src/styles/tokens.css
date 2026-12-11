@@ -1,0 +1,119 @@
+/* idk design tokens. Favor Church 2026 brand values come from
+   an internal repository design/tokens/brand-2026.json. B3's come from
+   b3-pet site/art.js at ad0b298. Everything else is derived here and says so. */
+
+@font-face {
+  font-family: 'Favorvetica';
+  src: url('/fonts/Favorvetica-Bold.otf') format('opentype');
+  font-weight: 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Favor Sans';
+  src: url('/fonts/FavorSans.otf') format('opentype');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Favor Sans';
+  src: url('/fonts/FavorSans-Bold.otf') format('opentype');
+  font-weight: 700;
+  font-display: swap;
+}
+
+:root {
+  /* Favor brand */
+  --paper: #fef1e8;
+  --surface: #ffffff;
+  --ink: #121411;
+  --on-orange: #121411;
+  --ink-2: #625f59;
+  --rule: #ded8d1;
+  --yellow: #ffb42a;
+  --blue: #007fae;
+  --orange: #f45500;
+  --focus: #005eb8;
+  --positive: #34735a;
+  --warning: #a65b00;
+
+  /* B3 (Astra's sprite) */
+  --mint: #a4d9ba;
+  --jade: #70b7a1;
+  --jade-deep: #325746;
+
+  /* Derived for this product */
+  --blue-text: #00647f; /* Favor's darker blue for small text on paper */
+  --yellow-soft: #ffe3ae; /* what you said, and the highlighter wash */
+  --mint-soft: #dff1e5; /* the ground of a B3 tag */
+  --orange-deep: #e65000; /* hover ground of the commit button; ink on it is 4.86:1 */
+  --ink-hover: #2e302b;
+  --warn-bg: #fdeed3;
+  --warn-text: #8a4b00; /* warning words on the warning ground, 5.94:1 */
+  --bad: #a3271f;
+  --bad-bg: #fbe5e2;
+  --hover: color-mix(in srgb, var(--ink) 6%, transparent);
+  --yellow-deep: #f2a417; /* hover ground of the new-conversation button; ink on it is 9.4:1 */
+  --on-yellow-2: color-mix(in srgb, var(--ink) 78%, var(--yellow)); /* secondary text on yellow, tinted from the ground */
+
+  /* Type */
+  --display: 'Favorvetica', 'Helvetica Neue', Arial, sans-serif;
+  --sans: 'Favor Sans', 'Helvetica Neue', Arial, sans-serif;
+  /* Long-form reading. Favor's system sets body copy in Helvetica Neue, Arial as the fallback. */
+  --read: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+
+  /* Space: multiples of 4, the same module B3's pixels scale by */
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 32px;
+  --s7: 48px;
+  --s8: 64px;
+  --s9: 96px;
+
+  --r-mark: 4px;
+  --r-s: 6px;
+  --r-m: 10px;
+  --r-l: 18px;
+  /* One reading measure. The ledger, the body and the foot of an article share a right edge. */
+  --measure: 39rem;
+  /* The article's white sheet: the reading measure plus its own margins. What sits around the
+     sheet (the ledger, the foot) shares the sheet's outer edge. */
+  --sheet: calc(var(--measure) + 2 * var(--s6));
+  --sheet-bg: #ffffff;
+  /* Knowledge blue, pale: the ground of what stands beside the knowledge base, never of the
+     reading itself. Ink on it is 15:1, secondary text 5.1:1, blue text 5.4:1. */
+  --blue-soft: #dcecf2;
+  --blue-rule: #a9c9d6;
+  --pill: 999px;
+
+  /* Motion: Favor's curve for colour, a longer settle for arrivals */
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --fast: 160ms;
+  --mid: 240ms;
+
+  /* The shell */
+  --side-w: 288px;
+  --panel-w: 440px;
+  --col: 760px;
+  --mock-h: 28px;
+  --top-h: 0px;
+  --gutter: clamp(16px, 3vw, 32px);
+  --shadow: 0 2px 4px rgb(18 20 17 / 0.08), 0 14px 32px -12px rgb(18 20 17 / 0.28);
+}
+
+/* Dark uses the same semantic roles as the paper palette. */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --paper: #22262c; --surface: #2b3037; --sheet-bg: #2b3037;
+  --yellow: #493712; --yellow-deep: #5b4618;
+  --ink: #f3f0eb; --ink-2: #c5c3bf; --rule: #626a73;
+  --blue-text: #8dcde7; --focus: #9edaff; --positive: #a3d6b2;
+  --warning: #ffd295; --warn-bg: #493a27; --warn-text: #ffe1ab;
+  --bad: #ffb4a9; --bad-bg: #4b2929; --hover: rgb(255 255 255 / 0.09);
+  --blue-soft: #263e4b; --blue-rule: #7297a7;
+  --yellow-soft: #534629; --mint-soft: #293f35; --ink-hover: #ffffff;
+  --on-yellow-2: #e7d8b3;
+}

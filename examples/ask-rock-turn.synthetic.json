@@ -1,0 +1,150 @@
+{
+  "_comment": "One turn of the Ask Rock stream, in order. Synthetic: no model produced this text.",
+  "request": {
+    "conversationId": null,
+    "clientTurnId": "turn-synthetic-0001",
+    "message": "The team schedule page still shows last week's services for our volunteers."
+  },
+  "events": [
+    {
+      "event": "turn.started",
+      "data": {
+        "conversationId": "conv-synthetic-0001"
+      }
+    },
+    {
+      "event": "activity",
+      "data": {
+        "id": "templates",
+        "label": "Reading the request templates",
+        "status": "running"
+      }
+    },
+    {
+      "event": "activity",
+      "data": {
+        "id": "templates",
+        "label": "Read the request templates",
+        "status": "done",
+        "detail": "5 templates"
+      }
+    },
+    {
+      "event": "message.delta",
+      "data": {
+        "text": "That sounds like something live that isn't working right. "
+      }
+    },
+    {
+      "event": "artifact.updated",
+      "data": {
+        "artifact": {
+          "draftId": "draft-synthetic-0002",
+          "revision": 3,
+          "state": "needs_information",
+          "template": {
+            "id": "general-issue",
+            "label": "General issue request"
+          },
+          "title": "Team schedule page shows last week's services",
+          "destination": {
+            "provider": "basecamp",
+            "project": "SYNTHETIC REQUEST PIPELINE",
+            "list": "[FOR TRIAGE]",
+            "verified": true
+          },
+          "actingAs": {
+            "displayName": "Sample Staff"
+          },
+          "fields": [
+            {
+              "key": "title",
+              "label": "Request title",
+              "kind": "text",
+              "value": "Team schedule page shows last week's services",
+              "required": true,
+              "editable": true,
+              "provenance": "model-suggested"
+            },
+            {
+              "key": "requester_team",
+              "label": "Requester and team",
+              "kind": "text",
+              "value": "Sample Staff, Synthetic Volunteer Care Team",
+              "required": true,
+              "editable": true,
+              "provenance": "derived-by-rule"
+            },
+            {
+              "key": "first_reported",
+              "label": "First reported by, and when",
+              "kind": "text",
+              "value": "",
+              "required": true,
+              "editable": true,
+              "provenance": null,
+              "hint": "Who noticed it first, and on what date?"
+            },
+            {
+              "key": "site_url",
+              "label": "Site URL",
+              "kind": "link",
+              "value": "",
+              "required": true,
+              "editable": true,
+              "provenance": null,
+              "hint": "The address of the page where it happens"
+            },
+            {
+              "key": "description",
+              "label": "What happens, and what you expected",
+              "kind": "longtext",
+              "value": "The team schedule page still shows last week's services for our volunteers. It should show this Sunday's services.",
+              "required": true,
+              "editable": true,
+              "provenance": "requester-stated"
+            },
+            {
+              "key": "severity",
+              "label": "Severity",
+              "kind": "choice",
+              "value": "",
+              "required": true,
+              "editable": true,
+              "provenance": null,
+              "choices": [
+                "S1: weekly operations affected",
+                "S2: a workaround is available"
+              ]
+            },
+            {
+              "key": "workarounds",
+              "label": "Workarounds tried",
+              "kind": "longtext",
+              "value": "",
+              "required": false,
+              "editable": true,
+              "provenance": null
+            }
+          ],
+          "unknowns": [],
+          "approvalsNeeded": [],
+          "attachments": [],
+          "contentFingerprint": "0000000000000000000000000000000000000000000000000000000000000000",
+          "problem": null,
+          "receipt": null
+        }
+      }
+    },
+    {
+      "event": "message.delta",
+      "data": {
+        "text": "Three things are still needed."
+      }
+    },
+    {
+      "event": "turn.completed",
+      "data": {}
+    }
+  ]
+}

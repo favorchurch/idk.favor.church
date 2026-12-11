@@ -5,6 +5,7 @@ import {
   UpstashStateStore,
   type UpstashTransport,
 } from '../src/adapters/upstash/index.js';
+import { StateStoreUnavailableError } from '../src/ports/state-store.js';
 import { FakeUpstashTransport } from '../src/testing/fake-upstash-transport.js';
 
 const TOKEN = 'synthetic-token-9f3a1c';
@@ -88,13 +89,15 @@ describe('the Upstash adapter never leaks its token', () => {
       () => store.set('k', 'v'),
       () => store.setIfAbsent('k', 'v'),
       () => store.delete('k'),
+      () => store.applyIfUnchanged({ expect: [{ key: 'k', value: null }], write: [{ key: 'k', value: 'v' }] }),
     ]) {
       const error = await call().then(
         () => undefined,
         (caught: unknown) => caught,
       );
-      expect(error).toBeInstanceOf(UpstashError);
-      const thrown = error as UpstashError;
+      // Every failure reaches the service as "storage unavailable", never as a raw transport error.
+      expect(error).toBeInstanceOf(StateStoreUnavailableError);
+      const thrown = error as StateStoreUnavailableError;
       expect(thrown.message).not.toContain(TOKEN);
       expect(thrown.stack ?? '').not.toContain(TOKEN);
       expect(thrown.cause).toBeUndefined();
@@ -134,6 +137,8 @@ describe('the Upstash adapter on odd answers', () => {
     await expect(wrongType(42).get('k')).rejects.toThrow(UpstashError);
     await expect(wrongType('not OK').set('k', 'v')).rejects.toThrow(UpstashError);
     await expect(wrongType(1).setIfAbsent('k', 'v')).rejects.toThrow(UpstashError);
+    // An unexpected reply is storage being unavailable to the routes, answered 503 rather than a crash.
+    await expect(wrongType(42).get('k')).rejects.toBeInstanceOf(StateStoreUnavailableError);
   });
 
   it('gives each request a timeout', async () => {
@@ -180,5 +185,32 @@ describe('createUpstashStateStoreFromEnv', () => {
     expect(() => createUpstashStateStoreFromEnv({ [names.token]: TOKEN }, { transport: fake.transport })).not.toThrow(
       TOKEN,
     );
+  });
+});
+
+describe('errors from a client the adapter did not write', () => {
+  it.each([
+    ['a plain error', new TypeError(`socket failed for ${TOKEN}`)],
+    ['a storage error it wrote itself', new StateStoreUnavailableError(`connection failed: ${TOKEN}`)],
+    ['an error whose name carries it', Object.assign(new Error('x'), { name: `Err ${TOKEN}` })],
+  ])('keep nothing of %s, since it might quote a credential', async (_name, thrown) => {
+    const store = new UpstashStateStore({ client: { command: () => Promise.reject(thrown) } });
+    const error = await store.get('k').then(
+      () => undefined,
+      (caught: unknown) => caught,
+    );
+    expect(error).toBeInstanceOf(StateStoreUnavailableError);
+    expect(JSON.stringify(error, Object.getOwnPropertyNames(error))).not.toContain(TOKEN);
+  });
+
+  it('refuses a REST URL that carries a user name or password', () => {
+    expect(
+      () => new UpstashStateStore({ url: `https://user:${TOKEN}@db.example.test`, token: TOKEN, transport: () => Promise.reject(new Error('unused')) }),
+    ).toThrow(/must not carry/);
+  });
+
+  it('refuses an unexpected reply to DEL', async () => {
+    const store = new UpstashStateStore({ client: { command: () => Promise.resolve('not deleted') } });
+    await expect(store.delete('k')).rejects.toBeInstanceOf(StateStoreUnavailableError);
   });
 });

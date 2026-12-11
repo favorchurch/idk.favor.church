@@ -4,6 +4,7 @@ import {
   createModelGateway,
   decideModelAccess,
   ModelAccessError,
+  ModelProviderError,
 } from '../src/model-gateway/gateway.js';
 import { MockModelProvider } from '../src/model-gateway/mock-provider.js';
 import type { ModelProvider, ModelRequest, UsageRecord } from '../src/model-gateway/types.js';
@@ -37,6 +38,7 @@ const fullyEnabled = {
   RI_MODEL_CALLS: 'enabled',
   RI_MODEL_ALLOWLIST: 'approved-model',
   RI_MODEL_MONTHLY_LIMIT_USD: '120',
+  RI_USAGE_LEDGER_ARMED: 'synthetic-armed-2026-12',
   RI_MODEL_BILLING_RESET_DAY: '23',
   RI_MODEL_PRICES: JSON.stringify({
     'approved-model': {
@@ -138,6 +140,7 @@ describe('a live gateway in a deployed preview', () => {
     const gateway = createModelGateway({
       env,
       liveProviderFactory: () => live,
+      recordUsage: () => undefined,
       usageLedger: new InMemoryUsageLedger(),
     });
 
@@ -151,6 +154,7 @@ describe('a live gateway in a deployed preview', () => {
     const gateway = createModelGateway({
       env,
       liveProviderFactory: () => live,
+      recordUsage: () => undefined,
       usageLedger: new InMemoryUsageLedger(),
     });
 
@@ -165,9 +169,25 @@ describe('a live gateway in a deployed preview', () => {
       createModelGateway({
         env,
         liveProviderFactory: () => new MockModelProvider(),
-        usageLedger: new InMemoryUsageLedger(),
+        recordUsage: () => undefined,
+      usageLedger: new InMemoryUsageLedger(),
       }),
     ).toThrow(/not live/);
+  });
+
+  it('refuses to start live when the ledger cannot be written, so the spend limit could never be reached', () => {
+    const live = fakeLiveProvider();
+    const readOnly = new InMemoryUsageLedger();
+    // A separate sink does not count: only what lands in the ledger is read back by the limit.
+    expect(() =>
+      createModelGateway({
+        env,
+        liveProviderFactory: () => live,
+        recordUsage: () => undefined,
+        usageLedger: { recordsBetween: (from, to) => readOnly.recordsBetween(from, to), armedMarker: () => readOnly.armedMarker() },
+      }),
+    ).toThrow(/nothing records their usage in the ledger/);
+    expect(live.calls).toBe(0);
   });
 
   it('hands the factory the frozen live decision it made', () => {
@@ -175,6 +195,7 @@ describe('a live gateway in a deployed preview', () => {
     const gateway = createModelGateway({
       env,
       liveProviderFactory: factory,
+      recordUsage: () => undefined,
       usageLedger: new InMemoryUsageLedger(),
     });
 
@@ -191,7 +212,9 @@ describe('usage records', () => {
     const gateway = createModelGateway({
       env: { RI_ENVIRONMENT: 'test' },
       mockProvider: new MockModelProvider({ 'compiler.clarify': 'Which date is the lunch?' }),
-      recordUsage: (record) => records.push(record),
+      recordUsage: (record) => {
+        records.push(record);
+      },
       now: () => {
         clock += 250;
         return clock;
@@ -220,6 +243,7 @@ describe('usage records', () => {
       'cacheReadInputTokens',
       'cacheWriteInputTokens',
       'environment',
+      'failure',
       'inputTokens',
       'latencyMs',
       'model',
@@ -245,13 +269,16 @@ describe('usage records when things go wrong', () => {
     const gateway = createModelGateway({
       env: { RI_ENVIRONMENT: 'test' },
       mockProvider: failing,
-      recordUsage: (record) => records.push(record),
+      recordUsage: (record) => {
+        records.push(record);
+      },
     });
 
     await expect(gateway.complete(request)).rejects.toThrow('upstream timed out');
     expect(records).toHaveLength(1);
     expect(records[0]).toMatchObject({
       outcome: 'failed',
+      failure: 'unknown',
       inputTokens: null,
       outputTokens: null,
       cacheReadInputTokens: null,
@@ -275,11 +302,50 @@ describe('usage records when things go wrong', () => {
     await expect(gateway.complete(request)).resolves.toMatchObject({ text: 'Which date is the lunch?' });
     expect(sinkErrors).toHaveLength(1);
   });
+
+  it('waits for a durable sink to store the record before answering, and survives it rejecting', async () => {
+    const order: string[] = [];
+    const sinkErrors: unknown[] = [];
+    const gateway = createModelGateway({
+      env: { RI_ENVIRONMENT: 'test' },
+      mockProvider: new MockModelProvider({ 'compiler.clarify': 'Which date is the lunch?' }),
+      recordUsage: async () => {
+        await Promise.resolve();
+        order.push('stored');
+      },
+    });
+    await gateway.complete(request).then(() => order.push('answered'));
+    expect(order).toEqual(['stored', 'answered']);
+
+    const rejecting = createModelGateway({
+      env: { RI_ENVIRONMENT: 'test' },
+      mockProvider: new MockModelProvider({ 'compiler.clarify': 'Which date is the lunch?' }),
+      recordUsage: () => Promise.reject(new Error('usage store unavailable')),
+      onUsageRecordingError: (error) => sinkErrors.push(error),
+    });
+    await expect(rejecting.complete(request)).resolves.toMatchObject({ text: 'Which date is the lunch?' });
+    expect(sinkErrors).toHaveLength(1);
+  });
 });
 
 describe('the mock provider', () => {
   it('marks unscripted output so it cannot pass for a real answer', async () => {
     const result = await new MockModelProvider().complete(request);
     expect(JSON.parse(result.text)).toMatchObject({ mock: true, purpose: 'compiler.clarify' });
+  });
+});
+
+describe('rate-limit hits', () => {
+  it('are recorded as such, so they can be counted', async () => {
+    const records: UsageRecord[] = [];
+    const gateway = createModelGateway({
+      env: { RI_ENVIRONMENT: 'test' },
+      mockProvider: { kind: 'mock', complete: () => Promise.reject(new ModelProviderError('rate_limited', true, 429)) },
+      recordUsage: (record) => {
+        records.push(record);
+      },
+    });
+    await expect(gateway.complete(request)).rejects.toBeInstanceOf(ModelProviderError);
+    expect(records[0]).toMatchObject({ outcome: 'failed', failure: 'rate_limited' });
   });
 });

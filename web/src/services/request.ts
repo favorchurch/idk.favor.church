@@ -1,0 +1,143 @@
+// The Basecamp request beside a conversation. Every guarantee of the existing Ask Rock page holds:
+//   - "Submit to Basecamp" only asks the service what would be filed. Filing takes a second,
+//     explicit yes, given to exactly what the service said: destination, acting-as, files.
+//   - Any edit voids the confirmation. The service bumps the revision and clears it too.
+//   - "Submitted" appears only with the service's verified receipt. If the service cannot tell
+//     whether Basecamp has it, the request says "check status" and nothing can file it again.
+import * as api from '../api/client';
+import { ApiError } from '../api/http';
+import type { Confirmation } from '../api/types';
+import type { Artifact, Conversation } from '../data/types';
+import { actions, getState, uid } from '../store/store';
+import { contextOf, locked } from './ask';
+import { publish } from './activity';
+
+type WithFingerprint = Artifact & { fingerprint?: string };
+const fingerprintOf = (a: Artifact) => (a as WithFingerprint).fingerprint ?? '';
+
+const artifactOf = (id: string) => getState().conversations.find((c) => c.id === id)?.artifact ?? null;
+
+function setArtifact(id: string, fn: (a: Artifact) => Artifact | null) {
+  actions.patchConversation(id, (c: Conversation) => (c.artifact ? { ...c, artifact: fn(c.artifact), updatedAt: new Date().toISOString() } : c));
+}
+
+/** Words for a refusal, safe to show. */
+const said = (error: unknown, fallback: string) =>
+  error instanceof ApiError && error.detail.length ? error.detail.join(' ') : fallback;
+
+/** The requester typed this, so it becomes requester-stated. The service bumps the revision. */
+export async function editField(id: string, key: string, value: string) {
+  const a = artifactOf(id);
+  if (!a || locked(a)) return;
+  setArtifact(id, (x) => ({
+    ...x,
+    fields: x.fields.map((f) => (f.key === key ? { ...f, value, provenance: value ? 'requester-stated' : null } : f)),
+  }));
+  try {
+    const next = await api.editRequest(id, a.revision, { [key]: value });
+    setArtifact(id, (x) => (locked(x) ? x : next));
+  } catch (error) {
+    setArtifact(id, () => a);
+    if (!(error instanceof ApiError && error.signedOut)) {
+      setArtifact(id, (x) => ({ ...x, problem: { message: said(error, 'That change did not save. Try it again.'), action: 'none' } }));
+    }
+  }
+}
+
+
+/**
+ * Asks the service what would be filed, for the revision on screen. Returns its answer, which the
+ * confirmation shows word for word, or null if the request changed and must be read again.
+ */
+export async function confirm(id: string): Promise<Confirmation | null> {
+  // A file that passed its 30 days comes off first; that is a change, and voids this.
+  actions.sweepFiles();
+  const a = artifactOf(id);
+  if (!a || a.state !== 'ready_for_review') return null;
+  try {
+    const c = await api.confirmRequest(id, a.revision, fingerprintOf(a));
+    const now = artifactOf(id);
+    return now && now.revision === a.revision && c.revision === a.revision ? c : null;
+  } catch (error) {
+    if (error instanceof ApiError && error.code === 'not_connected') {
+      // Filed as the person or not at all: without their Basecamp connection there is nothing to confirm.
+      setArtifact(id, (x) => ({ ...x, state: 'action_required', problem: { message: said(error, 'Connect your Basecamp account so the request is filed as you.'), action: 'reconnect' } }));
+    } else if (error instanceof ApiError && error.code === 'not_ready') {
+      setArtifact(id, (x) => ({ ...x, problem: { message: 'idk can’t file this kind of request from here yet. Copy it into Basecamp the usual way.', action: 'none' } }));
+    } else if (error instanceof ApiError && error.status === 409) {
+      setArtifact(id, (x) => ({ ...x, problem: { message: 'The request changed. Read it again before you file it.', action: 'none' } }));
+    }
+    return null;
+  }
+}
+
+/**
+ * Files exactly what was confirmed. Checked again at the last moment: if a file expired since,
+ * the request is not the one that was confirmed, so nothing is filed.
+ */
+export async function submit(id: string, confirmation: Confirmation) {
+  actions.sweepFiles();
+  const a = artifactOf(id);
+  if (!a || a.state !== 'ready_for_review' || a.revision !== confirmation.revision) return;
+  setArtifact(id, (x) => ({ ...x, state: 'submitting', problem: null }));
+  publish(contextOf(id), 'verifying', { ttl: 8000 });
+  try {
+    const r = await api.submitRequest(id, { revision: confirmation.revision, fingerprint: confirmation.fingerprint, idempotencyKey: uid('file') }, a);
+    applyFiling(id, r.outcome, r.artifact);
+  } catch (error) {
+    if (error instanceof ApiError && error.signedOut) return;
+    if (error instanceof ApiError && error.code === 'filing_disabled') {
+      // Filing is switched off in this deployment. Nothing was sent; the request is kept as it was.
+      setArtifact(id, () => ({ ...a, state: 'action_required', problem: { message: said(error, 'Filing to Basecamp is not switched on here. Your request is kept; you can file it by hand.'), action: 'none' } }));
+      return;
+    }
+    if (error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408) {
+      // The service refused before sending anything: the request is as it was, and says why.
+      setArtifact(id, (x) => ({ ...x, state: 'action_required', problem: { message: said(error, 'This was not filed.'), action: error.code === 'basecamp_disconnected' ? 'reconnect' : 'retry' } }));
+      return;
+    }
+    // A timeout or a lost connection: Basecamp may or may not have it. Nothing files again until checked.
+    setArtifact(id, (x) => ({
+      ...x,
+      state: 'action_required',
+      problem: { message: 'idk could not tell whether Basecamp got this. Check its status before doing anything else.', action: 'check_status' },
+    }));
+  }
+}
+
+function applyFiling(id: string, outcome: 'filed' | 'uncertain' | 'refused', artifact: Artifact) {
+  // Only a verified receipt counts as filed. Anything else is shown as the service says it is.
+  if (outcome === 'filed' && artifact.state === 'submitted' && artifact.receipt) {
+    setArtifact(id, () => artifact);
+    publish(contextOf(id), 'published', { ttl: 4500 });
+    return;
+  }
+  if (outcome === 'uncertain') {
+    setArtifact(id, () => ({
+      ...artifact,
+      state: 'action_required',
+      receipt: null,
+      problem: artifact.problem ?? { message: 'idk could not tell whether Basecamp got this. Check its status before doing anything else.', action: 'check_status' },
+    }));
+    return;
+  }
+  setArtifact(id, () => ({ ...artifact, receipt: artifact.state === 'submitted' ? artifact.receipt : null }));
+}
+
+/** Reconciles an uncertain filing against Basecamp, and shows what the service found. */
+export async function checkStatus(id: string) {
+  const a = artifactOf(id);
+  if (!a) return;
+  try {
+    const r = await api.requestStatus(id, a);
+    applyFiling(id, r.outcome, r.artifact);
+  } catch {
+    // Still unknown. The "check status" action stays.
+  }
+}
+
+/** After reconnecting Basecamp, the draft is read again from the service. */
+export async function recover(id: string) {
+  const c = await api.conversation(id).catch(() => null);
+  if (c?.artifact) setArtifact(id, () => c.artifact);
+}

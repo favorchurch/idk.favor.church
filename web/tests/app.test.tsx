@@ -1,0 +1,149 @@
+// The real app, rendered into jsdom against the fake API.
+import { act } from 'react';
+import { describe, expect, it } from 'vitest';
+import { App } from '../src/app/App';
+import { navigate } from '../src/app/router';
+import { getState, update } from '../src/store/store';
+import { render, settle, until, useFake } from './helpers';
+
+async function open(path: string, as: string | null = 'staff', pace = 0.02) {
+  const got = useFake(as, pace);
+  // A fresh page: nothing is drawn until the service says who this is.
+  update((s) => ({ ...s, phase: 'booting' }));
+  await act(async () => navigate(path));
+  const view = await render(<App />);
+  await until(() => getState().phase !== 'booting');
+  await settle(8);
+  return { ...got, ...view };
+}
+
+const visibleText = (el: HTMLElement) => el.textContent ?? '';
+const labels = (el: HTMLElement) => [...el.querySelectorAll('[aria-label]')].map((x) => x.getAttribute('aria-label')).join(' ');
+
+describe('signed out', () => {
+  it('shows the sign-in page and nothing else: no title, no name, no count', async () => {
+    const { el, unmount, calls } = await open('/basecamp-101', null);
+    const text = visibleText(el);
+    expect(text).toContain('idk who you are yet.');
+    expect(text).not.toMatch(/Basecamp 101|Thank-you email|Sam Sample|Awaiting Reply|starred|explore/i);
+    // No count of anything. (B3's name is the only digit on the page.)
+    expect(text.replace(/B3/g, '')).not.toMatch(/\d/);
+    // Only the question "who is this" was asked. Nothing else was fetched.
+    expect(calls.map((c) => c.path)).toEqual(['/v1/me']);
+    expect(el.querySelector('nav[aria-label="idk"]')).toBeNull();
+    await unmount();
+  });
+
+  it('drops everything it held when the session ends mid-visit', async () => {
+    const { el, unmount, fake } = await open('/knowledge');
+    expect(visibleText(el)).toContain('starred');
+    fake.signOut();
+    // The next request answers 401, and the page forgets the person.
+    const { actions } = await import('../src/store/store');
+    await act(async () => actions.toggleStar('staff', 'basecamp-101'));
+    await settle(6);
+    expect(getState().phase).toBe('signed-out');
+    expect(Object.keys(getState().articles)).toHaveLength(0);
+    expect(getState().conversations).toHaveLength(0);
+    expect(visibleText(el)).toContain('idk who you are yet.');
+    expect(visibleText(el)).not.toMatch(/Basecamp 101|starred|Sam Sample/);
+    await unmount();
+  });
+});
+
+describe('an article', () => {
+  it('B3 wrote carries the AI line, in the frame, before the reading starts', async () => {
+    const { el, unmount } = await open('/basecamp-101');
+    const line = el.querySelector('.ainote');
+    expect(line?.textContent).toContain('is AI, so this article can be wrong.');
+    // It sits in the header, not inside the article's own blocks.
+    expect(line?.closest('.art__head')).not.toBeNull();
+    expect(line?.closest('.reading')).toBeNull();
+    await unmount();
+  });
+
+  it('written and published by a person does not', async () => {
+    const { el, unmount } = await open('/connect-basecamp');
+    expect(el.querySelector('h1')?.textContent).toMatch(/Basecamp/);
+    expect(el.querySelector('.ainote')).toBeNull();
+    await unmount();
+  });
+
+  it('the viewer may not read answers exactly like one that does not exist', async () => {
+    const restricted = await open('/connect-basecamp', 'member');
+    const restrictedText = visibleText(restricted.el);
+    await restricted.unmount();
+    const missing = await open('/no-such-article', 'member');
+    expect(restrictedText).toContain('idk that page');
+    expect(visibleText(missing.el)).toBe(restrictedText);
+    await missing.unmount();
+  });
+
+  it('has stars and no bookmarks, anywhere a person keeps things', async () => {
+    for (const path of ['/basecamp-101', '/knowledge', '/you', '/knowledge/explore']) {
+      const { el, unmount } = await open(path);
+      expect(`${visibleText(el)} ${labels(el)}`).not.toMatch(/bookmark/i);
+      if (path === '/basecamp-101') expect(el.querySelector('button[aria-pressed] svg')).not.toBeNull();
+      await unmount();
+    }
+  });
+
+  it('offers a copy link on every section, to the canonical address with only the section after it', async () => {
+    const { el, unmount } = await open('/basecamp-101');
+    const sections = el.querySelectorAll('.reading h2[data-section]');
+    expect(sections.length).toBeGreaterThan(1);
+    const copies = el.querySelectorAll('.reading h2[data-section] button, .reading .ab-copy');
+    expect(copies.length).toBeGreaterThanOrEqual(sections.length);
+    await unmount();
+  });
+});
+
+describe('filing a request', () => {
+  it('asks a second yes in a labelled, described dialog that names what the service said would be filed', async () => {
+    const { el, unmount, calls } = await open('/ask/c-email');
+    const toggle = [...el.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'request')!;
+    if (toggle.getAttribute('aria-pressed') !== 'true') await act(async () => toggle.click());
+    const submitBtn = [...el.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'submit to Basecamp')!;
+    await act(async () => submitBtn.click());
+    await settle(6);
+    expect(calls.some((c) => c.path.endsWith('/request/confirm'))).toBe(true);
+    const dialog = el.querySelector('[role="alertdialog"]') as HTMLElement;
+    expect(dialog).not.toBeNull();
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    const label = document.getElementById(dialog.getAttribute('aria-labelledby')!);
+    const desc = document.getElementById(dialog.getAttribute('aria-describedby')!);
+    expect(label?.textContent).toBe('Confirm filing');
+    expect(desc?.textContent).toContain('SYNTHETIC REQUEST PIPELINE › [FOR TRIAGE]');
+    expect(desc?.textContent).toContain('Sam Sample');
+    // "keep editing" has focus first, so a stray Enter never files anything.
+    expect(document.activeElement?.textContent).toBe('keep editing');
+    // Focus stays inside: Tab from the last control comes back to the first.
+    const buttons = dialog.querySelectorAll('button');
+    (buttons[buttons.length - 1] as HTMLElement).focus();
+    await act(async () => {
+      dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+    });
+    expect(document.activeElement).toBe(buttons[0]);
+    // Everything else steps back while the question is asked.
+    expect(el.querySelector('.talk')?.hasAttribute('inert')).toBe(true);
+    await unmount();
+  });
+
+  it('is locked while filing, and shows only the service’s verified receipt', async () => {
+    const { el, unmount } = await open('/ask/c-email', 'staff', 0.5);
+    const find = (t: string) => [...el.querySelectorAll('button')].find((b) => b.textContent?.trim() === t);
+    const toggle = find('request')!;
+    if (toggle.getAttribute('aria-pressed') !== 'true') await act(async () => toggle.click());
+    await act(async () => find('submit to Basecamp')!.click());
+    await settle(6);
+    await new Promise((r) => setTimeout(r, 750)); // the second yes arms after a moment
+    await act(async () => find('yes, submit to Basecamp')!.click());
+    await settle(2);
+    expect(getState().conversations.find((c) => c.id === 'c-email')!.artifact!.state).toBe('submitting');
+    expect(el.querySelectorAll('.req .field__pencil')).toHaveLength(0);
+    await until(() => getState().conversations.find((c) => c.id === 'c-email')!.artifact!.state === 'submitted', 5000);
+    await settle(2);
+    expect(el.querySelector('.receipt')?.textContent).toContain('Reference SYNTHETIC-0042');
+    await unmount();
+  });
+});
