@@ -29,6 +29,26 @@ alias stays `idk-preview.favor.church` until the infrastructure rename (Phase B)
 3. **Rock key registry:** rock-security [#1089](https://github.com/favorchurch/rock-security/pull/1089) can stay a draft;
    the 11 preview grants are already live. It is not a blocker for preview sign-in.
 
+## Update: operator sign-in with Vercel first (Marco, 2026-12-11)
+
+Auth0 no longer blocks the preview. Marco approved Sign in with Vercel for the preview's operators and turning
+off Vercel Authentication on the B3 preview, so that the Dots bridge's OAuth calls can reach B3. B3's own sign-in
+is then the gate. When both are configured, Auth0 wins; Sign in with Vercel never runs in production.
+
+1. **Marco, in Vercel:** team favor-church → Settings → Apps → create the app. Callback URL
+   `https://idk-preview.favor.church/auth/callback` (add `https://b3-preview.favor.church/auth/callback` once that domain
+   exists). Scopes `openid` and `profile`. Sign-In Access: **Members of the team**. Generate a client secret.
+2. **Judge, Preview only:** `B3_VERCEL_CLIENT_ID` and `B3_VERCEL_CLIENT_SECRET` (Marco pastes the secret into the
+   `vercel env add` prompt himself, or it is piped from a file he writes; never chat), and `B3_VERCEL_OPERATORS` as
+   `<Marco's Vercel subject>=<Marco's Rock person ID on preview>`. To learn the subject, set a placeholder pair, have Marco
+   sign in once, and read the runtime log line "Sign in with Vercel refused an account that is not listed (subject …)".
+   A subject is an identifier, not a secret.
+3. Add `IDK_ROCK_ACCESS_MAP_GUID` (step 2 below), redeploy (step 3), and only then have Marco turn off Vercel
+   Authentication for the project (Settings → Deployment Protection). Confirm `/health` and that every `/v1/*` data
+   route answers 401 without a session.
+4. Marco signs in, sees the knowledge base, then continues with the Bananabot bridge (step 7). Skip steps 1 and 6
+   until Auth0 is ready.
+
 ## Execute
 
 Announce the environment on every step. Never print a value.
