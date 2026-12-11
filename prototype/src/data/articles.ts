@@ -37,7 +37,7 @@ export const CORE: Omit<Article, 'kind'>[] = [
     check: { at: day(1), result: 'match' },
     stamp: { by: 'owner', at: day(2), version: 4 },
     watch: null,
-    related: ['which-request-template', 'awaiting-reply', 'how-b3-works'],
+    related: ['which-request-template', 'awaiting-reply', 'how-idk-works'],
     keywords: ['basecamp', 'request', 'requests', 'pipeline', 'triage', 'done', 'to-do', 'sop'],
     answer:
       'A request is a to-do in the request pipeline in Basecamp. You file it with the right template, Tech triages it, and it is done when the to-do is ticked off, plus a QA stamp where QA applies.',
@@ -90,7 +90,7 @@ export const CORE: Omit<Article, 'kind'>[] = [
       },
       {
         t: 'note',
-        text: 'Not every chat thread needs a request. If you are not sure, ask B3. It will tell you which template fits, or that you do not need one.',
+        text: 'Not every chat thread needs a request. If you are not sure, ask idk. It will tell you which template fits, or that you do not need one.',
       },
       { t: 'h2', text: 'when it is done' },
       {
@@ -143,11 +143,11 @@ export const CORE: Omit<Article, 'kind'>[] = [
       { t: 'h2', text: 'or skip the picking' },
       {
         t: 'p',
-        text: 'Tell B3 what you need in your own words. It picks the template, fills in what you told it, and asks only for what is missing. Nothing is filed until you confirm it.',
+        text: 'Tell idk what you need in your own words. It picks the template, fills in what you told it, and asks only for what is missing. Nothing is filed until you confirm it.',
       },
       {
         t: 'note',
-        text: 'B3 never answers the "has your department head QA\'d this?" question for you. Only you can say that.',
+        text: 'idk never answers the "has your department head QA\'d this?" question for you. Only you can say that.',
       },
     ],
   },
@@ -246,7 +246,7 @@ export const CORE: Omit<Article, 'kind'>[] = [
   {
     slug: 'connect-basecamp',
     title: 'connecting your Basecamp',
-    summary: 'Why B3 asks for your own Basecamp account, and how to take it back.',
+    summary: 'Why idk asks for your own Basecamp account, and how to take it back.',
     topic: 'tools and accounts',
     visibility: 'staff',
     writtenBy: 'owner',
@@ -259,7 +259,7 @@ export const CORE: Omit<Article, 'kind'>[] = [
     related: ['use-your-own-ai', 'basecamp-101'],
     keywords: ['connect', 'basecamp', 'account', 'login', 'permission', 'disconnect', 'grant'],
     answer:
-      'B3 files requests as you, so it needs your own Basecamp account connected. The connection is yours. It only files what you confirm, and you can disconnect it any time.',
+      'idk files requests as you, so it needs your own Basecamp account connected. The connection is yours. It only files what you confirm, and you can disconnect it any time.',
     sources: [{ title: 'Identity and delegated authorization (ADR 0003)', kind: 'Decision record', checked: day(2) }],
     history: [
       rev(1, 8, 'owner', 'published', 'Written by a person and published.'),
@@ -269,7 +269,7 @@ export const CORE: Omit<Article, 'kind'>[] = [
     blocks: [
       {
         t: 'p',
-        text: 'When a request is filed from B3, it shows up in Basecamp under your name, exactly as if you had typed it there. For that to work, B3 needs your own Basecamp account connected.',
+        text: 'When a request is filed from idk, it shows up in Basecamp under your name, exactly as if you had typed it there. For that to work, idk needs your own Basecamp account connected.',
       },
       { t: 'h2', text: 'what the connection can do' },
       {
@@ -282,7 +282,7 @@ export const CORE: Omit<Article, 'kind'>[] = [
       { t: 'h2', text: 'taking it back' },
       {
         t: 'p',
-        text: 'Open your account menu, choose **what B3 knows about you**, and disconnect Basecamp. You can still file requests in Basecamp by hand, like always.',
+        text: 'Open your account menu, choose **what idk knows about you**, and disconnect Basecamp. You can still file requests in Basecamp by hand, like always.',
       },
     ],
   },
@@ -299,7 +299,7 @@ export const CORE: Omit<Article, 'kind'>[] = [
     check: { at: day(2), result: 'match' },
     stamp: null,
     watch: null,
-    related: ['connect-basecamp', 'how-b3-works'],
+    related: ['connect-basecamp', 'how-idk-works'],
     keywords: ['own ai', 'claude', 'chatgpt', 'codex', 'agent', 'mcp', 'prompt'],
     answer:
       'If you already use Claude, ChatGPT, or another assistant, it can do the same job. It connects to Rock MCP as you and follows the same templates and checks.',
@@ -311,7 +311,7 @@ export const CORE: Omit<Article, 'kind'>[] = [
     blocks: [
       {
         t: 'p',
-        text: 'You do not have to use B3 to get help with a request. If you already have an AI assistant, it can do the same job.',
+        text: 'You do not have to use idk to get help with a request. If you already have an AI assistant, it can do the same job.',
       },
       { t: 'h2', text: 'what you need' },
       {
@@ -341,7 +341,7 @@ export const CORE: Omit<Article, 'kind'>[] = [
     check: { at: day(2), result: 'match' },
     stamp: null,
     watch: null,
-    related: ['running-check-in', 'how-b3-works'],
+    related: ['running-check-in', 'how-idk-works'],
     keywords: ['captain', 'roster', 'schedule', 'team', 'volunteer', 'serving'],
     answer:
       'Your teams are on your My Account page in Rock. From there, Roster shows who is on the team and Schedule shows who is serving when.',
@@ -483,15 +483,15 @@ export const CORE: Omit<Article, 'kind'>[] = [
       { t: 'h2', text: 'asking Tech for something' },
       {
         t: 'p',
-        text: 'Tech takes requests in Basecamp, and each kind has a template. You do not need to learn them. Tell B3 what you need and it gets the request ready with you.',
+        text: 'Tech takes requests in Basecamp, and each kind has a template. You do not need to learn them. Tell idk what you need and it gets the request ready with you.',
       },
     ],
   },
   {
-    slug: 'how-b3-works',
-    title: 'how B3 works',
+    slug: 'how-idk-works',
+    title: 'how idk works',
     summary: 'Who B3 is, where answers come from, and what to do when one is wrong.',
-    topic: 'about B3',
+    topic: 'about idk',
     visibility: 'signed-in',
     writtenBy: 'b3',
     version: 2,
@@ -501,10 +501,10 @@ export const CORE: Omit<Article, 'kind'>[] = [
     stamp: null,
     watch: null,
     related: ['basecamp-101'],
-    keywords: ['b3', 'banana', 'bananabot', 'who', 'works', 'source', 'wrong', 'stamp', 'checked'],
+    keywords: ['idk', 'b3', 'banana', 'bananabot', 'who', 'works', 'source', 'wrong', 'stamp', 'checked'],
     answer:
-      "B3 is your assistant. It answers from Favor's knowledge base, and it keeps that knowledge base too. It writes articles from sources and checks them on its own. A stamp means a person also read that version.",
-    sources: [{ title: 'B3 design proposal', kind: 'Decision record', checked: day(1) }],
+      "idk is your assistant. It answers from Favor's knowledge base, which B3 keeps. B3 writes articles from sources and checks them on its own. A stamp means a person also read that version.",
+    sources: [{ title: 'idk design proposal', kind: 'Decision record', checked: day(1) }],
     history: [
       rev(1, 9, 'b3', 'published', 'Written from the design proposal and published.'),
       rev(2, 2, 'b3', 'updated', 'The proposal changed how articles are checked. Rewrote two sections.'),
@@ -513,7 +513,7 @@ export const CORE: Omit<Article, 'kind'>[] = [
     blocks: [
       {
         t: 'p',
-        text: 'B3 is where you go when you do not know something about how Favor runs. Not knowing is the point. Nobody is keeping score.',
+        text: 'idk is where you go when you do not know something about how Favor runs. Not knowing is the point. Nobody is keeping score.',
       },
       { t: 'h2', text: 'yours, and everyone’s' },
       {
@@ -534,7 +534,7 @@ export const CORE: Omit<Article, 'kind'>[] = [
           '**Stamped** says a person read this version and put their name on it. Most articles do not have one, and that is fine.',
         ],
       },
-      { t: 'h2', text: 'when B3 does not know' },
+      { t: 'h2', text: 'when idk does not know' },
       { t: 'p', text: 'It says so. Then it offers the next step: search, or start a request.' },
       { t: 'h2', text: 'when something is wrong' },
       {

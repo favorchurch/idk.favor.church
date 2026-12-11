@@ -1,8 +1,8 @@
 {
-  "name": "b3-prototype",
+  "name": "idk-prototype",
   "version": "0.0.0",
   "private": true,
-  "description": "Design prototype for b3.favor.church. Mock data only; calls no service.",
+  "description": "Design prototype for idk.favor.church. Mock data only; calls no service.",
   "license": "UNLICENSED",
   "type": "module",
   "engines": {

@@ -15,7 +15,7 @@ import type { Article, Artifact, Attachment, Block, Contribution, Conversation, 
 import { release } from '../services/attachments';
 import * as device from '../services/device';
 
-/** `no-access`: signed in, but Rock does not hold the person as active, so B3 has nothing for them. */
+/** `no-access`: signed in, but Rock does not hold the person as active, so idk has nothing for them. */
 export type Phase = 'booting' | 'signed-out' | 'ready' | 'unavailable' | 'no-access';
 
 /** An article as cached: the contract's shape, with the first-published date the service adds. */
@@ -45,7 +45,7 @@ export interface State {
   conversations: Conversation[];
   /** Conversations whose messages are loaded. */
   loaded: Record<string, boolean>;
-  /** File counts per conversation, from the list, for "what B3 knows about you". */
+  /** File counts per conversation, from the list, for "what idk knows about you". */
   files: Record<string, { kept: number; expired: number }>;
   /** The state of each conversation's request, from the list, until the conversation is read. */
   requestStates: Record<string, Artifact['state']>;
@@ -68,7 +68,7 @@ export interface State {
   treeAt: number;
 }
 
-const UI_KEY = 'b3-web-ui-v1';
+const UI_KEY = 'idk-web-ui-v1';
 
 function loadUi(): Pick<State, 'b3' | 'sidebar'> {
   const fallback = { b3: { minimized: false, paused: false, hatched: false }, sidebar: true };
@@ -207,7 +207,7 @@ export function signedOut() {
 // ----- Files: 30 days, then gone, in an open tab as well as on the server -----
 
 /** What a draft says after a file came off it, until the requester changes or files it. */
-export const FILE_GONE = 'A file on this request passed its 30 days, so B3 deleted it and took it off. Read the request again before you file it.';
+export const FILE_GONE = 'A file on this request passed its 30 days, so idk deleted it and took it off. Read the request again before you file it.';
 
 /** How long a file is kept. A founder decision: 30 days, then it is really deleted. */
 export const FILE_DAYS = 30;
@@ -399,7 +399,7 @@ async function optimistic(apply: (s: State) => State, call: () => Promise<unknow
   } catch (error) {
     // Only the parts this change touched go back; later changes from elsewhere stay.
     update((s) => ({ ...s, personal: before.personal }));
-    if (!(error instanceof ApiError && error.signedOut)) console.warn('B3: the service did not take that change', error);
+    if (!(error instanceof ApiError && error.signedOut)) console.warn('idk: the service did not take that change', error);
   }
 }
 
@@ -539,7 +539,7 @@ export const actions = {
   setCampus(_who: string, campus: string | null) {
     void prefs({ campus }, (p) => ({ ...p, campus }));
   },
-  /** Whether B3 may use what this person does in Rock. Off unless they turn it on. */
+  /** Whether idk may use what this person does in Rock. Off unless they turn it on. */
   setRockUsage(_who: string, rockUsage: boolean) {
     void prefs({ rockUsage }, (p) => ({ ...p, rockUsage }));
   },
@@ -611,7 +611,7 @@ export const actions = {
 
   // ----- Shared knowledge -----
 
-  /** A reader's note that something is wrong. It is the "not useful" answer with a note (b3-api.md). */
+  /** A reader's note that something is wrong. It is the "not useful" answer with a note (idk-api.md). */
   flag(slug: string, by: string, note: string) {
     actions.rateArticle(by, slug, 'not', note);
   },
@@ -679,7 +679,7 @@ export const actions = {
       update((s) => ({
         ...s,
         contributions: s.contributions.map((x) =>
-          x.id === id ? { ...x, status: 'draft', outcome: 'Not sent. B3 takes corrections to articles that exist; a new article is B3’s to write for now. Ask B3 for it instead.' } : x,
+          x.id === id ? { ...x, status: 'draft', outcome: 'Not sent. idk takes corrections to articles that exist; a new article is B3’s to write for now. Ask B3 for it instead.' } : x,
         ),
       }));
       return;
@@ -714,7 +714,7 @@ function once(key: string, run: () => Promise<void>): Promise<void> {
   return p;
 }
 
-/** Reads an article in full. A 404 marks it missing, which the page shows as "B3 doesn’t know that page". */
+/** Reads an article in full. A 404 marks it missing, which the page shows as "idk that page". */
 export function loadArticle(slug: string, force = false): Promise<void> {
   if (!force && state.full[slug]) return Promise.resolve();
   return once(`article:${slug}`, async () => {

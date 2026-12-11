@@ -172,7 +172,7 @@ export function signalsFor(s: State, p: Person): Signal[] {
 }
 
 /**
- * What B3 suggests to this person. The visibility check runs first, so an article the person
+ * What idk suggests to this person. The visibility check runs first, so an article the person
  * may not read is never suggested, counted or explained. Finished and dismissed articles drop out.
  */
 export function suggestionsFor(s: State, p: Person): Suggestion[] {

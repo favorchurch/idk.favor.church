@@ -1,3 +1,3 @@
-// The wire contract, imported from the one place it is defined (src/contract/b3.ts), never copied.
+// The wire contract, imported from the one place it is defined (src/contract/idk.ts), never copied.
 // Components keep importing from here so they read exactly as they did in the prototype.
-export type * from '@contract/b3';
+export type * from '@contract/idk';

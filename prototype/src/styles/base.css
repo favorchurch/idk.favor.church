@@ -311,8 +311,8 @@ td {
   color: var(--warn-text);
 }
 
-/* What B3 suggested for your request, to be checked. Ink-outlined so it is noticed. Not the pajama stripe: this is your request, not B3's own work. */
-.tag--b3 {
+/* What idk filled in for you, to be checked. Ink-outlined so it is noticed. Not B3's stripe: this is your request, not B3's work. */
+.tag--idk {
   border-color: var(--ink);
   color: var(--ink);
 }

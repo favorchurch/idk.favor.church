@@ -1,4 +1,4 @@
-// A question B3 could not answer, and what its asker chose to do about it. Three parts:
+// A question idk could not answer, and what its asker chose to do about it. Three parts:
 //   the SHEET, where the person sees exactly what would go to B3 before any of it does;
 //   the RECEIPT, which stays in the conversation and says where B3 has got to;
 //   the ROW, the same question in the person's own list.
@@ -142,7 +142,7 @@ export function GapSheet({ conv, onClose }: { conv: Conversation; onClose: () =>
                     <ol className="gapsheet__log">
                       {offer.messages.map((m, i) => (
                         <li key={i}>
-                          <strong>{m.from === 'you' ? 'You' : 'b3'}</strong>
+                          <strong>{m.from === 'you' ? 'You' : 'idk'}</strong>
                           <span>{m.text.replace(/\*\*/g, '')}</span>
                         </li>
                       ))}

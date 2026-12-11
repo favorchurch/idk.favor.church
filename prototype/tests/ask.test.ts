@@ -52,7 +52,7 @@ const file = (id: string, status: Attachment['status'] = 'ready'): Attachment =>
 const conv = (id: string) => getState().conversations.find((c) => c.id === id)!;
 
 describe('a request draft', () => {
-  it('never overwrites what the requester typed while B3 was working', () => {
+  it('never overwrites what the requester typed while idk was working', () => {
     const edited = artifact([field('audience', 'Staff only', 'requester-stated'), field('needed_by', '')]);
     const done = complete(edited, { audience: 'Volunteers', needed_by: 'Friday, Dec 18' });
     expect(done.fields.find((f) => f.key === 'audience')).toMatchObject({ value: 'Staff only', provenance: 'requester-stated' });
@@ -210,7 +210,7 @@ describe('a reply', () => {
       busy: true,
       messages: [
         { id: 'm1', from: 'you', text: 'What does Awaiting Reply mean?' },
-        { id: 'm2', from: 'b3', text: '', streaming: true, steps: [{ id: 's1', label: 'Reading', status: 'running' }] },
+        { id: 'm2', from: 'idk', text: '', streaming: true, steps: [{ id: 's1', label: 'Reading', status: 'running' }] },
       ],
     };
     const reply = restore([c])[0]!.messages[1]!;
@@ -226,7 +226,7 @@ describe('a reply', () => {
     const c = conv(id);
     expect(c.busy).toBe(false);
     expect(c.artifact).toBeNull();
-    expect(c.messages.at(-1)).toMatchObject({ from: 'b3', stopped: true, streaming: false });
+    expect(c.messages.at(-1)).toMatchObject({ from: 'idk', stopped: true, streaming: false });
   });
 
   it('that stopped after the draft was made is written again as the opening, not read as an answer', async () => {
@@ -236,7 +236,7 @@ describe('a reply', () => {
     await runTurn(id, ask);
     const broken = conv(id);
     expect(broken.artifact).not.toBeNull();
-    expect(broken.messages.at(-1)).toMatchObject({ from: 'b3', failed: true, opened: 'form' });
+    expect(broken.messages.at(-1)).toMatchObject({ from: 'idk', failed: true, opened: 'form' });
     expect(broken.messages.at(-1)!.suggestedReply).toBeUndefined();
 
     await runTurn(id, ask, [], { again: true });
@@ -244,7 +244,7 @@ describe('a reply', () => {
     const reply = again.messages.at(-1)!;
     // The same draft, the opening questions, and the sample answer the first try never got to offer.
     expect(again.artifact!.draftId).toBe(broken.artifact!.draftId);
-    expect(reply).toMatchObject({ from: 'b3', card: true, streaming: false });
+    expect(reply).toMatchObject({ from: 'idk', card: true, streaming: false });
     expect(reply.failed).toBeFalsy();
     expect(reply.suggestedReply).toBeTruthy();
     expect(reply.text).not.toMatch(/scripted demo, so I can't read a free answer/);
@@ -254,7 +254,7 @@ describe('a reply', () => {
   it('is written into its own message, and leaves alone what B3 sends while it is being written', async () => {
     const ask = 'I need a sign-up form for our volunteer orientation night.';
     const id = startConversation(ask);
-    const fromB3 = { id: 'm-b3', from: 'b3' as const, text: 'B3 came back about your earlier question.', followUp: 'gap-earlier' };
+    const fromB3 = { id: 'm-b3', from: 'idk' as const, text: 'B3 came back about your earlier question.', followUp: 'gap-earlier' };
     demo.failNext = true;
     const turn = runTurn(id, ask);
     await new Promise((r) => setTimeout(r, 60));
@@ -262,14 +262,14 @@ describe('a reply', () => {
     await turn;
     // B3's message is untouched, and the reply that failed is the one before it.
     expect(conv(id).messages.at(-1)).toEqual(fromB3);
-    expect(conv(id).messages.at(-2)).toMatchObject({ from: 'b3', failed: true, streaming: false, opened: 'form' });
+    expect(conv(id).messages.at(-2)).toMatchObject({ from: 'idk', failed: true, streaming: false, opened: 'form' });
 
     await runTurn(id, ask, [], { again: true });
     const after = conv(id).messages;
     // Trying again replaces the failed reply only, and still knows it was the opening.
     expect(after.filter((m) => m.id === 'm-b3')).toEqual([fromB3]);
     expect(after.filter((m) => m.failed)).toHaveLength(0);
-    expect(after.at(-1)).toMatchObject({ from: 'b3', card: true, streaming: false });
+    expect(after.at(-1)).toMatchObject({ from: 'idk', card: true, streaming: false });
     expect(after.at(-1)!.suggestedReply).toBeTruthy();
   }, 15000);
 

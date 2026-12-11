@@ -17,9 +17,9 @@ import type {
   Signal,
   Step,
   ViewTier,
-} from '@contract/b3';
+} from '@contract/idk';
 
-/** Mirrors src/ports/b3/request-context.ts. */
+/** Mirrors src/ports/idk/request-context.ts. */
 export type Capability =
   | 'read-signed-in'
   | 'read-leaders'
@@ -249,7 +249,7 @@ export interface AdminGap {
   shared: {
     kind: Gap['shared'];
     summary: string;
-    messages: { from: 'you' | 'b3'; text: string }[];
+    messages: { from: 'you' | 'idk'; text: string }[];
     files: { name: string; size: number; kind: 'image' | 'file' }[];
   } | null;
 }
@@ -294,9 +294,9 @@ export interface ModelSettings {
   credential: { set: boolean; setAt: string | null; setBy: string | null };
   adminCredential: { set: boolean; setAt: string | null; setBy: string | null };
   providerExhausted: boolean;
-  /** Live answers are on: the stored key is used and B3 answers with the model. */
+  /** Live answers are on: the stored key is used and idk answers with the model. */
   live: boolean;
-  /** B3 stopped itself (its spend latch). No turn is answered until an operator turns live answers on again. */
+  /** idk stopped itself (its spend latch). No turn is answered until an operator turns live answers on again. */
   stopped: { reason: string; since: string } | null;
   /** False where the deployment is set to answer with the mock: live answers cannot be turned on there. */
   available: boolean;

@@ -2,7 +2,7 @@ import { ModelAccessError, ModelSpendLimitError } from '../../model-gateway/erro
 import { billingPeriodContaining, costOfUsage, type SpendLimitConfig } from '../../model-gateway/spend-guard.js';
 import type { SpendReservations } from '../../model-gateway/spend-reservations.js';
 import type { ModelUsage } from '../../model-gateway/types.js';
-import type { ActorScope, Database, Queryable } from '../../ports/b3/database.js';
+import type { ActorScope, Database, Queryable } from '../../ports/idk/database.js';
 
 /** The kill switch every instance reads before a paid call. */
 export const MODEL_CALLS_SWITCH = 'model-calls';

@@ -157,7 +157,7 @@ export function ExplorePage() {
                 </ul>
               ) : (
                 <p className="empty" role="status">
-                  Nothing you can read matches that. Try fewer words, or <Link to="/">ask B3</Link>. If B3 does not know
+                  Nothing you can read matches that. Try fewer words, or <Link to="/">ask idk</Link>. If idk does not know
                   either, you can send the question to B3.
                 </p>
               )}
@@ -692,7 +692,7 @@ export function SentPage() {
         <Crumbs trail={[{ label: 'my knowledge', to: '/knowledge' }, { label: 'questions you sent to B3' }]} />
         <Title className="title--l">questions you sent to B3</Title>
         <p className="dek">
-          When B3 does not know, you can send the question on. These are the ones you chose to send. Only you and B3 can
+          When idk does not know, you can send the question on. These are the ones you chose to send. Only you and B3 can
           see them.
         </p>
       </header>
@@ -704,12 +704,12 @@ export function SentPage() {
         </ul>
       ) : (
         <p className="empty">
-          You have not sent B3 anything. When B3 says “I don’t know”, it offers to send the question on, and shows you exactly
+          You have not sent B3 anything. When idk says “idk”, it offers to send the question on, and shows you exactly
           what would go first.
         </p>
       )}
       <p className="quiet">
-        Nothing reaches B3 unless you send it. <Link to="/your-privacy-in-b3">What B3 keeps about you</Link>
+        Nothing reaches B3 unless you send it. <Link to="/your-privacy-in-idk">What idk keeps about you</Link>
       </p>
     </div>
   );

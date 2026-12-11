@@ -4,11 +4,11 @@ import {
   type Envelope,
   type FieldBinding,
   type FieldCipher,
-} from '../../ports/b3/encryption.js';
+} from '../../ports/idk/encryption.js';
 
 /**
  * AES-256-GCM envelope encryption with Node's `crypto` (privacy audit, option B). Built once by
- * the composition root (`api/b3.ts`) from `IDK_DATA_KEYS` and passed to the service as a port.
+ * the composition root (`api/idk.ts`) from `IDK_DATA_KEYS` and passed to the service as a port.
  *
  * Header: version (1) | environment length (1) | environment | key id length (1) | key id |
  *         wrap nonce (12) | wrap tag (16) | wrapped data key (32)
@@ -39,7 +39,7 @@ const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
  * Reads `IDK_DATA_KEYS`, one JSON value per environment:
  * `{ "activeKeyId": "preview-2026a", "keys": { "preview-2026a": "<base64 of 32 random bytes>" } }`.
  * `activeKeyId` wraps every new value; every key listed can still open what it wrapped. Errors name
- * the problem and never the key material, and the caller refuses to mount B3 on any of them.
+ * the problem and never the key material, and the caller refuses to mount idk on any of them.
  */
 export function keyringFromEnvironment(
   env: Readonly<Record<string, string | undefined>>,

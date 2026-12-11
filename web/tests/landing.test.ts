@@ -98,8 +98,8 @@ describe('where a link lands', () => {
   });
 
   it('makes a section link anyone can open, with nothing of the copier in it', () => {
-    const link = sectionLink('https://b3.example.test/', 'basecamp-101', 'when-it-is-done');
-    expect(link).toBe('https://b3.example.test/basecamp-101#when-it-is-done');
+    const link = sectionLink('https://idk.example.test/', 'basecamp-101', 'when-it-is-done');
+    expect(link).toBe('https://idk.example.test/basecamp-101#when-it-is-done');
     expect(link).not.toMatch(/[?&]/);
     expect(fragmentOf(link)).toBe('when-it-is-done');
   });

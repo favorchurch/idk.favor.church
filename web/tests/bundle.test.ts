@@ -10,7 +10,7 @@ import { build } from 'vite';
 import { afterAll, describe, expect, it } from 'vitest';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const out = mkdtempSync(join(tmpdir(), 'b3-web-build-'));
+const out = mkdtempSync(join(tmpdir(), 'idk-web-build-'));
 afterAll(() => rmSync(out, { recursive: true, force: true }));
 
 const walk = (dir: string): string[] =>

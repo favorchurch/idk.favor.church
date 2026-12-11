@@ -88,7 +88,7 @@ export const FEATURED: Article[] = [
         items: [
           {
             title: 'File an Email request',
-            text: 'Ask B3 for an email and it fills the template with you. Or use the **Email request** template in Basecamp yourself.[^1]',
+            text: 'Ask idk for an email and it fills the template with you. Or use the **Email request** template in Basecamp yourself.[^1]',
           },
           {
             title: 'Say who it is for',
@@ -168,7 +168,7 @@ export const FEATURED: Article[] = [
         title: 'Do not send it yourself',
         text: 'A group email from your own inbox skips the unsubscribe list. People who asked not to hear from us would hear from us.',
       },
-      { t: 'request', kind: 'email', text: 'Ready to ask? B3 fills the Email request with you, and you confirm before anything is filed.' },
+      { t: 'request', kind: 'email', text: 'Ready to ask? idk fills the Email request with you, and you confirm before anything is filed.' },
       { t: 'h2', text: 'questions people ask' },
       {
         t: 'faq',
@@ -446,7 +446,7 @@ export const FEATURED: Article[] = [
           { text: 'What you already tried.', items: ['Refresh', 'Restart', 'The spare station'] },
         ],
       },
-      { t: 'request', kind: 'issue', text: 'B3 can turn this into a General issue request, with your photo attached.' },
+      { t: 'request', kind: 'issue', text: 'idk can turn this into a General issue request, with your photo attached.' },
       {
         t: 'faq',
         items: [
@@ -474,7 +474,7 @@ export const FEATURED: Article[] = [
     version: 2,
     updatedAt: day(11),
     stamp: { by: 'owner', at: day(10), version: 2 },
-    related: ['use-your-own-ai', 'your-privacy-in-b3', 'how-b3-works'],
+    related: ['use-your-own-ai', 'your-privacy-in-idk', 'how-idk-works'],
     keywords: ['ai', 'policy', 'guidelines', 'chatgpt', 'claude', 'paste', 'personal information', 'allowed', 'rule'],
     answer:
       'You may use AI tools for your own drafts and for public information. Never paste personal information about people into a tool Favor has not approved. When you are not sure, ask Tech first.',
@@ -528,7 +528,7 @@ export const FEATURED: Article[] = [
       {
         t: 'defs',
         items: [
-          { term: 'Approved tool', text: 'A tool Tech has set up for Favor, under Favor’s own account. B3 is one.' },
+          { term: 'Approved tool', text: 'A tool Tech has set up for Favor, under Favor’s own account. idk is one.' },
           { term: 'Personal information', text: 'Anything that says something about a person who can be identified.' },
           { term: 'Internal information', text: 'Anything Favor has not said in public.' },
         ],
@@ -542,7 +542,7 @@ export const FEATURED: Article[] = [
             a: 'Yes, if the email holds no personal or internal information. See [use your own AI](/use-your-own-ai).',
           },
           {
-            q: 'Is B3 an approved tool?',
+            q: 'Is idk an approved tool?',
             a: 'Yes. It runs under Favor’s account, and it only ever reads what you are already allowed to read.',
           },
           {
@@ -563,7 +563,7 @@ export const FEATURED: Article[] = [
         t: 'links',
         items: [
           { label: 'Use your own AI', href: '/use-your-own-ai' },
-          { label: 'What B3 keeps about you', href: '/your-privacy-in-b3' },
+          { label: 'What idk keeps about you', href: '/your-privacy-in-idk' },
         ],
       },
     ],
@@ -660,7 +660,7 @@ export const FEATURED: Article[] = [
         title: 'Related',
         items: [
           { label: 'Sending a weekend email', href: '/weekend-email' },
-          { label: 'Rock’s Lava documentation', href: 'https://community.rockrms.com/lava', note: 'Opens outside B3' },
+          { label: 'Rock’s Lava documentation', href: 'https://community.rockrms.com/lava', note: 'Opens outside idk' },
         ],
       },
     ],
@@ -745,7 +745,7 @@ export const FEATURED: Article[] = [
         t: 'callout',
         tone: 'tip',
         title: 'You will get stuck, and that is fine',
-        text: 'Ask B3 first. If it does not know, it says so, and you can send the question on so the next captain finds an answer.',
+        text: 'Ask idk first. If it does not know, it says so, and you can send the question on to B3 so the next captain finds an answer.',
       },
       { t: 'h2', text: 'at your campus' },
       {
@@ -773,17 +773,17 @@ export const FEATURED: Article[] = [
     slug: 'article-components',
     title: 'what an article can be made of',
     summary: 'Every building block B3 can use in an article, shown once, with when to use it.',
-    topic: 'about B3',
+    topic: 'about idk',
     sub: 'how-it-works',
     kind: 'reference',
     visibility: 'signed-in',
     version: 1,
     updatedAt: day(1),
-    related: ['how-b3-keeps-knowledge', 'how-b3-works'],
+    related: ['how-b3-keeps-knowledge', 'how-idk-works'],
     keywords: ['component', 'components', 'blocks', 'article', 'format', 'layout', 'design', 'what can an article'],
     answer:
       'An article is made of approved building blocks: headings, steps, checklists, tables, callouts, pictures with numbered marks, code, downloads, and more. B3 picks the ones the subject needs.',
-    sources: [src('B3 design system (DESIGN.md)', 'Decision record'), src('Article components specification', 'Decision record')],
+    sources: [src('idk design system (DESIGN.md)', 'Decision record'), src('Article components specification', 'Decision record')],
     history: [rev(1, 1, 'b3', 'published', 'Written from 2 sources and published.')],
     blocks: [
       {
@@ -796,7 +796,7 @@ export const FEATURED: Article[] = [
       { t: 'h3', text: 'headings' },
       { t: 'p', text: 'Three levels. A section heading opens a part of the article, and its link can be copied and shared. The two below it organize inside a section.' },
       { t: 'h4', text: 'this is the smallest heading' },
-      { t: 'p', text: 'Paragraphs carry **bold**, `code`, [links to other articles](/how-b3-works), and numbered citations to the sources at the foot of the page.[^1]' },
+      { t: 'p', text: 'Paragraphs carry **bold**, `code`, [links to other articles](/how-idk-works), and numbered citations to the sources at the foot of the page.[^1]' },
       { t: 'h3', text: 'lists' },
       {
         t: 'ul',
@@ -805,7 +805,7 @@ export const FEATURED: Article[] = [
       { t: 'ol', items: ['A numbered list, for things in order.', 'When each step needs its own explanation, use steps instead.'] },
       { t: 'h2', text: 'emphasis' },
       { t: 'h3', text: 'the short answer' },
-      { t: 'answer', text: 'The answer, in two sentences, before anything else. It is the same answer B3 gives in a conversation.' },
+      { t: 'answer', text: 'The answer, in two sentences, before anything else. It is the same answer idk gives in a conversation.' },
       { t: 'h3', text: 'callouts' },
       { t: 'callout', tone: 'note', text: 'A note. Something worth knowing that is not part of the main line.' },
       { t: 'callout', tone: 'tip', title: 'A tip', text: 'A faster or easier way. Safe to skip.' },
@@ -825,11 +825,11 @@ export const FEATURED: Article[] = [
             title: 'A step can carry a picture',
             text: 'With numbered marks that match a list under it.',
             figure: {
-              asset: 'b3-request',
-              alt: 'A request in B3. A list of template fields with one still empty, and a submit button at the bottom.',
+              asset: 'idk-request',
+              alt: 'A request in idk. A list of template fields with one still empty, and a submit button at the bottom.',
               caption: 'A picture inside a step.',
               marks: [
-                { x: 56.25, y: 50.75, text: 'A field B3 filled in.' },
+                { x: 56.25, y: 50.75, text: 'A field idk filled in.' },
                 { x: 50, y: 89, side: 'w', text: 'The one orange button.' },
               ],
             },
@@ -914,17 +914,17 @@ export const FEATURED: Article[] = [
     slug: 'how-b3-keeps-knowledge',
     title: 'how B3 keeps the knowledge base',
     summary: 'B3 writes, checks, publishes, and corrects articles on its own. Here is what that means for what you read.',
-    topic: 'about B3',
+    topic: 'about idk',
     sub: 'how-it-works',
     kind: 'guide',
     visibility: 'signed-in',
     version: 2,
     updatedAt: day(5),
-    related: ['how-b3-works', 'article-components', 'your-privacy-in-b3'],
+    related: ['how-idk-works', 'article-components', 'your-privacy-in-idk'],
     keywords: ['b3', 'bananabot', 'who writes', 'checked', 'stamp', 'publish', 'trust', 'verified', 'correct', 'wrong'],
     answer:
       'B3 writes articles from Favor’s own sources, checks them against those sources, and publishes them without waiting for a person. Every article shows who wrote it, when it was last checked, and whether a person has stamped it.',
-    sources: [src('Founder decision on B3’s stewardship', 'Decision record', 5), src('B3 design system (DESIGN.md)', 'Decision record', 5)],
+    sources: [src('Founder decision on B3’s stewardship', 'Decision record', 5), src('idk design system (DESIGN.md)', 'Decision record', 5)],
     history: [
       rev(1, 25, 'b3', 'published', 'Written from 2 sources and published.'),
       rev(2, 5, 'b3', 'updated', 'The founder decided B3 publishes without routine approval. Rewrote “who decides”.'),
@@ -993,22 +993,22 @@ export const FEATURED: Article[] = [
     ],
   }),
 
-  // ---------- What B3 keeps ----------
+  // ---------- What idk keeps ----------
   make({
-    slug: 'your-privacy-in-b3',
-    title: 'what B3 keeps about you',
+    slug: 'your-privacy-in-idk',
+    title: 'what idk keeps about you',
     summary: 'Your conversations, your reading history, and your files: how long each is kept, and how to delete it.',
-    topic: 'about B3',
+    topic: 'about idk',
     sub: 'your-privacy',
     kind: 'policy',
     visibility: 'signed-in',
     version: 2,
     updatedAt: day(3),
-    related: ['how-b3-works', 'using-ai-at-favor', 'how-b3-keeps-knowledge'],
+    related: ['how-idk-works', 'using-ai-at-favor', 'how-b3-keeps-knowledge'],
     keywords: ['privacy', 'keep', 'kept', 'delete', 'history', 'retention', 'files', 'attachments', '30 days', 'how long', 'who can see'],
     answer:
       'Your conversations and your reading history are kept until you delete them. Files you attach are kept for 30 days, then deleted for good. Nobody else can open any of it.',
-    sources: [src('Founder decision on retention', 'Decision record', 3), src('B3 privacy design', 'Decision record', 3)],
+    sources: [src('Founder decision on retention', 'Decision record', 3), src('idk privacy design', 'Decision record', 3)],
     history: [
       rev(1, 20, 'b3', 'published', 'Written from 1 source and published.'),
       rev(2, 3, 'b3', 'updated', 'Retention was decided: conversations and reading history until deleted, files for 30 days.'),
@@ -1034,7 +1034,7 @@ export const FEATURED: Article[] = [
       { t: 'h2', text: 'when a file expires' },
       {
         t: 'p',
-        text: 'After 30 days a file is really gone. The conversation stays, and it still shows the file’s name, so the conversation makes sense. B3 does not keep a hidden copy and cannot bring the file back.',
+        text: 'After 30 days a file is really gone. The conversation stays, and it still shows the file’s name, so the conversation makes sense. idk does not keep a hidden copy and cannot bring the file back.',
       },
       {
         t: 'callout',
@@ -1047,12 +1047,12 @@ export const FEATURED: Article[] = [
         items: [
           'Only you can open your conversations, files, history, and stars.',
           'B3 sees a conversation only if you send it, and you see exactly what goes first.',
-          'B3 does not use what you do in Rock to suggest things, unless you switch that on.',
+          'idk does not use what you do in Rock to suggest things, unless you switch that on.',
         ],
       },
       {
         t: 'links',
-        items: [{ label: 'See and manage what B3 knows about you', href: '/you' }],
+        items: [{ label: 'See and manage what idk knows about you', href: '/you' }],
       },
     ],
   }),
@@ -1067,9 +1067,9 @@ export const FEATURED: Article[] = [
     visibility: 'signed-in',
     version: 3,
     updatedAt: day(7),
-    related: ['basecamp-101', 'how-b3-works'],
+    related: ['basecamp-101', 'how-idk-works'],
     keywords: ['glossary', 'words', 'mean', 'meaning', 'definition', 'triage', 'captain', 'qa', 'term'],
-    answer: 'A glossary of the words Favor uses for requests, serving teams, and B3 itself.',
+    answer: 'A glossary of the words Favor uses for requests, serving teams, and idk itself.',
     sources: [src('Request vocabulary (CONTEXT.md)', 'Decision record'), src('The GUIDE list in Basecamp', 'Basecamp')],
     history: [
       rev(1, 28, 'b3', 'published', 'Written from 2 sources and published.'),
@@ -1098,7 +1098,7 @@ export const FEATURED: Article[] = [
           { term: 'Station', text: 'A check-in screen and its label printer.' },
         ],
       },
-      { t: 'h2', text: 'b3' },
+      { t: 'h2', text: 'idk' },
       {
         t: 'defs',
         items: [
