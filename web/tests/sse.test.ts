@@ -38,10 +38,10 @@ describe('the turn stream parser', () => {
   });
 
   it('decodes a UTF-8 character split between two network chunks', async () => {
-    const bytes = new TextEncoder().encode('event: delta\ndata: {"text":"idk’s"}\n\n');
+    const bytes = new TextEncoder().encode('event: delta\ndata: {"text":"B3’s"}\n\n');
     const cut = bytes.indexOf(0xe2) + 1; // inside the three bytes of ’
     const got: string[] = [];
     await readSse(stream([bytes.slice(0, cut), bytes.slice(cut)]), (e) => got.push(e.data));
-    expect(JSON.parse(got[0]!)).toEqual({ text: 'idk’s' });
+    expect(JSON.parse(got[0]!)).toEqual({ text: 'B3’s' });
   });
 });

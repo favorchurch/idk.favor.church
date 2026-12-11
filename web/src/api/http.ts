@@ -1,5 +1,5 @@
 // Every request the client makes goes through here: same-origin, with the session cookie, JSON in
-// and JSON out. Errors come back as `{ error, detail? }` (docs/architecture/idk-api.md) and are
+// and JSON out. Errors come back as `{ error, detail? }` (docs/architecture/b3-api.md) and are
 // thrown as ApiError, so a page can tell "signed out" from "not found" from "try again".
 //
 // The fetch function is replaceable so tests, and the development fake API, can answer without a

@@ -173,10 +173,10 @@ export function Search() {
           {list(query ? 'Knowledge' : 'Your starred articles', articles, talks.length)}
           {query && found && all.length === 0 && (
             <div className="find__none">
-              <p className="title title--m">idk.</p>
+              <p className="title title--m">B3.</p>
               <p>Nothing of yours, and nothing in the knowledge base, matches “{query}”.</p>
               <button className="btn btn--ink" onClick={ask}>
-                ask idk instead
+                ask B3 instead
               </button>
             </div>
           )}

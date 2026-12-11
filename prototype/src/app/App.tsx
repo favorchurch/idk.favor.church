@@ -61,7 +61,7 @@ export function App() {
   const viewer = useViewer();
 
   useEffect(() => {
-    document.title = 'idk.favor.church · design prototype';
+    document.title = 'b3.favor.church · design prototype';
   }, [route.path]);
 
   // Questions that were with B3 when the page closed are picked up again.

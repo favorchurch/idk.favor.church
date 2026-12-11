@@ -1,5 +1,5 @@
 ---
-name: idk.favor.church
+name: b3.favor.church
 description: Third design pass, 2026-12-10, gold-stamped by the founder. Favor's 2026 campaign print put to work as a personal assistant with a sidebar of your own conversations, one request-first conversation, your own knowledge, and a knowledge base anyone can explore.
 colors:
   paper: "#fef1e8"
@@ -216,11 +216,11 @@ components:
     padding: "12px 16px"
 ---
 
-# Design System: idk.favor.church
+# Design System: b3.favor.church
 
-> **Status: third design pass, 2026-12-10. Gold Stamp granted by the founder on 2026-12-10 ([PR 52](https://github.com/favorchurch/idk.favor.church/pull/52)); engineering authorized. The stamp is design approval, not production release authority, and the final design had no independent ship verdict.** The visual world
+> **Status: third design pass, 2026-12-10. Gold Stamp granted by the founder on 2026-12-10 ([PR 52](internal-link)); engineering authorized. The stamp is design approval, not production release authority, and the final design had no independent ship verdict.** The visual world
 > was approved in the first pass on 2026-12-09 and is kept. The interaction model was replaced on
-> the founder's revised direction: idk is a personal assistant. This file records what the
+> the founder's revised direction: B3 is a personal assistant. This file records what the
 > prototype in `prototype/` ships. The values come from `prototype/src/styles/tokens.css`,
 > `base.css` and `app.css`. The design stage (`stage.css`) and the prototype controls are not part
 > of the product and are not recorded as system.
@@ -326,7 +326,7 @@ and where you are. Before using a colour, name the job. If the job is not on thi
 publishes knowledge. Deleting, stamping and disconnecting are confirmed with ink, never orange.
 
 **The Mint Is B3 Rule.** No status, success state or decoration uses a mint or green ground. What
-idk filled in on your request is marked with an ink-outlined "idk suggested" tag, not the stripe:
+B3 filled in on your request is marked with an ink-outlined "B3 suggested" tag, not the stripe:
 your request is not B3's work.
 
 ## Typography
@@ -346,14 +346,14 @@ The scale is fixed, in rem, because this is a tool people work in. It steps down
 ### Hierarchy
 - **Hero** (700, 5.5rem, 0.92, -0.035em; 3.25rem on a phone): the sign-in line only.
 - **Title XL** (700, 4rem, 0.92; 3rem on a phone): `knowledge.` and the greeting on a new
-  conversation. "idk that page." is set at 6rem, the top of the scale.
+  conversation. "B3 doesn't know that page." is set at 6rem, the top of the scale.
 - **Title L** (700, 3rem, 0.96; 2.25rem on a phone): article and task page titles. Article titles
   hold to 18ch.
 - **Title M** (700, 1.75rem, 1; 1.5rem on a phone): section titles on a page.
 - **Title S** (700, 1.5rem, 1.05, -0.02em): small section titles and dialog titles.
 - **Article heading** (700, 2rem, 1.05, -0.025em): an h2 inside an article.
 - **Lede** (400, 1.25rem, 1.45, muted ink, 62ch): the sentence under a title. Reading font.
-- **Reading** (400, 1.125rem, 1.65, 68ch): article text. What you said and what idk replied use the
+- **Reading** (400, 1.125rem, 1.65, 68ch): article text. What you said and what B3 replied use the
   same font at 1.0625rem and 1.55.
 - **Body** (400, 1rem, 1.5): the interface. Favor Sans. Row titles are bold at 1.1875rem.
 - **Label** (700, 0.875rem, muted ink): the heading of a small list, ledger and field labels, and
@@ -367,8 +367,8 @@ Dates, sizes, table cells and row meta use tabular figures.
 also ends it. Proper nouns keep their capitals: `kept by B3.` The `Title` component adds the period.
 
 **The Two Voices Rule.** Favor Sans is for things you operate. Helvetica Neue is for things you
-read: ledes, articles, what you said, what idk replied, the values in a request, and the body of a
-confirmation. Favorvetica is for titles, the wordmark, and the working mark `idk...`.
+read: ledes, articles, what you said, what B3 replied, the values in a request, and the body of a
+confirmation. Favorvetica is for titles, the wordmark, and the working mark `B3...`.
 
 **The Sentence Case Rule.** Labels, buttons and tags are never uppercase and never letter-spaced.
 Buttons and sidebar items are lowercase. Labels and tags are sentence case.
@@ -376,13 +376,13 @@ Buttons and sidebar items are lowercase. Labels and tags are sentence case.
 ## Layout
 
 A 288px paper sidebar behind a 2px ink rule, and one main area. The sidebar holds, top to bottom:
-the `idk.` wordmark and its close button, `new conversation`, `search`, `knowledge`, `needs a person`
+the `B3.` wordmark and its close button, `new conversation`, `search`, `knowledge`, `needs a person`
 (section owners only), then "Your conversations" grouped by day, one line saying requests file to
 Basecamp as you (people who may file only), and the account at the foot. It
 is sticky and full height. Spacing is in multiples of 4px (`s1` to `s9`), the same module B3's
 pixels scale by.
 
-- **A new conversation:** the main area is one yellow field. The greeting, one line of scope (idk
+- **A new conversation:** the main area is one yellow field. The greeting, one line of scope (B3
   drafts the Basecamp request with you, or answers how something works), the composer (720px at
   most), then "Start a request to Tech" with the Basecamp mark over five white chips (an issue, a
   feature, a form, an email, an app), questions as a quieter row of links, and one line for a
@@ -418,7 +418,7 @@ Responsive behaviour, as built:
 - **1100px and below:** the request is a panel from the right, over the conversation behind a
   scrim: 440px wide, or the whole screen on a phone. The article, Knowledge and Explore collapse to
   one column.
-- **900px and below, and whenever idk is embedded in Rock:** the sidebar is a drawer that starts
+- **900px and below, and whenever B3 is embedded in Rock:** the sidebar is a drawer that starts
   shut. A 52px bar keeps the way back, the wordmark, search and new conversation.
 - **B3 is always in the lower-right corner.** With 880px or more of main area, pages keep a 116px
   gutter and B3 stands in it at 96px, free. With less, B3 stands at its compact size (48px on a 2x
@@ -431,7 +431,7 @@ Responsive behaviour, as built:
   row's own actions keep to the left, clear of B3's corner. The second Knowledge tab shortens to
   "explore". On the landing the questions are one quiet line that scrolls sideways. An article
   gets one bar along the bottom edge, on paper under a 2px ink rule: "on this page", star and
-  "ask idk" at the left, and B3 standing at the right with its options button beside it, so
+  "ask B3" at the left, and B3 standing at the right with its options button beside it, so
   nothing scrolls under either. The provenance ledger folds to one line that still says all three
   things (who wrote it, when B3 checked it, whether a person stamped it) and opens on a tap. It
   stays open when a newer version, a check under way or a stamp to give needs the reader. The
@@ -524,7 +524,7 @@ same as your message once sent; the placeholder stays in Favor Sans. Focus is a 
 rule, 2px away. Under the text: a 40px outlined plus button (add files, add photos, start from a
 request template), a hint in muted ink, and the send button, a 44px circle. With nothing to send it
 is an ink ring; with something, it fills with ink: the period at the end of your sentence. While
-idk is replying the send button becomes stop. In a conversation the composer sits in a dock with a
+B3 is replying the send button becomes stop. In a conversation the composer sits in a dock with a
 1px rule along its top edge, and the conversation opens at its latest message. Attachments sit above the text as chips. A file held over the page turns the composer
 into a dashed highlighter drop area that says "drop to attach".
 
@@ -535,7 +535,7 @@ line of state.
 - **Processing:** "Checking the file".
 - **Ready:** the size. Once sent, the size and the day it is kept until: "482 KB, kept until Jan 6".
 - **Expired:** a dashed `ink-2` border on no ground, a clock in place of the thumbnail, the name
-  struck through, and "Expired Nov 29. idk keeps files for 30 days." There is no preview and
+  struck through, and "Expired Nov 29. B3 keeps files for 30 days." There is no preview and
   nothing to open, because there is no copy.
 - **Error:** `bad` border, `bad-bg` ground, and words that say what happened and what to do. A
   failed upload offers retry. A message cannot be sent while a file is still attaching or has failed.
@@ -543,8 +543,8 @@ line of state.
 ### Conversation
 - **What you said:** a `yellow-soft` bubble at the right, 82% wide at most, 18px corners with a 4px
   lower-right corner. Reading font. Attached files sit above it.
-- **What idk said:** no bubble and no name. Text in the reading font up to 68ch.
-- **idk is working:** the word `idk` in Favorvetica with three ink periods filling in one at a
+- **What B3 said:** no bubble and no name. Text in the reading font up to 68ch.
+- **B3 is working:** the word `B3` in Favorvetica with three ink periods filling in one at a
   time, and the step in words beside it.
 - **A reply arriving:** an ink period blinks after the last word.
 - **Sources:** "From", the article's title, a still stripe tag with when B3 last checked it, and the
@@ -558,7 +558,7 @@ line of state.
 - **Status pill:** a white pill with a 1.5px ink outline, a word, and an 8px dot whose colour
   repeats the word. The ground is never tinted.
 - **Tag:** a small label on data. White, 1px rule border, 4px corners, bold muted ink. "Needed" is
-  on `warn-bg`. "idk suggested" has an ink outline. "Updated" is link blue.
+  on `warn-bg`. "B3 suggested" has an ink outline. "Updated" is link blue.
 - **Callout:** a note a person must see. White, 1.5px ink border, 10px corners, an icon at the
   start. The warning form uses `warn-bg`. The B3 form uses `mint-soft` with a `jade-deep` border and
   a live stripe, and appears only while B3 is really working on that page.
@@ -633,7 +633,7 @@ page of the prototype at `/article-components`. The rules that hold across them:
   line that says so. It is never guessed at and never rendered as markup.
 
 ### Sent to B3
-- **The offer:** under "idk.", one sentence saying what sending does, then `send this to B3` in
+- **The offer:** under "I don't know.", one sentence saying what sending does, then `send this to B3` in
   ink beside the two older ways on (`search knowledge`, `start a request to Tech`).
 - **The sheet:** a dialog 600px wide. What to send (a summary to edit, or the conversation), files
   each off until ticked, then "Exactly what B3 will receive" in the one boxed area, on `mint-soft`,
@@ -678,7 +678,7 @@ once the person minimizes it. See [docs/design/b3-integration.md](docs/design/b3
 - **Do** show what is the reader's own before what is shared.
 - **Do** keep written, checked and stamped on three rows, and draw the solid seal only for the
   version being read.
-- **Do** say why, wherever idk suggests something, and put the off switch beside the reason.
+- **Do** say why, wherever B3 suggests something, and put the off switch beside the reason.
 - **Do** confirm what cannot be taken back, naming what happens and what does not.
 - **Do** render B3 at a whole number of device pixels per sprite pixel: 96, 192 or 288px wide, or
   the compact width for the screen (48px at 2x, 64px at 3x).

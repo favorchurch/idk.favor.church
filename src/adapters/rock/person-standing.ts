@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { RockPersonStanding } from '../../ports/idk/identity.js';
+import type { RockPersonStanding } from '../../ports/b3/identity.js';
 import { RockAccessError } from './internal-access.js';
 import { createRockGet, ROCK_PERSON_ID, type RockReaderOptions } from './rest.js';
 
@@ -19,7 +19,7 @@ const Row = z.object({ Id: z.number().int() });
  * caller denies.
  *
  * Rock v1 cannot limit a key to some People fields, so the key that may make this read could read
- * any person's record; idk asks only for the id, of one person, and keeps nothing.
+ * any person's record; B3 asks only for the id, of one person, and keeps nothing.
  */
 export function createRockPersonStanding(options: RockReaderOptions): RockPersonStanding {
   const get = createRockGet(options);

@@ -15,8 +15,8 @@ export interface DeployedServiceOptions {
    */
   readonly createStore?: (environment: DeployedEnvironment) => StateStore | undefined;
   /**
-   * Builds the idk application once the environment and model access are known. Returns
-   * `undefined` when the deployment has not been given idk's database, so it stays health-only.
+   * Builds the B3 application once the environment and model access are known. Returns
+   * `undefined` when the deployment has not been given B3's database, so it stays health-only.
    */
   readonly createApplication?: (
     environment: DeployedEnvironment,

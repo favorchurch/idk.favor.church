@@ -1,0 +1,152 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { backoffMs, canonicalJson, carriesSharedText, sharedDescription } from '../src/domain/b3/steward.js';
+import type { ActorScope } from '../src/ports/b3/database.js';
+import { cronRoutes, cronSecretMatches } from '../src/service/b3/jobs/cron-route.js';
+import { JobQueue } from '../src/service/b3/jobs/queue.js';
+import { JobRunner, PermanentJobError } from '../src/service/b3/jobs/runner.js';
+import { createService } from '../src/service/router.js';
+import { ANA, CRON_SECRET, ORIGIN, asPerson, asWorker, reset, sharedWorld, type World } from './b3-steward-support.js';
+
+describe('the job queue and cron', () => {
+  const runner: ActorScope = { role: 'worker', actorId: 'runner:synthetic', audiences: [] };
+  const now = { ms: Date.now() };
+  let db: World['db'];
+  let queue: JobQueue;
+
+  beforeAll(async () => {
+    const w = await sharedWorld();
+    await reset(w);
+    db = w.db;
+    queue = new JobQueue({ clock: () => now.ms, leaseMs: 60_000, backoffBaseMs: 1000 });
+  });
+
+  const enqueue = (key: string, kind = 'synthetic.work', maxAttempts = 8) => db.transaction(runner, (tx) =>
+    queue.enqueue(tx, { kind, dedupeKey: key, payload: { n: key }, owner: { kind: 'worker', id: 'worker:synthetic' }, maxAttempts }));
+  function only<T>(value: T | undefined): T {
+    if (value === undefined) throw new Error('expected a lease');
+    return value;
+  }
+  const lease = (kind = 'synthetic.work', holder = 'h1') => db.transaction(runner, (tx) => queue.lease(tx, { kinds: [kind], holder, limit: 10 }));
+
+  describe('the job queue', () => {
+    it('deduplicates by kind and key', async () => {
+      const first = await enqueue('a');
+      const second = await enqueue('a');
+      expect(first.created).toBe(true);
+      expect(second).toEqual({ id: first.id, created: false });
+    });
+
+    it('leases a job to one holder at a time, and again only after its lease expires', async () => {
+      const [held] = await lease();
+      expect(held).toMatchObject({ fence: 1, attempts: 1, owner: { kind: 'worker', id: 'worker:synthetic' } });
+      expect(await lease('synthetic.work', 'h2')).toEqual([]);
+      now.ms += 61_000;
+      const [again] = await lease('synthetic.work', 'h2');
+      expect(again).toMatchObject({ id: held?.id, fence: 2, holder: 'h2' });
+      // The first holder's completion and failure both write nothing.
+      expect(await db.transaction(runner, (tx) => queue.complete(tx, only(held)))).toBe(false);
+      expect(await db.transaction(runner, (tx) => queue.fail(tx, only(held), 'late'))).toBe('stale');
+      expect(await db.transaction(runner, (tx) => queue.complete(tx, only(again)))).toBe(true);
+    });
+
+    it('backs off exponentially, and dead-letters a job whose attempts are used up', async () => {
+      expect([1, 2, 3, 4].map((n) => backoffMs(n, 1000, 5000))).toEqual([1000, 2000, 4000, 5000]);
+      await enqueue('b', 'synthetic.flaky', 2);
+      const [one] = await lease('synthetic.flaky');
+      expect(await db.transaction(runner, (tx) => queue.fail(tx, only(one), 'synthetic'))).toBe('retry');
+      expect(await lease('synthetic.flaky')).toEqual([]);
+      now.ms += 1000;
+      const [two] = await lease('synthetic.flaky');
+      expect(two?.attempts).toBe(2);
+      expect(await db.transaction(runner, (tx) => queue.fail(tx, only(two), 'synthetic'))).toBe('dead');
+      const health = await db.transaction(runner, (tx) => queue.health(tx));
+      expect(health.find((row) => row.kind === 'synthetic.flaky')).toMatchObject({ dead: 1, queued: 0 });
+    });
+
+    it('dead-letters a job whose runner died on its last attempt', async () => {
+      await enqueue('c', 'synthetic.crash', 1);
+      await lease('synthetic.crash');
+      now.ms += 61_000;
+      expect(await lease('synthetic.crash')).toEqual([]);
+      const [row] = await db.admin<{ state: string }>(`SELECT state FROM idk.jobs WHERE dedupe_key = 'c'`);
+      expect(row?.state).toBe('dead');
+    });
+
+    it('runs a bounded batch: done, retried and permanent failures', async () => {
+      await enqueue('ok', 'synthetic.batch');
+      await enqueue('retry', 'synthetic.batch');
+      await enqueue('broken', 'synthetic.batch');
+      const jobs = new JobRunner({ db, queue, scope: runner }).register('synthetic.batch', async (job) => {
+        if (job.payload['n'] === 'retry') throw new Error('synthetic outage');
+        if (job.payload['n'] === 'broken') throw new PermanentJobError('synthetic bad input');
+      });
+      expect(await jobs.runBatch('synthetic.batch', 2)).toMatchObject({ leased: 2 });
+      const rest = await jobs.runBatch('synthetic.batch', 10);
+      expect(rest.leased).toBe(1);
+      const states = await db.admin<{ dedupe_key: string; state: string }>(
+        `SELECT dedupe_key, state FROM idk.jobs WHERE kind = 'synthetic.batch' ORDER BY dedupe_key`);
+      expect(states).toEqual([{ dedupe_key: 'broken', state: 'dead' }, { dedupe_key: 'ok', state: 'done' }, { dedupe_key: 'retry', state: 'queued' }]);
+    });
+
+    it('lets a person enqueue and cancel only jobs that carry their own identity', async () => {
+      const ana: ActorScope = { role: 'app', actorId: ANA, audiences: ['signed-in'] };
+      await expect(db.transaction(ana, (tx) => queue.enqueue(tx, { kind: 'steward.gap', dedupeKey: 'x', payload: { caseId: 'k' },
+        owner: { kind: 'person', id: 'person:synthetic-ben' } }))).rejects.toThrow(/row-level security/);
+      await db.transaction(ana, (tx) => queue.enqueue(tx, { kind: 'steward.gap', dedupeKey: 'mine', payload: { caseId: 'k1' },
+        owner: { kind: 'person', id: ANA } }));
+      await db.admin(`INSERT INTO idk.jobs (id, kind, dedupe_key, payload, run_at, owner_kind, owner_id, created_at, updated_at)
+        VALUES (gen_random_uuid(), 'steward.gap', 'bens', '{"caseId":"k1"}', now(), 'person', 'person:synthetic-ben', now(), now())`);
+      expect(await db.transaction(ana, (tx) => queue.cancelForCase(tx, 'k1'))).toBe(1);
+      expect(await db.admin(`SELECT dedupe_key, state FROM idk.jobs WHERE payload->>'caseId' = 'k1' ORDER BY dedupe_key`))
+        .toEqual([{ dedupe_key: 'bens', state: 'queued' }, { dedupe_key: 'mine', state: 'cancelled' }]);
+    });
+  });
+
+  describe('the internal cron route', () => {
+    let ran = 0;
+    const handler = createService({ environment: 'test', modelMode: 'mock',
+      routes: cronRoutes({ secret: CRON_SECRET, batches: { 'synthetic.batch': async () => { ran += 1; return { ok: true }; } } }) });
+    const call = (headers: Record<string, string>, kind = 'synthetic.batch') =>
+      handler(new Request(`${ORIGIN}/internal/jobs/run?kind=${kind}`, { method: 'POST', headers }));
+
+    it('runs a batch with the cron secret, by name only', async () => {
+      const response = await call({ authorization: `Bearer ${CRON_SECRET}` });
+      expect(response.status).toBe(200);
+      expect(ran).toBe(1);
+      expect((await call({ authorization: `Bearer ${CRON_SECRET}` }, 'constructor')).status).toBe(404);
+    });
+
+    it('refuses no secret, a wrong secret, a person session and a worker credential', async () => {
+      const before = ran;
+      expect((await call({})).status).toBe(401);
+      expect((await call({ authorization: `Bearer ${CRON_SECRET}x` })).status).toBe(401);
+      expect((await handler(asPerson(ANA, 'POST', '/internal/jobs/run?kind=synthetic.batch'))).status).toBe(401);
+      expect((await handler(asWorker('POST', '/internal/jobs/run?kind=synthetic.batch'))).status).toBe(401);
+      expect(ran).toBe(before);
+    });
+
+    it('refuses everything when no secret is configured', async () => {
+      const open = createService({ environment: 'test', modelMode: 'mock', routes: cronRoutes({ secret: undefined, batches: {} }) });
+      const response = await open(new Request(`${ORIGIN}/internal/jobs/run?kind=x`, { method: 'POST', headers: { authorization: 'Bearer ' } }));
+      expect(response.status).toBe(503);
+      expect(cronSecretMatches('short', 'short')).toBe(false);
+    });
+  });
+
+  describe('pure rules', () => {
+    it('renders the same payload to the same text whatever the key order', () => {
+      expect(canonicalJson({ b: 1, a: [{ d: 2, c: 3 }] })).toBe(canonicalJson({ a: [{ c: 3, d: 2 }], b: 1 }));
+    });
+
+    it('describes what was shared in one sentence', () => {
+      expect(sharedDescription('summary', 0, 0)).toBe('You shared a summary you approved, and no files.');
+      expect(sharedDescription('conversation', 4, 2)).toBe('You shared this conversation as it stood (4 messages), and 2 files.');
+    });
+
+    it('spots pasted shared text, and lets B3’s own words through', () => {
+      const shared = ['Synthetic: Ana asked where the north campus weekend volunteer roster is kept these days.'];
+      expect(carriesSharedText('FYI: synthetic: ana asked where the north campus weekend volunteer roster is kept', shared)).toBe(true);
+      expect(carriesSharedText('A reader could not find the weekend roster. No source B3 can read covers it.', shared)).toBe(false);
+    });
+  });
+});

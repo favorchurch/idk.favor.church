@@ -19,14 +19,14 @@ describe('who can see which articles', () => {
 
   it('shows a signed-in member only what everyone signed in may read', () => {
     const seen = visibleArticles(getState(), person('member'));
-    expect(seen.map((a) => a.slug)).toEqual(expect.arrayContaining(['basecamp-101', 'how-idk-works']));
+    expect(seen.map((a) => a.slug)).toEqual(expect.arrayContaining(['basecamp-101', 'how-b3-works']));
     expect(seen.every((a) => a.visibility === 'signed-in')).toBe(true);
   });
 
   it('adds leader articles for a captain, and nothing that is staff only', () => {
     const seen = visibleArticles(getState(), person('captain'));
     expect(seen.map((a) => a.slug)).toEqual(
-      expect.arrayContaining(['basecamp-101', 'captains-start-here', 'how-idk-works', 'label-wont-print', 'running-check-in']),
+      expect.arrayContaining(['basecamp-101', 'captains-start-here', 'how-b3-works', 'label-wont-print', 'running-check-in']),
     );
     expect(seen.some((a) => a.visibility === 'leaders')).toBe(true);
     expect(seen.some((a) => a.visibility === 'staff')).toBe(false);
@@ -56,7 +56,7 @@ describe('nothing restricted leaks', () => {
     const state = getState();
     for (const who of ['member', 'captain', 'staff']) {
       const allowed = new Set(visibleArticles(state, person(who)).map((a) => a.slug));
-      for (const hit of search(state, person(who), 'request basecamp email team idk check-in')) {
+      for (const hit of search(state, person(who), 'request basecamp email team B3 check-in')) {
         expect(allowed.has(hit.slug)).toBe(true);
       }
     }

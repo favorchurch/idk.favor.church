@@ -6,7 +6,7 @@
 // scope back afterwards. Only the dev server uses it; tests and deployments do not.
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { PgliteDatabase } from '../../src/adapters/postgres/pglite-database.js';
-import { applyScope, type ActorScope, type Database, type Queryable } from '../../src/ports/idk/database.js';
+import { applyScope, type ActorScope, type Database, type Queryable } from '../../src/ports/b3/database.js';
 
 const ROLE: Record<ActorScope['role'], string | null> = { app: 'idk_app', worker: 'idk_worker', system: null };
 

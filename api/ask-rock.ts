@@ -1,17 +1,17 @@
 // Builds PR 43's Ask Rock routes from the environment, for the integration owner to mount beside
-// idk (founder direction 2026-12-10: preserve the original Request Intelligence). Part of the
-// composition root, so it may import adapters. Like `api/idk.ts` it fails closed: it returns
+// B3 (founder direction 2026-12-10: preserve the original Request Intelligence). Part of the
+// composition root, so it may import adapters. Like `api/b3.ts` it fails closed: it returns
 // undefined, and nothing is mounted, unless every piece is configured. It never enables live model
 // calls, filing or production: Ask Rock here drafts on the mock model, in preview only, and a
 // request is filed only through a filer that a later, reviewed change supplies.
-import { createIdkSignInFromEnv } from '../src/adapters/auth0/idk.js';
+import { createB3SignInFromEnv } from '../src/adapters/auth0/b3.js';
 import { createRockInternalAccessFromEnv } from '../src/adapters/rock/index.js';
 import type { DeployedEnvironment } from '../src/config/environment.js';
 import { createModelGateway } from '../src/model-gateway/gateway.js';
 import type { UsageLedger } from '../src/model-gateway/usage-ledger.js';
 import type { StateStore } from '../src/ports/state-store.js';
 import { createAskRockRoutes } from '../src/service/ask-rock/routes.js';
-import { createTemplateCatalog } from '../src/service/idk/ask/template-catalog.js';
+import { createTemplateCatalog } from '../src/service/b3/ask/template-catalog.js';
 import type { RouteDefinition } from '../src/service/router.js';
 import { createSessions } from '../src/service/session.js';
 import { createUsageRoute, parseUsageViewers } from '../src/service/usage-route.js';
@@ -67,7 +67,7 @@ export function createAskRockFromEnv(
   let signIn;
   try {
     access = createRockInternalAccessFromEnv(env, transport);
-    signIn = createIdkSignInFromEnv(env, 'preview', transport);
+    signIn = createB3SignInFromEnv(env, 'preview', transport);
   } catch (error) {
     log(`Ask Rock is not mounted: ${error instanceof Error ? error.message : 'invalid configuration'}`);
     return undefined;
@@ -94,7 +94,7 @@ export function createAskRockFromEnv(
       allowedOrigin: pageOrigin,
       store,
       identify: (request) => sessions.identify(request),
-      // The same reviewed catalog idk drafts from. No filing targets: Ask Rock has no filer here.
+      // The same reviewed catalog B3 drafts from. No filing targets: Ask Rock has no filer here.
       templates: createTemplateCatalog(),
       gateway: createModelGateway({ env }),
       model: env['RI_MODEL_ALLOWLIST']?.split(',')[0]?.trim() || 'mock',

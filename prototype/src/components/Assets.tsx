@@ -145,7 +145,7 @@ const DRAWINGS: Record<string, ReactNode> = {
       {mid(160, 182, 'Much love, the Sample Team', 6.5, 400, SOFT)}
     </>
   ),
-  'idk-request': (
+  'b3-request': (
     <>
       <rect width="320" height="200" fill="#fff" />
       {word(14, 22, 'Form request', 11, 700)}

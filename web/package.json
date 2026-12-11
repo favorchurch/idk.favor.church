@@ -1,8 +1,8 @@
 {
-  "name": "idk-web",
+  "name": "b3-web",
   "version": "0.0.0",
   "private": true,
-  "description": "The idk.favor.church web client. Promoted from prototype/ (ADR 0019 section 8); talks only to the same-origin /v1 API.",
+  "description": "The b3.favor.church web client. Promoted from prototype/ (ADR 0019 section 8); talks only to the same-origin /v1 API.",
   "license": "UNLICENSED",
   "type": "module",
   "engines": {

@@ -1,6 +1,6 @@
 /**
- * A thin, typed client for idk's control plane (`/v1/steward/*`, version 1), for Bananabot in
- * Dots or for whatever bridge connects Dots to idk (see ../API.md, "Connecting from Dots").
+ * A thin, typed client for B3's control plane (`/v1/steward/*`, version 1), for Bananabot in
+ * Dots or for whatever bridge connects Dots to B3 (see ../API.md, "Connecting from Dots").
  *
  * It is a client and nothing more: no loop, no scheduler, no queue, no model, no memory. Bananabot
  * decides what to do and when; this only speaks HTTP with a short-lived worker credential, which
@@ -9,7 +9,7 @@
 export type Fetch = (input: string, init: RequestInit) => Promise<Response>;
 
 export interface ControlPlaneOptions {
-  /** idk's origin, for example `https://idk-preview.example.test`. */
+  /** B3's origin, for example `https://b3-preview.example.test`. */
   readonly baseUrl: string;
   /** A current worker credential (an `idk-worker+jwt`, five minutes or less), fetched fresh per call. */
   readonly credential: () => Promise<string>;
@@ -53,7 +53,7 @@ export interface GapCase {
     readonly from: string;
     readonly shared: 'summary' | 'conversation';
     readonly summary: string;
-    readonly messages: readonly { readonly from: 'you' | 'idk'; readonly text: string }[];
+    readonly messages: readonly { readonly from: 'you' | 'B3'; readonly text: string }[];
     readonly files: readonly { readonly id: string; readonly name: string; readonly size: number; readonly kind: string }[];
   };
   readonly attachmentIds: readonly string[];

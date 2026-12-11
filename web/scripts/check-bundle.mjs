@@ -19,7 +19,7 @@ function walk(dir) {
 const MARKERS = [
   ['createFakeApi', 'the development fake API'],
   ['installFakeApi', 'the development fake API installer'],
-  ['__idk', 'the development console hook'],
+  ['__b3dev', 'the development console hook'],
   ['SYNTHETIC REQUEST PIPELINE', 'the fake destination'],
   ['SYNTHETIC-0042', 'a fake filing receipt'],
   ['SYNTHETIC-B3-', 'a fake work item'],

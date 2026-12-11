@@ -9,13 +9,13 @@ export type Tier = 'anonymous' | 'member' | 'leader' | 'staff';
 export interface Person {
   id: string;
   name: string;
-  /** What idk calls you. */
+  /** What B3 calls you. */
   first: string;
   /** How the person is described in the account menu and bylines. */
   role: string;
   tier: Tier;
   /** Request access. A separate grant from seeing knowledge. */
-  idkRock: boolean;
+  b3Rock: boolean;
   /** Contribution permission: may write and correct articles. */
   canWrite: boolean;
   /** Sections this person owns. An owner may stamp there, and decides what B3 escalates there. */
@@ -175,7 +175,7 @@ export interface Article {
   history: Revision[];
   /** Words the scripted answerer matches on. */
   keywords: string[];
-  /** The short answer idk gives in conversation when this article matches. */
+  /** The short answer B3 gives in conversation when this article matches. */
   answer: string;
   /** Offer to start this kind of request after answering from this article. */
   startsRequest?: RequestKind;
@@ -312,7 +312,7 @@ export interface Step {
 
 export interface Message {
   id: string;
-  from: 'you' | 'idk';
+  from: 'you' | 'b3';
   text: string;
   attachments?: Attachment[];
   steps?: Step[];
@@ -353,7 +353,7 @@ export interface Conversation {
   busy: boolean;
 }
 
-/** Something idk may use to suggest an article. PROPOSED: no Rock signal is known to exist yet. */
+/** Something B3 may use to suggest an article. PROPOSED: no Rock signal is known to exist yet. */
 export interface Signal {
   id: string;
   /** `feature` is what a person uses in Rock. It is off until the person turns it on. */
@@ -382,7 +382,7 @@ export interface Personal {
   signalsOff: Signal['kind'][];
   /** The campus this person reads guidance for first. Their own choice. Null means none chosen. */
   campus: string | null;
-  /** Whether idk may use what this person uses in Rock. Off unless they turn it on. */
+  /** Whether B3 may use what this person uses in Rock. Off unless they turn it on. */
   rockUsage: boolean;
   /** Ticks on checklists inside articles, by checklist id. Yours only. */
   ticks: Record<string, number[]>;
@@ -397,7 +397,7 @@ export type GapTriage = 'knowledge' | 'operational' | 'both' | 'neither';
 export type GapStatus = 'received' | 'researching' | 'answered' | 'working' | 'closed' | 'withdrawn';
 
 /**
- * A question idk could not answer, which its asker chose to send to B3. PROPOSED. Nothing in it
+ * A question B3 could not answer, which its asker chose to send on. PROPOSED. Nothing in it
  * was shared until the person read exactly what would go and confirmed. It belongs to the person
  * who sent it: only they, and B3, can open it.
  */

@@ -63,7 +63,7 @@ export async function confirm(id: string): Promise<Confirmation | null> {
       // Filed as the person or not at all: without their Basecamp connection there is nothing to confirm.
       setArtifact(id, (x) => ({ ...x, state: 'action_required', problem: { message: said(error, 'Connect your Basecamp account so the request is filed as you.'), action: 'reconnect' } }));
     } else if (error instanceof ApiError && error.code === 'not_ready') {
-      setArtifact(id, (x) => ({ ...x, problem: { message: 'idk can’t file this kind of request from here yet. Copy it into Basecamp the usual way.', action: 'none' } }));
+      setArtifact(id, (x) => ({ ...x, problem: { message: 'B3 can’t file this kind of request from here yet. Copy it into Basecamp the usual way.', action: 'none' } }));
     } else if (error instanceof ApiError && error.status === 409) {
       setArtifact(id, (x) => ({ ...x, problem: { message: 'The request changed. Read it again before you file it.', action: 'none' } }));
     }
@@ -100,7 +100,7 @@ export async function submit(id: string, confirmation: Confirmation) {
     setArtifact(id, (x) => ({
       ...x,
       state: 'action_required',
-      problem: { message: 'idk could not tell whether Basecamp got this. Check its status before doing anything else.', action: 'check_status' },
+      problem: { message: 'B3 could not tell whether Basecamp got this. Check its status before doing anything else.', action: 'check_status' },
     }));
   }
 }
@@ -117,7 +117,7 @@ function applyFiling(id: string, outcome: 'filed' | 'uncertain' | 'refused', art
       ...artifact,
       state: 'action_required',
       receipt: null,
-      problem: artifact.problem ?? { message: 'idk could not tell whether Basecamp got this. Check its status before doing anything else.', action: 'check_status' },
+      problem: artifact.problem ?? { message: 'B3 could not tell whether Basecamp got this. Check its status before doing anything else.', action: 'check_status' },
     }));
     return;
   }

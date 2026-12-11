@@ -1,5 +1,5 @@
 // The composer: one place to say what you need, with files beside the words. It has no modes.
-// Whether this is a request or a question is idk's job to work out, not the person's to declare.
+// Whether this is a request or a question is B3's job to work out, not the person's to declare.
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import type { Attachment } from '../data/types';
 import { STARTERS } from '../services/ask';
@@ -23,7 +23,7 @@ export function AttachmentChip({
         : a.status === 'error'
           ? (a.error ?? 'That did not attach.')
           : a.status === 'expired'
-            ? `Expired${a.keptUntil ? ` ${fmtDate(a.keptUntil)}` : ''}. idk keeps files for 30 days.`
+            ? `Expired${a.keptUntil ? ` ${fmtDate(a.keptUntil)}` : ''}. B3 keeps files for 30 days.`
             : a.keptUntil
               ? `${fmtSize(a.size)}, kept until ${fmtDate(a.keptUntil)}`
               : fmtSize(a.size);
@@ -260,7 +260,7 @@ export function Composer({ value, onChange, onSend, onStop, hint, placeholder, b
   const empty = !value.trim() && !files.length;
 
   return (
-    <div className="composer" role="group" aria-label="Message to idk" data-over={over || undefined}>
+    <div className="composer" role="group" aria-label="Message to B3" data-over={over || undefined}>
       {over && (
         <div className="dropzone" aria-hidden="true">
           <Icon name="clip" size={22} /> drop to attach

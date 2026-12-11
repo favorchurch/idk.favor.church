@@ -6,5 +6,5 @@ export { createAuth0StaffIdentityVerifier } from './verifier.js';
 export type { Auth0VerifierOptions } from './verifier.js';
 export { createAuth0SignInProvider } from './code-flow.js';
 export type { Auth0SignInOptions, Auth0Transport } from './code-flow.js';
-export { createIdkSignIn, createIdkSignInFromEnv } from './idk.js';
-export type { IdkSignInOptions } from './idk.js';
+export { createB3SignIn, createB3SignInFromEnv } from './b3.js';
+export type { B3SignInOptions } from './b3.js';

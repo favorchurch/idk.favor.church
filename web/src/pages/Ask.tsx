@@ -1,5 +1,5 @@
 // Ask: a new conversation, and a conversation. The main experience is a conversation, so this is
-// all there is: a greeting, a composer, your own words and idk's, and a request that appears
+// all there is: a greeting, a composer, your own words and B3's, and a request that appears
 // beside them when one is needed.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ApiError } from '../api/http';
@@ -28,12 +28,12 @@ export function HomePage() {
   const canAsk = state.capabilities.includes('ask');
   const { reading: usage, availability } = useUsage(canAsk);
   const nearLimit = usage?.percent !== null && usage?.percent !== undefined && usage.percent >= 90;
-  // "Ask idk about this" on an article starts the message for you. Only for an article you may read.
+  // "Ask B3 about this" on an article starts the message for you. Only for an article you may read.
   const query = useRoute().query;
   const about = readable(state, viewer, query.get('about') ?? '');
   // A request block in an article hands over the kind of request. It opens the sentence; the
   // person finishes it. Only for someone who may file requests.
-  const start = viewer.idkRock ? STARTERS.find((s) => s.kind === query.get('start')) : undefined;
+  const start = viewer.b3Rock ? STARTERS.find((s) => s.kind === query.get('start')) : undefined;
   const [text, setText] = useState(start ? start.text : about ? `About “${about.title}”: ` : '');
   const [trouble, setTrouble] = useState('');
   // Device protection is on: a new conversation is locked to the person's devices, and takes no files.
@@ -46,7 +46,7 @@ export function HomePage() {
     (c) => c.artifact && c.artifact.state !== 'submitted' && c.artifact.state !== 'submitting',
   );
 
-  const questions = viewer.idkRock
+  const questions = viewer.b3Rock
     ? [
         { label: 'which template do I use?', text: 'Which template do I use for an email?' },
         { label: 'what is Awaiting Reply?', text: 'What does Awaiting Reply mean?' },
@@ -54,7 +54,7 @@ export function HomePage() {
       ]
     : [
         { label: 'how do requests work?', text: 'How do requests work at Favor?' },
-        { label: 'who is B3?', text: 'Who is B3, and how does idk work?' },
+        { label: 'who is B3?', text: 'Who is B3, and how does it work?' },
         ...(viewer.tier === 'leader'
           ? [
               { label: 'where is my roster?', text: 'Where do I find my team roster?' },
@@ -120,19 +120,19 @@ export function HomePage() {
       <div className="home__in">
         <h1 className="title home__hi">what do you need, {viewer.first.toLowerCase()}?</h1>
         <p className="home__scope">
-          {viewer.idkRock
-            ? 'Tell idk what you need from Tech and it drafts the Basecamp request with you. Or ask how anything works at Favor.'
-            : 'Ask how anything works at Favor. idk answers from what B3 has checked, and says so when it does not know.'}
+          {viewer.b3Rock
+            ? 'Tell B3 what you need from Tech and it drafts the Basecamp request with you. Or ask how anything works at Favor.'
+            : 'Ask how anything works at Favor. B3 answers from what it has checked, and says so when it does not know.'}
         </p>
         {availability?.reason ? <OutOfUsage reason={availability.reason} resetsAt={availability.resetsAt} action={<OwnAIButton className="btn btn--ink" label="use your own AI" question={text} />} /> : <Composer
           value={text}
           onChange={setText}
           onSend={send}
           autoFocus
-          templates={viewer.idkRock}
+          templates={viewer.b3Rock}
           conversationFor={conversationFor}
-          placeholder={viewer.idkRock ? 'Say what you need, or ask a question' : 'Ask how something works at Favor'}
-          hint={trouble || (viewer.idkRock ? 'Nothing is filed until you confirm it.' : 'idk says so when it does not know.')}
+          placeholder={viewer.b3Rock ? 'Say what you need, or ask a question' : 'Ask how something works at Favor'}
+          hint={trouble || (viewer.b3Rock ? 'Nothing is filed until you confirm it.' : 'B3 says so when it does not know.')}
           {...(protectedNew ? { noFiles: PRIVACY.noFiles } : {})}
         />}
         <PrivacyLine device={protectedNew} />
@@ -143,13 +143,13 @@ export function HomePage() {
               </p>
               <div className="starts__row">
                 {STARTERS.map((s) => (
-                  <button key={s.kind} className="chip chip--paper" disabled={!viewer.idkRock} onClick={() => fill(s.text)}>
+                  <button key={s.kind} className="chip chip--paper" disabled={!viewer.b3Rock} onClick={() => fill(s.text)}>
                     {s.label.replace(/^(report|request) /, '')}
                   </button>
                 ))}
               </div>
-              <div className={viewer.idkRock ? 'starts__row starts__row--own' : 'starts__row starts__row--quiet'}>
-                {viewer.idkRock ? <>
+              <div className={viewer.b3Rock ? 'starts__row starts__row--own' : 'starts__row starts__row--quiet'}>
+                {viewer.b3Rock ? <>
                   <span className="starts__or">or file it with</span>
                   <OwnAIButton className={nearLimit && !availability?.reason ? 'btn btn--ink' : 'asklink'} label="your own AI" />
                   {usage?.percent != null && <UsageMeter percent={usage.percent} resetsAt={usage.resetsAt} />}
@@ -158,9 +158,9 @@ export function HomePage() {
                   : <span className="starts__or">Requests need a Basecamp connection.</span>}
               </div>
             </div>
-          {!viewer.idkRock && <div className="starts__row starts__row--own"><OwnAIButton className={nearLimit && !availability?.reason ? 'btn btn--ink' : 'asklink'} label="use your own AI" question={text} />{usage?.percent != null && <UsageMeter percent={usage.percent} resetsAt={usage.resetsAt} />}</div>}
-          <div className="starts__row starts__row--quiet" role="group" aria-label={viewer.idkRock ? 'Or ask a question' : 'Things to ask'}>
-            {viewer.idkRock && <span className="starts__or">or ask</span>}
+          {!viewer.b3Rock && <div className="starts__row starts__row--own"><OwnAIButton className={nearLimit && !availability?.reason ? 'btn btn--ink' : 'asklink'} label="use your own AI" question={text} />{usage?.percent != null && <UsageMeter percent={usage.percent} resetsAt={usage.resetsAt} />}</div>}
+          <div className="starts__row starts__row--quiet" role="group" aria-label={viewer.b3Rock ? 'Or ask a question' : 'Things to ask'}>
+            {viewer.b3Rock && <span className="starts__or">or ask</span>}
             {questions.map((s) => (
               <button key={s.label} className="asklink" onClick={() => fill(s.text)}>
                 {s.label}
@@ -194,7 +194,7 @@ function PrivacyLine({ device }: { device: boolean }) {
 }
 
 /**
- * Device protection: idk offered to start a request. Taking it is the person's choice, because the
+ * Device protection: B3 offered to start a request. Taking it is the person's choice, because the
  * request leaves device protection: it has to be read to be filed.
  */
 function OfferCard({ conv, offer }: { conv: Conversation; offer: NonNullable<Message['offer']> }) {
@@ -216,7 +216,7 @@ function OfferCard({ conv, offer }: { conv: Conversation; offer: NonNullable<Mes
                 () => setBusy(false),
                 () => {
                   setBusy(false);
-                  setTrouble('idk couldn’t start the request just now. Try again in a moment.');
+                  setTrouble('B3 couldn’t start the request just now. Try again in a moment.');
                 },
               );
             }}
@@ -289,7 +289,7 @@ function LockedView({ conv }: { conv: Conversation }) {
             void actions.deleteConversation(viewer.id, conv.id).then(() => navigate('/'));
           }}
         >
-          <p>It goes for good. idk can’t open it, so nothing in it can be recovered first.</p>
+          <p>It goes for good. B3 can’t open it, so nothing in it can be recovered first.</p>
         </Confirm>
       )}
     </div>
@@ -360,14 +360,14 @@ function Reply({
   // A receipt is not a reply. It is the record of what the person chose to send, and where it is.
   if (m.gap) {
     return (
-      <li className="msg msg--idk">
+      <li className="msg msg--b3">
         <GapReceipt id={m.gap} />
       </li>
     );
   }
 
   return (
-    <li className="msg msg--idk">
+    <li className="msg msg--b3">
       {m.followUp && (
         <p className="msg__by">
           <Stripe>B3 looked into the question you sent</Stripe>
@@ -376,7 +376,7 @@ function Reply({
       {(working || running) && (
         <p className="working" role="status">
           <span className="working__mark" aria-hidden="true">
-            idk
+            B3
             <Dots />
           </span>
           {running?.label ?? 'Thinking it over'}
@@ -451,7 +451,7 @@ function Reply({
             <button className="btn btn--line" onClick={() => setSearching(true)}>
               search knowledge
             </button>
-            {viewer.idkRock && (
+            {viewer.b3Rock && (
               <button className="btn btn--line" onClick={() => onFill('I need ')}>
                 start a request to Tech
               </button>
@@ -607,8 +607,8 @@ function OpenConversation({ id }: { id: string }) {
   // Everything else steps back only while the request is being confirmed or filed.
   const state = conv.artifact?.state;
   const stepBack = open && ((confirming && state === 'ready_for_review') || state === 'submitting');
-  const lastReply = conv.messages.findLast((m) => m.from === 'idk');
-  const cardOn = conv.messages.findLast((m) => m.from === 'idk' && m.card);
+  const lastReply = conv.messages.findLast((m) => m.from === 'b3');
+  const cardOn = conv.messages.findLast((m) => m.from === 'b3' && m.card);
 
   function fill(t: string) {
     setText(t);
@@ -664,13 +664,13 @@ function OpenConversation({ id }: { id: string }) {
             busy={conv.busy}
             autoFocus
             templates={false}
-            placeholder={conv.artifact ? 'Answer, or add what is missing' : 'Reply to idk'}
+            placeholder={conv.artifact ? 'Answer, or add what is missing' : 'Reply to B3'}
             hint={
               conv.busy
-                ? 'idk is working on it.'
-                : viewer.idkRock
+                ? 'B3 is working on it.'
+                : viewer.b3Rock
                   ? 'Nothing is filed until you confirm it.'
-                  : 'idk says so when it does not know.'
+                  : 'B3 says so when it does not know.'
             }
             {...(conv.protection === 'device' ? { noFiles: PRIVACY.noFiles } : {})}
           />}
