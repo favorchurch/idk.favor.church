@@ -214,12 +214,12 @@ function templates(viewer: Person, text: string): Record<RequestKind, Template> 
   };
 }
 
-/** Being filed, or filed. From here the request lives in Basecamp, and idk changes nothing about it. */
+/** Being filed, or filed. From here the request lives in Basecamp, and B3 changes nothing about it. */
 export const locked = (artifact: Pick<Artifact, 'state'>) => artifact.state === 'submitting' || artifact.state === 'submitted';
 
 /** A field counts as open when it is required and empty. Attestations stay open until the requester answers. */
 function settle(artifact: Artifact): Artifact {
-  // A request that is being filed, or is filed, is out of idk's hands. Nothing here reopens it.
+  // A request that is being filed, or is filed, is out of B3's hands. Nothing here reopens it.
   if (locked(artifact)) return artifact;
   const open = artifact.fields.some((f) => f.required && !f.value.trim());
   const state = open ? 'needs_information' : 'ready_for_review';
@@ -279,7 +279,7 @@ const replies = new Map<string, string>();
 function lastReply(id: string, fn: (m: Message) => Message) {
   patch(id, (c) => {
     const mine = replies.get(id);
-    const index = mine ? c.messages.findIndex((m) => m.id === mine) : c.messages.findLastIndex((m) => m.from === 'idk' && !m.followUp && !m.gap);
+    const index = mine ? c.messages.findIndex((m) => m.id === mine) : c.messages.findLastIndex((m) => m.from === 'b3' && !m.followUp && !m.gap);
     return { ...c, messages: c.messages.map((m, i) => (i === index ? fn(m) : m)) };
   });
 }
@@ -368,9 +368,9 @@ export async function runTurn(id: string, text: string, files: Attachment[] = []
   // there, but this is still the opening turn, not an answer to it.
   // The reply to the last thing the person said. Anything B3 sent since is not it.
   const said = conv.messages.findLastIndex((m) => m.from === 'you');
-  const before = conv.messages.slice(said + 1).findLast((m) => m.from === 'idk' && !m.followUp && !m.gap);
+  const before = conv.messages.slice(said + 1).findLast((m) => m.from === 'b3' && !m.followUp && !m.gap);
   const reopen =
-    opts.again && before?.from === 'idk' && before.opened && (before.failed || before.stopped) && conv.artifact && !locked(conv.artifact)
+    opts.again && before?.from === 'b3' && before.opened && (before.failed || before.stopped) && conv.artifact && !locked(conv.artifact)
       ? before.opened
       : null;
   const token = { stopped: false };
@@ -388,14 +388,14 @@ export async function runTurn(id: string, text: string, files: Attachment[] = []
       messages: [
         ...kept.map((m) => ({ ...m, suggestedReply: undefined })),
         ...(opts.again ? [] : [{ id: uid('m'), from: 'you' as const, text, attachments: sent.length ? sent : undefined }]),
-        { id: replyId, from: 'idk' as const, text: '', steps: [], streaming: true },
+        { id: replyId, from: 'b3' as const, text: '', steps: [], streaming: true },
       ],
     };
   });
 
   const added = sent.length ? ` I added ${names(sent)} to the request, so Tech sees what you saw.` : '';
   const unread = sent.length
-    ? `\n\nThis is a scripted demo, so I did not open ${names(sent)}. The real idk reads what you attach.`
+    ? `\n\nThis is a scripted demo, so I did not open ${names(sent)}. The real B3 reads what you attach.`
     : '';
 
   try {
@@ -421,17 +421,17 @@ export async function runTurn(id: string, text: string, files: Attachment[] = []
       const template = Object.values(templates(viewer, text)).find((t) => t.id === artifact.template.id)!;
       if (sent.length) patch(id, (c) => ({ ...c, artifact: c.artifact ? attach(c.artifact, sent) : c.artifact }));
       if (locked(getState().conversations.find((c) => c.id === id)?.artifact ?? artifact)) {
-        // The requester filed it while idk was still reading. The request is not touched again.
+        // The requester filed it while B3 was still reading. The request is not touched again.
         await say(id, 'You filed that request while I was still reading, so I left it exactly as you confirmed it. It lives in Basecamp now.');
       } else if (text.trim() === template.sample) {
         // Applied to the draft as it is now, not as it was when the turn began, and only to
-        // fields still empty: an edit made in the panel while idk was working is never overwritten.
+        // fields still empty: an edit made in the panel while B3 was working is never overwritten.
         patch(id, (c) => ({ ...c, artifact: c.artifact ? complete(c.artifact, template.completion) : c.artifact }));
         await say(id, template.done + (added ? `\n\n${added.trim()}` : ''), { card: true });
       } else if (sent.length && !text.trim()) {
         await say(id, `${added.trim()} It goes to Basecamp with the request, and only when you confirm it.`, { card: true });
       } else {
-        // A scripted demo cannot read a free answer, and idk never states a fact you did not give.
+        // A scripted demo cannot read a free answer, and B3 never states a fact you did not give.
         await say(
           id,
           `This is a scripted demo, so I can't read a free answer, and I won't guess. Use the sample answer, or fill the missing details in the request yourself.${added}`,
@@ -468,11 +468,11 @@ export async function runTurn(id: string, text: string, files: Attachment[] = []
         await step(id, 'Reading the article', 'reading', 800);
         await say(id, hit.answer + unread, {
           sources: [hit.slug],
-          offerRequest: viewer.idkRock ? hit.startsRequest : undefined,
+          offerRequest: viewer.b3Rock ? hit.startsRequest : undefined,
         });
       } else {
         publish(contextOf(id), 'uncertain', { ttl: 6000 });
-        await say(id, "idk. I couldn't find an article that answers that, and I'd rather say so than guess.", {
+        await say(id, "I don't know. I couldn't find an article that answers that, and I'd rather say so than guess.", {
           uncertain: true,
         });
         await wait(id, 1800);
@@ -480,7 +480,7 @@ export async function runTurn(id: string, text: string, files: Attachment[] = []
     } else if (!text.trim()) {
       await step(id, 'Looking at what you attached', 'reading', 700);
       await say(id, `Thanks. What would you like to do with ${names(sent)}? Tell me what you need, or ask a question about it.${unread}`);
-    } else if (!viewer.idkRock) {
+    } else if (!viewer.b3Rock) {
       await step(id, 'Checking what you can do here', 'reasoning', 700);
       await say(
         id,

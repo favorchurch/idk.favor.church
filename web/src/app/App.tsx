@@ -77,7 +77,7 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    document.title = 'idk.favor.church';
+    document.title = 'b3.favor.church';
   }, [route.path]);
 
   // B3's activity, questions with B3, and the 30 days on files, only while someone is signed in.

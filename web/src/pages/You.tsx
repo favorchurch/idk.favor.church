@@ -1,4 +1,4 @@
-// "What idk knows about you": one page for everything that is yours. What idk may use to suggest
+// "What B3 knows about you": one page for everything that is yours. What B3 may use to suggest
 // things, your history and how long it is kept, your privacy in Ask (how conversations are kept and
 // who has ever opened one), what you sent to B3, your Basecamp connection, and B3's motion. Every control acts on your
 // own records only. Permissions are shown here and cannot be changed here: Rock Security owns them.
@@ -78,7 +78,7 @@ export function YouPage() {
 
   return (
     <div className="page__in page page--narrow you">
-      <Title className="title--l">what idk knows about you</Title>
+      <Title className="title--l">what B3 knows about you</Title>
       <p className="dek">
         Everything here is yours. Your history and suggestions are for you alone, and your conversations and files are
         encrypted. <a href="#privacy">Your privacy</a> says exactly who could ever open a conversation.
@@ -108,14 +108,14 @@ export function YouPage() {
             <dd>
               <span>
                 {[
-                  viewer.idkRock && 'file requests to Tech',
+                  viewer.b3Rock && 'file requests to Tech',
                   viewer.canWrite && 'write and correct articles',
                   viewer.owns.length > 0 && `decide in ${viewer.owns.join(' and ')}`,
                 ]
                   .filter(Boolean)
                   .join(', ') || 'Nothing else yet.'}
               </span>
-              <span className="ledger__sub">These come from Rock Security. idk cannot change them.</span>
+              <span className="ledger__sub">These come from Rock Security. B3 cannot change them.</span>
             </dd>
           </div>
         </dl>
@@ -126,13 +126,13 @@ export function YouPage() {
           suggestions
         </Title>
         <p className="quiet">
-          idk can suggest articles from your role and your own requests here. It never suggests an article you cannot open,
+          B3 can suggest articles from your role and your own requests here. It never suggests an article you cannot open,
           and nobody else sees what it suggests. It does not look at what you do in Rock unless you turn that on.
         </p>
         <div className="settings">
           <Switch
             label="Suggest articles for me"
-            note="Off means idk uses nothing below, and your knowledge page shows no suggestions."
+            note="Off means B3 uses nothing below, and your knowledge page shows no suggestions."
             on={mine.suggestions}
             onChange={(on) => actions.setSuggestions(viewer.id, on)}
           />
@@ -162,7 +162,7 @@ export function YouPage() {
               />
             );
           })}
-          {kinds.length === 0 && <p className="empty">idk has nothing about you to suggest from yet.</p>}
+          {kinds.length === 0 && <p className="empty">B3 has nothing about you to suggest from yet.</p>}
           <Switch
             label={
               <>
@@ -174,8 +174,8 @@ export function YouPage() {
             onChange={(next) => actions.setRockUsage(viewer.id, next)}
             note={
               <>
-                Which Rock features you use, and where you get stuck, so idk can suggest the guide for it. This is off for
-                everyone until they choose it. Turn it off again and idk stops at once and forgets what it had.
+                Which Rock features you use, and where you get stuck, so B3 can suggest the guide for it. This is off for
+                everyone until they choose it. Turn it off again and B3 stops at once and forgets what it had.
                 {rockOn && rock.length > 0 && (
                   <span className="signals">
                     {rock.map((s) => (
@@ -194,7 +194,7 @@ export function YouPage() {
                 My campus
               </label>
               <span className="switch__note">
-                Articles show your campus’s guidance first. You choose it here. idk does not work it out from Rock.
+                Articles show your campus’s guidance first. You choose it here. B3 does not work it out from Rock.
               </span>
             </div>
             <select id="you-campus" value={mine.campus ?? ''} onChange={(e) => actions.setCampus(viewer.id, e.target.value || null)}>
@@ -261,7 +261,7 @@ export function YouPage() {
                   ? 'You have attached none.'
                   : `${files} kept now${expired ? `, ${expired} expired` : ''}.`}{' '}
                 <strong>Kept for 30 days, then deleted.</strong> The conversation keeps the file’s name, so you can see what
-                was there. idk has no hidden copy, so an expired file cannot be brought back: attach it again if you need
+                was there. B3 has no hidden copy, so an expired file cannot be brought back: attach it again if you need
                 it. A file you filed with a request stays in Basecamp.
               </span>
             </div>
@@ -269,7 +269,7 @@ export function YouPage() {
         </div>
         <p className="quiet">
           These periods are Favor’s decision. If a storage limit ever put them at risk, Tech is told first, and nothing of
-          yours is removed early without telling you. <Link to="/your-privacy-in-idk">Your privacy in idk</Link>
+          yours is removed early without telling you. <Link to="/your-privacy-in-b3">Your privacy in B3</Link>
         </p>
       </section>
 
@@ -368,7 +368,7 @@ export function YouPage() {
         </div>
       </section>
 
-      {(viewer.idkRock || state.basecampAvailable) && (
+      {(viewer.b3Rock || state.basecampAvailable) && (
         <section aria-labelledby="basecamp">
           <Title as="h2" className="title--m" id="basecamp">
             Basecamp
@@ -450,7 +450,7 @@ export function YouPage() {
           onClose={() => setAsking(null)}
           onYes={() => actions.clearReading(viewer.id)}
         >
-          <p>idk forgets which articles you opened and where you stopped. Your stars stay.</p>
+          <p>B3 forgets which articles you opened and where you stopped. Your stars stay.</p>
         </Confirm>
       )}
       {asking === 'device-on' && (
@@ -486,7 +486,7 @@ export function YouPage() {
           onYes={() => void actions.setBasecamp(false)}
         >
           <p>
-            idk will not be able to file requests as you until you connect again. Your drafts stay here, and you can still
+            B3 will not be able to file requests as you until you connect again. Your drafts stay here, and you can still
             file in Basecamp by hand.
           </p>
         </Confirm>

@@ -38,13 +38,13 @@ export const CATEGORIES: Category[] = [
   {
     id: 'start-here',
     name: 'start here',
-    blurb: 'New to Favor’s tools, or new to idk.',
+    blurb: 'New to Favor’s tools, or new to B3.',
     sections: [
       section('new here', 'Your first days, and where things live.', [
         ['first-days', 'your first days'],
         ['getting-around', 'getting around'],
       ]),
-      section('about idk', 'How idk works, what B3 does, and what is yours.', [
+      section('about B3', 'How B3 works, what it does, and what is yours.', [
         ['how-it-works', 'how it works'],
         ['your-privacy', 'your privacy'],
       ]),
@@ -188,7 +188,7 @@ export const COLLECTIONS: Collection[] = [
     id: 'first-week',
     name: 'your first week',
     blurb: 'Five short reads, in order, for anyone new.',
-    slugs: ['first-week', 'how-idk-works', 'basecamp-101', 'favor-words', 'using-ai-at-favor'],
+    slugs: ['first-week', 'how-b3-works', 'basecamp-101', 'favor-words', 'using-ai-at-favor'],
   },
   {
     id: 'before-you-file',
@@ -206,6 +206,6 @@ export const COLLECTIONS: Collection[] = [
     id: 'built-by-b3',
     name: 'how this knowledge base is made',
     blurb: 'Who writes it, how it is checked, and what an article can be made of.',
-    slugs: ['how-idk-works', 'how-b3-keeps-knowledge', 'article-components', 'your-privacy-in-idk'],
+    slugs: ['how-b3-works', 'how-b3-keeps-knowledge', 'article-components', 'your-privacy-in-b3'],
   },
 ];

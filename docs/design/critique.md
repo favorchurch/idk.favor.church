@@ -38,10 +38,10 @@ broken installation to be investigated and repaired, not worked around.
 | Found | Fixed |
 |---|---|
 | Explore on a phone scrolled sideways: the kind chips pushed the page to 797px | The finder's row scrolls inside itself, with a fade at its edge |
-| A section address answered "idk that page" | Category ids did not match their names. They do now |
+| A section address answered "B3 doesn't know that page" | Category ids did not match their names. They do now |
 | B3's first phone treatment, a soft clearing behind the sprite, looked muddy over text | Replaced by a white tile with an ink border, so content is plainly behind it |
 | "New" sat against the last letter of a title | It keeps a space |
-| The reading bar's "ask idk" used an up arrow, which reads as "back to top" | A speech mark |
+| The reading bar's "ask B3" used an up arrow, which reads as "back to top" | A speech mark |
 | On a short screen the send-to-B3 sheet's two buttons fell below the fold | They are pinned to the sheet's bottom edge. The detail scrolls |
 | The sheet's "What to send" rule was notched by its own legend | The rule sits under the label |
 
@@ -300,7 +300,7 @@ direction contract, the brief and the code.
 | 1 | A conversation opened at its first message, so the newest reply and the request card were cut off by the composer, and the composer's dock had no edge | A conversation opens at its latest message and follows a reply as it arrives, unless you have scrolled up. The dock runs the full width with a 1px rule along its top |
 | 2 | The send button at rest was a grey disc, on the first screen anyone sees | With nothing to send it is an ink ring with an ink arrow. With something to send it fills with ink |
 | 3 | The composer autofocuses, so a blue focus ring was the loudest edge on the yellow field. Blue is knowledge's colour | The composer's focus is a second 2px ink rule. The blue ring stays on buttons and links |
-| 4 | The brief asks for suggestions "with the reason shown and with control". The control was hidden behind the reason line, which did not look like something to open | "not useful" is on every row. The reason line has a chevron. The heading carries a link, "what idk uses, and how to stop it" |
+| 4 | The brief asks for suggestions "with the reason shown and with control". The control was hidden behind the reason line, which did not look like something to open | "not useful" is on every row. The reason line has a chevron. The heading carries a link, "what B3 uses, and how to stop it" |
 | 5 | What you typed was in Favor Sans and became Helvetica Neue once sent | The composer's text is set in the reading face at the bubble's size. The placeholder stays in Favor Sans |
 | 6 | With the sidebar pinned, the "pick it up" card repeated the sidebar's first line as a third call to action | The card shows only where the sidebar is a drawer: on a phone and inside Rock |
 | 7 | Stray edges: a title that jumped 130px between a list and its detail page; a left border on the full-width phone panel; a 70px empty scroll on the phone's first screen; B3's tab overhanging the composer | Task pages keep the list's left edge. The phone panel has no border. The phone's first screen fits. The tab is in flow |
@@ -549,7 +549,7 @@ Said plainly, because a score on a fix list is not approval of the whole surface
   the stamp, the stripe's drift and B3's animation were checked by hand in a browser, not reviewed
   independently. Impeccable ships a separate motion reviewer. Marco deferred it on 2026-12-09, and
   it is tracked as
-  [Task: independent motion review of the idk design](https://github.com/favorchurch/idk.favor.church/issues/47).
+  [Task: independent motion review of the B3 design](https://github.com/favorchurch/b3.favor.church/issues/47).
 - **Reduced motion** was checked by hand with the browser's emulation: the title and stripe stop
   travelling, the stripe keeps its outline, and nothing errors.
 - **The editor screen** and a sourced answer in conversation have no screenshot in the review set.
@@ -561,7 +561,7 @@ These were observations, not required fixes.
 
 | Note | Response |
 |---|---|
-| Every page runs one display size | The "idk." no-answer state is now set at the top of the display scale |
+| Every page runs one display size | The "I don't know." no-answer state is now set at the top of the display scale |
 | The seal read as an icon, not a stamp | It is 76 px and sits across the byline's rule |
 | The knowledge band was half empty | B3 stands on it |
 | B3 was faint in the workspace | Twice size on a desktop |
@@ -569,5 +569,5 @@ These were observations, not required fixes.
 
 ## What the reviewer said to keep
 
-"The 'idk' voice set in heavy lowercase Favorvetica on flat paper and yellow, with B3 unmodified at
+"The 'B3' voice set in heavy lowercase Favorvetica on flat paper and yellow, with B3 unmodified at
 whole multiples and the ink seal reserved for a person's review."

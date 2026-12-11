@@ -1,11 +1,11 @@
 import { z } from 'zod';
-import type { RockGroupMemberships } from '../../ports/idk/identity.js';
+import type { RockGroupMemberships } from '../../ports/b3/identity.js';
 import { RockAccessError, type RockTransport } from './internal-access.js';
 import { createRockGet, idBatches, ROCK_PERSON_ID } from './rest.js';
 import { createRockPrincipalMemberships } from './principal-memberships.js';
 
 /**
- * Reads a person's current Rock Security standing for idk: of the groups idk's grant table names,
+ * Reads a person's current Rock Security standing for B3: of the groups B3's grant table names,
  * which are active, unarchived security roles in which the person is an active, unarchived member.
  * Two reads per decision (GroupMembers, then Groups), each in batches of 20 ids because Rock refuses
  * larger OData filters; nothing cached here; the service caches a whole decision for at most 60

@@ -100,7 +100,7 @@ describe('the model page', () => {
     asOperator(false);
     const { el, unmount } = await render(<ModelPage />);
     await settle(4);
-    expect(el.textContent).toContain('idk that page');
+    expect(el.textContent).toContain('B3 doesn’t know that page');
     expect(sent).toEqual([]);
     expect(el.querySelector('input')).toBeNull();
     await unmount();
@@ -200,7 +200,7 @@ describe('the model page', () => {
     await unmount();
   });
 
-  it('says plainly when the deployment is mock-only, and when idk has stopped itself', async () => {
+  it('says plainly when the deployment is mock-only, and when B3 has stopped itself', async () => {
     service({ available: false, credential: { set: true, setAt: '2026-12-01T00:00:00.000Z', setBy: 'person:synthetic-oli' } });
     asOperator(true);
     const mock = await render(<ModelPage />);
@@ -213,7 +213,7 @@ describe('the model page', () => {
     const stopped = await render(<ModelPage />);
     await settle(4);
     expect(stopped.el.textContent).toContain('Stopped');
-    expect(stopped.el.textContent).toContain('idk stopped itself and answers nobody');
+    expect(stopped.el.textContent).toContain('B3 stopped itself and answers nobody');
     expect(stopped.el.querySelector<HTMLButtonElement>('[role="switch"]')?.disabled).toBe(false);
     await stopped.unmount();
   });

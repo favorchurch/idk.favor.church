@@ -4,15 +4,22 @@ The shared vocabulary of this repository. It names the things staff already do
 with requests at Favor, and the few things this system adds, so that code,
 documents and issues mean the same thing by the same word.
 
-## idk terms
+## B3 terms
 
 - **Ask**: a private conversation used first for preparing a request; also a
   door to the knowledge the person is authorized to see.
 - **Knowledge**: permissioned shared articles; a **library** is one person's
   private view and reading state. Broadly visible still means explicitly
   authorized signed-in readers, not anonymous internet access.
-- **Bananabot**: the knowledge steward's distinct service identity and
-  runtime. **B3** is its visual persona, not an identity or authorization.
+- **B3**: the product, at `b3.favor.church`: Ask, Knowledge and the character
+  that stands in the corner. **Bananabot** is B3's steward, the service
+  identity and runtime that looks after its knowledge base. The two names are
+  synonymous: B3 is what people see, Bananabot is the account that acts.
+  Neither name is an authorization; Rock Security grants capabilities to
+  people.
+- **Bananabot**: B3's knowledge steward, a distinct service identity
+  (`bananabot@favor.church`) and runtime. Same as **B3**; use Bananabot where
+  the account, its credential or its scope is the point.
 - **Variant**: one published form of an article, with its own KB number, scope,
   authorship, and revisions.
 - **View**, **Edit**, and **Suggest**: read a variant, publish a version within
@@ -22,7 +29,7 @@ documents and issues mean the same thing by the same word.
 - **Knowledge gap**: an unanswered question a person voluntarily shares as
   reviewed text. Its submission receipt is not a request filing receipt.
 - **Protection**: how one Ask conversation is kept, fixed when it starts.
-  **Standard protection** is encrypted by idk's server; **device protection**
+  **Standard protection** is encrypted by B3's server; **device protection**
   is sealed in the person's browser with a key from their passkey, which Favor
   cannot open or recover.
 - **Traced read**: the one way someone at Favor opens a person's standard
@@ -88,12 +95,12 @@ _Avoid_: The bot, the assistant, the AI
 The second way to use Request Intelligence: from the staff member's own AI
 (ChatGPT or Claude), with their own Basecamp connector, and through rock-mcp
 where it offers request tools. Offered as "Use your own AI" (founder,
-2026-12-10). The same templates and rules apply as in idk Ask; the person
+2026-12-10). The same templates and rules apply as in B3 Ask; the person
 confirms in their own app, and files as themselves.
 _Avoid_: BYO, plugin, integration
 
 **Copy prompt**:
-The text a staff member copies into their own AI. idk's (`GET /v1/own-agent`)
+The text a staff member copies into their own AI. B3's (`GET /v1/own-agent`)
 carries the workflow and the templates they may use; the Ask Rock page's sets up
 rock-mcp. Neither contains a secret.
 _Avoid_: Setup script, API key

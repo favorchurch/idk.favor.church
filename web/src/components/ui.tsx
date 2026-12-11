@@ -228,7 +228,7 @@ export function Byline({ id }: { id: string }) {
   return p.isBot ? <Stripe>B3</Stripe> : <span className="byline">{p.name}</span>;
 }
 
-/** Three ink periods that fill in one at a time: idk is working. Decorative; the words beside it say what on. */
+/** Three ink periods that fill in one at a time: B3 is working. Decorative; the words beside it say what on. */
 export function Dots() {
   return (
     <span className="dots" aria-hidden="true">
@@ -303,7 +303,7 @@ export function Inline({ text, cites = false }: { text: string; cites?: boolean 
           ) : (
             <a key={i} href={href.to} target="_blank" rel="noopener noreferrer">
               {t.text}
-              <span className="sr"> (opens outside idk)</span>
+              <span className="sr"> (opens outside B3)</span>
             </a>
           );
         }

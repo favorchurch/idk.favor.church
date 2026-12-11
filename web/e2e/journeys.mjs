@@ -1,5 +1,5 @@
-// End-to-end journeys against the REAL idk application, composed locally by
-// scripts/dev/idk-dev-server.ts over PGlite with synthetic data, a mock model and fake sign-in.
+// End-to-end journeys against the REAL B3 application, composed locally by
+// scripts/dev/b3-dev-server.ts over PGlite with synthetic data, a mock model and fake sign-in.
 // Nothing here reaches a network beyond localhost, and no model is called.
 //
 // Run from the repository root, after `pnpm --dir web run build`:
@@ -43,7 +43,7 @@ const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/M
 // ----- The servers: one with in-memory storage, one with none bound -----
 
 async function startServer(port, extra = []) {
-  const child = spawn(process.execPath, ['--experimental-transform-types', '--no-warnings', '--import', './scripts/dev/register.mjs', 'scripts/dev/idk-dev-server.ts', ...extra], {
+  const child = spawn(process.execPath, ['--experimental-transform-types', '--no-warnings', '--import', './scripts/dev/register.mjs', 'scripts/dev/b3-dev-server.ts', ...extra], {
     cwd: root, env: { ...process.env, IDK_DEV_PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'],
   });
   let log = '';
@@ -154,11 +154,11 @@ async function journeys(browser, base, unbound, viewport) {
 
   await step('signed out sees nothing but the sign-in page, and only /v1/me is asked', page, async () => {
     await page.goto(`${base}/which-request-template`);
-    await page.getByText('idk who you are yet.').waitFor();
+    await page.getByText('B3 doesn’t know who you are yet.').waitFor();
     const text = await page.locator('body').innerText();
     expect(!/Which request template|Sam Sample|Basecamp 101/i.test(text), 'something about the knowledge base showed');
     expect(requested.filter((p) => p.startsWith('/v1/')).every((p) => p === '/v1/me'), `asked ${requested.filter((p) => p.startsWith('/v1/')).join(', ')}`);
-    expect((await page.locator('nav[aria-label="idk"]').count()) === 0, 'the sidebar showed');
+    expect((await page.locator('nav[aria-label="B3"]').count()) === 0, 'the sidebar showed');
     await shot(page, '00-signed-out');
     await scan(page, 'signed-out');
   });
@@ -285,7 +285,7 @@ async function journeys(browser, base, unbound, viewport) {
     await page.keyboard.press('Escape');
   });
 
-  await step('ask a question; idk answers from an article and names it', page, async () => {
+  await step('ask a question; B3 answers from an article and names it', page, async () => {
     await page.goto(`${base}/`);
     await page.getByRole('heading', { name: /what do you need, sam/i }).waitFor();
     await scan(page, 'home');
@@ -321,7 +321,7 @@ async function journeys(browser, base, unbound, viewport) {
     expect(await start.getByRole('button', { name: 'an issue' }).isDisabled(), 'requests were available before connecting');
     await start.getByRole('button', { name: 'Connect Basecamp' }).click();
     await page.waitForURL(/\/dev\/basecamp/);
-    await page.getByRole('link', { name: /Allow idk to file as/ }).click();
+    await page.getByRole('link', { name: /Allow B3 to file as/ }).click();
     await page.waitForURL(/connection=connected/);
     await ready(page);
     await page.locator('.composer input[type=file]').first().setInputFiles({ name: 'synthetic-screen.png', mimeType: 'image/png', buffer: PNG });
@@ -367,14 +367,14 @@ async function journeys(browser, base, unbound, viewport) {
   });
 
   let caseId = null;
-  await step('send a question idk could not answer to B3, with a summary, and get a receipt', page, async () => {
+  await step('send on a question B3 could not answer, with a summary, and get a receipt', page, async () => {
     await page.goto(`${base}/`);
     await ask(page, 'How do I book the projector for a Tuesday night?');
     await page.waitForURL(/\/ask\//);
     await page.getByRole('button', { name: 'send this to B3' }).click();
     const sheet = page.getByRole('dialog', { name: 'send this to B3?' });
     await sheet.waitFor();
-    expect(/Marco, who looks after idk, can read what you send/.test(await sheet.innerText()), 'the operator line is missing');
+    expect(/Marco, who looks after B3, can read what you send/.test(await sheet.innerText()), 'the operator line is missing');
     await sheet.getByText(/Exactly what B3 will receive/).waitFor();
     await page.waitForFunction(() => !document.querySelector('.gapsheet__preview[aria-busy="true"]'));
     await shot(page, '50-gap-sheet');
@@ -408,7 +408,7 @@ async function journeys(browser, base, unbound, viewport) {
 
   await step('a non-operator cannot reach the operator view', page, async () => {
     await page.goto(`${base}/knowledge/b3-questions`);
-    await page.getByRole('heading', { name: 'idk that page.' }).waitFor();
+    await page.getByRole('heading', { name: 'B3 doesn’t know that page.' }).waitFor();
     expect((await json(page, '/v1/admin/gaps')).status === 404, 'the service did not answer 404');
     expect((await page.getByRole('link', { name: 'questions sent to B3' }).count()) === 0, 'the operator link showed');
   });
@@ -438,7 +438,7 @@ async function journeys(browser, base, unbound, viewport) {
   // ----- The model settings: the stored key, and live answers on or off -----
   await step('a non-operator cannot reach the model settings', page, async () => {
     await page.goto(`${base}/knowledge/model`);
-    await page.getByRole('heading', { name: 'idk that page.' }).waitFor();
+    await page.getByRole('heading', { name: 'B3 doesn’t know that page.' }).waitFor();
     for (const [method, path] of [['GET', '/v1/admin/model'], ['DELETE', '/v1/admin/model/credential']]) {
       const refused = await page.evaluate(async ([m, p]) => (await fetch(p, { method: m, credentials: 'same-origin', headers: { origin: location.origin } })).status, [method, path]);
       expect(refused === 404, `${method} ${path} answered ${refused} to a non-operator`);
@@ -526,7 +526,7 @@ async function journeys(browser, base, unbound, viewport) {
     await rae.goto(`${base}/basecamp-101`);
     await rae.getByRole('heading', { name: /basecamp 101/i }).waitFor();
     await rae.goto(`${base}/staff-payroll-dates`);
-    await rae.getByRole('heading', { name: 'idk that page.' }).waitFor();
+    await rae.getByRole('heading', { name: 'B3 doesn’t know that page.' }).waitFor();
   });
   await raeContext.close();
 
@@ -534,7 +534,7 @@ async function journeys(browser, base, unbound, viewport) {
   const ina = await inaContext.newPage();
   await step('a person Rock does not hold as active gets nothing, and is told what to do', ina, async () => {
     await signIn(ina, base, 'Ina Inactive');
-    await ina.getByRole('heading', { name: /idk can’t let you in yet/ }).waitFor();
+    await ina.getByRole('heading', { name: /B3 can’t let you in yet/ }).waitFor();
     await shot(ina, '81-no-access');
     await scan(ina, 'no-access');
   });

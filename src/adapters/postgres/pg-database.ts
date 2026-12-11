@@ -1,5 +1,5 @@
 import pg from 'pg';
-import { applyScope, type ActorScope, type Database, type Queryable } from '../../ports/idk/database.js';
+import { applyScope, type ActorScope, type Database, type Queryable } from '../../ports/b3/database.js';
 
 /**
  * Postgres over Supabase's transaction pooler (ADR 0019): one pool per role, each logging in as
@@ -33,7 +33,7 @@ export class PgDatabase implements Database {
         idleTimeoutMillis: 10_000,
         connectionTimeoutMillis: 5_000,
         statement_timeout: 15_000,
-        application_name: `idk-${role}`,
+        application_name: `b3-${role}`,
       }));
     }
   }

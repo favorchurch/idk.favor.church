@@ -20,7 +20,7 @@ export const REGISTRY: Record<BlockType, { name: string; group: Group; use: stri
   p: { name: 'Paragraph', group: 'Structure', use: 'Running text.' },
   ul: { name: 'List', group: 'Structure', use: 'Things in no order. One nested level.' },
   ol: { name: 'Numbered list', group: 'Structure', use: 'Things in order, when each needs only a line.' },
-  answer: { name: 'Short answer', group: 'Emphasis', use: 'The answer in two sentences, first. idk gives the same one in conversation.' },
+  answer: { name: 'Short answer', group: 'Emphasis', use: 'The answer in two sentences, first. B3 gives the same one in conversation.' },
   note: { name: 'Note', group: 'Emphasis', use: 'The older form of a note callout. Still shown.' },
   callout: { name: 'Callout', group: 'Emphasis', use: 'A note, a tip, something important, or a warning. Told apart by its word and icon.' },
   quote: { name: 'Source quote', group: 'Emphasis', use: 'The exact words of a source, when the exact words matter.' },
@@ -56,7 +56,7 @@ export const FIGURE_ASSETS = [
   'printer-back',
   'basecamp-todo',
   'email-test-send',
-  'idk-request',
+  'b3-request',
 ] as const;
 export const FILE_ASSETS = ['tpl-run-sheet', 'tpl-email-brief'] as const;
 
@@ -79,7 +79,7 @@ export const ALLOWED_HOSTS = [
 export type Href = { kind: 'internal'; to: string } | { kind: 'external'; to: string; host: string } | null;
 
 /**
- * The one place an address from an article is judged. An internal address is a path on idk. An
+ * The one place an address from an article is judged. An internal address is a path on B3. An
  * outside address must be https and on the list. Everything else, including `javascript:`,
  * `data:`, protocol-relative and credentialed addresses, is refused, and the words stay as text.
  */
@@ -184,7 +184,7 @@ export function blockProblem(block: unknown, ctx: Context): string | null {
   if (!b || typeof b !== 'object' || typeof b.t !== 'string') return 'is not a block';
   // Only names the registry itself holds. `in` would also accept what every object inherits,
   // like "constructor", and such a block would pass here and then render as nothing.
-  if (!Object.hasOwn(REGISTRY, b.t)) return `is a kind of block idk does not have (“${b.t.slice(0, 24)}”)`;
+  if (!Object.hasOwn(REGISTRY, b.t)) return `is a kind of block B3 does not have (“${b.t.slice(0, 24)}”)`;
   // Code is shown character for character and never read for marks, so it may hold anything.
   const all = b.t === 'code' ? strings({ lang: b.lang, label: b.label }) : strings(b);
   if (all.some((s) => s.length > LIMITS.text)) return 'has text that is too long';
@@ -283,7 +283,7 @@ export function blockProblem(block: unknown, ctx: Context): string | null {
         : 'offers a file that is not approved';
     default:
       // A kind added to the registry without a rule here is refused, not waved through.
-      return 'is a kind of block idk has no rule for yet';
+      return 'is a kind of block B3 has no rule for yet';
   }
 }
 

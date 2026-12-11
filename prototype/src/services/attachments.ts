@@ -31,12 +31,12 @@ const ext = (name: string) => (name.includes('.') ? name.slice(name.lastIndexOf(
 
 /** Why a file cannot be attached, in words that say what to do. Null when it can. */
 function refusal(a: Pick<Attachment, 'name' | 'size' | 'type'>): string | null {
-  if (![...IMAGES, ...FILES].includes(a.type)) return `idk can't read ${ext(a.name)} files. Try a PDF, an image, or a document.`;
+  if (![...IMAGES, ...FILES].includes(a.type)) return `B3 can't read ${ext(a.name)} files. Try a PDF, an image, or a document.`;
   if (a.size > MAX_BYTES) return `Too big at ${fmtSize(a.size)}. The limit is 10 MB.`;
   return null;
 }
 
-/** How long idk keeps a file a person sent. After that it is really deleted. */
+/** How long B3 keeps a file a person sent. After that it is really deleted. */
 export const KEEP_DAYS = 30;
 
 /** The last day a file sent now is kept, as a local date. */
@@ -74,7 +74,7 @@ export const SAMPLES: { label: string; make: () => Attachment }[] = [
   { label: 'a screenshot', make: () => sample('schedule-page.png', 482_000, 'image/png') },
   { label: 'a PDF', make: () => sample('orientation-night-brief.pdf', 1_240_000, 'application/pdf') },
   { label: 'a file that is too big', make: () => sample('sunday-recording.pdf', 48_000_000, 'application/pdf') },
-  { label: 'a file idk cannot read', make: () => sample('assets.zip', 2_100_000, 'application/zip') },
+  { label: 'a file B3 cannot read', make: () => sample('assets.zip', 2_100_000, 'application/zip') },
   { label: 'an upload that fails', make: () => sample('flaky-upload.png', 310_000, 'image/png') },
 ];
 

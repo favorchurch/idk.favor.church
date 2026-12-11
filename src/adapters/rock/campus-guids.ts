@@ -1,5 +1,5 @@
-import type { Campus } from '../../domain/idk/access-v2.js';
-import type { GrantEnvironment } from '../../ports/idk/identity.js';
+import type { Campus } from '../../domain/b3/access-v2.js';
+import type { GrantEnvironment } from '../../ports/b3/identity.js';
 
 // rock-security data/guids.csv at 571e570. All three use the shared Guid column in this registry.
 const campusGuids: Readonly<Record<Campus, string>> = {

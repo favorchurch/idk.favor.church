@@ -166,9 +166,9 @@ function RequestBlock({ kind, text, inert }: { kind: RequestKind; text: string; 
         <BasecampMark size={16} />
       </span>
       <p>
-        <T text={viewer.idkRock ? text : 'Requests to Tech are filed in Basecamp by people on staff. Ask your team leader to file this one.'} />
+        <T text={viewer.b3Rock ? text : 'Requests to Tech are filed in Basecamp by people on staff. Ask your team leader to file this one.'} />
       </p>
-      {viewer.idkRock && (
+      {viewer.b3Rock && (
         <button className="btn btn--ink" disabled={inert} onClick={() => navigate(`/?start=${kind}`)} title={REQUEST_OPENER[kind].text}>
           {REQUEST_NAME[kind]}
         </button>
@@ -628,7 +628,7 @@ export function ArticleBody({ blocks, sources = [], share, inert }: Props) {
                         ) : (
                           <a href={href.to} target="_blank" rel="noopener noreferrer">
                             {inner}
-                            <span className="sr"> (opens outside idk)</span>
+                            <span className="sr"> (opens outside B3)</span>
                           </a>
                         )}
                       </li>

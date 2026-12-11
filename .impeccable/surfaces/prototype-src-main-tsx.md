@@ -5,7 +5,7 @@ primary_target: "prototype/src/main.tsx"
 related_targets: []
 ---
 
-# idk.favor.church: the personal assistant (third design pass)
+# b3.favor.church: the personal assistant (third design pass)
 
 Scope: the whole prototype app in `prototype/`. The first surface is a new conversation (`/`).
 Visitor mode: Operate for the conversation, the request, settings and the steward's escalations;
@@ -41,15 +41,15 @@ article's short answer. Orange `#F45500` is the one action that commits. The jad
 knowledge work. The ink scalloped seal is a person's stamp on a version. Favorvetica Bold lowercase
 titles ending in a period; Favor Sans to operate; Helvetica Neue to read. Ruled lists, not cards.
 
-STORY: The visitor opens idk and it is theirs: their name, their conversations, their knowledge.
-They say what they need from Tech; idk gets the request ready, and nothing is filed until they
+STORY: The visitor opens B3 and it is theirs: their name, their conversations, their knowledge.
+They say what they need from Tech; B3 gets the request ready, and nothing is filed until they
 confirm it. My knowledge shows what they starred, where they stopped reading and what suits their
 work, with the reason. Explore opens the whole knowledge base as a tree they can browse. B3 owns
 that knowledge base and keeps it on its own: each article says who wrote it, what checked it and
-whether a person stamped it. When idk does not know, the visitor can send the question to B3,
+whether a person stamped it. When B3 does not know, the visitor can send the question to B3,
 seeing exactly what goes.
 
-FIRST VIEWPORT: Left, a 288px paper sidebar behind a 2px ink rule: `idk.` wordmark, a yellow
+FIRST VIEWPORT: Left, a 288px paper sidebar behind a 2px ink rule: `B3.` wordmark, a yellow
 `new conversation` pill, search, knowledge, then the visitor's own conversations by day, the
 account at the foot. Right, the main area is one yellow field: `what do you need, sam?` in
 Favorvetica at about 64px, centred above a white ink-bordered composer 720px wide with attach at
@@ -73,7 +73,7 @@ FINISH: unreviewed and undocumented is unfinished; this build ends with the fini
 
 ## Signature interaction and motion grammar
 
-Signature interaction: the request grows beside the conversation. When idk recognises a request, a
+Signature interaction: the request grows beside the conversation. When B3 recognises a request, a
 request card appears in the conversation and its panel opens at the right; each fact the visitor
 gives lands in its field with a highlighter wash. Filing takes a second explicit yes, and while
 that question is open everything else steps back.

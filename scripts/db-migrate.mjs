@@ -19,7 +19,7 @@ const dryRun = process.argv.includes('--dry-run');
 const ca = readFileSync(fileURLToPath(new URL('../db/certs/supabase-prod-ca-2021.crt', import.meta.url)), 'utf8');
 const parsed = new URL(url);
 for (const name of ['sslmode', 'sslrootcert', 'sslcert', 'sslkey', 'uselibpqcompat']) parsed.searchParams.delete(name);
-const client = new pg.Client({ connectionString: parsed.toString(), ssl: { ca, rejectUnauthorized: true }, application_name: 'idk-migrate' });
+const client = new pg.Client({ connectionString: parsed.toString(), ssl: { ca, rejectUnauthorized: true }, application_name: 'b3-migrate' });
 await client.connect();
 try {
   await client.query(`CREATE SCHEMA IF NOT EXISTS idk_migrations;

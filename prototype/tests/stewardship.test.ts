@@ -62,7 +62,7 @@ describe('what B3 publishes on its own', () => {
     expect(a.stamp).toBeNull();
   });
 
-  it('makes idk answer from the published text, never from the old one', () => {
+  it('makes B3 answer from the published text, never from the old one', () => {
     actions.autoUpdate('email-cut-offs', corrected, 'A source changed.');
     expect(article('email-cut-offs').answer).toContain('Wednesday, 6PM');
     expect(article('email-cut-offs').answer).not.toContain('Thursday');

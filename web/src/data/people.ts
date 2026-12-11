@@ -11,7 +11,7 @@ export const B3: Person = {
   first: 'B3',
   role: 'Knowledge steward',
   tier: 'staff',
-  idkRock: false,
+  b3Rock: false,
   canWrite: true,
   owns: [],
   isBot: true,
@@ -24,7 +24,7 @@ export const VISITOR: Person = {
   first: '',
   role: 'Visitor',
   tier: 'anonymous',
-  idkRock: false,
+  b3Rock: false,
   canWrite: false,
   owns: [],
 };
@@ -42,7 +42,7 @@ export function remember(refs: PersonRef[] | undefined) {
       first: r.name.split(' ')[0] ?? r.name,
       role: r.role ?? '',
       tier: 'member',
-      idkRock: false,
+      b3Rock: false,
       canWrite: false,
       owns: [],
       ...(r.isBot ? { isBot: true } : {}),
@@ -78,7 +78,7 @@ export const SIGNAL_KIND: Record<Signal['kind'], { name: string; about: string }
   role: { name: 'My roles and teams', about: 'The groups you lead or serve in, and what you may do here.' },
   tenure: { name: 'How long I have been here', about: 'Your start date, to suggest onboarding guides.' },
   feature: { name: 'What I use in Rock', about: 'Which Rock features you use, and where you get stuck.' },
-  requests: { name: 'My requests in idk', about: 'The kinds of request you start here.' },
+  requests: { name: 'My requests in B3', about: 'The kinds of request you start here.' },
 };
 
 export const QUICK_LINKS: QuickLink[] = [
@@ -93,7 +93,7 @@ export const QUICK_LINKS: QuickLink[] = [
 
 /** The quick links a person starts with. They can change the set. */
 export function defaultQuickLinks(p: Person): string[] {
-  if (p.idkRock) return ['basecamp', 'rock', 'template', 'ai'];
+  if (p.b3Rock) return ['basecamp', 'rock', 'template', 'ai'];
   if (p.tier === 'leader') return ['account', 'rock', 'captains'];
   return ['rock', 'ai'];
 }

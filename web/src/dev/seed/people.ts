@@ -7,7 +7,7 @@ export const B3: Person = {
   first: 'B3',
   role: 'Knowledge steward',
   tier: 'staff',
-  idkRock: false,
+  b3Rock: false,
   canWrite: true,
   owns: [],
   isBot: true,
@@ -20,7 +20,7 @@ export const VISITOR: Person = {
   first: '',
   role: 'Visitor',
   tier: 'anonymous',
-  idkRock: false,
+  b3Rock: false,
   canWrite: false,
   owns: [],
 };
@@ -33,7 +33,7 @@ export const PEOPLE: Person[] = [
     first: 'Mel',
     role: 'Signed-in Rock user',
     tier: 'member',
-    idkRock: false,
+    b3Rock: false,
     canWrite: false,
     owns: [],
   },
@@ -43,7 +43,7 @@ export const PEOPLE: Person[] = [
     first: 'Kai',
     role: 'Check-in team captain',
     tier: 'leader',
-    idkRock: false,
+    b3Rock: false,
     canWrite: false,
     owns: [],
   },
@@ -53,7 +53,7 @@ export const PEOPLE: Person[] = [
     first: 'Sam',
     role: 'Staff, three weeks in',
     tier: 'staff',
-    idkRock: true,
+    b3Rock: true,
     canWrite: false,
     owns: [],
   },
@@ -63,7 +63,7 @@ export const PEOPLE: Person[] = [
     first: 'Wren',
     role: 'Staff, writer',
     tier: 'staff',
-    idkRock: true,
+    b3Rock: true,
     canWrite: true,
     owns: [],
   },
@@ -73,7 +73,7 @@ export const PEOPLE: Person[] = [
     first: 'Ona',
     role: 'Staff, owns the requests section',
     tier: 'staff',
-    idkRock: true,
+    b3Rock: true,
     canWrite: true,
     owns: ['requests', 'tools and accounts'],
   },
@@ -89,7 +89,7 @@ export const PERSONAS = PEOPLE.filter((p) => !p.isBot);
 
 // SYNTHETIC SIGNALS. Nothing here was read from Rock, and no such signal is known to exist.
 // They show the experience and the contract in docs/design/personalization.md. Each one is
-// about the signed-in person only, and is phrased the way idk would say it back to them.
+// about the signed-in person only, and is phrased the way B3 would say it back to them.
 export const SIGNALS: Record<string, Signal[]> = {
   captain: [
     {
@@ -119,7 +119,7 @@ export const SIGNALS: Record<string, Signal[]> = {
       id: 'requests-email',
       kind: 'requests',
       label: 'You started two email requests this month',
-      source: 'Your own requests in idk',
+      source: 'Your own requests in B3',
       suggests: ['email-cut-offs'],
     },
     {
@@ -136,7 +136,7 @@ export const SIGNALS: Record<string, Signal[]> = {
       kind: 'role',
       label: 'You write for the knowledge base',
       source: 'Your contribution permission in Rock Security',
-      suggests: ['how-idk-works'],
+      suggests: ['how-b3-works'],
     },
   ],
   owner: [
@@ -145,7 +145,7 @@ export const SIGNALS: Record<string, Signal[]> = {
       kind: 'role',
       label: 'You own the requests section',
       source: 'Your section ownership in Rock Security',
-      suggests: ['how-idk-works', 'email-cut-offs'],
+      suggests: ['how-b3-works', 'email-cut-offs'],
     },
   ],
 };
@@ -154,7 +154,7 @@ export const SIGNAL_KIND: Record<Signal['kind'], { name: string; about: string }
   role: { name: 'My roles and teams', about: 'The groups you lead or serve in, and what you may do here.' },
   tenure: { name: 'How long I have been here', about: 'Your start date, to suggest onboarding guides.' },
   feature: { name: 'What I use in Rock', about: 'Which Rock features you use, and where you get stuck.' },
-  requests: { name: 'My requests in idk', about: 'The kinds of request you start here.' },
+  requests: { name: 'My requests in B3', about: 'The kinds of request you start here.' },
 };
 
 export const QUICK_LINKS: QuickLink[] = [
@@ -169,7 +169,7 @@ export const QUICK_LINKS: QuickLink[] = [
 
 /** The quick links a person starts with. They can change the set. */
 export function defaultQuickLinks(p: Person): string[] {
-  if (p.idkRock) return ['basecamp', 'rock', 'template', 'ai'];
+  if (p.b3Rock) return ['basecamp', 'rock', 'template', 'ai'];
   if (p.tier === 'leader') return ['account', 'rock', 'captains'];
   return ['rock', 'ai'];
 }

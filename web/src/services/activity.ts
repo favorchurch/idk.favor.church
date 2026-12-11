@@ -2,7 +2,7 @@
 //
 // The service authenticates the worker, authorizes the reader, and picks one activity per article
 // for this viewer. Two streams reach this module, and a page listens to exactly one context:
-//   conversation:{id}  the steps of the reply idk is writing for you (from the turn's own stream)
+//   conversation:{id}  the steps of the reply B3 is writing for you (from the turn's own stream)
 //   article:{slug}     Bananabot's work on an article you may read (polled from /v1/b3/activity)
 // What reaches <b3-pet> is Astra's four fields, and nothing else: version, sequence, kind, expiresAt.
 import type { ActivityKind } from '../data/types';

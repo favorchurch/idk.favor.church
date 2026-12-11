@@ -264,8 +264,8 @@ describe('where a link lands', () => {
   });
 
   it('makes a section link anyone can open, with nothing of the copier in it', () => {
-    const link = sectionLink('https://idk.example.test/', 'basecamp-101', 'when-it-is-done');
-    expect(link).toBe('https://idk.example.test/basecamp-101#when-it-is-done');
+    const link = sectionLink('https://b3.example.test/', 'basecamp-101', 'when-it-is-done');
+    expect(link).toBe('https://b3.example.test/basecamp-101#when-it-is-done');
     expect(link).not.toMatch(/[?&](as|bare|frame|settled)=/);
     // It lands on the same section it was copied from.
     expect(fragmentOf(link)).toBe('when-it-is-done');
@@ -362,7 +362,7 @@ describe('B3 keeps the knowledge base on its own', () => {
   });
 });
 
-describe('a question idk could not answer', () => {
+describe('a question B3 could not answer', () => {
   it('shares nothing by being offered', () => {
     const before = getState().gaps.length;
     const offer = offerFor(conv('c-issue'));
@@ -376,7 +376,7 @@ describe('a question idk could not answer', () => {
     const id = sendToB3('c-issue', { shared: 'summary', summary: '  Only this.  ', files: [] })!;
     const gap = gapFor(getState(), person('staff'), id)!;
     expect(gap).toMatchObject({ shared: 'summary', summary: 'Only this.', messages: 0, files: [], status: 'received' });
-    expect(conv('c-issue').messages.at(-1)).toMatchObject({ from: 'idk', gap: id });
+    expect(conv('c-issue').messages.at(-1)).toMatchObject({ from: 'b3', gap: id });
   });
 
   it('sends the conversation only when that is what was chosen, with the ticked files and no others', () => {
@@ -507,8 +507,8 @@ describe('a question idk could not answer', () => {
     actions.signIn('member');
     await vi.advanceTimersByTimeAsync(30000);
     // Staff may file requests and a member may not. The offer follows the asker.
-    expect(person('staff').idkRock).toBe(true);
-    expect(person('member').idkRock).toBeFalsy();
+    expect(person('staff').b3Rock).toBe(true);
+    expect(person('member').b3Rock).toBeFalsy();
     expect(conv('c-question').messages.at(-1)).toMatchObject({ followUp: id, offerRequest: 'issue' });
   });
 
@@ -559,7 +559,7 @@ describe('a question idk could not answer', () => {
   });
 });
 
-describe('what idk uses about you, and how long it keeps things', () => {
+describe('what B3 uses about you, and how long it keeps things', () => {
   it('does not use what a person does in Rock until they turn that on', () => {
     const captain = person('captain');
     const off = suggestionsFor(getState(), captain);

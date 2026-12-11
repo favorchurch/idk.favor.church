@@ -2,10 +2,10 @@
 
 Version 2, 2026-12-10. This is not a procedure. How Bananabot finds work, what it prioritises,
 how it researches and writes, and when it publishes are its own (founder decisions #57 and #64).
-This page lists only the limits that hold whatever it decides. Most are enforced by idk's code;
+This page lists only the limits that hold whatever it decides. Most are enforced by B3's code;
 the rest are asked of Bananabot because no code can check them.
 
-## Enforced by idk
+## Enforced by B3
 
 - One scope per tool, on a credential that lives minutes. A person session never reaches the
   control plane, and Bananabot's credential never reaches a person's routes.

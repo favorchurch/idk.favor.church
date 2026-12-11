@@ -2,7 +2,7 @@
 
 The `steward` row in `idk.kill_switches` stops every control-plane write and the chat outbox. In
 the composed application the identity lane also refuses Bananabot's credential while it is
-engaged, so every control-plane call answers `401`. idk's own follow-up jobs keep running.
+engaged, so every control-plane call answers `401`. B3's own follow-up jobs keep running.
 
 **Engage** (an operator with database access, never Bananabot itself):
 

@@ -1,7 +1,7 @@
-// One function per route in docs/architecture/idk-api.md that the web client uses. Nothing here
+// One function per route in docs/architecture/b3-api.md that the web client uses. Nothing here
 // decides access: the service does, before it reads anything. A 401 anywhere signs the page out.
 // Every answer passes through ./wire.ts on its way in, so pages only ever see ./types.ts shapes.
-import type { ArticleSettings, KnowledgeCampus, ViewTier, Artifact, Contribution, Conversation, DeviceKey, Gap, PrivacySettings, RequestOffer } from '@contract/idk';
+import type { ArticleSettings, KnowledgeCampus, ViewTier, Artifact, Contribution, Conversation, DeviceKey, Gap, PrivacySettings, RequestOffer } from '@contract/b3';
 import { ApiError, api, doFetch, errorFrom, init, noteSignedOut, seg } from './http';
 import { readSse } from './sse';
 import type {
@@ -190,7 +190,7 @@ export async function streamTurn(path: string, body: unknown, onEvent: (e: TurnE
 }
 
 /** A device-protected turn also carries `context`: the conversation so far, opened here, for the model only. */
-export type TurnContext = { from: 'you' | 'idk'; text: string }[];
+export type TurnContext = { from: 'you' | 'b3'; text: string }[];
 export const turn = (
   id: string, body: { clientKey: string; text: string; attachmentIds: string[]; context?: TurnContext }, onEvent: (e: TurnEvent) => void, signal?: AbortSignal,
 ) => streamTurn(`/v1/conversations/${seg(id)}/turns`, body, onEvent, signal);
@@ -202,7 +202,7 @@ export const stopTurn = (id: string, replyId: string) =>
 
 // ----- The request -----
 
-/** Device protection: start the request idk offered. It is kept with standard protection from here. */
+/** Device protection: start the request B3 offered. It is kept with standard protection from here. */
 export const takeOffer = async (id: string, offer: RequestOffer): Promise<Artifact> =>
   (await api<{ artifact: Artifact }>(`/v1/conversations/${seg(id)}/request`, { method: 'POST', body: offer })).artifact;
 
@@ -267,7 +267,7 @@ export const removeAttachment = (id: string) => api<unknown>(`/v1/attachments/${
 
 // ----- Questions sent to B3 -----
 
-type GapMessages = { messages?: { from: 'you' | 'idk'; text: string }[] };
+type GapMessages = { messages?: { from: 'you' | 'b3'; text: string }[] };
 export const previewGap = async (id: string, body: { shared: Gap['shared']; summary?: string; attachmentIds: string[] } & GapMessages, signal?: AbortSignal): Promise<GapPreview> =>
   fromGapPreview(await api<WireGapPreview>(`/v1/conversations/${seg(id)}/gaps/preview`, { method: 'POST', body, signal }));
 export const sendGap = async (id: string, body: { digest: string; shared: Gap['shared']; summary?: string; attachmentIds: string[] } & GapMessages): Promise<Gap> =>
