@@ -42,4 +42,3 @@ accepted.
 | [0017](0017-one-upstash-database-and-conditional-writes.md) | One free Upstash database for preview and production, fenced by conditional writes | Accepted in part | The founder's D1 directive and answers, 2026-12-03 ([handoff](../handovers/2026-12-03-ask-rock-upstash-preview.md)) |
 
 | [0018](0018-idk-autonomy-personal-data-and-intake.md) | Steward autonomy, personal data and retention, voluntary knowledge-gap intake | Accepted | Founder direction, 2026-12-10 |
-
