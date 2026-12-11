@@ -9,6 +9,7 @@ import { PostgresCapabilityGrants } from '../src/adapters/postgres/identity-gran
 import { LaunchpadAuthorizer } from '../src/adapters/basecamp/oauth.js';
 import { EncryptedDelegatedSecrets } from '../src/service/b3/ask/delegated-secrets.js';
 import { createB3SignInFromEnv } from '../src/adapters/auth0/b3.js';
+import { createVercelSignInFromEnv } from '../src/adapters/vercel/sign-in.js';
 import { createB3RockReaders } from '../src/adapters/rock/b3.js';
 import { createRockAccessMapV2 } from '../src/adapters/rock/access-map-v2.js';
 import { rockCampusGuids } from '../src/adapters/rock/campus-guids.js';
@@ -97,11 +98,21 @@ export function createB3FromEnv(
   const serviceOrigin = env['IDK_SERVICE_ORIGIN']?.trim() ?? '';
   const rockUrl = env['IDK_ROCK_API_URL']?.trim() ?? '';
   const rockKey = env['IDK_ROCK_API_KEY']?.trim() ?? '';
-  const signIn = createB3SignInFromEnv(env, grantEnvironment, (url, init) => fetch(url, init));
+  // Auth0 is B3's sign-in. Until Favor's Auth0 client has B3's addresses, the preview may sign its
+  // listed operators in with Vercel instead (founder, 2026-12-11). Auth0 wins when both are set.
+  let signIn = createB3SignInFromEnv(env, grantEnvironment, (url, init) => fetch(url, init));
+  try {
+    const vercel = createVercelSignInFromEnv(env, grantEnvironment, (url, init) => fetch(url, init),
+      (subject) => log(`Sign in with Vercel refused an account that is not listed (subject ${subject}).`));
+    if (vercel !== undefined && signIn !== undefined) log('Sign in with Vercel is ignored: Auth0 is configured.');
+    signIn ??= vercel;
+  } catch (error) {
+    log(`Sign in with Vercel is off: ${error instanceof Error ? error.message : 'invalid configuration'}`);
+  }
   const missing = [
     serviceOrigin === '' ? 'IDK_SERVICE_ORIGIN' : null,
     rockUrl === '' || rockKey === '' ? 'IDK_ROCK_API_URL/IDK_ROCK_API_KEY' : null,
-    signIn === undefined ? 'AUTH0_*' : null,
+    signIn === undefined ? 'AUTH0_* (or B3_VERCEL_* on the preview)' : null,
     cipher === undefined ? 'IDK_DATA_KEYS' : null,
   ].filter((name) => name !== null);
   if (missing.length > 0 || signIn === undefined || cipher === undefined) {
