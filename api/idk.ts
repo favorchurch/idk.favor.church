@@ -215,7 +215,19 @@ export function createIdkFromEnv(
       environment: grantEnvironment,
       serviceOrigin,
       embedOrigins: list(env['IDK_EMBED_ORIGINS']),
-      signIn,
+      // The refusal code (never the token or a claim value) goes to the log, so a failed sign-in
+      // can be diagnosed: the browser only ever sees `sign_in_failed`.
+      signIn: {
+        authorizeUrl: (input) => signIn.authorizeUrl(input),
+        exchange: async (input) => {
+          const result = await signIn.exchange(input).catch((error: unknown) => {
+            log(`Sign-in refused: exchange threw (${error instanceof Error ? error.name : 'unknown'}).`);
+            throw error;
+          });
+          if (!result.ok) log(`Sign-in refused: ${result.reason}.`);
+          return result;
+        },
+      },
       sessions,
       grants: { forEnvironment: () => Promise.resolve([]), killSwitchEngaged: (name, reader) => switches.killSwitchEngaged(name, reader) },
       accessMap,
