@@ -2,7 +2,7 @@
 
 <!-- impeccable:product-schema 1 -->
 
-> **Status: second design pass, 2026-12-10, waiting for the founder's gold stamp.** The first pass
+> **Status: third design pass, 2026-12-10. Gold Stamp granted by the founder on 2026-12-10 ([PR 52](https://github.com/favorchurch/idk.favor.church/pull/52)); engineering authorized. The stamp is design approval, not production release authority, and the final design had no independent ship verdict.** The first pass
 > was approved as an initial design on 2026-12-09 without the stamp. The founder then revised the
 > direction: "idk is my personal assistant, backed by our collective knowledge." This file records
 > that direction. [Founder intent](docs/context/founder-intent.md) still governs requests,

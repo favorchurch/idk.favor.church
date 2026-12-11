@@ -8,6 +8,18 @@ Sources: the founder's own messages on 2026-12-01 (Asia/Manila). Wording is
 preserved; only spacing and Markdown were cleaned. Nothing was added inside the
 quotations.
 
+## December 10: idk engineering foundations
+
+The founder has authorized isolated scaffolding alongside the third design
+pass. Ask, Knowledge and Bananabot are separate domains; request and model
+safeguards stand. Bananabot may run routine, authorized knowledge operations
+without a human stamp; Rock usage personalization defaults off. Retain idk
+conversations and reading history indefinitely within capacity, and files
+for 30 days. Sharing an unanswered conversation with Bananabot is voluntary.
+[ADR 0018](../adr/0018-idk-autonomy-personal-data-and-intake.md) records the
+ratified scope and where it supersedes the older decisions below. No change to
+gold stamp, merge, production access or deployment authority.
+
 ## North star
 
 > The objective is not to replace Basecamp. It is to make Favor's existing

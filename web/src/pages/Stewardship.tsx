@@ -1,0 +1,571 @@
+// The two places where a person works on shared knowledge.
+//
+//   YOUR WRITING     a writer's own drafts, corrections and their outcomes. Private to the writer.
+//   NEEDS A PERSON   the decisions B3 will not make alone, shown to the owner of the section.
+//
+// PROPOSED: B3 publishes on its own what its sources settle, and stops for policy, for sources
+// that disagree, for a source more restricted than the article, and for anything people plan
+// around. B3 may endorse separately. Opus
+// formalizes the rules; docs/design/stewardship.md has the proposal.
+import { useEffect, useState } from 'react';
+import { Link, navigate } from '../app/router';
+import { person } from '../data/people';
+import type { ArticleAuthorship, KnowledgeCampus, ViewTier, VariantState, Contribution, EscalationReason } from '../data/types';
+import { contribute, editVariant, myKnowledge, preferences, rollbackVariant } from '../api/client';
+import { ArticleBody, diffLines, fromText, plainLines, toText } from '../components/ArticleBody';
+import { ago, Byline, Confirm, fmtDate, Icon, Stripe, Title } from '../components/ui';
+import { contributionsOf, escalationFor, escalationsFor, readable, VISIBILITY_LABEL } from '../store/access';
+import { setCorner } from '../store/layout';
+import { actions, getState, loadArticle, loadEscalations, setPersonal, useStore, useViewer } from '../store/store';
+import { NotAllowed, NotFound } from './States';
+
+const STATUS: Record<Contribution['status'], { word: string; tone: 'plain' | 'good' | 'warn' | 'bad' }> = {
+  draft: { word: 'Draft', tone: 'plain' },
+  checking: { word: 'B3 is checking it', tone: 'plain' },
+  published: { word: 'Published', tone: 'good' },
+  escalated: { word: 'With a person', tone: 'warn' },
+  returned: { word: 'Returned to you', tone: 'bad' },
+};
+
+export function YoursPage() {
+  const viewer = useViewer();
+  const state = useStore((s) => s);
+  const [deleting, setDeleting] = useState<Contribution | null>(null);
+  useEffect(() => setCorner({ context: 'knowledge', slot: null, inset: 0, pose: null }), []);
+
+  if (!viewer.canWrite) return <NotFound />;
+  const all = contributionsOf(state, viewer);
+  const open = all.filter((c) => c.status === 'draft' || c.status === 'returned' || c.status === 'checking' || c.status === 'escalated');
+  const done = all.filter((c) => c.status === 'published');
+
+  const row = (c: Contribution) => (
+    <li key={c.id} className="row row--static">
+      <span className="row__main">
+        <strong>{c.title}</strong>
+        <span>{c.outcome ?? c.note}</span>
+        {(c.status === 'draft' || c.status === 'returned') && (
+          <span className="row__acts">
+            <Link className="btn btn--line btn--s" to={`/${c.slug}/edit?draft=${c.id}`}>
+              {c.status === 'returned' ? 'fix it and send again' : 'keep writing'}
+            </Link>
+            {c.status === 'draft' && (
+              <button className="btn btn--ghost btn--s" onClick={() => setDeleting(c)}>
+                delete draft
+              </button>
+            )}
+          </span>
+        )}
+        {c.status === 'published' && readable(state, viewer, c.slug) && (
+          <span className="row__acts">
+            <Link className="btn btn--line btn--s" to={`/${c.slug}`}>
+              read it
+            </Link>
+          </span>
+        )}
+      </span>
+      <span className="row__meta">
+        {c.status === 'checking' ? (
+          <Stripe live>B3 is checking it</Stripe>
+        ) : (
+          <span className="pill" data-tone={STATUS[c.status].tone}>
+            {STATUS[c.status].word}
+          </span>
+        )}
+        <span>{ago(c.at)}</span>
+      </span>
+    </li>
+  );
+
+  return (
+    <div className="page__in page">
+      <nav className="crumbs" aria-label="Breadcrumb">
+        <Link to="/knowledge">my knowledge</Link>
+        <Icon name="chev" size={14} />
+        <span>your writing</span>
+      </nav>
+      <Title className="title--l">your writing</Title>
+      <p className="dek">
+        Your drafts, what you sent, and what came of it. Only you see this page. What you publish is shared: it carries
+        your name as its writer.
+      </p>
+      <div className="acts">
+        <Link className="btn btn--ink" to="/knowledge/new">
+          <Icon name="plus" size={16} /> write a new article
+        </Link>
+      </div>
+
+      <section aria-labelledby="y-open">
+        <Title as="h2" className="title--m" id="y-open">
+          in progress
+        </Title>
+        {open.length ? <ul className="rows">{open.map(row)}</ul> : <p className="empty">Nothing in progress. Open an article and choose “write a correction”.</p>}
+      </section>
+
+      <section aria-labelledby="y-done">
+        <Title as="h2" className="title--m" id="y-done">
+          published
+        </Title>
+        {done.length ? <ul className="rows">{done.map(row)}</ul> : <p className="empty">Nothing published yet.</p>}
+      </section>
+
+      {deleting && (
+        <Confirm
+          title="delete this draft?"
+          yes="delete it"
+          no="keep it"
+          onClose={() => setDeleting(null)}
+          onYes={() => actions.deleteContribution(viewer.id, deleting.id)}
+        >
+          <p>Your draft of “{deleting.title}” goes for good. The published article is not touched.</p>
+        </Confirm>
+      )}
+    </div>
+  );
+}
+
+const AUDIENCES = ['signed-in', 'leaders', 'staff', 'admins'] as const;
+const AUDIENCE_LABEL: Record<ViewTier, string> = { 'signed-in': 'Signed in', leaders: 'Leaders', staff: 'Staff', admins: 'Admins' };
+const CAMPUS_LABEL: Record<KnowledgeCampus, string> = { MNL: 'Manila', BNE: 'Brisbane', SEL: 'Seoul' };
+const CAMPUS_CODES = ['MNL', 'BNE', 'SEL'] as const;
+const sameOptions = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((option) => b.includes(option));
+
+export function EditorPage({ slug }: { slug?: string }) {
+  const ready = useStore((s) => !slug || Boolean(s.full[slug]) || Boolean(s.missing[slug]));
+  useEffect(() => {
+    if (slug) void loadArticle(slug).catch(() => {});
+  }, [slug]);
+  if (!ready) return <div className="loading" aria-busy="true" />;
+  return slug ? <Editor key={slug} slug={slug} /> : <NotFound />;
+}
+
+function Editor({ slug }: { slug: string }) {
+  const viewer = useViewer();
+  const state = useStore((s) => s);
+  const article = readable(state, viewer, slug);
+  const draftId = new URLSearchParams(location.search).get('draft');
+  const draft = contributionsOf(state, viewer).find((c) => c.id === draftId && (c.status === 'draft' || c.status === 'returned'));
+  const from = draft?.blocks.length ? draft : article;
+  const [title, setTitle] = useState(from?.title ?? '');
+  const [summary, setSummary] = useState(from?.summary ?? '');
+  const [body, setBody] = useState(from ? toText(from.blocks) : '');
+  const [note, setNote] = useState(draft?.note ?? '');
+  const [audiences, setAudiences] = useState<readonly ViewTier[]>(article?.audiences ?? [article?.visibility ?? 'signed-in']);
+  const [campuses, setCampuses] = useState<readonly KnowledgeCampus[]>(article?.campuses ?? CAMPUS_CODES);
+  const [kind, setKind] = useState(article?.kind ?? 'guide');
+  const [articleState, setArticleState] = useState<VariantState>(article?.state ?? 'active');
+  const [authorship, setAuthorship] = useState<ArticleAuthorship | ''>(article?.authorship ?? '');
+  const [reason, setReason] = useState('');
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState('');
+  const [opened] = useState(article?.revisionId);
+  useEffect(() => setCorner({ context: `article:${slug}`, slot: null, inset: 0, pose: null }), [slug]);
+
+  if (!article) return <NotFound />;
+  const direct = article.canEdit === true;
+  const moved = !sameOptions(audiences, article.audiences ?? [article.visibility]) ||
+    !sameOptions(campuses, article.campuses ?? CAMPUS_CODES);
+  const changed = moved || title !== article.title || summary !== article.summary || body !== toText(article.blocks) ||
+    (direct && (kind !== article.kind || articleState !== article.state || authorship !== article.authorship));
+  const ready = Boolean(opened && title.trim() && summary.trim() && body.trim() && audiences.length && campuses.length &&
+    (!direct || (kind.trim() && authorship)) && changed);
+
+  function changeAudience(tier: ViewTier, checked: boolean) {
+    setAudiences((list) => checked
+      ? AUDIENCES.filter((item, index) => list.includes(item) || index >= AUDIENCES.indexOf(tier))
+      : list.filter((item) => item !== tier));
+  }
+
+  async function send(rollback = false) {
+    if (!opened || !article) return;
+    setSending(true);
+    setError('');
+    const text = { title: title.trim(), summary: summary.trim(), blocks: fromText(body, from?.blocks), note: note.trim() };
+    try {
+      if (rollback) {
+        await rollbackVariant(slug, opened, reason.trim());
+      } else if (direct && authorship) {
+        await editVariant(slug, { ...text, baseRevisionId: opened,
+          settings: { audiences, campuses, kind: kind.trim(), state: articleState, authorship } });
+      } else {
+        await contribute({ ...text, articleId: article.id, baseRevisionId: opened, ...(moved ? { audiences, campuses } : {}) }, viewer.id);
+      }
+      if (direct) await loadArticle(slug, true);
+      else {
+        const [mine, settings] = await Promise.all([myKnowledge(viewer.id), preferences()]);
+        setPersonal(mine, settings);
+      }
+      navigate(direct ? `/${slug}` : '/knowledge/yours');
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'The change did not save. Try again.');
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <div className="page__in page page--narrow">
+      <nav className="crumbs" aria-label="Breadcrumb">
+        <Link to="/knowledge">my knowledge</Link>
+        <Icon name="chev" size={14} />
+        <Link to={`/${article.slug}`}>{article.title}</Link>
+      </nav>
+      <Title className="title--l">{direct ? 'Edit variant' : 'Suggest a change'}</Title>
+      {!direct && <p className="quiet">Your suggestion goes to Bananabot for review. You can follow it in Your writing.</p>}
+      {error && <p className="callout callout--warn" role="alert">{error}</p>}
+      <form className="form" onSubmit={(event) => { event.preventDefault(); if (ready) void send(); }}>
+        <label htmlFor="e-title">Title</label>
+        <input id="e-title" value={title} onChange={(event) => setTitle(event.target.value)} required maxLength={200} />
+        <label htmlFor="e-sum">Summary</label>
+        <input id="e-sum" value={summary} onChange={(event) => setSummary(event.target.value)} required maxLength={600} />
+        <fieldset className="variant-settings">
+          <legend>View by audience</legend>
+          {AUDIENCES.map((tier) => (
+            <div key={tier} className="variant-settings__row">
+              <label><input type="checkbox" checked={audiences.includes(tier)} onChange={(event) => changeAudience(tier, event.target.checked)} /> {AUDIENCE_LABEL[tier]}</label>
+              <span className="variant-settings__hint">
+                <button type="button" aria-label={`Who can View as ${AUDIENCE_LABEL[tier]}?`} aria-describedby={`view-${tier}`}>ⓘ</button>
+                <span role="tooltip" id={`view-${tier}`}>
+                  {tier === 'signed-in' ? 'Active people signed in through Rock.' : state.viewRoles?.[tier]?.join(', ') || 'Roles from the Rock access map.'}
+                </span>
+              </span>
+            </div>
+          ))}
+        </fieldset>
+        <fieldset className="variant-settings">
+          <legend>View by campus</legend>
+          {CAMPUS_CODES.map((campus) => (
+            <label key={campus}>
+              <input type="checkbox" checked={campuses.includes(campus)} onChange={(event) => {
+                const checked = event.target.checked;
+                setCampuses((list) => checked ? [...list, campus] : list.filter((item) => item !== campus));
+              }} /> {CAMPUS_LABEL[campus]}
+            </label>
+          ))}
+        </fieldset>
+
+        {direct && <>
+          <label htmlFor="e-kind">Kind</label>
+          <input id="e-kind" value={kind} onChange={(event) => setKind(event.target.value)} maxLength={64} required />
+          <label htmlFor="e-state">State</label>
+          <select id="e-state" value={articleState} onChange={(event) => setArticleState(event.target.value as VariantState)}>
+            <option value="active">Active</option>
+            <option value="inactive">Inactive</option>
+            {article.state === 'outdated' && <option value="outdated">Outdated</option>}
+          </select>
+          <label htmlFor="e-authorship">Authorship</label>
+          <select id="e-authorship" value={authorship} onChange={(event) => setAuthorship(event.target.value as ArticleAuthorship)} required>
+            <option value="" disabled>Choose authorship</option>
+            <option value="fully-ai">Fully AI generated</option>
+            <option value="partially-ai">Partially AI generated</option>
+            <option value="human">Fully human written</option>
+          </select>
+        </>}
+
+        <label htmlFor="e-body">Article</label>
+        <p className="help" id="e-body-help">
+          You can use <code>## heading</code>, <code>- list</code>, and <code>**bold**</code>. A line such as <code>{'{{ steps #1 }}'}</code> keeps an existing block.
+        </p>
+        <textarea id="e-body" className="mono" rows={16} value={body} onChange={(event) => setBody(event.target.value)} aria-describedby="e-body-help" required />
+        <label htmlFor="e-note">What changed?</label>
+        <input id="e-note" value={note} onChange={(event) => setNote(event.target.value)} maxLength={1000} />
+        <div className="acts">
+          <button className="btn btn--ink" disabled={!ready || sending}>{direct ? 'Publish edit' : 'Send suggestion'}</button>
+          <Link className="btn btn--ghost" to={`/${article.slug}`}>Cancel</Link>
+        </div>
+      </form>
+      {direct && article.version > 1 && (
+        <details className="variant-settings">
+          <summary>Roll back to the previous version</summary>
+          <label htmlFor="e-reason">Reason for rollback</label>
+          <input id="e-reason" value={reason} maxLength={1000} onChange={(event) => setReason(event.target.value)} />
+          <button className="btn btn--line" disabled={sending || !reason.trim()} onClick={() => void send(true)}>Roll back</button>
+        </details>
+      )}
+    </div>
+  );
+}
+
+const REASON: Record<EscalationReason, string> = {
+  policy: 'Policy',
+  conflict: 'Sources disagree',
+  'restricted-source': 'Restricted source',
+};
+
+export function EscalationsPage() {
+  const viewer = useViewer();
+  const state = useStore((s) => s);
+  useEffect(() => setCorner({ context: 'knowledge', slot: null, inset: 0, pose: null }), []);
+  useEffect(() => void loadEscalations().catch(() => {}), []);
+  // Someone who owns no section gets the same page as an address that does not exist.
+  if (!viewer.owns.length) return <NotFound />;
+  const open = escalationsFor(state, viewer);
+  const decided = state.escalations.filter((e) => e.status === 'decided' && e.decision?.by === viewer.id);
+
+  return (
+    <div className="page__in page">
+      <Title className="title--l">needs a person</Title>
+      <p className="dek">
+        B3 writes, checks, publishes, and corrects the knowledge base on its own. Nothing routine waits here. These are
+        the rare things it will not decide alone, in the sections you own: {viewer.owns.join(', ')}.
+      </p>
+
+      <section aria-labelledby="n-open">
+        <Title as="h2" className="title--m" id="n-open">
+          waiting on you
+        </Title>
+        {open.length ? (
+          <ul className="rows">
+            {open.map((e) => (
+              <li key={e.id}>
+                <Link to={`/knowledge/needs-a-person/${e.id}`} className="row">
+                  <span className="row__main">
+                    <strong>{e.summary}</strong>
+                    <span>{e.why}</span>
+                  </span>
+                  <span className="row__meta">
+                    <span className="tag tag--warn">{REASON[e.reason]}</span>
+                    <span>raised {ago(e.raisedAt)}</span>
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="empty">Nothing is waiting on you, which is the usual state. B3 is handling the rest.</p>
+        )}
+      </section>
+
+      {decided.length > 0 && (
+        <section aria-labelledby="n-done">
+          <Title as="h2" className="title--m" id="n-done">
+            what you decided
+          </Title>
+          <ul className="rows rows--tight">
+            {decided.map((e) => (
+              <li key={e.id} className="row row--static">
+                <span className="row__main">
+                  <strong>{e.summary}</strong>
+                  <span>{e.decision!.choice === 'publish' ? 'You published it.' : 'You kept the current version.'}</span>
+                </span>
+                <span className="row__meta">
+                  <span>{fmtDate(e.decision!.at)}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  );
+}
+
+export function EscalationPage({ id }: { id: string }) {
+  const viewer = useViewer();
+  const state = useStore((s) => s);
+  const live = escalationFor(state, viewer, id);
+  // A decision this person already made is still theirs to look at.
+  const mine = state.escalations.find((e) => e.id === id && e.decision?.by === viewer.id);
+  const e = live ?? mine;
+  const [choice, setChoice] = useState<'publish' | 'keep'>('publish');
+  const [note, setNote] = useState('');
+  const [checked, setChecked] = useState(false);
+  useEffect(() => setCorner({ context: 'knowledge', slot: null, inset: 0, pose: null }), []);
+  useEffect(() => void loadEscalations().catch(() => {}), []);
+  // If the article changes while the owner is deciding, what they ticked was about another version.
+  const onScreen = e ? state.articles[e.slug]?.version : undefined;
+  useEffect(() => setChecked(false), [onScreen]);
+  // The comparison is against the article's full published text.
+  const slugHere = e?.slug;
+  useEffect(() => {
+    if (slugHere) void loadArticle(slugHere).catch(() => {});
+  }, [slugHere]);
+
+  if (!e) return <NotFound />;
+  const article = state.articles[e.slug];
+  const diff =
+    article && e.proposal
+      ? diffLines(
+          plainLines(article.title, article.summary, article.blocks),
+          plainLines(e.proposal.title, e.proposal.summary, e.proposal.blocks),
+        )
+      : [];
+  const decided = e.status === 'decided';
+  // The article can change while a proposal waits. The owner decides knowing that.
+  const movedOn = !decided && article && e.proposal?.from !== undefined && article.version !== e.proposal.from ? e.proposal.from : null;
+
+  return (
+    <div className="page__in page page--narrow">
+      <nav className="crumbs" aria-label="Breadcrumb">
+        <Link to="/knowledge/needs-a-person">needs a person</Link>
+        <Icon name="chev" size={14} />
+        <span>{REASON[e.reason]}</span>
+      </nav>
+      <Title className="title--l">{decided ? 'decided' : 'this one needs you'}</Title>
+      {movedOn !== null && article && (
+        <p className="callout callout--warn" role="note">
+          <Icon name="retry" size={18} />
+          <span>
+            <strong>This article has changed since this was proposed.</strong> It was version {movedOn} then, and readers see
+            version {article.version} now. The comparison below is against what readers see today, so publishing this replaces
+            that version.
+          </span>
+        </p>
+      )}
+
+      <dl className="ledger">
+        <div className="ledger__row">
+          <dt>B3 was going to</dt>
+          <dd>
+            <span>{e.summary}</span>
+          </dd>
+        </div>
+        <div className="ledger__row">
+          <dt>Why it stopped</dt>
+          <dd>
+            <span>{e.why}</span>
+          </dd>
+        </div>
+        <div className="ledger__row">
+          <dt>Readers</dt>
+          <dd>
+            <span>
+              {VISIBILITY_LABEL[e.visibility]}. {article ? 'They keep reading the published version until you decide.' : 'Nothing is published yet.'}
+            </span>
+          </dd>
+        </div>
+      </dl>
+
+      <section aria-labelledby="e-ev">
+        <Title as="h2" className="title--s" id="e-ev">
+          what the sources say
+        </Title>
+        <div className="tablewrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Source</th>
+                <th scope="col">Kind</th>
+                <th scope="col">Says</th>
+              </tr>
+            </thead>
+            <tbody>
+              {e.evidence.map((ev) => (
+                <tr key={ev.source}>
+                  <th scope="row">{ev.source}</th>
+                  <td>
+                    <span className="tag">{ev.kind}</span>
+                  </td>
+                  <td>{ev.says}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {e.proposal && (
+        <section aria-labelledby="e-ch">
+          <Title as="h2" className="title--s" id="e-ch">
+            {article && !decided ? 'what would change' : 'the proposed article'}
+          </Title>
+          <p className="quiet">
+            Written by <Byline id={e.proposal.writtenBy} />.
+          </p>
+          {article && diff.some((d) => d.kind !== 'same') ? (
+            <ul className="diff" aria-label="Changes, line by line">
+              {diff.map((line, i) => (
+                <li key={i} data-kind={line.kind}>
+                  <span className="diff__mark" aria-hidden="true">
+                    {line.kind === 'add' ? '+' : line.kind === 'cut' ? '−' : ''}
+                  </span>
+                  <span>
+                    <span className="sr">{line.kind === 'add' ? 'Added: ' : line.kind === 'cut' ? 'Removed: ' : ''}</span>
+                    {line.text}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="reading reading--inset">
+              <ArticleBody blocks={e.proposal.blocks} sources={e.proposal.sources} inert />
+            </div>
+          )}
+        </section>
+      )}
+
+      {decided ? (
+        <div className="published" role="status">
+          <div>
+            <p>
+              <strong>{e.decision!.choice === 'publish' ? 'Published.' : 'Kept as it was.'}</strong> Recorded as your decision
+              on {fmtDate(e.decision!.at)}.
+            </p>
+            <div className="acts">
+              {article && readable(getState(), viewer, e.slug) && (
+                <Link className="btn btn--line" to={`/${e.slug}`}>
+                  read the article
+                </Link>
+              )}
+              <Link className="btn btn--ghost" to="/knowledge/needs-a-person">
+                back to the list
+              </Link>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <form
+          className="decide"
+          onSubmit={(ev) => {
+            ev.preventDefault();
+            void actions.decide(e.id, viewer.id, choice, note.trim(), article?.revisionId).catch(() => {});
+          }}
+        >
+          <Title as="h2" className="title--s">
+            your decision
+          </Title>
+          <fieldset className="choices">
+            <legend className="sr">What should happen</legend>
+            <label className="choice">
+              <input type="radio" name="choice" checked={choice === 'publish'} onChange={() => setChoice('publish')} />
+              <span>
+                <strong>{article ? 'Publish the new version' : 'Publish this article'}</strong>
+                <small>It goes out under your decision, with {person(e.proposal?.writtenBy ?? 'b3').name} as its writer.</small>
+              </span>
+            </label>
+            <label className="choice">
+              <input type="radio" name="choice" checked={choice === 'keep'} onChange={() => setChoice('keep')} />
+              <span>
+                <strong>{article ? 'Keep the current version' : 'Do not publish it'}</strong>
+                <small>{article ? 'Nothing changes for readers. B3 stops raising this.' : 'It stays unpublished.'}</small>
+              </span>
+            </label>
+          </fieldset>
+
+          <label htmlFor="d-note">A note for the history (optional)</label>
+          <input id="d-note" value={note} onChange={(ev) => setNote(ev.target.value)} />
+
+          {choice === 'publish' && (
+            <>
+              <label className="check">
+                <input type="checkbox" checked={checked} onChange={(ev) => setChecked(ev.target.checked)} />
+                {movedOn !== null && article
+                  ? `I looked at what the sources say, and at the comparison with version ${article.version}, which readers see today.`
+                  : 'I looked at what the sources say, above.'}
+              </label>
+            </>
+          )}
+
+          <div className="acts">
+            {choice === 'publish' ? (
+              <button className="btn btn--go" disabled={!checked}>
+                {article ? 'publish the new version' : 'publish this article'}
+              </button>
+            ) : (
+              <button className="btn btn--ink">{article ? 'keep the current version' : 'do not publish it'}</button>
+            )}
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}

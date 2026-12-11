@@ -13,6 +13,7 @@ These documents go deeper on one topic each.
 | [Lifecycle mapping](lifecycle-mapping.md) | Awaiting Reply, completion and QA |
 | [Model gateway](model-gateway.md) | Where a model may be called from, and with what |
 | [Data classification and retention](data-classification-and-retention.md) | What is handled how, and kept how long |
+| [Ask Rock wire contract](ask-rock-wire-contract.md) | What the Ask Rock page is told, and what it sends. Proposed |
 | [Deployment topology](deployment-topology.md) | What runs where, and the gates between environments |
 | [Threat model](threat-model.md) | What could go wrong and what stops it |
 | [Evaluation strategy](evaluation-strategy.md) | How we will know it works |

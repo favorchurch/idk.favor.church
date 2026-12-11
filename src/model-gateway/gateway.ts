@@ -1,11 +1,12 @@
 import { resolveEnvironment, type EnvSource, type RuntimeEnvironment } from '../config/environment.js';
-import { ModelAccessError } from './errors.js';
+import { ModelAbortedError, ModelAccessError, ModelProviderError } from './errors.js';
 import { MockModelProvider } from './mock-provider.js';
 import { assertWithinSpendLimit, parseSpendLimitConfig, SPEND_ENV, type SpendLimitConfig } from './spend-guard.js';
-import type { ModelProvider, ModelRequest, ModelResult, UsageRecord } from './types.js';
+import type { SpendReservations } from './spend-reservations.js';
+import type { ModelProvider, ModelRequest, ModelResult, ModelStreamOptions, UsageRecord } from './types.js';
 import type { UsageLedger } from './usage-ledger.js';
 
-export { ModelAccessError, ModelProviderError, ModelSpendLimitError } from './errors.js';
+export { ModelAbortedError, ModelAccessError, ModelProviderError, ModelSpendLimitError } from './errors.js';
 
 export type ModelAccess =
   | { readonly mode: 'mock'; readonly environment: RuntimeEnvironment; readonly reason: string }
@@ -105,30 +106,55 @@ export interface ModelGatewayOptions {
    */
   readonly liveProviderFactory?: LiveProviderFactory;
   readonly mockProvider?: ModelProvider;
-  /** Receives metadata only, for every attempt including failed ones. See `UsageRecord`. */
-  readonly recordUsage?: (record: UsageRecord) => void;
   /**
-   * Reads back what `recordUsage` wrote, for the monthly spend limit. Required
-   * when the mode is live; ignored otherwise.
+   * Receives metadata only, for every attempt including failed ones. See `UsageRecord`.
+   * A durable sink returns a promise, and the call is answered only after it settles,
+   * so a short-lived instance cannot be frozen before its record is written. When live,
+   * this is an extra observer: what counts toward the limit is written to `usageLedger`.
+   */
+  readonly recordUsage?: (record: UsageRecord) => void | Promise<void>;
+  /**
+   * The monthly spend limit's ledger. Required when the mode is live, and it must
+   * be writable (`record`): a live gateway writes every attempt to it and reads the
+   * month back from it, so the limit counts exactly what was spent. Ignored otherwise.
    */
   readonly usageLedger?: UsageLedger;
   /**
-   * Called if `recordUsage` itself throws. The model's answer is still returned:
+   * Called if a usage write throws or rejects. The model's answer is still returned:
    * a failed bookkeeping write must not discard a paid result or cause a second call.
+   * A live gateway whose ledger write failed then refuses further calls (see `complete`).
    */
   readonly onUsageRecordingError?: (error: unknown) => void;
+  /**
+   * A durable reservation fence (`spend-reservations.ts`). When set, a live gateway reserves
+   * before each call and settles after, and needs no `usageLedger`. Ignored when not live.
+   */
+  readonly spendReservations?: SpendReservations;
+  /** A fresh id per call, for its reservation. Defaults to `crypto.randomUUID`. */
+  readonly newCallId?: () => string;
   readonly now?: () => number;
 }
 
 export interface ModelGateway {
   readonly access: ModelAccess;
   complete(request: ModelRequest): Promise<ModelResult>;
+  /**
+   * The same call, with text handed over as it arrives. Every rule of `complete` applies. Rejects
+   * with `ModelAbortedError` when `options.signal` aborts; text already delivered stands.
+   * Optional on the interface so hand-built test gateways stay valid; `createModelGateway` always
+   * provides it.
+   */
+  stream?(request: ModelRequest, options: ModelStreamOptions): Promise<ModelResult>;
 }
 
-interface LiveGuard {
-  readonly ledger: UsageLedger;
-  readonly spend: SpendLimitConfig;
-}
+type LiveGuard =
+  | {
+      readonly kind: 'ledger';
+      readonly ledger: UsageLedger;
+      readonly write: (record: UsageRecord) => void | Promise<void>;
+      readonly spend: SpendLimitConfig;
+    }
+  | { readonly kind: 'reservations'; readonly reservations: SpendReservations; readonly spend: SpendLimitConfig };
 
 /**
  * Everything a live gateway needs besides the provider, checked before the
@@ -144,17 +170,28 @@ function prepareLiveGuard(options: ModelGatewayOptions, access: LiveModelAccess)
         `Unpriced: ${unpriced.join(', ')}. Add them to ${SPEND_ENV.prices}.`,
     );
   }
+  if (options.spendReservations !== undefined) {
+    return { kind: 'reservations', reservations: options.spendReservations, spend };
+  }
   if (options.usageLedger === undefined) {
     throw new ModelAccessError(
       'Live model calls are enabled but no usage ledger is configured, so the monthly spend limit cannot be enforced.',
     );
   }
-  return { ledger: options.usageLedger, spend };
+  const ledger = options.usageLedger;
+  if (ledger.record === undefined) {
+    // Without it, calls would succeed without adding their spend to the ledger, and the limit would never be reached.
+    throw new ModelAccessError(
+      'Live model calls are enabled but nothing records their usage in the ledger, so the monthly spend limit cannot be enforced.',
+    );
+  }
+  const write = ledger.record.bind(ledger);
+  return { kind: 'ledger', ledger, write, spend };
 }
 
 type RecordedOutcome = Pick<
   UsageRecord,
-  'outcome' | 'inputTokens' | 'outputTokens' | 'cacheReadInputTokens' | 'cacheWriteInputTokens' | 'stopReason'
+  'outcome' | 'failure' | 'inputTokens' | 'outputTokens' | 'cacheReadInputTokens' | 'cacheWriteInputTokens' | 'stopReason'
 >;
 
 /** The only way the rest of the codebase talks to a model. */
@@ -164,6 +201,10 @@ export function createModelGateway(options: ModelGatewayOptions): ModelGateway {
 
   let provider: ModelProvider;
   let liveGuard: LiveGuard | null = null;
+  // Set when a live call's spend could not be written to the ledger. From then on this instance
+  // cannot know what it has spent, so it makes no further live calls. A new instance starts clear
+  // and reads the ledger again; at most one unrecorded call per instance escapes the count.
+  let ledgerWriteFailed = false;
   if (access.mode === 'mock') {
     provider = options.mockProvider ?? new MockModelProvider();
     if (provider.kind !== 'mock') {
@@ -182,57 +223,115 @@ export function createModelGateway(options: ModelGatewayOptions): ModelGateway {
     }
   }
 
-  return {
-    access,
-    async complete(request: ModelRequest): Promise<ModelResult> {
-      if (access.mode === 'live' && !access.allowedModels.includes(request.model)) {
-        throw new ModelAccessError('The requested model ID is not on the approved allowlist.');
+  const newCallId = options.newCallId ?? (() => crypto.randomUUID());
+
+  async function run(request: ModelRequest, call: () => Promise<ModelResult>): Promise<ModelResult> {
+    if (access.mode === 'live' && !access.allowedModels.includes(request.model)) {
+      throw new ModelAccessError('The requested model ID is not on the approved allowlist.');
+    }
+    const callId = newCallId();
+    if (liveGuard !== null) {
+      if (ledgerWriteFailed) {
+        throw new ModelAccessError(
+          'A model call’s usage could not be written to the ledger, so this instance makes no further live calls.',
+        );
       }
-      if (liveGuard !== null) {
-        // Before the call, never after: a refused call costs nothing and records nothing.
+      // Before the call, never after: a refused call costs nothing and records nothing.
+      if (liveGuard.kind === 'ledger') {
         await assertWithinSpendLimit(liveGuard.ledger, liveGuard.spend, new Date(now()));
+      } else {
+        await liveGuard.reservations.reserve({ callId, model: request.model, purpose: request.purpose, at: new Date(now()) });
       }
-      const startedAt = now();
-      const record = (outcome: RecordedOutcome): void => {
+    }
+    const startedAt = now();
+    const record = async (outcome: RecordedOutcome): Promise<void> => {
+      const usage: UsageRecord = {
+        purpose: request.purpose,
+        model: request.model,
+        environment: access.environment,
+        providerKind: provider.kind,
+        ...outcome,
+        latencyMs: Math.max(0, now() - startedAt),
+        at: new Date(startedAt).toISOString(),
+      };
+      if (liveGuard !== null) {
         try {
-          options.recordUsage?.({
-            purpose: request.purpose,
-            model: request.model,
-            environment: access.environment,
-            providerKind: provider.kind,
-            ...outcome,
-            latencyMs: Math.max(0, now() - startedAt),
-            at: new Date(startedAt).toISOString(),
-          });
+          if (liveGuard.kind === 'ledger') {
+            await liveGuard.write(usage);
+          } else {
+            const known =
+              usage.inputTokens === null || usage.outputTokens === null
+                ? null
+                : {
+                    inputTokens: usage.inputTokens,
+                    outputTokens: usage.outputTokens,
+                    cacheReadInputTokens: usage.cacheReadInputTokens ?? 0,
+                    cacheWriteInputTokens: usage.cacheWriteInputTokens ?? 0,
+                  };
+            await liveGuard.reservations.settle({ callId, model: request.model, usage: known, at: new Date(now()) });
+          }
         } catch (error) {
+          ledgerWriteFailed = true;
           options.onUsageRecordingError?.(error);
         }
-      };
-
-      let result: ModelResult;
-      try {
-        result = await provider.complete(request);
-      } catch (error) {
-        // The vendor may have billed this attempt. Record that it happened, with usage unknown.
-        record({
-          outcome: 'failed',
-          inputTokens: null,
-          outputTokens: null,
-          cacheReadInputTokens: null,
-          cacheWriteInputTokens: null,
-          stopReason: null,
-        });
-        throw error;
       }
-      record({
-        outcome: 'completed',
-        inputTokens: result.usage.inputTokens,
-        outputTokens: result.usage.outputTokens,
-        cacheReadInputTokens: result.usage.cacheReadInputTokens ?? 0,
-        cacheWriteInputTokens: result.usage.cacheWriteInputTokens ?? 0,
-        stopReason: result.stopReason,
+      // The observer never writes the ledger twice: when it is the ledger's own writer, skip it.
+      if (
+        options.recordUsage === undefined ||
+        (liveGuard?.kind === 'ledger' && options.recordUsage === options.usageLedger?.record)
+      ) {
+        return;
+      }
+      try {
+        await options.recordUsage(usage);
+      } catch (error) {
+        options.onUsageRecordingError?.(error);
+      }
+    };
+
+    let result: ModelResult;
+    try {
+      result = await call();
+    } catch (error) {
+      // The vendor may have billed this attempt. Record that it happened, with usage unknown.
+      await record({
+        outcome: 'failed',
+        failure:
+          error instanceof ModelProviderError ? error.failure : error instanceof ModelAbortedError ? 'aborted' : 'unknown',
+        inputTokens: null,
+        outputTokens: null,
+        cacheReadInputTokens: null,
+        cacheWriteInputTokens: null,
+        stopReason: null,
       });
-      return result;
+      throw error;
+    }
+    await record({
+      outcome: 'completed',
+      failure: null,
+      inputTokens: result.usage.inputTokens,
+      outputTokens: result.usage.outputTokens,
+      cacheReadInputTokens: result.usage.cacheReadInputTokens ?? 0,
+      cacheWriteInputTokens: result.usage.cacheWriteInputTokens ?? 0,
+      stopReason: result.stopReason,
+    });
+    return result;
+  }
+
+  return {
+    access,
+    complete(request: ModelRequest): Promise<ModelResult> {
+      return run(request, () => provider.complete(request));
+    },
+    stream(request: ModelRequest, streamOptions: ModelStreamOptions): Promise<ModelResult> {
+      if (streamOptions.signal?.aborted === true) return Promise.reject(new ModelAbortedError());
+      return run(request, async () => {
+        if (provider.stream !== undefined) return provider.stream(request, streamOptions);
+        // A provider that cannot stream (today, the live one) answers whole, handed over as one piece.
+        const result = await provider.complete(request);
+        if (result.text.length > 0) await streamOptions.onDelta(result.text);
+        return result;
+      });
     },
   };
 }

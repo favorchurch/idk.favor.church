@@ -100,7 +100,7 @@ function renderPart(part: ModelInputPart, untrustedIndex: number): string {
  *   nothing else. Request input never goes there.
  * - The prompt-cache breakpoint is on the last system block, so the stable
  *   operator and template text is cached across staff and conversations. The
- *   default 5-minute cache is used. Callers keep `system` free of anything that
+ *   1-hour cache is used. Callers keep `system` free of anything that
  *   changes per request (times, IDs, names), or nothing is ever reused.
  * - Every input part becomes a delimited, escaped text block in one user turn.
  */
@@ -123,7 +123,7 @@ export function buildMessageParams(
   if (request.system.trim() !== '') {
     system.push({ type: 'text', text: request.system });
   }
-  system.push({ type: 'text', text: DELIMITED_DATA_RULES, cache_control: { type: 'ephemeral' } });
+  system.push({ type: 'text', text: DELIMITED_DATA_RULES, cache_control: { type: 'ephemeral', ttl: '1h' } });
 
   let untrustedIndex = 0;
   const content: Anthropic.TextBlockParam[] = request.input.map((part) => {
@@ -185,7 +185,7 @@ export function mapMessage(message: ClaudeMessage): ModelResult {
 
 function failureForStatus(status: number): { failure: ModelProviderFailure; retryable: boolean } {
   if (status === 401) return { failure: 'authentication', retryable: false };
-  if (status === 402) return { failure: 'billing', retryable: false };
+  if (status === 402) return { failure: 'invalid_request', retryable: false };
   if (status === 403) return { failure: 'permission', retryable: false };
   if (status === 408) return { failure: 'timeout', retryable: true };
   if (status === 429) return { failure: 'rate_limited', retryable: true };
@@ -215,7 +215,9 @@ export function toProviderError(error: unknown): ModelProviderError {
     return new ModelProviderError('connection', true);
   }
   if (error instanceof APIError && typeof error.status === 'number') {
-    const { failure, retryable } = failureForStatus(error.status);
+    const { failure, retryable } = error.status === 402 && error.type === 'billing_error'
+      ? { failure: 'billing' as const, retryable: false }
+      : failureForStatus(error.status);
     return new ModelProviderError(failure, retryable, error.status, error.requestID ?? null);
   }
   return new ModelProviderError('unknown', false);

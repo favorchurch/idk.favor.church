@@ -4,6 +4,31 @@ The shared vocabulary of this repository. It names the things staff already do
 with requests at Favor, and the few things this system adds, so that code,
 documents and issues mean the same thing by the same word.
 
+## idk terms
+
+- **Ask**: a private conversation used first for preparing a request; also a
+  door to the knowledge the person is authorized to see.
+- **Knowledge**: permissioned shared articles; a **library** is one person's
+  private view and reading state. Broadly visible still means explicitly
+  authorized signed-in readers, not anonymous internet access.
+- **Bananabot**: the knowledge steward's distinct service identity and
+  runtime. **B3** is its visual persona, not an identity or authorization.
+- **Variant**: one published form of an article, with its own KB number, scope,
+  authorship, and revisions.
+- **View**, **Edit**, and **Suggest**: read a variant, publish a version within
+  your scope, or send a private change for Bananabot's review.
+- **Stamp**: Bananabot's optional endorsement of one variant revision.
+  Authorship, automated validation, and endorsement are separate claims.
+- **Knowledge gap**: an unanswered question a person voluntarily shares as
+  reviewed text. Its submission receipt is not a request filing receipt.
+- **Protection**: how one Ask conversation is kept, fixed when it starts.
+  **Standard protection** is encrypted by idk's server; **device protection**
+  is sealed in the person's browser with a key from their passkey, which Favor
+  cannot open or recover.
+- **Traced read**: the one way someone at Favor opens a person's standard
+  conversation: an operator, a written reason, and an entry in the person's
+  **access log**, written before anything is decrypted.
+
 ## Language
 
 ### The request, as Favor already runs it
@@ -61,13 +86,16 @@ _Avoid_: The bot, the assistant, the AI
 
 **Own-agent path**:
 The second way to use Request Intelligence: from the staff member's own AI
-agent, connected through rock-mcp. Offered as "Already subscribed? Use your own
-agent". The same rules apply as in Ask Rock.
+(ChatGPT or Claude), with their own Basecamp connector, and through rock-mcp
+where it offers request tools. Offered as "Use your own AI" (founder,
+2026-12-10). The same templates and rules apply as in idk Ask; the person
+confirms in their own app, and files as themselves.
 _Avoid_: BYO, plugin, integration
 
 **Copy prompt**:
-The text a staff member copies from the Ask Rock page into their own agent to
-set up its connection to rock-mcp. It contains no secret.
+The text a staff member copies into their own AI. idk's (`GET /v1/own-agent`)
+carries the workflow and the templates they may use; the Ask Rock page's sets up
+rock-mcp. Neither contains a secret.
 _Avoid_: Setup script, API key
 
 **Draft**:
@@ -89,6 +117,12 @@ _Avoid_: Approval field, checkbox
 The versioned, machine-readable form of each template, each version tied to the
 Basecamp source it was built from.
 _Avoid_: Schema store, prompt library, service catalog
+
+**Filing target**:
+Where a template's requests are filed, in the request system's own IDs, verified
+by a person and supplied by the deployment. A template without one is drafted
+but never filed.
+_Avoid_: Destination ID, routing table
 
 **Template drift**:
 The Basecamp source of a template having changed since the registry version was

@@ -1,6 +1,6 @@
 # When idk does not know: sending a question to Bananabot
 
-Status: **design pass 3, 2026-12-10, a proposal for the founder's gold stamp.** Everything is
+Status: **design pass 3, 2026-12-10, gold-stamped by the founder on 2026-12-10.** Everything is
 simulated in the prototype (`prototype/src/services/gapService.ts`,
 `prototype/src/components/Gap.tsx`). Nothing leaves the browser, Bananabot is not contacted, no
 Basecamp item is opened and no Google Chat message is sent.

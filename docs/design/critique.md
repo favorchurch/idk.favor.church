@@ -549,7 +549,7 @@ Said plainly, because a score on a fix list is not approval of the whole surface
   the stamp, the stripe's drift and B3's animation were checked by hand in a browser, not reviewed
   independently. Impeccable ships a separate motion reviewer. Marco deferred it on 2026-12-09, and
   it is tracked as
-  [Task: independent motion review of the idk design](https://github.com/favorchurch/request-intelligence/issues/47).
+  [Task: independent motion review of the idk design](https://github.com/favorchurch/idk.favor.church/issues/47).
 - **Reduced motion** was checked by hand with the browser's emulation: the title and stripe stop
   travelling, the stripe keeps its outline, and nothing errors.
 - **The editor screen** and a sourced answer in conversation have no screenshot in the review set.

@@ -210,3 +210,105 @@ nothing here duplicates one.
 | A deploy hook deploys `main` when it changes | Merged six pull requests with the webhook and hook in place | **No.** Every hook deployment was blocked, like the push deployments. The webhook and the hook were removed |
 | A Google Chat app can be created under the founder's account | Created through a signed-in browser after the founder accepted Google Cloud's terms | **Verified.** Project `favor-request-intel-preview`; app live and visible to the founder only |
 | The Chat app can reach the service, or message anyone | Not tried | **Unknown.** No route, no service account, and its endpoint is behind sign-in |
+
+## Added with the Ask Rock wire contract (2026-12-01)
+
+| Claim | How it was checked | Result |
+|---|---|---|
+| The preview service has no Ask Rock route | `GET /health` and `GET /v1/ask-rock/readiness` on `request-intelligence-preview.vercel.app`, unauthenticated | **Verified.** Health answers 200 with three fields. Nothing else is served, so the page shows "not connected" |
+| The approved Rock MCP endpoint | rock-mcp's `AGENTS.md` and its public landing page, read 2026-12-01 | **Verified by reading.** `https://rock-mcp.favor.church/mcp` (and `/mcp/readonly`), sign-in through its OAuth proxy. Its landing page names production Rock as its target |
+| rock-mcp has request tools | Searched rock-mcp's source and open pull requests for request, Basecamp and Ask Rock | **No.** None exist. `rock_usage` is the one tool every caller is given, so it is the only tool the prompt names |
+| The page and this repository carry the same own-agent prompt | A sha256 of the text, asserted by a test in each repository | **Verified offline.** `fa22c2ed...e46a` on both sides |
+| The page works against this contract | The page's harness in rock-pages: a scripted fixture of the contract, served over real HTTPS with real streaming and CORS, driven in Chromium | **Verified against the fixture only.** Never against this service, a model, Basecamp or a signed-in Rock |
+| A browser may resend a submission whose connection was reset | Seen in that harness: one click produced two `POST`s when the first connection was destroyed | **Observed.** The fixture filed once because it keys on the confirmed content. The real route must do the same |
+| The page's session reaches this origin from a Rock page | Not tried | **Unknown.** No sign-in exists for Ask Rock, and the two hosts are different sites |
+| Model calls made for this work | None | No model was called, no key was read. The fixture's replies are written text |
+
+## idk engineering foundations (2026-12-10)
+
+| Claim | How it was checked | Result |
+|---|---|---|
+| The new contracts preserve the existing offline service behavior | Root pinned pnpm check: typecheck, ESLint, boundaries, Vitest, build | 373 tests in 19 files; 10 new synthetic foundation tests. Local only, not CI. |
+| The proposed migrations enforce SQL-level constraints | PostgreSQL 17 on a disposable local Unix socket; `sh db/check-local.sh` | All three apply; tests cover no ungranted role access, RLS default deny, cross-article revision/owner FKs (including reply provenance), default-off preference and attachment expiry. No live application role/policy tested. |
+| No secrets or formatting defects in the change | `gitleaks dir . --config .gitleaks.toml --redact`; Git diff check | No leaks; whitespace check passed. |
+| The previous design review route recovered | GitHub published Design #50 review `fr-efdd3031`, exact baseline/base | Canonical service worked; design findings remain open here. Engineering review tracked on the draft PR. |
+| Existing infrastructure is suitable for real data | Read repo history, public plan docs and verified GitHub metadata; account quotas, region and isolation unavailable | Recommendation only. No production readiness, external integration, vendor metrics or actual retention/delete guarantees verified. |
+
+## idk integration (2026-12-10)
+
+| Claim | How it was checked | Result |
+|---|---|---|
+| Migrations 0001 to 0009 apply on Supabase's major version | `sh db/check-local.sh` with Homebrew PostgreSQL 17.12, socket-only throwaway cluster, synthetic fixture | **Verified locally.** All apply; Sol's constraint checks pass; the one non-forced RLS table (`helpfulness`, for counts-only views) is named in the check |
+| The `idk` schema can be backed up and restored on its own, without restoring a whole shared project | `sh db/restore-drill.sh 500 120`: 60,000 messages, 12,000 revisions, 5,000 conversations, synthetic; `pg_dump --schema=idk --format=custom`, `pg_restore` into a second cluster that had only the two runtime roles | **Verified locally, at this size.** Schema 143 MB, dump 4.5 MB, dump 2.4 s, restore 5.1 s. Row counts match; row policies still enforced after restore. Not measured on Supabase or over a network; hosted RTO and RPO are unknown |
+| A deletion is undone by restoring an older dump | Same drill: a person's conversations deleted after the dump were still in it | **Verified.** A restore must replay deletions made after the dump (see the runbook); a dump keeps deleted data until it ages out |
+| No idk route answers a signed-out visitor with data | `tests/idk-application.test.ts` sweeps every mounted route of the composed application | **Verified offline.** Every route answers 4xx with no title, count or metadata |
+
+## Request Intelligence parity (2026-12-10, lane `engineering/idk-lane-parity`)
+
+| Claim | How it was checked | Result |
+|---|---|---|
+| Nothing PR 43 built was deleted on the way to idk | `git diff --stat --diff-filter=D b6cd6d0 HEAD` | Empty. Missing pieces were never built in PR 43 (no template definitions in any commit; Ask Rock routes never mounted) |
+| The Ask Rock page still carries PR 43's copy prompt | Read rock-pages `feat/ask-rock-page` `tests/core_checks.js` through `gh`; SHA-256 test here | Same pin `a15171...fc24` on both sides. Not applied or re-run on Rock |
+| The proposed template catalog is structurally valid and the own-agent prompt, Ask Rock builder and native Ask settings behave as described | `pnpm run check`, `tests/idk-request-parity.test.ts` (32 tests, offline, every transport refuses calls) | Passed locally. Not CI. No Basecamp, Rock, Auth0, Chat or model call |
+| The template wording matches Basecamp today | Not re-read; derived from the 2026-12-01 audit | **Not tested** |
+
+## Private content sealed at rest (2026-12-10, lane `engineering/idk-lane-enc`)
+
+| Claim | How it was checked | Result |
+|---|---|---|
+| A database administrator sees no plaintext for any private column after normal use | `tests/idk-sealed-storage.test.ts`: send a message with a file, open and edit a draft, stream a knowledge answer, send a question to B3, add an operator answer; then the PGlite superuser dumps every row of every `idk` table | **Verified offline.** None of the private words appear; every plaintext column is NULL; the object store holds ciphertext; the owner, operator and Bananabot read everything back through the service |
+| A sealed value moved to another owner, record or case does not open, and the service does not crash | Same file: titles, messages, a gap payload and two files moved or swapped by the superuser | **Verified offline.** Withheld: lists answer 200 without them, reads answer 404 |
+| The database refuses plaintext in private columns | `tests/idk-database.test.ts` (runtime role and superuser) and `db/check-local.sh` | **Verified offline and on local PostgreSQL 17.12.** The base commit's `check-local.sh` already failed on `gap_answers` (not forced RLS since 0010); the check now names it with `helpfulness` and `sealing_policy` |
+| Rotation rewraps without decrypting content, and the old key can then be retired | `tests/idk-sealed-storage.test.ts`, "key rotation" | **Verified offline.** Bodies and stored objects byte-identical before and after; everything opens with the new key alone |
+| idk refuses to mount without a valid `IDK_DATA_KEYS` and never logs key material | `tests/idk-application.test.ts` | **Verified offline** |
+| Sealing works against Supabase, Vercel Secrets and a real object store | Nothing is provisioned | **Not tested** |
+
+## Rock access-map change (2026-12-10, access lane)
+
+The Rock-owned access-map adapter and principal membership reader are tested with synthetic fakes
+only. Migration 0020 retains the old table but revokes runtime reads. The Defined Type, attribute
+response shapes, extra least-privilege GET grants, hosted migration and real memberships remain
+**unverified**; do not set `IDK_ROCK_ACCESS_MAP_GUID` until the rock-security lane and judge approve.
+
+## idk preview database provisioned (2026-12-10, issue #61)
+
+| Claim | How it was checked | Result |
+|---|---|---|
+| No collision in `shared-apps-favor-church` | Read-only readback as the project administrator (URL pulled once from a consuming project's Vercel settings with the founder's approval, used for provisioning only, deleted after) | **Verified.** PostgreSQL 17.6; database 69 MB; 19 of 60 connections; no `idk*` schema or role existed. Other schemas listed by name only; none opened |
+| Roles are least-privilege | `pg_roles` after creation | **Verified.** `idk_migrator` (login, `BYPASSRLS`, no superuser, no `CREATEROLE`, `CREATE` on the database only); `idk_app`, `idk_worker`, `idk_system` (login, `NOINHERIT`, no `BYPASSRLS`); no idk role is a member of any role |
+| Migrations 0001 to 0015 apply on the hosted project | `pnpm run db:migrate --dry-run`, then applied, as `idk_migrator` over the pooler with TLS verified against Supabase's pinned root CA | **Verified.** First run stopped at 0011 (forced RLS bound the owner); fixed by `BYPASSRLS` on the migrator only and reproduced in tests; second run applied 0011 to 0015 |
+| Supabase's API roles cannot reach idk | `has_schema_privilege` for `anon`, `authenticated`, `service_role`, `authenticator` | **Verified.** None has `USAGE` on `idk` |
+| Each runtime login is confined to `idk` | Logged in as `idk_app`, `idk_worker`, `idk_system` over the transaction pooler (`verify-full`) | **Verified.** Each has `USAGE` on no other application schema and can read 0 `public` tables; `hr` refused; with no actor set, `idk_app` sees 0 conversations |
+| What isolation does not stop | Privacy audit | **By design, documented.** The project administrator, holders of the shared admin credentials and backups can read the `idk` schema's tables; private content in them is ciphertext (0013). Admin reads of content through idk itself are traced; a direct database read with the key is not |
+| A dedicated Vercel project exists for idk | `vercel project add idk-favor-church` (no duplicate found) | **Verified.** Not connected to Git; preview variables only, all write-only; preview deployed |
+| Sessions in Postgres work on Supabase behind the transaction pooler | 0017 applied to the preview schema; the real `PostgresSessionStore` as `idk_app` over port 6543 (`verify-full`), synthetic keys, a throwaway data key, rows deleted after | **Verified.** Write and read back; set-if-absent refuses an existing key; two concurrent set-if-absent calls, exactly one wins (transaction advisory locks hold under transaction pooling); delete; a direct `SELECT` on `idk.sessions` is refused for `idk_app` |
+| 0016 and 0017 apply on Postgres 17 | `sh db/check-local.sh` (17.12) and the hosted preview schema (17.6) | **Verified** |
+| The idk application builds and runs on Vercel | `vercel deploy --target preview` of the integration branch to `idk-favor-church`; `/health` and `/v1/me` read through Vercel's authenticated fetch; runtime log | **Verified.** Built in 33 s; `GET /health` 200 `deployed-preview`, `mock`, region `sin1`; `/v1/me` 404 because idk stays unmounted, and the log says why: missing `IDK_SERVICE_ORIGIN` and `AUTH0_*` (waiting on DNS and the Auth0 application) |
+| **Incident, 2026-12-10 19:38 to about 19:41 (PHT): the new project was public for about three minutes** | The project's first deployment was made production by Vercel (a Git-less project's first deployment is promoted whatever the target) and the new project had no deployment protection, so `idk-favor-church.vercel.app` served the static web client to anyone | **Closed.** Exposed: the built client's static files (the signed-out shell; the bundle check proves no development data or secrets in it). Not exposed: any API data, since every API path answered 503 (no production variables). Fixed by Vercel Authentication on **all** deployments (`ssoProtection: all`), verified by a 302 to Vercel sign-in on every alias. The production slot keeps one inert, protected deployment with no variables, because removing it makes Vercel promote the next deployment again |
+| Ask's two protection modes and the traced read (0018) | `tests/idk-privacy.test.ts` over PGlite with the real migrations; `web/tests/device.test.ts` with a fake PRF authenticator; `web/e2e/journeys.mjs` privacy journeys with Chrome's virtual authenticator (`hasPrf`) against the locally composed application | **Verified locally only.** Not applied to the hosted project; no real passkey, phone or Safari tried; Anthropic's retention terms taken from the founder's relay, not re-read |
+| 0018 applies on the hosted preview schema | `node scripts/db-migrate.mjs --dry-run`, then apply, as `idk_migrator` over verify-full TLS (2026-12-10); read-back of `device_keys`, `device_challenges`, `privacy_access_log` and the Supabase API roles | **Verified.** 16 migrations in the ledger, last `0018`; the three new tables have row security enabled and forced; `anon`, `authenticated`, `service_role` and `authenticator` still have no USAGE on `idk`. Not verified: a traced read or a device turn against the hosted database (idk is not mounted until Auth0) |
+| Model settings: sealed operator key, `operate` routes, live answers from the stored key (0019) | `pnpm run check` (1,011 tests, including stored-key routing with a fake HTTP transport); web check (74 tests); `db/check-local.sh` on PostgreSQL 17; localhost Chrome journeys (62/62, no axe violations in four Model scans) | **Verified locally only.** No real key or network model call. 0019 was not applied by this lane to the hosted database, and hosted activation, real API acceptance and the vendor cap were not verified |
+
+## Organisation usage lane (local only)
+
+| Claim | How checked | Result |
+|---|---|---|
+| Admin credential isolation, Ask-gated usage, shared cache and reason-specific exhaustion | Local checks at `d5f52a8`, the reviewed head: `pnpm run check` 62 files, 1,049 tests passed; `pnpm --dir web run check` 14 files, 87 tests passed; `sh db/check-local.sh` passed on PostgreSQL 17.12; synthetic browser journeys 66 passed, with axe finding no violations on the usage screens | Local verification only; no hosted migrations, actual admin key, provider response, or live model call. Vendor cost and limit availability remain unverified against Favor's account. Console Admin API keys are not read-only. |
+
+## idk preview host and framing (2026-12-10, infra lane)
+
+| Claim | How it was checked | Result |
+|---|---|---|
+| Preview hostname reaches a protected deployment | Cloudflare exact-name record readback; Vercel alias and project inspection; anonymous `curl -I` | **Verified.** DNS-only A record points to Vercel; alias targets a ready preview deployment; project `ssoProtection` is `all`; anonymous request returns 302 to Vercel sign-in. This does not verify app sign-in. |
+| Rock can frame the static client | `tests/deployment-surface.test.ts` | **Verified locally only.** The configured CSP lists exactly `https://rock-preview.favor.church` and `https://rock.favor.church`. No iframe journey or hosted CSP verified; Auth0 setup is incomplete. Preview `IDK_EMBED_ORIGINS` is set for function responses, but a deployment using it has not been verified. |
+
+
+## Access v2.1 lane
+
+- Local Postgres 17 verifies the legacy migration, exact campus and audience View under runtime
+  roles, malformed and missing scopes, and asset and revision policies.
+- Synthetic Rock transport tests verify family campus, GroupRole membership scoped by campus Guid,
+  global groups, and the map's explicit Operator grants.
+- Local browser journeys run with a mock model and synthetic identities and cover variant
+  selection, direct Edit, and the Basecamp account gate. See [browser evidence](../../web/E2E.md).
+- The lane did not run hosted migrations or use Rock Preview, Basecamp, or deployment credentials.

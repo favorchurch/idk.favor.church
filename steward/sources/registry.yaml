@@ -1,0 +1,46 @@
+# The shape of Bananabot's source registry. Bananabot owns the registry (founder decision #64); the
+# live copy is the idk.source_registry table, read and changed through GET and PUT
+# /v1/steward/sources (steward/API.md). This file is an optional, reviewable mirror. The publisher
+# accepts a citation only from a source enabled in the table whose audience_keys cover the article.
+# Connectors are configured separately and hold no credential in this file. Every entry below is
+# SYNTHETIC and DISABLED: no real source is registered yet. Fields other than the table's columns
+# travel in the table's `details`.
+#
+# Fields:
+#   id              stable key, lower case words joined by dashes
+#   version         bump on any change; revisions record the version they relied on
+#   enabled         false until the owner of the source agrees and a connector is configured
+#   owner           role that owns the source (never a person's address)
+#   audience_keys   readers the source may be republished to: signed-in, leaders, staff
+#   campus_keys     campuses it covers; empty with covers_central for church-wide
+#   covers_central  true when it speaks for the whole church
+#   connector_key   which allowlisted connector reads it (no URL or token here)
+#   collection      what may be read, and what may not
+#   rate_budget     reads per day
+#   republish       what may appear in an article: facts | paraphrase | none
+schema_version: 1
+sources:
+  - id: synthetic-tech-sop-list
+    synthetic: true
+    version: "0"
+    enabled: false
+    owner: tech-team
+    audience_keys: [signed-in]
+    campus_keys: []
+    covers_central: true
+    connector_key: synthetic-work-tracker
+    collection: "Synthetic example: the published SOP documents in one list. Not to-dos, not comments."
+    rate_budget: 50
+    republish: paraphrase
+  - id: synthetic-leaders-handbook
+    synthetic: true
+    version: "0"
+    enabled: false
+    owner: ministry-leaders
+    audience_keys: [leaders, staff]
+    campus_keys: [synthetic-north]
+    covers_central: false
+    connector_key: synthetic-documents
+    collection: "Synthetic example: one handbook folder. Nothing outside it."
+    rate_budget: 20
+    republish: facts

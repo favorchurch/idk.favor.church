@@ -39,7 +39,10 @@ export const RequestDraftSchema = z
       .object({
         id: z.string().min(1),
         version: z.string().min(1),
-        /** Fingerprint of the authoritative template source this version was built from. */
+        /**
+         * `templateStructureFingerprint` of the template this draft was built from (D6):
+         * structure only, so a wording edit to the template does not stop a draft.
+         */
         sourceFingerprint: z.string().min(1),
       })
       .strict(),
@@ -107,7 +110,7 @@ export type SubmissionBlocker = (typeof SUBMISSION_BLOCKERS)[number];
 export interface SubmissionContext {
   /** The authenticated staff member asking to submit. */
   readonly actingRockPersonId: string;
-  /** Fingerprint of the template source as it stands right now. */
+  /** `templateStructureFingerprint` of the template as it stands right now. */
   readonly currentTemplateSourceFingerprint: string;
   readonly requiredFieldKeys: readonly string[];
   /** Fields that are a personal attestation and must come from the requester. */

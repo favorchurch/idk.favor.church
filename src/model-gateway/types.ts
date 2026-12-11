@@ -48,23 +48,41 @@ export interface ModelResult {
  * trying again later could succeed; it is advice, and nothing retries on it
  * automatically above the provider.
  */
-export type ModelProviderFailure =
-  | 'authentication'
-  | 'permission'
-  | 'billing'
-  | 'invalid_request'
-  | 'rate_limited'
-  | 'overloaded'
-  | 'server'
-  | 'timeout'
-  | 'connection'
-  | 'unexpected_response'
-  | 'unknown';
+export const MODEL_PROVIDER_FAILURES = [
+  'authentication',
+  'permission',
+  'billing',
+  'invalid_request',
+  'rate_limited',
+  'overloaded',
+  'server',
+  'timeout',
+  'connection',
+  'unexpected_response',
+  /** The caller stopped the call part-way (a person pressed stop). It may still have been billed. */
+  'aborted',
+  'unknown',
+] as const;
+export type ModelProviderFailure = (typeof MODEL_PROVIDER_FAILURES)[number];
+
+/** How a streamed call hands text back as it arrives, and how its caller stops it. */
+export interface ModelStreamOptions {
+  /** Called with each piece of text in order. A rejection stops the call. */
+  readonly onDelta: (text: string) => void | Promise<void>;
+  /** Aborting stops the call. Text already handed to `onDelta` stands. */
+  readonly signal?: AbortSignal;
+}
 
 /** The port every model backend implements. */
 export interface ModelProvider {
   readonly kind: 'mock' | 'live';
   complete(request: ModelRequest): Promise<ModelResult>;
+  /**
+   * Optional streaming. Resolves with the whole result once the call ends, and rejects with
+   * `ModelAbortedError` if `signal` aborts first. A provider without it is served by `complete`,
+   * and the gateway hands its whole text over as one piece.
+   */
+  stream?(request: ModelRequest, options: ModelStreamOptions): Promise<ModelResult>;
 }
 
 /**
@@ -78,6 +96,11 @@ export interface UsageRecord {
   readonly providerKind: ModelProvider['kind'];
   /** `failed` means the provider threw. The attempt may still have been billed. */
   readonly outcome: 'completed' | 'failed';
+  /**
+   * Why a failed attempt failed, so rate-limit hits can be counted. Null when
+   * it completed. A failure that was not the provider's own is `unknown`.
+   */
+  readonly failure: ModelProviderFailure | null;
   /** Null when the call failed before usage was reported. Unknown is not zero. */
   readonly inputTokens: number | null;
   readonly outputTokens: number | null;

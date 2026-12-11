@@ -106,3 +106,11 @@ staff member is told they can file by hand.
 Still open: the dedicated workspace and the credential itself, which is
 [Task: provision the Claude credential in the deployed preview environment](https://github.com/favorchurch/request-intelligence/issues/9).
 Production remains unauthorized.
+
+## Amendment (2026-12-03)
+
+A live gateway now writes every attempt's usage to the same ledger its spend
+limit reads (`UsageLedger.record`), refuses to start without a writable ledger,
+and stops making live calls in an instance whose ledger write failed. Live
+calls remain unauthorized. See
+[ADR 0017](0017-one-upstash-database-and-conditional-writes.md).

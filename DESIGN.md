@@ -1,6 +1,6 @@
 ---
 name: idk.favor.church
-description: Third design pass, 2026-12-10, waiting for the founder's gold stamp. Favor's 2026 campaign print put to work as a personal assistant with a sidebar of your own conversations, one request-first conversation, your own knowledge, and a knowledge base anyone can explore.
+description: Third design pass, 2026-12-10, gold-stamped by the founder. Favor's 2026 campaign print put to work as a personal assistant with a sidebar of your own conversations, one request-first conversation, your own knowledge, and a knowledge base anyone can explore.
 colors:
   paper: "#fef1e8"
   surface: "#ffffff"
@@ -218,7 +218,7 @@ components:
 
 # Design System: idk.favor.church
 
-> **Status: second design pass, 2026-12-10, waiting for the founder's gold stamp.** The visual world
+> **Status: third design pass, 2026-12-10. Gold Stamp granted by the founder on 2026-12-10 ([PR 52](https://github.com/favorchurch/idk.favor.church/pull/52)); engineering authorized. The stamp is design approval, not production release authority, and the final design had no independent ship verdict.** The visual world
 > was approved in the first pass on 2026-12-09 and is kept. The interaction model was replaced on
 > the founder's revised direction: idk is a personal assistant. This file records what the
 > prototype in `prototype/` ships. The values come from `prototype/src/styles/tokens.css`,

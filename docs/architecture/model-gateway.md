@@ -159,8 +159,14 @@ from the first authorized pilot.
 
 Prompt caching is used for the stable operator, template and guidance text,
 which is the bulk of each request and is identical across staff. The provider
-puts one cache breakpoint, with the default five-minute lifetime, on the last
-system block. Callers must keep `system` byte-identical across requests (no
+puts one cache breakpoint, with a one-hour lifetime (founder's decision,
+2026-12-02), on the last system block. A one-hour write costs 2x base input
+against 1.25x for five minutes, so it pays off after two reads instead of one.
+The cache holds only this shared system text, which is identical for every
+staff member; it does not hold any conversation. Conversations are kept by the
+service in its state store, separately, and are re-sent in full on each turn.
+The page's one-hour "start a new request" hint follows the same hour as a
+nudge, not because a conversation expires. Callers must keep `system` byte-identical across requests (no
 dates, names or IDs in it), or nothing is ever read back from the cache. The
 growing conversation is not cached yet; whether it should be is a question
 for the first measured pilot.
@@ -212,8 +218,8 @@ A proposal. The gateway returns text and a stop reason, and that is all.
 
 ## What is recorded
 
-`UsageRecord` has twelve fields: purpose, model, environment, provider kind,
-outcome, input tokens, output tokens, cache-read tokens, cache-write tokens,
+`UsageRecord` has thirteen fields: purpose, model, environment, provider kind,
+outcome, failure kind, input tokens, output tokens, cache-read tokens, cache-write tokens,
 latency, stop reason and time. Every one is a name, a kind, a number or a time.
 There is no field that could hold content, and a test asserts that prompt and
 response text do not appear in what is recorded.
@@ -225,6 +231,13 @@ bookkeeping fault never discards a paid result or causes a second call.
 
 Spend is tracked from these records and reconciled against the vendor's own
 usage reporting for the workspace.
+
+Rate-limit hits are counted from the same records, not taken on trust from the
+vendor's console (the founder, 2026-12-02). `failure` is `rate_limited` for an
+HTTP 429 and `overloaded` when the vendor says so. `summarizeUsage` counts
+calls, failures and both kinds per UTC day, and `GET /v1/admin/model-usage`
+serves that, counts only, to the Rock people in `RI_USAGE_VIEWERS`. There is no
+in-app spend alert; the monthly limit below refuses calls instead.
 
 ## The monthly spend limit
 
@@ -240,13 +253,14 @@ test in `tests/spend-guard.test.ts`.
   the same instant a month later. A reset day a month lacks (the 31st in
   April, the 29th to 31st in February) falls on that month's last day.
 - **Prices are a table per model:** uncached input, output, cache reads and
-  5-minute cache writes, in US dollars per million tokens. The default holds
+  1-hour cache writes, in US dollars per million tokens. The default holds
   `claude-sonnet-5-5`, from Anthropic's pricing page read on 2026-12-01.
   `RI_MODEL_PRICES` overrides or adds models. Every allowlisted model must
   have a price, or the gateway refuses to start.
 - **Unknown usage is costed high.** A failed call's token counts are unknown,
   and it may have been billed. It is charged the larger of the model's
-  `unknownCallUsd` (US$0.52 for `claude-sonnet-5-5`: an assumed 100,000 input
+  `unknownCallUsd` (US$0.72 for `claude-sonnet-5-5`: an assumed 100,000 input
+  tokens priced as a one-hour cache write, the dearest way input can be billed,
   and 32,000 output tokens) and the dearest known call in the period. A failed
   token exchange, which never reached the model, is costed the same way.
 - **Only live calls count.** Mock calls cost nothing.
@@ -255,8 +269,14 @@ test in `tests/spend-guard.test.ts`.
 - **It needs a ledger.** `ModelGatewayOptions.usageLedger` reads back the
   period's records. A live gateway refuses to start without one. The
   in-memory ledger is a test double: deployed functions run as many short-lived
-  instances, and each would see only its own calls. A durable ledger in the
-  application's store is required before the first live call.
+  instances, and each would see only its own calls. The durable one is
+  `UpstashUsageLedger` (`src/adapters/upstash/usage-ledger.ts`): one sorted set
+  per environment, scored by each call's start time, holding token counts and
+  outcome only, never prompt, reply or person. Each record carries a random ID
+  so identical calls are never merged. The same object is the gateway's
+  `recordUsage`, and the gateway answers only after the record is stored, so a
+  short-lived instance is not frozen before writing it. Records older than 70
+  days are trimmed.
 
 **The overshoot is bounded, not zero.** The check happens before a call and a
 call's cost is known only after it ends. Every call already in flight when the
@@ -268,6 +288,18 @@ the console limit stays the authority.
 When the limit is reached the gateway throws `ModelSpendLimitError`, which
 carries the amount spent, the limit and the period, so the caller can tell
 the staff member they can file by hand.
+
+### When the ledger itself is lost
+
+An empty ledger reads as nothing spent. If the store restarts without its
+data, the guard would otherwise reopen the whole limit. So a live gateway also
+requires the ledger to be **armed**: `RI_USAGE_LEDGER_ARMED` must equal the
+marker stored beside the records (`<prefix>model-usage:armed`, no expiry),
+which an operator writes after checking the period's spend at the vendor.
+A wiped store has lost the marker too, and every live call is refused until
+someone checks and arms it again. A rollback to an older snapshot keeps the
+marker but loses later records, which only server-side persistence (AOF)
+prevents; the store's owner turns that on.
 
 ## Data retention at the vendor
 

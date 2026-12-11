@@ -3,26 +3,60 @@
 Canonical guidance for any agent or person working in this repository.
 `CLAUDE.md` only points here.
 
+This repository is `favorchurch/idk.favor.church`. Until 2026-12-09 it was
+`favorchurch/request-intelligence`; GitHub redirects the old name, so never
+create a repository with it. The Vercel project, the `RI_*` variables and the
+`ri:` key prefixes keep their names on purpose.
+
 ## Deploy facts
 
 - **Deploy target and branch:** the Vercel project `request-intelligence-preview`
   in Favor's team, connected to this repository. It is the **preview**
-  environment only. There is no production project, no custom domain and no
-  Rock page. `main` is the default branch and the only one pull requests
-  target.
+  environment only. There is no production project and no custom domain. The
+  Ask Rock page exists on Rock Preview only (Page 1200), not connected. `main` is the default branch.
+  Pull requests target `main`, or an integration branch during long-running work (see "Integration
+  branches" under Working here).
 - **Design prototype:** `prototype/` is the idk.favor.church design prototype (mock data only). It
   deploys to its own Vercel project, `idk-design-preview`, by hand from inside `prototype/`
   (`vercel deploy`, never `--prod`). That project is **not** connected to this repository, so a push
   deploys nothing there, and every one of its deployments is behind Vercel sign-in. It has no
   environment variables and must never get the service's.
+- **idk application project:** `idk-favor-church` in Favor's Vercel team (created 2026-12-10,
+  issue #60), **not** connected to Git. The preview is deployed and `idk-preview.favor.church`
+  points to a protected preview deployment. Preview variables only (names in
+  `.env.example`; database URLs, `IDK_DATA_KEYS`, `IDK_CRON_SECRET` and the Rock key are write-only).
+  Every deployment is behind Vercel sign-in (`ssoProtection: all`, set after a three-minute public
+  window on 2026-12-10, see the evidence matrix). Its production slot holds one inert deployment with
+  no variables (Vercel promotes a Git-less project's first deployment); deploy with
+  `vercel deploy --target preview` and never `--prod`.
+  Its database is the `idk` schema in Supabase `shared-apps-favor-church` (preview, provisional per
+  #56/#60), reached only through the `idk_app`, `idk_worker` and `idk_system` logins; the migrator
+  login and the preview passwords live outside the repository. Production is not created.
 - **Merge to main auto-deploys prod:** no. There is no production. A merge does
   not deploy the preview either: Vercel blocks every deployment whose commit
   author is not on its team, including ones started by a deploy hook, and
   nobody who commits here is on it. The preview is deployed by hand, by someone
   on the Vercel team starting a deployment of the commit.
 - **Required env vars (names only):** see `.env.example`. Set on the Vercel
-  project today: `RI_ENVIRONMENT` and `RI_MODEL_CALLS` (`mock`). No secret is
-  set anywhere. Local work, tests and CI need none of the secrets.
+  project today: `RI_ENVIRONMENT`, `RI_MODEL_CALLS` (`mock`) and
+  `REDIS_KEY_PREFIX` (`ri:preview`) on both targets; on **Preview** only,
+  `UPSTASH_KV_REST_API_URL` and `UPSTASH_KV_REST_API_TOKEN` (sensitive); on
+  **Production** only, `REDIS_URL` (sensitive: the scoped `ri-preview` user on
+  the shared Favor Redis, left until the founder moves production). No other
+  secret is set. Local work, tests and CI need none of the secrets.
+- **State store (decided 2026-12-03, ADR 0017):** one Upstash Redis database,
+  `request-intelligence-preview`, free plan, no payment method, AWS
+  `ap-southeast-1`, under a Favor organizational account. **Preview and
+  production share it**, separated only by key prefix (`ri:preview:`,
+  `ri:prod:`). Never add a payment method, never run a command not scoped to a
+  prefix (no `FLUSHDB`, no unscoped `SCAN`/`DEL`), and remember both
+  environments spend one 500,000-command monthly quota. Free until Ask Rock is
+  deployed internally (founder). Created 2026-12-03 (ID
+  `2722bf1e-0665-4201-8969-6fa9219055b7`, eviction and auto-upgrade off) and
+  verified live. Wired to the Preview target on 2026-12-04; a branch preview
+  reached it (`{"store":"ok"}` from `sin1`). Never set `REDIS_URL` and
+  `UPSTASH_KV_REST_API_*` on the same target (refused at start).
+  `redis.favor.church` is no longer Ask Rock's store for Preview.
 - **Rock hosts and keys:** production `rock.favor.church`, preview
   `rock-preview.favor.church`. Credentials for a maintainer live outside this
   repository, managed by the `rock-favor` skill. Default to preview and say
@@ -31,13 +65,15 @@ Canonical guidance for any agent or person working in this repository.
   this repository by the organization, so nothing runs on push or pull request.
 - **Contributor-merge path:** squash merge of a pull request into `main`. The
   `main` ruleset requires a pull request, allows squash only, and has no
-  bypass.
+  bypass. Long-running work reaches `main` through one integration pull request.
 - **Rollback:** redeploy the previous deployment from the Vercel project. The
-  preview holds no state yet.
+  preview holds no Ask Rock state yet (`ri:preview:` was empty on 2026-12-03).
 - **Verify live:** `GET /health` returns `status`, `environment` and `modelMode`
-  and nothing else; any other path, including any file in this repository,
-  returns a 404 in JSON. Deployment URLs and the team's project address are
-  behind Vercel sign-in. The short address `request-intelligence-preview.vercel.app`
+  and nothing else. `/v1/*`, `/auth/*` and `/internal/*` reach the function, and
+  a path it does not serve returns a 404 in JSON. Every other address returns the
+  built web client (`web/dist`, see `vercel.json`), whose own router answers
+  "idk that page"; no other file in this repository is served. Deployment URLs
+  and the team's project address are behind Vercel sign-in. The short address `request-intelligence-preview.vercel.app`
   is **not**: it is public.
 
 Update this section in the same pull request as any change that makes a line
@@ -151,6 +187,16 @@ safety, not incidental structure.
   (ADR 0011).
 - **Squash merge only.** Do not merge your own pull request unless the founder
   has told you to.
+- **Integration branches for long-running work** (founder, 2026-12-10). A campaign
+  that spans many lanes works on one integration branch (for example
+  `engineering/idk-integration`), opened as a draft pull request into `main` early.
+  Each lane works on its own branch and worktree from the integration head, and
+  either merges into the integration branch or opens its own pull request with
+  the integration branch as its base, so review sees only that lane's diff. The
+  integration owner resolves conflicts, runs the full check after every merge,
+  and keeps a ledger of what came from where (`docs/planning/` for that
+  campaign). Only the integration pull request is squash-merged into `main`.
+  Remove a lane's worktree once it is merged.
 - **Keep pull requests focused** and fill in the template, including what was
   not verified.
 - **Check `git status` and the current branch first.** Use a separate worktree
@@ -226,5 +272,5 @@ Favor Review is not a merge gate. Neither requesting a review, receiving a compl
 
 Exercise engineering judgment, address genuine issues, and comply with existing repository safeguards and merge authorization.
 
-To use it, post `/review` as the first line of a PR comment (`gh pr comment <n> --body "/review"`). Personal, local, subagent and other review mechanisms remain valid. Pending reviews, service failures and exhausted subscriptions do not by themselves block a merge. If someone explicitly asks for a particular review workflow for a task, follow that request for that task only.
+To use it, post `/review` as the first line of a PR comment (`gh pr comment <n> --body "/review"`). It runs on any pull request, whatever its base branch, so a lane's pull request into an integration branch can be reviewed on its own diff. Personal, local, subagent and other review mechanisms remain valid. Pending reviews, service failures and exhausted subscriptions do not by themselves block a merge. If someone explicitly asks for a particular review workflow for a task, follow that request for that task only.
 <!-- favor-review-policy:end -->

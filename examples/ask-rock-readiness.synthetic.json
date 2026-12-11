@@ -1,0 +1,23 @@
+{
+  "contractVersion": 1,
+  "environment": "deployed-preview",
+  "viewer": {
+    "displayName": "Sample Staff"
+  },
+  "conversation": {
+    "status": "available"
+  },
+  "connectors": {
+    "basecamp": {
+      "status": "not_connected",
+      "connectUrl": "https://service.example.test/v1/ask-rock/connectors/basecamp/start"
+    }
+  },
+  "ownAgent": {
+    "status": "unavailable",
+    "detail": "Request tools are not in Rock MCP yet."
+  },
+  "history": {
+    "supported": false
+  }
+}
