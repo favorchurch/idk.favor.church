@@ -1,4 +1,4 @@
-import type { ObjectStore } from '../../ports/idk/object-store.js';
+import type { ObjectStore } from '../../ports/b3/object-store.js';
 
 /**
  * An object store in this process's memory. For tests and local runs only: ADR 0019 keeps

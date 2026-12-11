@@ -1,5 +1,5 @@
-import type { Database } from '../../ports/idk/database.js';
-import type { IdentityReader } from '../../ports/idk/identity.js';
+import type { Database } from '../../ports/b3/database.js';
+import type { IdentityReader } from '../../ports/b3/identity.js';
 
 /** Reads kill switches as the requesting actor; capability grants no longer come from Postgres. */
 export class PostgresCapabilityGrants {

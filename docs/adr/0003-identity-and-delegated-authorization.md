@@ -2,7 +2,7 @@
 
 Status: Accepted (founder decision with the Tech lead, 2026-12-01)
 
-Ratified by: [Decision: staff sign-in, session and ownership of the Ask Rock page](https://github.com/favorchurch/idk.favor.church/issues/3)
+Ratified by: [Decision: staff sign-in, session and ownership of the Ask Rock page](https://github.com/favorchurch/b3.favor.church/issues/3)
 
 ## Context
 
@@ -82,4 +82,4 @@ built; nothing has been written to `rock-pages`.
 
 Still open: the Auth0 application on the preview tenant and the host mapping,
 which is
-[Task: Auth0 application and host mapping for Ask Rock in preview](https://github.com/favorchurch/idk.favor.church/issues/21).
+[Task: Auth0 application and host mapping for Ask Rock in preview](https://github.com/favorchurch/b3.favor.church/issues/21).

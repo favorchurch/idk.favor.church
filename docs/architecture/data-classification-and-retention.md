@@ -6,11 +6,11 @@ this repository. **Retention periods are proposals** and need the founder's
 decision, with Favor's data protection owner, before a pilot stores anything
 real. See [ADR 0012](../adr/0012-observability-audit-and-retention.md).
 
-**idk exception:** [ADR 0018](../adr/0018-idk-autonomy-personal-data-and-intake.md)
-sets no default expiry for private idk conversations and reading history,
+**B3 exception:** [ADR 0018](../adr/0018-b3-autonomy-personal-data-and-intake.md)
+sets no default expiry for private B3 conversations and reading history,
 and limits attachment bytes and derivatives to 30 days. Raise capacity
 constraints before reducing retention. The inherited, draft-linked Ask Rock
-rows below do not govern idk history; no retention change for unrelated data.
+rows below do not govern B3 history; no retention change for unrelated data.
 
 ## Classes
 

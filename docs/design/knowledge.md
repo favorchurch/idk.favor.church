@@ -45,7 +45,7 @@ and at most one subtopic. Proposed starting tree, for Bananabot to grow:
 
 | Category | Sections |
 |---|---|
-| start here | new here, about idk |
+| start here | new here, about B3 |
 | work with Tech | requests, tools and accounts |
 | Rock | people and groups, forms and workflows, reports |
 | teams and Sundays | serving teams, sundays |
@@ -79,7 +79,7 @@ who can read it), "keep reading" for related articles, and "more in <section>".
 says only what differs at one campus. A campus guide is tagged "<campus> only" and a standard
 "Every campus". Inside an article, the campus component puts the standard first and then your
 campus's difference, when you have chosen one. Choosing a campus is a preference on this device's
-account, set in My knowledge, Explore or "what idk knows about you". It is never inferred.
+account, set in My knowledge, Explore or "what B3 knows about you". It is never inferred.
 
 **Kept, not busy.** The knowledge base says it is growing and maintained through facts about
 articles: a "New" tag for two weeks after first publication, "Updated since you read it", the

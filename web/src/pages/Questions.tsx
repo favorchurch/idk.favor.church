@@ -75,7 +75,7 @@ export function QuestionsPage() {
     <div className="page__in page">
       <Title className="title--l">questions sent to B3</Title>
       <p className="dek">
-        What people chose to send B3 when idk had no answer, exactly as they confirmed it. Not who sent it, and nothing
+        What people chose to send B3 when B3 had no answer, exactly as they confirmed it. Not who sent it, and nothing
         else from their conversations. Add what you know; B3 uses it, and the asker sees it only through B3.
       </p>
       {!got.loaded ? (
@@ -84,7 +84,7 @@ export function QuestionsPage() {
         </p>
       ) : got.failed ? (
         <p className="quiet" role="alert">
-          idk could not load the questions. Try again in a moment.
+          B3 could not load the questions. Try again in a moment.
         </p>
       ) : (
         <>
@@ -172,7 +172,7 @@ export function QuestionPage({ id }: { id: string }) {
               <ol className="gapsheet__log">
                 {g.shared.messages.map((m, i) => (
                   <li key={i}>
-                    <strong>{m.from === 'you' ? 'The asker' : 'idk'}</strong>
+                    <strong>{m.from === 'you' ? 'The asker' : 'B3'}</strong>
                     <span>{m.text.replace(/\*\*/g, '')}</span>
                   </li>
                 ))}
@@ -235,7 +235,7 @@ export function QuestionPage({ id }: { id: string }) {
               .catch((error: unknown) =>
                 setSaid(
                   error instanceof ApiError && error.code === 'too_many'
-                    ? 'You have added as many answers as idk takes in a day. Try again tomorrow.'
+                    ? 'You have added as many answers as B3 takes in a day. Try again tomorrow.'
                     : error instanceof ApiError && error.detail.length
                       ? error.detail.join(' ')
                       : 'That answer was not added. Try again.',

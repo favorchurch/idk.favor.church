@@ -4,10 +4,10 @@ Status: decided at the design level on 2026-12-10, in the second design pass, an
 third (see "Design pass 3" below). The founder
 authorized these calls: "make design-level pruning decisions using your own judgment rather than
 waiting for Marco to approve each individual candidate." This closes the design half of
-[Task: prune the idk design before engineering starts](https://github.com/favorchurch/idk.favor.church/issues/48).
+[Task: prune the B3 design before engineering starts](https://github.com/favorchurch/b3.favor.church/issues/48).
 The repository rows that are Opus's or the founder's to carry out say so.
 
-The test for each thing: does it duplicate another interface, make idk feel communal, distract
+The test for each thing: does it duplicate another interface, make B3 feel communal, distract
 from the conversation, create editorial administration, need the founder's ongoing involvement, or
 cost more than it gives.
 
@@ -50,7 +50,7 @@ cost more than it gives.
 | The top bar, with its navigation, its find field and its Basecamp status pill | The sidebar is the navigation. Basecamp's status is shown where it matters: on the request, and in your settings |
 | The yellow band with B3 at three times size, and the blue band with B3 on it | "Do not make the mascot dominate the landing page." The yellow is now the whole asking screen. B3 is in the corner |
 | The page footer | It repeated the wordmark and a link to one article |
-| B3's name and stripe on every reply | You talk to idk. The stripe is for B3's knowledge work |
+| B3's name and stripe on every reply | Replies carry no name. The stripe is for B3's knowledge work |
 | B3 beside the "not found" and sign-in messages | B3 lives in one place. In the corner it is unsure, or says hello |
 | "Start here" as a fixed, shared list on the knowledge index | Replaced by suggestions with a reason, and a short starter list only for someone with nothing personal yet |
 | Per-article quick links | The article's own text and "On this page" do that job |
@@ -83,7 +83,7 @@ Considered and left out of pass 3:
 | Left out | Why |
 |---|---|
 | A count of articles published this week, a "B3 has been busy" strip, charts | That is the dashboard the mission rules out |
-| Notifying the asker outside idk when Bananabot follows up | Contacting staff needs the founder's say-so. Listed as open |
+| Notifying the asker outside B3 when Bananabot follows up | Contacting staff needs the founder's say-so. Listed as open |
 | A person rolling back an article | Bananabot owns corrections and rollback. A person's lever is "needs updating" |
 | People making their own reading paths | Stars and bookmarks already do the personal job |
 | Tags as a second taxonomy | Three levels, a kind and a campus already filter. A fourth axis costs more than it gives |
@@ -104,9 +104,9 @@ reduced motion, pause and minimize for B3, and every "simulated" label.
 | Editing or re-asking an earlier message | Retry and stop cover the common cases. Branching a conversation is a large feature for a small need |
 | Starring or pinning a conversation | The history is short and searchable. Rename and delete are enough to start |
 | Sharing a conversation | It contradicts "nobody else can see it" until there is a designed, deliberate way to do it |
-| A list of all your requests and their status | That is Basecamp's job, and the notification bridge's. idk marks which of your conversations carry a request, and stops there |
+| A list of all your requests and their status | That is Basecamp's job, and the notification bridge's. B3 marks which of your conversations carry a request, and stops there |
 | A dark theme | Needed for Rock's dark mode. Not designed in this pass |
-| Notifications from idk | Google Chat is where staff are told things. That is the bridge's work |
+| Notifications from B3 | Google Chat is where staff are told things. That is the bridge's work |
 
 ## After the founder's review of pass 3
 

@@ -38,7 +38,7 @@ export function offerFor(conv: Conversation): Offer {
   const files = conv.messages.flatMap((m) => m.attachments ?? []);
   return {
     question,
-    summary: `I asked: “${shorten(question, 200)}” idk had no article that answers it.`,
+    summary: `I asked: “${shorten(question, 200)}” B3 had no article that answers it.`,
     messages: conv.messages.filter((m) => m.text && !m.gap && !m.followUp).map(({ from, text }) => ({ from, text })),
     files: files.filter((a) => a.status === 'ready').map(({ id, name, size, kind }) => ({ id, name, size, kind })),
     gone: files.filter((a) => a.status === 'expired').map((a) => a.name),
@@ -84,7 +84,7 @@ export function sendToB3(conversationId: string, choice: Choice): string | null 
   actions.patchConversation(conversationId, (c) => ({
     ...c,
     updatedAt: now,
-    messages: [...c.messages, { id: uid('m'), from: 'idk', text: 'Sent to B3.', gap: id }],
+    messages: [...c.messages, { id: uid('m'), from: 'b3', text: 'Sent to B3.', gap: id }],
   }));
   void work(id);
   return id;
@@ -152,7 +152,7 @@ async function play(id: string, resumed: boolean) {
     actions.patchConversation(gap.conversationId, (c) => ({
       ...c,
       updatedAt: new Date().toISOString(),
-      messages: [...c.messages, { id: uid('m'), from: 'idk', text, followUp: id, ...extra }],
+      messages: [...c.messages, { id: uid('m'), from: 'b3', text, followUp: id, ...extra }],
     }));
 
   if (next === 'founder') {
@@ -220,7 +220,7 @@ async function play(id: string, resumed: boolean) {
   } else if (triage === 'operational') {
     actions.patchGap(id, { status: 'working', workItem: item, outcome: 'This needed a person, so B3 opened a work item for Tech under its own name.' });
     say('B3 looked into this. It is not a missing article: it is work for a person.\n\nSo B3 opened a work item for Tech, **under its own name**. That is B3’s to-do, not a request from you, and nothing was filed as you.\n\nIf you want your own request about it, start one here. You confirm it before it is filed.', {
-      offerRequest: viewer.idkRock ? 'issue' : undefined,
+      offerRequest: viewer.b3Rock ? 'issue' : undefined,
     });
     stop(context);
   } else if (triage === 'both') {

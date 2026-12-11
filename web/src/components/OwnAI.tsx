@@ -1,5 +1,5 @@
 // Bring your own AI (ADR 0014; founder decisions #55 and #59): the original Request Intelligence
-// workflow, run in the person's own ChatGPT or Claude with their own Basecamp connector. idk only
+// workflow, run in the person's own ChatGPT or Claude with their own Basecamp connector. B3 only
 // hands over the prompt, as the service wrote it for the templates this person may use. Favor's
 // model is not involved, nothing is sent from here, and the person's own app files the request,
 // as them, after they say yes in that app.
@@ -132,7 +132,7 @@ function OwnAISheet({ onClose }: { onClose: () => void }) {
             </>
           ) : got.failed ? (
             <p className="quiet" role="alert">
-              idk could not load the prompt. Nothing was sent anywhere. Try again in a moment.
+              B3 could not load the prompt. Nothing was sent anywhere. Try again in a moment.
             </p>
           ) : (
             <p className="quiet" aria-busy="true">
@@ -143,7 +143,7 @@ function OwnAISheet({ onClose }: { onClose: () => void }) {
             {said === 'copied'
               ? 'Copied. Paste it into your own AI to start.'
               : said === 'manual'
-                ? 'Your browser did not let idk copy it. Open “See the prompt” and copy it from there.'
+                ? 'Your browser did not let B3 copy it. Open “See the prompt” and copy it from there.'
                 : ''}
           </p>
         </div>

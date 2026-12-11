@@ -4,8 +4,8 @@ The founder set the rule: preserve Basecamp, Google Chat, Rock RMS and GitHub
 domain ownership, and do not build a competing task-management system. This
 document says what that means system by system, and what would count as
 crossing the line. These are the Request Intelligence boundaries. The
-standalone idk library owns its articles and private idk history; it does not
-copy source systems wholesale. See [idk engineering boundaries](idk-foundations.md).
+standalone B3 library owns its articles and private B3 history; it does not
+copy source systems wholesale. See [B3 engineering boundaries](b3-foundations.md).
 
 ## The test for any proposed feature
 

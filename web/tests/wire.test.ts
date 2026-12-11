@@ -1,5 +1,5 @@
 // The service's real wire shapes, turned into what the pages read. Built from what
-// src/service/idk/** sends (reconciled 2026-12-10). Synthetic values only.
+// src/service/b3/** sends (reconciled 2026-12-10). Synthetic values only.
 import { describe, expect, it } from 'vitest';
 import {
   fromActivity,
@@ -24,8 +24,8 @@ describe('the turn stream', () => {
   it('carries a step as a step, and an error with its code and words', () => {
     expect(fromTurnEvent({ event: 'step', data: { replyId: 'r1', id: 'scope', label: 'Checked what you are asking', status: 'done' } }))
       .toEqual({ event: 'step', data: { replyId: 'r1', step: { id: 'scope', label: 'Checked what you are asking', status: 'done' } } });
-    expect(fromTurnEvent({ event: 'error', data: { replyId: 'r1', code: 'model_unavailable', message: 'idk cannot answer right now.', retryable: false } }))
-      .toEqual({ event: 'error', data: { replyId: 'r1', error: 'model_unavailable', message: 'idk cannot answer right now.' } });
+    expect(fromTurnEvent({ event: 'error', data: { replyId: 'r1', code: 'model_unavailable', message: 'B3 cannot answer right now.', retryable: false } }))
+      .toEqual({ event: 'error', data: { replyId: 'r1', error: 'model_unavailable', message: 'B3 cannot answer right now.' } });
   });
   it('says how a reply ended, and drops an event it does not know', () => {
     expect(fromTurnEvent({ event: 'done', data: { replyId: 'r1', status: 'stopped' } })).toEqual({ event: 'done', data: { replyId: 'r1', status: 'stopped' } });

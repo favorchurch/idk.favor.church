@@ -2,7 +2,7 @@
 
 Status: Accepted in part
 
-Ratified by: [Decision: notification policy and the pilot cohort](https://github.com/favorchurch/idk.favor.church/issues/14)
+Ratified by: [Decision: notification policy and the pilot cohort](https://github.com/favorchurch/b3.favor.church/issues/14)
 
 ## Context
 
@@ -81,5 +81,5 @@ this decision.
 
 **Still proposed**, and still on the ticket: who is in the pilot cohort, the
 exact wording of the five messages
-([Prototype: the five notification messages](https://github.com/favorchurch/idk.favor.church/issues/18)),
+([Prototype: the five notification messages](https://github.com/favorchurch/b3.favor.church/issues/18)),
 and whether Google Chat can reach a person who has never messaged the app.

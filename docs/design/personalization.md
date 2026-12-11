@@ -1,4 +1,4 @@
-# Personal experience: what is yours, what idk may use, and how you control it
+# Personal experience: what is yours, what B3 may use, and how you control it
 
 Status: **design pass 3, 2026-12-10.** It covers the privacy boundaries, the permission-aware
 personalization concept, and the handling of attachments, deletion, history and retention.
@@ -28,19 +28,19 @@ Two boundaries run through the whole product and are never mixed:
 - **Tiered**: shared knowledge is filtered by what the viewer may read, on the server, before
   anything is ranked, counted or suggested.
 - **Personal**: a personal record is asked for by its owner's id. It is never listed, and no role,
-  including a section owner or an administrator of idk, can open someone else's through the product.
+  including a section owner or an administrator of B3, can open someone else's through the product.
 
 Where they meet, both apply. A person's own star on an article they can no longer read simply
 drops out of their knowledge page, with no trace that it was there.
 
 ## 2. What a person sees about themselves
 
-`what idk knows about you` is one page, reached from the account menu. It shows:
+`what B3 knows about you` is one page, reached from the account menu. It shows:
 
 - **You**: who you are signed in as, which tiers you can read, and what else you can do (file
   requests, write, own a section). These come from Rock Security and cannot be changed here.
 - **Suggestions**: a master switch, and one switch for each kind of signal, with the actual signals
-  idk holds about you written out in words.
+  B3 holds about you written out in words.
 - **Your history**: your conversations and files, with "delete all"; a switch to stop remembering
   what you read; "clear" for reading history; and how long each thing is kept, in plain words:
   conversations until you delete them, reading history until you clear it, files for 30 days.
@@ -50,8 +50,8 @@ drops out of their knowledge page, with no trace that it was there.
 
 ## 3. Suggestions, and Rock usage off by default
 
-**The default.** Suggestions come from two things idk already holds about you: your role and
-teams, and the requests you start in idk. **What you do in Rock is not used.** It is one switch,
+**The default.** Suggestions come from two things B3 already holds about you: your role and
+teams, and the requests you start in B3. **What you do in Rock is not used.** It is one switch,
 "What I use in Rock", tagged "Off unless you turn it on", and it starts off for everyone. Nothing
 about Rock usage is collected, read or shown for a person who has not turned it on, and no part of
 the experience assumes it. With it off, "suggested for you" says so in one line and links to the
@@ -63,14 +63,14 @@ Your campus is not a signal either. It is a preference you set yourself.
 **The experience.** My knowledge has a section, "suggested for you". Each row is an article with
 one line under it that starts with "Because": *Because you captain a check-in team. Because you
 joined staff three weeks ago. Because you reprinted a check-in label three times last Sunday.*
-Opening that line says where idk knows it from, and gives three controls on the spot: "not useful"
+Opening that line says where B3 knows it from, and gives three controls on the spot: "not useful"
 (this article), stop using this kind of signal, and a link to all settings.
 
 **What makes it helpful and not invasive:**
 
 1. **Only you.** A signal is about the signed-in person and is used only for that person. Nothing
    is derived from, or shown about, anyone else.
-2. **Said back in plain words.** If idk cannot say the reason to your face in one sentence, it does
+2. **Said back in plain words.** If B3 cannot say the reason to your face in one sentence, it does
    not use the signal.
 3. **Reason first.** No suggestion appears without its reason.
 4. **Yours to stop.** By article, by kind of signal, or altogether. Off means off: the signal is
@@ -86,7 +86,7 @@ Opening that line says where idk knows it from, and gives three controls on the 
 | My roles and teams | "You captain a check-in team." "You own the requests section." | The person's own group memberships and roles |
 | How long I have been here | "You joined staff three weeks ago." | The person's own staff start date |
 | What I use in Rock | "You ran check-in on 4 of the last 5 Sundays." "You reprinted a label three times last Sunday." | The person's own feature usage, coarsened to counts over a window |
-| My requests in idk | "You started two email requests this month." | idk's own records of that person's requests |
+| My requests in B3 | "You started two email requests this month." | B3's own records of that person's requests |
 
 Excluded on purpose, and proposed as a hard rule: anything about another person; pastoral care,
 counselling and prayer notes; giving; other people's attendance; family and household records;
@@ -96,7 +96,7 @@ not a log.
 ### Proposed data contract, for Opus to investigate
 
 ```ts
-// Produced by a Rock-side source the person's own token is allowed to read, or by idk itself.
+// Produced by a Rock-side source the person's own token is allowed to read, or by B3 itself.
 interface PersonalSignal {
   id: string;
   kind: 'role' | 'tenure' | 'feature' | 'requests';
@@ -124,11 +124,11 @@ What Opus needs to find out before any of it is real:
 
 1. Which of these facts Rock can actually provide, through which interface, under whose
    authorization. The design does not assume any of them exists.
-2. Whether usage facts can be read with the person's own delegated token, so that idk never holds a
+2. Whether usage facts can be read with the person's own delegated token, so that B3 never holds a
    credential that can read other people's usage.
 3. Who approves each kind of signal before it is switched on, and where that approval is recorded.
 4. Decided by the founder: Rock usage is **off** until the person turns it on. Suggestions from a
-   person's role and their own requests in idk stay on, with the reason always visible. Rock usage
+   person's role and their own requests in B3 stay on, with the reason always visible. Rock usage
    must not be read, cached or inferred for anyone who has not turned it on.
 5. How a person's "off" is enforced at the source, not only hidden in the interface.
 
@@ -152,8 +152,8 @@ nothing for another.
   There is no stream anyone else can subscribe to.
 - **What other people's activity shows up as: nothing.** No feed, no "trending", no counts.
 
-**An unanswered question reaches Bananabot only when its asker sends it.** idk never passes on a
-conversation, a topic or an attachment by itself. When idk does not know, it offers to send the
+**An unanswered question reaches Bananabot only when its asker sends it.** B3 never passes on a
+conversation, a topic or an attachment by itself. When B3 does not know, it offers to send the
 question to B3, and the person sees exactly what would go before anything does. That flow, its
 consent sheet and its receipt are in [knowledge-gaps.md](knowledge-gaps.md).
 
@@ -163,7 +163,7 @@ consent sheet and its receipt are in [knowledge-gaps.md](knowledge-gaps.md).
 |---|---|---|
 | Conversations | Until the person deletes them | "Kept until you delete them." Delete one from the sidebar, or all in settings |
 | Reading history | Until the person clears it | "Kept until you clear it." It can also be paused |
-| Files and attachments | 30 days from the day they were attached, then deleted | A sent file says "kept until Jan 6". Afterwards its chip says "Expired Jan 6. idk keeps files for 30 days." |
+| Files and attachments | 30 days from the day they were attached, then deleted | A sent file says "kept until Jan 6". Afterwards its chip says "Expired Jan 6. B3 keeps files for 30 days." |
 | Stars, quick links, campus, ticks, "useful" answers | Until the person changes them | Not time-limited |
 
 These hold subject to infrastructure and plan limits. If a limit threatens one, the founder is
@@ -186,7 +186,7 @@ a file is still attaching or has failed, so nothing is dropped silently.
 **In a request.** Files you send while a request is being drafted join it, shown as "Files that go
 with it". They go to Basecamp only with the request, and only on the explicit yes, which names the
 count: "File this in … as Sam Sample, with 1 file?" Adding or removing a file is a change, so it
-voids a confirmation in progress. A filed request's files cannot be changed from idk.
+voids a confirmation in progress. A filed request's files cannot be changed from B3.
 
 **Proposed limits**, for Opus to settle: 5 files a message; 10 MB each; images (PNG, JPEG, WebP,
 HEIC, GIF), PDF, plain text, CSV, Word and Excel documents.
@@ -210,6 +210,6 @@ and type, and an image gets a preview that lives in that tab only and is never s
 | Where attachments are stored and scanned | Not designed. The "Checking the file" state exists for it | Opus |
 | Whether the model may see an attachment's content | Yes, for the turn it was sent in. Not retained for training. To be confirmed against the model policy | Opus |
 | Whether attachments reach Basecamp as files or links | As files on the to-do, under the person's own connection | Opus, with the Basecamp adapter |
-| Where personal preferences live | Per person in idk's store, keyed by the Rock person | Opus |
+| Where personal preferences live | Per person in B3's store, keyed by the Rock person | Opus |
 | What an administrator can see of a person's data | Nothing through the product. Any break-glass path is a separate, audited decision | The founder |
 | Export of a person's own data | Not designed in this pass | Later |

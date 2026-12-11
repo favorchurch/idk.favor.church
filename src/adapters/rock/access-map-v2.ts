@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import type { GrantEnvironment } from '../../ports/idk/identity.js';
-import type { AccessMapGrant, AccessMapGrantKind } from '../../domain/idk/access-v2.js';
+import type { GrantEnvironment } from '../../ports/b3/identity.js';
+import type { AccessMapGrant, AccessMapGrantKind } from '../../domain/b3/access-v2.js';
 import { createRockGet, idBatches, type RockReaderOptions } from './rest.js';
 
 const GRANTS: readonly string[] = ['tier-leaders', 'tier-staff', 'tier-admins', 'view', 'edit', 'bots', 'ask-testers', 'operate'];

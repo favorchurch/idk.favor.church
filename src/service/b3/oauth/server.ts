@@ -1,0 +1,256 @@
+import type { PersonContext, RequestAuthenticator } from '../../../ports/b3/request-context.js';
+import { jsonResponse, type RouteDefinition, type RouteHandler } from '../../router.js';
+import type { ClientDirectory } from './clients.js';
+import { BRIDGE_SCOPES, OFFLINE_ACCESS, type DotsBridgeConfig } from './config.js';
+import { consentPage, messagePage } from './pages.js';
+import type { BridgeStore, IssuedTokens, TokenError } from './store.js';
+import { CODE_CHALLENGE } from './tokens.js';
+
+/**
+ * A minimal OAuth 2.1 authorization server for one purpose: an operator (a person holding
+ * `operate`) links an allowlisted client to Bananabot's worker subject with an explicit scope list.
+ * The operator's own identity is never delegated; tokens act only as the worker subject.
+ *
+ * Standards it follows, and the parts it leaves out on purpose, are in
+ * docs/architecture/b3-dots-bridge.md: authorization code with PKCE S256 only, exact redirect
+ * URIs, RFC 9207 `iss` on every redirect, RFC 8707 `resource`, rotating refresh tokens with reuse
+ * detection, RFC 7009 revocation, RFC 8414 and RFC 9728 metadata. No implicit grant, no password
+ * grant, no client credentials, no dynamic registration.
+ */
+export interface AuthorizationServerDependencies {
+  readonly config: DotsBridgeConfig;
+  readonly store: BridgeStore;
+  readonly clients: ClientDirectory;
+  readonly auth: RequestAuthenticator;
+}
+
+const GRANTABLE = new Set<string>([...BRIDGE_SCOPES, OFFLINE_ACCESS]);
+const MAX_FORM_BYTES = 8_192;
+const NO_STORE = { 'cache-control': 'no-store', pragma: 'no-cache' };
+
+/** Parameters, refusing any given twice (OAuth 2.1 section 3.1). */
+function single(params: URLSearchParams): Map<string, string> | null {
+  const out = new Map<string, string>();
+  for (const [key, value] of params) {
+    if (out.has(key)) return null;
+    out.set(key, value);
+  }
+  return out;
+}
+
+async function readForm(request: Request): Promise<URLSearchParams | null> {
+  if (!/^application\/x-www-form-urlencoded\b/i.test(request.headers.get('content-type') ?? '')) return null;
+  if (Number(request.headers.get('content-length') ?? '0') > MAX_FORM_BYTES) return null;
+  const text = await request.text();
+  if (Buffer.byteLength(text, 'utf8') > MAX_FORM_BYTES) return null;
+  return new URLSearchParams(text);
+}
+
+function parseScope(raw: string | undefined): string[] | null {
+  if (raw === undefined || raw.trim() === '') return null;
+  const scopes = [...new Set(raw.trim().split(/\s+/))];
+  return scopes;
+}
+
+const redirect = (location: string) =>
+  new Response(null, { status: 302, headers: { location, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } });
+
+export function createAuthorizationServerRoutes(deps: AuthorizationServerDependencies): RouteDefinition[] {
+  const { config, store, clients, auth } = deps;
+  const issuer = config.issuer;
+
+  /** Back to the client with an error, `state` and `iss` (RFC 9207). Only to a checked redirect URI. */
+  const back = (redirectUri: string, values: Record<string, string | null>) => {
+    const url = new URL(redirectUri);
+    for (const [k, v] of Object.entries(values)) if (v !== null) url.searchParams.set(k, v);
+    url.searchParams.set('iss', issuer);
+    return redirect(url.href);
+  };
+
+  const operator = async (request: Request): Promise<PersonContext | null> => auth.person(request);
+
+  const authorizationServerMetadata = {
+    issuer,
+    authorization_endpoint: `${issuer}/oauth/authorize`,
+    token_endpoint: `${issuer}/oauth/token`,
+    revocation_endpoint: `${issuer}/oauth/revoke`,
+    response_types_supported: ['code'],
+    response_modes_supported: ['query'],
+    grant_types_supported: ['authorization_code', 'refresh_token'],
+    code_challenge_methods_supported: ['S256'],
+    token_endpoint_auth_methods_supported: ['none'],
+    revocation_endpoint_auth_methods_supported: ['none'],
+    scopes_supported: [...BRIDGE_SCOPES, OFFLINE_ACCESS],
+    client_id_metadata_document_supported: true,
+    authorization_response_iss_parameter_supported: true,
+  };
+  const protectedResourceMetadata = {
+    resource: config.resource,
+    authorization_servers: [issuer],
+    // Not offline_access: refresh tokens are not a resource requirement (MCP authorization, "Refresh Tokens").
+    scopes_supported: [...BRIDGE_SCOPES],
+    bearer_methods_supported: ['header'],
+    resource_name: 'B3 for Bananabot',
+  };
+
+  /** Shows the consent page to an operator, sends anyone signed out to sign in, refuses everyone else. */
+  async function present(request: Request, requestId: string, afterSignIn: boolean): Promise<Response> {
+    const pending = await store.readRequest(requestId);
+    if (pending === null) return messagePage(400, 'This link request has expired', 'Start connecting again from the dot.');
+    const person = await operator(request);
+    if (person === null) {
+      if (afterSignIn) return messagePage(403, 'This account cannot approve links', 'Only an B3 operator can approve this.');
+      const back = `/oauth/authorize?request_id=${encodeURIComponent(requestId)}&after_sign_in=1`;
+      return redirect(`${issuer}/auth/sign-in?return=${encodeURIComponent(back)}`);
+    }
+    if (!person.capabilities.has('operate')) {
+      return messagePage(403, 'This account cannot approve links', 'Only an B3 operator can approve this.');
+    }
+    return consentPage({ requestId, pending, config, operatorName: person.displayName });
+  }
+
+  const authorizeGet: RouteHandler = async (request) => {
+    const params = single(new URL(request.url).searchParams);
+    if (params === null) return messagePage(400, 'This link request is not valid', 'A parameter was given twice.');
+    const resumed = params.get('request_id');
+    if (resumed !== undefined) return present(request, resumed, params.get('after_sign_in') === '1');
+
+    const clientId = params.get('client_id') ?? '';
+    const redirectUri = params.get('redirect_uri') ?? '';
+    // Never redirect to an unchecked address (OAuth 2.1 section 4.1.2.1): show the error here.
+    const client = await clients.check(clientId, redirectUri);
+    if (client === null) {
+      return messagePage(400, 'This link request is not valid', 'The client or its return address is not allowed here.');
+    }
+    const state = params.get('state') ?? null;
+    if (state !== null && state.length > 500) return back(redirectUri, { error: 'invalid_request', state: null });
+    const fail = (error: string, description: string) => back(redirectUri, { error, error_description: description, state });
+    if (params.get('response_type') !== 'code') return fail('unsupported_response_type', 'Only the code flow');
+    const challenge = params.get('code_challenge');
+    if (params.get('code_challenge_method') !== 'S256' || challenge === undefined || !CODE_CHALLENGE.test(challenge)) {
+      return fail('invalid_request', 'PKCE with S256 is required');
+    }
+    const resource = params.get('resource');
+    if (resource !== undefined && resource !== config.resource) return fail('invalid_target', 'Unknown resource');
+    const requested = parseScope(params.get('scope'));
+    if (requested !== null && requested.some((s) => !GRANTABLE.has(s))) return fail('invalid_scope', 'Unknown scope');
+    const scopes = requested ?? [...BRIDGE_SCOPES];
+    if (!scopes.some((s) => s !== OFFLINE_ACCESS)) return fail('invalid_scope', 'No tool scope requested');
+    if (await store.switchedOff()) return fail('temporarily_unavailable', 'Bananabot is switched off');
+    let requestId: string;
+    try {
+      requestId = await store.createRequest({ clientId, clientName: client.clientName, redirectUri, state, scopes,
+        codeChallenge: challenge });
+    } catch {
+      return fail('server_error', 'Unavailable');
+    }
+    return present(request, requestId, false);
+  };
+
+  const authorizePost: RouteHandler = async (request) => {
+    // Same origin only: the decision is a form on B3's own page.
+    if (request.headers.get('origin') !== issuer) return messagePage(403, 'Refused', 'This form must come from B3 itself.');
+    const person = await operator(request);
+    if (person === null || !person.capabilities.has('operate')) {
+      return messagePage(403, 'This account cannot approve links', 'Only an B3 operator can approve this.');
+    }
+    const form = await readForm(request);
+    const requestId = form?.get('request_id') ?? '';
+    const decision = form?.get('decision');
+    if (form === null || (decision !== 'approve' && decision !== 'deny')) {
+      return messagePage(400, 'This decision is not valid', 'Start connecting again from the dot.');
+    }
+    const pending = await store.readRequest(requestId);
+    if (pending === null) return messagePage(400, 'This link request has expired', 'Start connecting again from the dot.');
+    let approved: string[] | null = null;
+    if (decision === 'approve') {
+      // The operator can only narrow what was asked for.
+      approved = [...new Set(form.getAll('scope'))].filter((s) => pending.scopes.includes(s) && GRANTABLE.has(s));
+      if (!approved.some((s) => s !== OFFLINE_ACCESS)) {
+        return consentPage({ requestId, pending, config, operatorName: person.displayName,
+          error: 'Choose at least one tool scope, or deny.' });
+      }
+      if (await store.switchedOff()) return messagePage(503, 'Bananabot is switched off', 'Nothing was linked.');
+    }
+    const decided = await store.decide(person.principal.id, requestId, approved).catch(() => null);
+    if (decided === null) return messagePage(400, 'This link request has expired', 'Start connecting again from the dot.');
+    if (decided.code === null) return back(decided.redirectUri, { error: 'access_denied', state: decided.state });
+    return back(decided.redirectUri, { code: decided.code, state: decided.state });
+  };
+
+  const tokenError = (error: TokenError | 'invalid_request' | 'invalid_client' | 'unsupported_grant_type', status = 400) =>
+    jsonResponse(status, { error }, error === 'invalid_client' ? { ...NO_STORE, 'www-authenticate': 'Basic' } : NO_STORE);
+  const tokens = (issued: IssuedTokens) => jsonResponse(200, {
+    access_token: issued.accessToken,
+    token_type: 'Bearer',
+    expires_in: issued.expiresIn,
+    scope: issued.scopes.join(' '),
+    ...(issued.refreshToken === null ? {} : { refresh_token: issued.refreshToken }),
+  }, NO_STORE);
+
+  /** Public clients only: a client that tries to authenticate some other way is refused, not ignored. */
+  function client(request: Request, form: Map<string, string>): string | Response {
+    if (request.headers.get('authorization') !== null || form.has('client_secret') || form.has('client_assertion')) {
+      return tokenError('invalid_client', 401);
+    }
+    const id = form.get('client_id');
+    if (id === undefined || !clients.known(id)) return tokenError('invalid_client', 401);
+    return id;
+  }
+
+  const token: RouteHandler = async (request) => {
+    const raw = await readForm(request);
+    const form = raw === null ? null : single(raw);
+    if (form === null) return tokenError('invalid_request');
+    const clientId = client(request, form);
+    if (clientId instanceof Response) return clientId;
+    const resource = form.get('resource') ?? null;
+    if (resource !== null && resource !== config.resource) return tokenError('invalid_target');
+    if (await store.switchedOff()) return tokenError('temporarily_unavailable', 503);
+    let outcome: IssuedTokens | TokenError;
+    switch (form.get('grant_type')) {
+      case 'authorization_code':
+        outcome = await store.exchangeCode({ clientId, code: form.get('code'), redirectUri: form.get('redirect_uri'),
+          verifier: form.get('code_verifier'), resource });
+        break;
+      case 'refresh_token': {
+        const scope = parseScope(form.get('scope'));
+        outcome = await store.refresh({ clientId, refreshToken: form.get('refresh_token'), scope, resource });
+        break;
+      }
+      default:
+        return tokenError('unsupported_grant_type');
+    }
+    if (typeof outcome === 'string') return tokenError(outcome, outcome === 'temporarily_unavailable' ? 503 : 400);
+    return tokens(outcome);
+  };
+
+  const revoke: RouteHandler = async (request) => {
+    const raw = await readForm(request);
+    const form = raw === null ? null : single(raw);
+    if (form === null || form.get('token') === undefined) return tokenError('invalid_request');
+    const clientId = client(request, form);
+    if (clientId instanceof Response) return clientId;
+    // RFC 7009 section 2.2: 200 whether or not the token was known.
+    await store.revoke(clientId, form.get('token')).catch(() => undefined);
+    return jsonResponse(200, {}, NO_STORE);
+  };
+
+  const wrap = (handler: RouteHandler): RouteHandler => async (request, params) => {
+    try {
+      return await handler(request, params);
+    } catch {
+      return jsonResponse(503, { error: 'temporarily_unavailable' }, NO_STORE);
+    }
+  };
+  const metadata = (body: unknown): RouteHandler => () => Promise.resolve(jsonResponse(200, body, { 'cache-control': 'max-age=300' }));
+
+  return [
+    { pattern: '/.well-known/oauth-authorization-server', methods: { GET: metadata(authorizationServerMetadata) } },
+    { pattern: '/.well-known/oauth-protected-resource', methods: { GET: metadata(protectedResourceMetadata) } },
+    { pattern: '/.well-known/oauth-protected-resource/mcp', methods: { GET: metadata(protectedResourceMetadata) } },
+    { pattern: '/oauth/authorize', methods: { GET: wrap(authorizeGet), POST: wrap(authorizePost) } },
+    { pattern: '/oauth/token', methods: { POST: wrap(token) } },
+    { pattern: '/oauth/revoke', methods: { POST: wrap(revoke) } },
+  ];
+}

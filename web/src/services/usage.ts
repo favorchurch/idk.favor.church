@@ -17,9 +17,9 @@ export function useUsage(enabled: boolean) {
     if (!enabled) { setReading(null); setAvailability(null); return; }
     void refresh();
     const changed = () => { void refresh(); };
-    window.addEventListener('idk:usage-changed', changed);
+    window.addEventListener('b3:usage-changed', changed);
     const timer = window.setInterval(changed, 60_000);
-    return () => { window.clearInterval(timer); window.removeEventListener('idk:usage-changed', changed); };
+    return () => { window.clearInterval(timer); window.removeEventListener('b3:usage-changed', changed); };
   }, [enabled, refresh]);
   return { reading, availability, refresh };
 }

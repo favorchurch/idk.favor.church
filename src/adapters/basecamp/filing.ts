@@ -5,7 +5,7 @@ import type {
   FilingProvider,
   FilingRequest,
   FilingTarget,
-} from '../../ports/idk/filing.js';
+} from '../../ports/b3/filing.js';
 
 /**
  * One HTTP exchange. Injected, so nothing in this adapter can reach a network by itself and tests
@@ -40,7 +40,7 @@ const escapeHtml = (text: string) =>
   text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /** The line every filed record carries, so a search can find it again. */
-export const dedupeMarker = (dedupeKey: string) => `idk reference ${dedupeKey}`;
+export const dedupeMarker = (dedupeKey: string) => `B3 reference ${dedupeKey}`;
 
 interface TodoJson {
   readonly id?: unknown;

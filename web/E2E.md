@@ -9,15 +9,15 @@ the visible switcher, a 404 for the hidden variant, the exact Staff and Admins s
 the Rock role tooltip, and a direct Edit creating a second version on the same variant.
 Both journeys run at desktop and emulated phone sizes.
 
-Run 2026-12-10 against the **real idk application** (`src/service/idk/compose.ts`), composed locally
-by `scripts/dev/idk-dev-server.ts`, and the production build of this client (`web/dist`). No model
+Run 2026-12-10 against the **real B3 application** (`src/service/b3/compose.ts`), composed locally
+by `scripts/dev/b3-dev-server.ts`, and the production build of this client (`web/dist`). No model
 was called and nothing left the machine.
 
 ## What is real and what stands in
 
 | Real | Stand-in (local only, `scripts/dev/`) |
 | --- | --- |
-| Every route, handler and rule in `src/service/idk/**`: identity sessions and cookies, capability decisions from grant rows, knowledge reads and writes, Ask turns and their stream, drafts, confirmations, the filing refusal, attachments and their scan, gaps, the operator view, own-agent, B3 activity | Rock Auth0 (a page to pick a synthetic person), Rock's person, group and internal-Rock readers (synthetic answers), Basecamp's consent screen (a page that grants a synthetic connection) |
+| Every route, handler and rule in `src/service/b3/**`: identity sessions and cookies, capability decisions from grant rows, knowledge reads and writes, Ask turns and their stream, drafts, confirmations, the filing refusal, attachments and their scan, gaps, the operator view, own-agent, B3 activity | Rock Auth0 (a page to pick a synthetic person), Rock's person, group and internal-Rock readers (synthetic answers), Basecamp's consent screen (a page that grants a synthetic connection) |
 | PostgreSQL schema, roles and row policies: PGlite with the real migrations | The model: a deterministic mock (`scripts/dev/model.ts`), accepted by the gateway only as a mock |
 | The built client, served for every non-API address as `vercel.json` does | Storage: in memory, with a type check standing in for a scanner; a second server binds none |
 | | Bananabot: two dev routes that call the real control plane (progress, resolve) |
@@ -37,7 +37,7 @@ node web/e2e/journeys.mjs
 This legacy journeys script takes explicit paths to `playwright-core` and `axe-core`; the recorded run used copies already on the machine. The web package now also declares `@playwright/test` and `@axe-core/playwright` for the separate theme suite in `e2e/theme.spec.ts`. Run that suite with `pnpm --dir web run test:e2e`; set `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` to use an installed browser, or install Playwright's Chromium. The journeys run used installed Google Chrome, headless, with `prefers-reduced-motion: reduce`. Its screenshots go to `web/e2e/artifacts/` (git-ignored), with `results.json`.
 
 To click through by hand: `node --experimental-transform-types --no-warnings --import
-./scripts/dev/register.mjs scripts/dev/idk-dev-server.ts`, then http://localhost:5199. Sam Sample
+./scripts/dev/register.mjs scripts/dev/b3-dev-server.ts`, then http://localhost:5199. Sam Sample
 (staff, owns "requests"), Rae Reader (in no group), Oli Operator (`operate`) and Ina Inactive (not an
 active Rock person) are the synthetic people.
 
@@ -62,13 +62,13 @@ each viewport on a fresh service:
 | A file is attached, scanned and sent with a message | pass | pass |
 | An unanswered question sent to B3 with a summary; the sheet says Marco may read it; the receipt says deleting the conversation does not take it back | pass | pass |
 | Use your own AI: notice, prompt behind a disclosure, version, copied to the clipboard; also offered in an article's request block | pass | pass |
-| A non-operator: the operator page is "idk that page", `/v1/admin/gaps` is 404, no link | pass | pass |
+| A non-operator: the operator page is "B3 doesn’t know that page", `/v1/admin/gaps` is 404, no link | pass | pass |
 | The operator sees the question without the asker's name and adds an answer | pass | pass |
 | B3 gives an expected date, then "not enough evidence"; the receipt shows both | pass | pass |
 | Take the question back; the receipt stays, as taken back | pass | pass |
 | No errors thrown in the page | pass | pass |
-| A person in no group: `/v1/me` 200 with `read-signed-in` only, reads signed-in articles, a staff article is "idk that page", no composer | pass | pass |
-| Not an active Rock person: "idk can't let you in yet" | pass | pass |
+| A person in no group: `/v1/me` 200 with `read-signed-in` only, reads signed-in articles, a staff article is "B3 doesn’t know that page", no composer | pass | pass |
+| Not an active Rock person: "B3 can't let you in yet" | pass | pass |
 | No storage bound: the upload is refused in words | pass | pass |
 
 **Keyboard only** (1440×900, no pointer): sign in; ask and reach the source link; star and tick with
@@ -104,7 +104,7 @@ Found by running it: the privacy line under the composer failed contrast on the 
 ## Model journeys (models lane): 4 of 4 passed
 
 On both the 1440×900 desktop and emulated 390×844 phone, a non-operator gets 404 from the settings
-API, sees “idk that page” at the direct address, and has no Model link in the navigation. An
+API, sees “B3 doesn’t know that page” at the direct address, and has no Model link in the navigation. An
 operator opens Model, saves a synthetic key, sees the empty password field and metadata-only
 response, switches live answers on and off, and clears the key. On the phone the journey opens
 the sidebar drawer first. The local app never uses the stored key for a model call; its gateway

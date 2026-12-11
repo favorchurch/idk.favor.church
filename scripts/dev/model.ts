@@ -10,7 +10,7 @@ import { ModelAbortedError } from '../../src/model-gateway/errors.js';
 import { streamPieces } from '../../src/model-gateway/mock-provider.js';
 import type { ModelProvider, ModelRequest, ModelResult, ModelStreamOptions } from '../../src/model-gateway/types.js';
 import { DRAFT_PURPOSE, SCOPE_PURPOSE } from '../../src/service/ask-rock/prompts.js';
-import { ANSWER_PURPOSE } from '../../src/service/idk/ask/prompts.js';
+import { ANSWER_PURPOSE } from '../../src/service/b3/ask/prompts.js';
 
 const UNRELATED = /\b(weather|joke|poem|recipe)\b/i;
 const BROKEN = /\b(broken|not working|isn't working|is wrong|error)\b/i;

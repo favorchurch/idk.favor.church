@@ -1,17 +1,17 @@
-# idk control plane for Bananabot, version 1
+# B3 control plane for Bananabot, version 1
 
 Status: **built and tested on synthetic data; not deployed, and not yet reachable from Dots.**
-This is the reference for every tool idk gives Bananabot (`bananabot@favor.church`, B3 on screen).
+This is the reference for every tool B3 gives Bananabot, its steward (`bananabot@favor.church`).
 The typed client is [runtime/client.ts](runtime/client.ts). Engineering detail and the decisions
-behind it: [docs/architecture/idk-steward.md](../docs/architecture/idk-steward.md).
+behind it: [docs/architecture/b3-steward.md](../docs/architecture/b3-steward.md).
 
-## What idk does and does not do
+## What B3 does and does not do
 
 Bananabot runs in **Dots** (founder decisions #59 and #64). It owns its crons, schedules, queues,
-priorities, procedures, research, writing, publishing, correction and follow-up. idk does not
+priorities, procedures, research, writing, publishing, correction and follow-up. B3 does not
 schedule it, lease it work, rank its work, call a model for it, or hold a budget for it.
 
-idk gives it tools, and keeps guardrails whatever it decides:
+B3 gives it tools, and keeps guardrails whatever it decides:
 
 - **Permissions.** One scope per tool, on a short-lived credential. A person session is refused.
 - **Confidentiality.** Bananabot sees a question only if a person chose to send it, and only what
@@ -25,7 +25,7 @@ idk gives it tools, and keeps guardrails whatever it decides:
 
 ## Calling it
 
-- Base: idk's origin, for example `https://<idk preview origin>`. Paths below are absolute.
+- Base: B3's origin, for example `https://<B3 preview origin>`. Paths below are absolute.
 - `Authorization: Bearer <worker credential>`: a JWT, header `typ: idk-worker+jwt`, `alg: EdDSA`
   (Ed25519), with `iss`, `aud` (one per environment), `sub` (a configured subject), `iat`, `exp`,
   `jti`, and `scope` (space-separated). At most 300 seconds by default, 900 at most. Ask for a
@@ -117,9 +117,9 @@ Bananabot also posts a follow-up. `working` is never set: B3 opens no work items
 
 `{ "key": "<your idempotency key>", "text"?: "<= 2000 chars, your own words>", "articleId"?: "uuid" }`
 
-Queues one message into the asker's conversation, written by idk as the asker's idk thread, with
+Queues one message into the asker's conversation, written by B3 as the asker's B3 thread, with
 the asker's access at the time it runs: an article they may not read is never named. Without
-`text`, idk's standard sentence for where the question stands. The same `key` again returns the
+`text`, B3's standard sentence for where the question stands. The same `key` again returns the
 first (`200`). Capped per question (`IDK_STEWARD_FOLLOW_UPS_PER_QUESTION`, default 10, `429`).
 Nothing is written if the question is withdrawn or the conversation was deleted. `201 { id, queued: true }`.
 
@@ -131,8 +131,8 @@ Nothing is written if the question is withdrawn or the conversation was deleted.
 { "key": "...", "text": "...", "recipient": { "kind": "space", "space": "<configured key>", "caseId"?: "uuid" } }
 ```
 
-Entirely Bananabot's choice; idk never sends one on its own and there is no routine notice to
-anyone. The asker is addressed by idk at delivery, from the question's receipt; Bananabot never
+Entirely Bananabot's choice; B3 never sends one on its own and there is no routine notice to
+anyone. The asker is addressed by B3 at delivery, from the question's receipt; Bananabot never
 handles their identity. A message carrying a 40-character run of what the person shared is
 refused (`422 carries_conversation`); there is no opt-in to include it. Unknown space:
 `400 unknown_space`. Capped per day (`IDK_STEWARD_CHAT_PER_DAY`, default 50, `429`). Delivery is
@@ -198,7 +198,7 @@ a mismatch is `409 stale`; a change needs a new `version`. Sources are disabled,
 - `POST /v1/steward/activity` (activity:write): `{ eventId, kind, articleId, sequence, issuedAt, expiresAt, revisionId? }`.
   Deduplicated, ordered per article, at most 30 s live (5 s for `published`, which needs the
   revision readers have now). Readers see a kind and an expiry, nothing else.
-- `GET /v1/steward/health` (health:read): idk's own jobs (follow-ups, outbox), dead letters, the
+- `GET /v1/steward/health` (health:read): B3's own jobs (follow-ups, outbox), dead letters, the
   chat outbox by state, and the kill switches.
 
 ## Operators
@@ -248,18 +248,18 @@ What Dots is, from OpenAI's own pages (checked 2026-12-10):
 **So a dot should not hold an Ed25519 private key** (it would sit where the model can read it).
 The mechanism that fits what Dots documents is a **token exchange behind OAuth**:
 
-1. idk exposes a remote MCP server whose tools are thin wrappers over this API (one tool per
+1. B3 exposes a remote MCP server whose tools are thin wrappers over this API (one tool per
    route, `readOnlyHint` on the reads), protected by an OAuth 2.1 authorization server with PKCE
    and refresh tokens (`offline_access`). The plugin is created by a workspace admin; ChatGPT holds
    the OAuth tokens, outside the model's context.
 2. **As built (superseding the earlier plan to sign in as Bananabot through Google):** consent is
-   given by a signed-in idk operator (Rock Auth0, `operate` capability), who links the connector
+   given by a signed-in B3 operator (Rock Auth0, `operate` capability), who links the connector
    to the worker subject (`IDK_STEWARD_SUBJECT`) with an explicit, narrowable scope list. No
    person's own identity is delegated to the dot. Design, threat model and sources:
-   [idk-dots-bridge.md](../docs/architecture/idk-dots-bridge.md); step-by-step onboarding:
+   [b3-dots-bridge.md](../docs/architecture/b3-dots-bridge.md); step-by-step onboarding:
    [ONBOARDING.md](ONBOARDING.md).
 3. On each tool call, the bridge mints a **5-minute** `idk-worker+jwt` for that subject and scope
-   set, signed with an Ed25519 key held in idk's own secret store (a separate key, `kid`, issuer
+   set, signed with an Ed25519 key held in B3's own secret store (a separate key, `kid`, issuer
    and audience for preview and for production), and calls `/v1/steward/*` with it. The public key
    goes in `IDK_WORKER_PUBLIC_KEYS`; nothing else changes in the verifier.
 4. Revoking: engage the kill switch (immediate), revoke the refresh token, or retire the `kid`.
@@ -278,7 +278,7 @@ small MCP adapter; this API is ready for it.
    in the secret store; set `IDK_WORKER_ISSUER`, `IDK_WORKER_AUDIENCE`, `IDK_WORKER_PUBLIC_KEYS`
    and `IDK_WORKER_SUBJECTS` on the preview project only.
 4. **The plugin.** A workspace admin adds the MCP server as a plugin with OAuth; Bananabot signs in
-   once. Allow idk's write tools in Custom Rules (the workspace must permit Custom Rules), or every
+   once. Allow B3's write tools in Custom Rules (the workspace must permit Custom Rules), or every
    publish waits for a confirmation nobody is there to give.
 5. **Discovery connectors.** Connect, as Bananabot's own accounts, the read-oriented plugins it
    needs (Basecamp, Google Workspace, GitHub), then record each in the inventory below.
@@ -301,12 +301,12 @@ List what exists, never a credential.
 
 | System | Identity | How connected | Intended use | Who can see and revoke it |
 |---|---|---|---|---|
-| idk control plane | worker subject `bananabot` | OAuth plugin (once built) | full steward tools | idk kill switch; key `kid`; plugin admin |
+| B3 control plane | worker subject `bananabot` | OAuth plugin (once built) | full steward tools | B3 kill switch; key `kid`; plugin admin |
 | Basecamp | Bananabot's own Basecamp person | ChatGPT Basecamp plugin, or a read-only connector | discovery, read-oriented by policy even if the account can write | Basecamp account owner (People, project access) |
 | Google Workspace | `bananabot@favor.church` | ChatGPT Google plugins | discovery in what is shared with it; never private chats | Workspace admin (the user's connected apps and tokens) |
 | GitHub | Bananabot's own account or a GitHub App | ChatGPT GitHub plugin or an App installation | repository maintenance within granted authority | organization owners (members, installed apps) |
-| Google Chat spaces | webhook per space, held by idk | idk outbox | optional messages B3 chooses to send | space managers; the secret store |
+| Google Chat spaces | webhook per space, held by B3 | B3 outbox | optional messages B3 chooses to send | space managers; the secret store |
 
 For each row record: the account, the scopes or roles granted, read-only or not, who granted it,
 the date, and how it was verified. Private conversations (Google Chat direct messages, personal
-email, idk conversations) are not sources.
+email, B3 conversations) are not sources.

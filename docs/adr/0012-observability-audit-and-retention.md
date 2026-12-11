@@ -2,7 +2,7 @@
 
 Status: Accepted in part
 
-Ratified by: [Decision: model, budget, data handling and retention policy](https://github.com/favorchurch/idk.favor.church/issues/6)
+Ratified by: [Decision: model, budget, data handling and retention policy](https://github.com/favorchurch/b3.favor.church/issues/6)
 
 ## Context
 

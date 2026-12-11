@@ -4,9 +4,9 @@
 import { createHash } from 'node:crypto';
 import type { DevDatabase } from './database.js';
 import type { MemoryObjectStore } from '../../src/adapters/storage/memory-object-store.js';
-import type { Worker } from '../../src/ports/idk/access.js';
-import type { Capability } from '../../src/ports/idk/request-context.js';
-import type { PostgresKnowledgePublisher } from '../../src/service/idk/knowledge/publisher.js';
+import type { Worker } from '../../src/ports/b3/access.js';
+import type { Capability } from '../../src/ports/b3/request-context.js';
+import type { PostgresKnowledgePublisher } from '../../src/service/b3/knowledge/publisher.js';
 
 /** Synthetic Rock people. `groups` are synthetic Rock Security group ids; `internal` is Ask Rock's rule. */
 export const PEOPLE = {
@@ -89,7 +89,7 @@ export async function seed(db: DevDatabase, publisher: PostgresKnowledgePublishe
     { t: 'h2', text: 'When it is due' },
     p('Most requests need two working days. Emails for a weekend send are due by Thursday night.'),
     { t: 'checklist', id: 'before-you-file', title: 'Before you file', items: ['Say what you need in one line.', 'Add the page address, if there is one.', 'Say when you need it.'] },
-    { t: 'request', kind: 'issue', text: 'Something broken? Start an issue request and idk drafts it with you.' },
+    { t: 'request', kind: 'issue', text: 'Something broken? Start an issue request and B3 drafts it with you.' },
   ]);
   const variants = [
     { id: '00000000-0000-4000-8000-0000000d0009', slug: 'request-templates-staff', title: 'Request templates for staff', tier: 'staff' },

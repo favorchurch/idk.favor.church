@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "generatedAt": "2026-12-10T19:00:00Z",
-  "title": "Design System: idk.favor.church",
+  "title": "Design System: b3.favor.church",
   "extensions": {
     "colorMeta": {
       "paper": {
@@ -357,7 +357,7 @@
       },
       "title-xl": {
         "displayName": "Title XL",
-        "purpose": "A section's own page title, and the \"idk.\" state."
+        "purpose": "A section's own page title, and the \"B3.\" state."
       },
       "title-l": {
         "displayName": "Title L",
@@ -432,7 +432,7 @@
       {
         "name": "working",
         "value": "1.2s step-end infinite",
-        "purpose": "The three periods after `idk` fill in one at a time, only while idk is working."
+        "purpose": "The three periods after `B3` fill in one at a time, only while B3 is working."
       },
       {
         "name": "streaming",
@@ -469,7 +469,7 @@
       {
         "name": "drawer",
         "value": "900px",
-        "purpose": "At and below this, and whenever idk is embedded in Rock, the sidebar is a drawer."
+        "purpose": "At and below this, and whenever B3 is embedded in Rock, the sidebar is a drawer."
       },
       {
         "name": "phone",
@@ -623,7 +623,7 @@
       },
       {
         "name": "The Mint Is B3 Rule",
-        "body": "No status, success state or decoration uses a mint or green ground. What idk filled in on your request is marked with an ink-outlined \"idk suggested\" tag, not the stripe: your request is not B3's work."
+        "body": "No status, success state or decoration uses a mint or green ground. What B3 filled in on your request is marked with an ink-outlined \"B3 suggested\" tag, not the stripe: your request is not B3's work."
       },
       {
         "name": "The Period Rule",
@@ -631,7 +631,7 @@
       },
       {
         "name": "The Two Voices Rule",
-        "body": "Favor Sans is for things you operate. Helvetica Neue is for things you read: ledes, articles, what you said, what idk replied, the values in a request, and the body of a confirmation. Favorvetica is for titles, the wordmark, and the working mark `idk...`."
+        "body": "Favor Sans is for things you operate. Helvetica Neue is for things you read: ledes, articles, what you said, what B3 replied, the values in a request, and the body of a confirmation. Favorvetica is for titles, the wordmark, and the working mark `B3...`."
       },
       {
         "name": "The Sentence Case Rule",
@@ -660,7 +660,7 @@
       "Do set repeated content as ruled rows or a table.",
       "Do show what is the reader's own before what is shared.",
       "Do keep written, checked and stamped on three rows, and draw the solid seal only for the version being read.",
-      "Do say why, wherever idk suggests something, and put the off switch beside the reason.",
+      "Do say why, wherever B3 suggests something, and put the off switch beside the reason.",
       "Do confirm what cannot be taken back, naming what happens and what does not.",
       "Do render B3 at a whole number of device pixels per sprite pixel: 96, 192 or 288px wide, or the compact width for the screen (48px at 2x, 64px at 3x).",
       "Do build an article only from the component set, and let a component that cannot be shown say so.",

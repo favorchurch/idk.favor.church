@@ -13,7 +13,8 @@ describe('theme rules', () => {
   });
   it('maps each deployment only to its Rock host and rejects all forged messages', () => {
     const origin = rockOrigin('idk-preview.favor.church')!;
-    expect(rockOrigin('idk.favor.church')).toBe('https://rock.favor.church');
+    expect(rockOrigin('b3-preview.favor.church')).toBe('https://rock-preview.favor.church');
+    expect(rockOrigin('b3.favor.church')).toBe('https://rock.favor.church');
     expect(rockOrigin('other.favor.church')).toBeNull();
     const parent = window;
     const event = (data: unknown, from = origin, source: MessageEventSource | null = parent) =>

@@ -16,8 +16,8 @@ const SCREENS: { path: string; label: string; as?: string }[] = [
   { path: '/ask/c-form', label: 'a request in progress', as: 'staff' },
   { path: '/ask/c-issue', label: 'a filed request', as: 'staff' },
   { path: '/ask/c-question', label: 'a question', as: 'staff' },
-  { path: '/ask/c-prayer', label: 'idk did not know: the offer to send it to B3', as: 'staff' },
-  { path: '/ask/c-projector', label: 'idk did not know: sent to B3', as: 'staff' },
+  { path: '/ask/c-prayer', label: 'B3 did not know: the offer to send it on', as: 'staff' },
+  { path: '/ask/c-projector', label: 'B3 did not know: sent on', as: 'staff' },
   { path: '/ask/c-tablet', label: 'B3 followed up, and a file expired', as: 'staff' },
   { path: '/knowledge', label: 'my knowledge' },
   { path: '/knowledge/explore', label: 'explore the knowledge base' },
@@ -35,7 +35,7 @@ const SCREENS: { path: string; label: string; as?: string }[] = [
   { path: '/email-merge-fields', label: 'a reference', as: 'staff' },
   { path: '/first-30-days-captain', label: 'an onboarding guide', as: 'captain' },
   { path: '/email-cut-offs', label: 'an article waiting on a person', as: 'staff' },
-  { path: '/you', label: 'what idk knows about you' },
+  { path: '/you', label: 'what B3 knows about you' },
   { path: '/knowledge/yours', label: 'your writing', as: 'writer' },
   { path: '/knowledge/needs-a-person', label: 'needs a person', as: 'owner' },
   { path: '/not-a-real-page', label: 'not found' },
@@ -70,7 +70,7 @@ function Frame({ src, w, h, label, children }: { src: string; w: number; h: numb
 
 const POSES: { pose: string; name: string; from: string; when: string }[] = [
   { pose: 'idle', name: 'Idle', from: 'idle, or any expired activity', when: 'Nothing to report. Where every activity lands when it ends.' },
-  { pose: 'hatch', name: 'Hatch', from: 'local', when: 'Once per browser, the first time someone opens idk.' },
+  { pose: 'hatch', name: 'Hatch', from: 'local', when: 'Once per browser, the first time someone opens B3.' },
   { pose: 'hello', name: 'Hello', from: 'local', when: 'Once when you arrive, when you tap B3, and when you come back after it dozed.' },
   { pose: 'sleep', name: 'Sleeping', from: 'local', when: 'The page has been still for two minutes. Resting is not work.' },
   { pose: 'research', name: 'Research', from: 'researching', when: 'Looking through articles or sources.' },
@@ -186,7 +186,7 @@ export function StagePage() {
           </label>
         </div>
         <p className="quiet">
-          The sample conversations belong to Sam Sample. Open one as anyone else and you get “idk that page”, the same as
+          The sample conversations belong to Sam Sample. Open one as anyone else and you get “can’t find that page”, the same as
           an address that does not exist.
         </p>
         <div className="frames">
@@ -271,14 +271,14 @@ export function StagePage() {
             <div className="demo__stage demo__stage--col">
               <p className="working">
                 <span className="working__mark" aria-hidden="true">
-                  idk
+                  B3
                   <Dots />
                 </span>
                 Reading the Form request template
               </p>
             </div>
             <p>
-              <strong>idk is working.</strong> The name with its periods filling in, and the step in words. This is the
+              <strong>B3 is working.</strong> The name with its periods filling in, and the step in words. This is the
               working indicator in a conversation.
             </p>
           </div>
@@ -369,7 +369,7 @@ export function StagePage() {
         </Title>
         <div className="specimens">
           <div>
-            <p className="hero">idk.</p>
+            <p className="hero">B3.</p>
             <p className="quiet">Favorvetica Bold. Titles only: lowercase, ending in a period.</p>
           </div>
           <div>
@@ -378,7 +378,7 @@ export function StagePage() {
           </div>
           <div>
             <p className="reading-sample">
-              Helvetica Neue, for things you read. Articles, what you said, and what idk said back.
+              Helvetica Neue, for things you read. Articles, what you said, and what B3 said back.
             </p>
             <p className="quiet">1.125rem on a 1.65 line, 68 characters at most.</p>
           </div>
@@ -397,7 +397,7 @@ export function StagePage() {
           <div>
             <dt>Mock</dt>
             <dd>
-              Sign-in, every person, every article, every signal, idk’s replies, uploads, filing to Basecamp, B3’s checks,
+              Sign-in, every person, every article, every signal, B3’s replies, uploads, filing to Basecamp, its checks,
               publishing, and stamping. No model is called, no file leaves the browser, and nothing is filed or published.
             </dd>
           </div>

@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PGlite } from '@electric-sql/pglite';
-import { applyScope, type ActorScope, type Database, type Queryable } from '../../ports/idk/database.js';
+import { applyScope, type ActorScope, type Database, type Queryable } from '../../ports/b3/database.js';
 
 const MIGRATIONS = fileURLToPath(new URL('../../../db/migrations/', import.meta.url));
 

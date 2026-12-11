@@ -3,9 +3,10 @@
 Canonical guidance for any agent or person working in this repository.
 `CLAUDE.md` only points here.
 
-This repository is `favorchurch/idk.favor.church`. Until 2026-12-09 it was
-`favorchurch/request-intelligence`; GitHub redirects the old name, so never
-create a repository with it. The Vercel project, the `RI_*` variables and the
+This repository is `favorchurch/b3.favor.church`. Until 2026-12-09 it was
+`favorchurch/request-intelligence`, and from then until 2026-12-11 it was
+`favorchurch/idk.favor.church`; GitHub redirects both old names, so never
+create a repository with either. The Vercel project, the `RI_*` variables and the
 `ri:` key prefixes keep their names on purpose.
 
 ## Deploy facts
@@ -16,14 +17,16 @@ create a repository with it. The Vercel project, the `RI_*` variables and the
   Ask Rock page exists on Rock Preview only (Page 1200), not connected. `main` is the default branch.
   Pull requests target `main`, or an integration branch during long-running work (see "Integration
   branches" under Working here).
-- **Design prototype:** `prototype/` is the idk.favor.church design prototype (mock data only). It
+- **Design prototype:** `prototype/` is the b3.favor.church design prototype (mock data only). It
   deploys to its own Vercel project, `idk-design-preview`, by hand from inside `prototype/`
   (`vercel deploy`, never `--prod`). That project is **not** connected to this repository, so a push
   deploys nothing there, and every one of its deployments is behind Vercel sign-in. It has no
   environment variables and must never get the service's.
-- **idk application project:** `idk-favor-church` in Favor's Vercel team (created 2026-12-10,
-  issue #60), **not** connected to Git. The preview is deployed and `idk-preview.favor.church`
-  points to a protected preview deployment. Preview variables only (names in
+- **B3 application project:** `idk-favor-church` in Favor's Vercel team (created 2026-12-10,
+  issue #60), **not** connected to Git. The preview is deployed. The target preview address is
+  `b3-preview.favor.church` (production `b3.favor.church`), but the live alias is still
+  `idk-preview.favor.church` until the infrastructure rename (Phase B); until then it points to a
+  protected preview deployment. Preview variables only (names in
   `.env.example`; database URLs, `IDK_DATA_KEYS`, `IDK_CRON_SECRET` and the Rock key are write-only).
   Every deployment is behind Vercel sign-in (`ssoProtection: all`, set after a three-minute public
   window on 2026-12-10, see the evidence matrix). Its production slot holds one inert deployment with
@@ -72,7 +75,7 @@ create a repository with it. The Vercel project, the `RI_*` variables and the
   and nothing else. `/v1/*`, `/auth/*` and `/internal/*` reach the function, and
   a path it does not serve returns a 404 in JSON. Every other address returns the
   built web client (`web/dist`, see `vercel.json`), whose own router answers
-  "idk that page"; no other file in this repository is served. Deployment URLs
+  "B3 doesn't know that page"; no other file in this repository is served. Deployment URLs
   and the team's project address are behind Vercel sign-in. The short address `request-intelligence-preview.vercel.app`
   is **not**: it is public.
 

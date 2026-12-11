@@ -7,7 +7,7 @@ surface, limited to the founder's security profile and the Tech lead, where the
 founder can enter the application's bot credentials. **Proposed**: everything
 about how it works, below.
 
-Ratified by: [Decision: founder-only settings for bot credentials](https://github.com/favorchurch/idk.favor.church/issues/25)
+Ratified by: [Decision: founder-only settings for bot credentials](https://github.com/favorchurch/b3.favor.church/issues/25)
 
 ## Context
 

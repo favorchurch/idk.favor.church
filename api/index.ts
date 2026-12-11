@@ -10,24 +10,24 @@ import { resolveRedisKeyPrefix } from '../src/config/key-prefix.js';
 import type { StateStore } from '../src/ports/state-store.js';
 import { startOrRefuse } from '../src/service/index.js';
 import { createAskRockFromEnv } from './ask-rock.js';
-import { createIdkFromEnv } from './idk.js';
+import { createB3FromEnv } from './b3.js';
 
 let sessionStore: StateStore | undefined;
 
 const handler = startOrRefuse(
   process.env,
   {
-    // idk mounts only when provisioned; otherwise this deployment stays health-only. Its sessions
+    // B3 mounts only when provisioned; otherwise this deployment stays health-only. Its sessions
     // live in its own database. Ask Rock (PR 43) mounts beside it when configured, with the Redis
     // store below; paths and cookies do not collide.
     createApplication: (environment, modelMode) => {
       const log = (message: string) => console.error(message);
-      const idk = createIdkFromEnv(process.env, environment, modelMode, log);
+      const b3 = createB3FromEnv(process.env, environment, modelMode, log);
       const askRock = createAskRockFromEnv(process.env, environment, modelMode, sessionStore, log);
-      if (idk === undefined && askRock === undefined) return undefined;
+      if (b3 === undefined && askRock === undefined) return undefined;
       return {
-        routes: [...(idk?.routes ?? []), ...(askRock?.routes ?? [])],
-        headers: idk?.headers ?? {},
+        routes: [...(b3?.routes ?? []), ...(askRock?.routes ?? [])],
+        headers: b3?.headers ?? {},
       };
     },
     createStore: (environment) => {

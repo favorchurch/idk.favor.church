@@ -1,5 +1,5 @@
 // The Basecamp request: what the existing Ask Rock page calls the artifact. It opens beside the
-// conversation when idk recognises a request, and keeps every guarantee that page holds
+// conversation when B3 recognises a request, and keeps every guarantee that page holds
 // (rock-pages #1233):
 //   - "Submit to Basecamp" only asks; filing takes a second, explicit yes that names where it
 //     goes, as whom, and with which files.
@@ -102,7 +102,7 @@ function Field({
     <div className="field" data-key={f.key} data-fresh={fresh || undefined} data-needed={needed || undefined}>
       <dt>
         {f.label}
-        {f.provenance === 'model-suggested' && <span className="tag tag--idk">idk suggested</span>}
+        {f.provenance === 'model-suggested' && <span className="tag tag--b3">B3 suggested</span>}
         {f.provenance === 'derived-by-rule' && <span className="tag">From Rock</span>}
         {needed && <span className="tag tag--warn">Needed</span>}
         {!f.required && !f.value && <span className="tag">Optional</span>}

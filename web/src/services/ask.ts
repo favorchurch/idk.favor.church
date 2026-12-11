@@ -1,9 +1,9 @@
-// A turn, as the service streams it. The person's message and idk's reply get their ids from the
+// A turn, as the service streams it. The person's message and B3's reply get their ids from the
 // service's first event, and from then on every event names the reply it belongs to. A reply is
-// only ever changed by its own id, never as "the last message from idk": B3 can come back about an
+// only ever changed by its own id, never as "the last message from B3": B3 can come back about an
 // earlier question while a turn is running, and that message is B3's, not this reply.
 //
-// NO MODEL IS CALLED FROM HERE. The service decides what idk says, through its model gateway.
+// NO MODEL IS CALLED FROM HERE. The service decides what B3 says, through its model gateway.
 import * as api from '../api/client';
 import { ApiError } from '../api/http';
 import type { TurnEvent } from '../api/types';
@@ -33,7 +33,7 @@ export const STARTERS: { kind: RequestKind; label: string; text: string }[] = [
   { kind: 'app', label: 'request an app', text: REQUEST_OPENER.app.text },
 ];
 
-/** Being filed, or filed. From here the request lives in Basecamp, and idk changes nothing about it. */
+/** Being filed, or filed. From here the request lives in Basecamp, and B3 changes nothing about it. */
 export const locked = (artifact: Pick<Artifact, 'state'> | null | undefined) =>
   artifact?.state === 'submitting' || artifact?.state === 'submitted';
 
@@ -132,7 +132,7 @@ export function applyTurnEvent(convId: string, e: TurnEvent, turn: { pending: st
       patchMessage(convId, at(e.data.replyId), (m) => ({ ...m, card: true }));
       return;
     case 'offer':
-      // Device protection: idk offers to start a request. Nothing is written unless the person takes it.
+      // Device protection: B3 offers to start a request. Nothing is written unless the person takes it.
       patchMessage(convId, at(e.data.replyId), (m) => ({ ...m, offer: e.data.offer }));
       return;
     case 'sources':
@@ -153,7 +153,7 @@ export function applyTurnEvent(convId: string, e: TurnEvent, turn: { pending: st
       return;
     }
     case 'error':
-      if (e.data.error === 'usage_exhausted') window.dispatchEvent(new Event('idk:usage-changed'));
+      if (e.data.error === 'usage_exhausted') window.dispatchEvent(new Event('b3:usage-changed'));
       patchMessage(convId, at(e.data.replyId), (m) => ({
         ...m,
         text: m.text || e.data.message || '',
@@ -249,7 +249,7 @@ async function sealTurn(convId: string, turn: { replyId: string | null }): Promi
 }
 
 /**
- * Sends what the person said, and streams idk's reply. Files past their 30 days are not sent,
+ * Sends what the person said, and streams B3's reply. Files past their 30 days are not sent,
  * even from a tab that was open when they passed them.
  */
 export async function runTurn(id: string, text: string, files: Attachment[] = []) {
@@ -271,7 +271,7 @@ export async function runTurn(id: string, text: string, files: Attachment[] = []
       messages: [
         ...c.messages.map((m) => ({ ...m, suggestedReply: undefined })),
         { id: youPending, from: 'you' as const, text, ...(sent.length ? { attachments: sent } : {}) },
-        { id: pending, from: 'idk' as const, text: '', steps: [], streaming: true },
+        { id: pending, from: 'b3' as const, text: '', steps: [], streaming: true },
       ],
     }),
   );
@@ -299,7 +299,7 @@ export async function stopTurn(id: string) {
 /** The reply to the last thing the person said. Anything B3 sent since is not it. */
 export function replyToRetry(c: Conversation): Message | undefined {
   const said = c.messages.findLastIndex((m) => m.from === 'you');
-  return c.messages.slice(said + 1).findLast((m) => m.from === 'idk' && !m.followUp && !m.gap);
+  return c.messages.slice(said + 1).findLast((m) => m.from === 'b3' && !m.followUp && !m.gap);
 }
 
 /** Tries the reply again, into the same reply id. The service replays the turn; nothing is re-classified here. */
@@ -321,7 +321,7 @@ export async function retry(id: string) {
       ...c,
       busy: true,
       messages: c.messages.map((m) =>
-        m.id === reply.id ? { id: m.id, from: 'idk' as const, text: '', steps: [], streaming: true, ...(m.opened ? { opened: m.opened } : {}) } : m,
+        m.id === reply.id ? { id: m.id, from: 'b3' as const, text: '', steps: [], streaming: true, ...(m.opened ? { opened: m.opened } : {}) } : m,
       ),
     }),
   );
@@ -335,7 +335,7 @@ export async function refresh(id: string) {
 }
 
 /**
- * Device protection: the person takes idk's offer to start a request. The request is kept with
+ * Device protection: the person takes B3's offer to start a request. The request is kept with
  * standard protection from here (it has to be read to be filed); the conversation stays locked.
  */
 export async function takeOffer(id: string, offer: RequestOffer) {

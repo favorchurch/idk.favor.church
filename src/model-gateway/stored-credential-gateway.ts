@@ -9,7 +9,7 @@ import type { ModelRequest, ModelResult, ModelStreamOptions } from './types.js';
 /**
  * What the operator has decided, read fresh for each model call: whether live answers are on, and,
  * only when they are, the key to use. A latched or unreadable store rejects instead of answering. The
- * implementation (`src/service/idk/model/`) reads the sealed key as the service's own scope, opens
+ * implementation (`src/service/b3/model/`) reads the sealed key as the service's own scope, opens
  * it in memory, and holds on to nothing.
  */
 export interface StoredCredentialSource {
@@ -37,7 +37,7 @@ export interface StoredCredentialGatewayOptions {
 const MOCK_ENV: EnvSource = { RI_ENVIRONMENT: 'test' };
 
 /**
- * The gateway a deployed idk uses when live answers are ratified (ADR 0019 point 7). Per call:
+ * The gateway a deployed B3 uses when live answers are ratified (ADR 0019 point 7). Per call:
  *
  *   - live answers are **on** and a key is stored: the real provider, built for this one call from
  *     the stored key, through the gateway's own rules: the allowlist, the pinned effort, the
@@ -78,7 +78,7 @@ export function createStoredCredentialGateway(options: StoredCredentialGatewayOp
       decided = await options.source.read();
     } catch (error) {
       if (error instanceof ModelAccessError) throw error;
-      throw new ModelAccessError("idk's model settings could not be read, so no model was called.");
+      throw new ModelAccessError("B3's model settings could not be read, so no model was called.");
     }
     if (!decided.on) return mock;
     return createModelGateway({

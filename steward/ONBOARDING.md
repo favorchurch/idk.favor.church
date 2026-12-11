@@ -1,16 +1,16 @@
-# Connecting Bananabot's dot to idk
+# Connecting Bananabot's dot to B3
 
-> **Current status:** See the [v1 handover](../docs/handovers/2026-12-10-idk-v1-handover-to-bananabot.md) before using this historical checklist. Operator mapping, migrations, access and deployment facts below may be stale; the bridge remains optional.
+> **Current status:** See the [v1 handover](../docs/handovers/2026-12-10-b3-v1-handover-to-bananabot.md) before using this historical checklist. Operator mapping, migrations, access and deployment facts below may be stale; the bridge remains optional.
 
 For Marco (operator and workspace admin) and Bananabot (`bananabot@favor.church`). The bridge is
 built and tested on synthetic data only; nobody has connected it yet. Engineering detail:
-[docs/architecture/idk-dots-bridge.md](../docs/architecture/idk-dots-bridge.md). Tools:
+[docs/architecture/b3-dots-bridge.md](../docs/architecture/b3-dots-bridge.md). Tools:
 [API.md](API.md).
 
 **This plugin is optional.** Marco provisions Bananabot directly (2026-12-10): the dot already has
 repository, Basecamp and Gmail access and its own playground, and it inherits this repository after
-v1. Bananabot may change idk itself, including this bridge and the web client, through the
-repository. Attach the plugin only if it is useful as a tool; nothing in idk requires Bananabot to
+v1. Bananabot may change B3 itself, including this bridge and the web client, through the
+repository. Attach the plugin only if it is useful as a tool; nothing in B3 requires Bananabot to
 use it. The control plane it wraps (`/v1/steward/*`, [API.md](API.md)) is the stable interface
 either way.
 
@@ -23,11 +23,11 @@ Do every step in **preview** first. Production is a separate gate.
    write tools (Business or Enterprise/Edu). Write down which workspace and plan.
 2. **An admin.** Only a workspace admin or owner can create a custom MCP plugin. That is Marco, or
    whoever administers the workspace.
-3. **Operator access in idk.** Approving the link needs the `operate` capability. Today no Rock
+3. **Operator access in B3.** Approving the link needs the `operate` capability. Today no Rock
    Security group is mapped to `operate` (migration 0011 leaves it unmapped), so **nobody can
    approve yet**. Name the group, add the preview grant row by a reviewed migration, and check
    `GET /v1/me` lists `operate` for Marco.
-4. **idk preview is deployed** with its database (migrations through 0014), sign-in, and
+4. **B3 preview is deployed** with its database (migrations through 0014), sign-in, and
    `IDK_STEWARD_SUBJECT` set to Bananabot's worker subject (for example `worker:bananabot`).
 
 ## 1. Create the dot
@@ -35,12 +35,12 @@ Do every step in **preview** first. Production is a separate gate.
 Sign in to ChatGPT as `bananabot@favor.church` and create the dot there, so the account that owns
 and directs it is Bananabot's own, not Marco's.
 
-## 2. Create the idk plugin (admin)
+## 2. Create the B3 plugin (admin)
 
 1. In the workspace: **Plugins**, **Add**, **Create MCP plugin**.
-2. Server URL: `https://<idk preview origin>/mcp`. Authentication: **OAuth**. Leave client
+2. Server URL: `https://<B3 preview origin>/mcp`. Authentication: **OAuth**. Leave client
    registration on ChatGPT's default (Client ID Metadata Document). Do not enter a client secret:
-   idk has none.
+   B3 has none.
 3. The plugin's management page shows a **redirect URI** and ChatGPT's **client id**. Copy both.
    Prefer the per-connector ones:
    - redirect `https://chatgpt.com/connector/oauth/<callback_id>`
@@ -50,7 +50,7 @@ and directs it is Bananabot's own, not Marco's.
    `https://chatgpt.com/oauth/client.json`) work too, but then any ChatGPT connector could receive a
    code you approve. Use them only if the per-connector ones are not offered.
 
-## 3. Turn the bridge on in idk (engineering, preview only)
+## 3. Turn the bridge on in B3 (engineering, preview only)
 
 Set on the preview Vercel project, then redeploy:
 
@@ -60,21 +60,21 @@ Set on the preview Vercel project, then redeploy:
 Optional: `IDK_MCP_ACCESS_TOKEN_SECONDS` (default 300, at most 600),
 `IDK_MCP_REFRESH_TOKEN_SECONDS` (default 30 days). No secret and no key to create.
 
-Check: `GET https://<idk preview origin>/.well-known/oauth-authorization-server` lists
+Check: `GET https://<B3 preview origin>/.well-known/oauth-authorization-server` lists
 `"code_challenge_methods_supported": ["S256"]`, and `.../.well-known/oauth-protected-resource/mcp`
-names `https://<idk preview origin>/mcp`.
+names `https://<B3 preview origin>/mcp`.
 
 ## 4. Link the plugin (Bananabot's account, Marco approves)
 
-1. Signed in to ChatGPT as Bananabot, connect the idk plugin. A browser window opens idk.
-2. idk asks you to sign in. **Marco signs in to idk as himself** (the operator).
-3. idk shows **Link <client name> to Bananabot?**: check that the client and
+1. Signed in to ChatGPT as Bananabot, connect the B3 plugin. A browser window opens B3.
+2. B3 asks you to sign in. **Marco signs in to B3 as himself** (the operator).
+3. B3 shows **Link <client name> to Bananabot?**: check that the client and
    "Sends you back to" match what you just set up, that it says **preview**, and untick any tool you
    do not want Bananabot to have. Keep **offline_access** ticked, or ChatGPT will lose the link when
    the first token expires.
 4. **Approve.** You land back in ChatGPT, connected.
-5. **Sign out of idk** in that browser afterwards, so the window Bananabot uses does not keep
-   Marco's idk session.
+5. **Sign out of B3** in that browser afterwards, so the window Bananabot uses does not keep
+   Marco's B3 session.
 
 Only an operator can approve; anyone else sees "This account cannot approve links". Approving a
 new link replaces the previous one for the same client.
@@ -83,7 +83,7 @@ new link replaces the previous one for the same client.
 
 ChatGPT asks for confirmation before any tool without a read-only hint (publish, rollback,
 deprecate, source changes, question outcomes, follow-ups, chat messages, activity). With nobody
-there to confirm, those calls wait. If the workspace permits **Custom Rules**, allow idk's write
+there to confirm, those calls wait. If the workspace permits **Custom Rules**, allow B3's write
 tools for Bananabot's dot. Custom Rules are off by default for Enterprise.
 
 ## 6. Connect read-only discovery sources (Bananabot's own accounts)
@@ -101,7 +101,7 @@ Record each in the access inventory ([API.md](API.md), "Access inventory"), neve
 
 ## 7. Verify
 
-Ask the dot to call **`idk_health`**. Expect the job queue, the outbox and the kill switches, with
+Ask the dot to call **`b3_health`**. Expect the job queue, the outbox and the kill switches, with
 `steward` not engaged. Then `knowledge_search` with no query. Both are read-only.
 
 If it answers `switched_off`, the `steward` kill switch is engaged. If ChatGPT asks to reconnect,
@@ -117,8 +117,8 @@ the link was revoked or its refresh token expired: repeat step 4.
 ## Not tested yet
 
 - A real connection from ChatGPT. Which MCP revision it speaks, and whether its client document
-  allows public-client token exchange (`none`), which is all idk accepts.
+  allows public-client token exchange (`none`), which is all B3 accepts.
 - **Scheduled dot tasks.** OpenAI's Dots FAQ says proactive research cannot change content through
   plugins, and the same rules apply to tasks continuing in the background. Whether a scheduled task
-  can publish through idk unattended is unknown; reads should work, writes may need someone present.
+  can publish through B3 unattended is unknown; reads should work, writes may need someone present.
 - Whether Custom Rules can pre-approve a custom plugin's write tools for a dot.
