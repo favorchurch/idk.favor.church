@@ -172,10 +172,10 @@ function Sidebar({ onClose, embed }: { onClose: () => void; embed: boolean }) {
   const inEscalations = route.name === 'escalations' || route.name === 'escalation';
 
   return (
-    <nav className="side" aria-label="B3">
+    <nav className="side" aria-label="idk">
       <div className="side__top">
-        <Link to="/" className="wordmark" aria-label="B3, new conversation">
-          B3.
+        <Link to="/" className="wordmark" aria-label="idk, new conversation">
+          idk.
         </Link>
         <button className="iconbtn" onClick={onClose} aria-label="Close the sidebar">
           <Icon name="sidebar" size={20} />
@@ -228,7 +228,7 @@ function Sidebar({ onClose, embed }: { onClose: () => void; embed: boolean }) {
         )}
       </div>
 
-      {viewer.b3Rock && (
+      {viewer.idkRock && (
         <Link to="/you#basecamp" className="side__bc">
           <BasecampMark size={16} />
           <span>
@@ -258,7 +258,7 @@ function Sidebar({ onClose, embed }: { onClose: () => void; embed: boolean }) {
               </p>
             }
             items={[
-              { label: 'What B3 knows about you', icon: 'user', onSelect: () => navigate('/you') },
+              { label: 'What idk knows about you', icon: 'user', onSelect: () => navigate('/you') },
               {
                 label: paused ? 'Resume B3’s motion' : 'Pause B3’s motion',
                 icon: paused ? 'play' : 'pause',
@@ -364,7 +364,7 @@ function PrototypeControls({ open }: { open: boolean }) {
       </fieldset>
 
       <fieldset>
-        <legend>When someone sends on a question B3 could not answer</legend>
+        <legend>When someone sends B3 a question idk could not answer</legend>
         <select value={nextGap} onChange={(e) => actions.setNextGap(e.target.value as State['nextGap'])} aria-label="What B3 decides the next question is">
           <option value="knowledge">A knowledge gap: B3 writes the answer</option>
           <option value="operational">Work for a person: B3 opens its own item</option>
@@ -493,8 +493,8 @@ export function Shell({ children }: { children: ReactNode }) {
               <button className="iconbtn" onClick={toggle} aria-label="Open the sidebar">
                 <Icon name="sidebar" size={20} />
               </button>
-              <Link to="/" className="wordmark" aria-label="B3, new conversation">
-                B3.
+              <Link to="/" className="wordmark" aria-label="idk, new conversation">
+                idk.
               </Link>
               <span className="topbar__gap" />
               <button className="iconbtn" onClick={() => setSearching(true)} aria-label="Search">

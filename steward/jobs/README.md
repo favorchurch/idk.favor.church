@@ -1,7 +1,7 @@
-# B3's own jobs
+# idk's own jobs
 
-These are B3's deterministic background jobs, not Bananabot's. **Bananabot's crons, schedules
-and queues live in Dots** (founder decision #64); B3 never leases work to it.
+These are idk's deterministic background jobs, not Bananabot's. **Bananabot's crons, schedules
+and queues live in Dots** (founder decision #64); idk never leases work to it.
 
 All jobs live in `idk.jobs` (migrations 0004 and 0009): deduplicated per kind and key, leased with a
 fence, retried with capped exponential backoff, dead-lettered after their attempts. Every job carries

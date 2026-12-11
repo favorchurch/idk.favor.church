@@ -18,7 +18,7 @@ Every article has the same frame, so a reader always knows where to look.
 | Title | Favorvetica, lowercase, ending in a period |
 | Summary | One line under the title, in the reading face |
 | Tags | The kind of article in ink, then subtopic, campus, and who can read it |
-| Actions | star, ask B3 about this, and for a writer, write a correction |
+| Actions | star, ask idk about this, and for a writer, write a correction |
 | Provenance | Written, Checked, Stamped: three rows, never merged. Author attribution, freshness, B3's verification and an optional human stamp all live here |
 | On this page | The section headings, with sub-headings for the section you are in, |
 | Body | The components below |
@@ -28,7 +28,7 @@ Every article has the same frame, so a reader always knows where to look.
 | Keep reading, More in this section | Related articles, and the rest of the shelf |
 
 On a phone the contents list moves to the end of the body, the ledger folds to one line that opens
-on a tap, and one bar along the bottom edge holds "on this page", star and "ask B3" at the left and B3
+on a tap, and one bar along the bottom edge holds "on this page", star and "ask idk" at the left and B3
 at the right.
 
 ## 2. The components
@@ -51,7 +51,7 @@ Twenty-nine, in six groups. A name in `code` is the component's type.
 
 | Component | Use it for | Rules |
 |---|---|---|
-| `answer` Short answer | The answer in two sentences, first. B3 gives the same one in a conversation | At most one. The one blue wash in a body |
+| `answer` Short answer | The answer in two sentences, first. idk gives the same one in a conversation | At most one. The one blue wash in a body |
 | `callout` Callout | A **note**, a **tip**, something **important**, or a **warning** | Told apart by its word, its icon and its form, not by colour: a tip has no box, a note a hairline, important a 2px ink edge and an ink disc. The warning is ink with paper text, and is rare. A title that only repeats the word is not shown |
 | `quote` Source quote | The exact words of a source, when exact words matter | Must name one of the article's sources |
 | `note` Note | The older form of a note callout | Still shown, not used for new articles |
@@ -116,7 +116,7 @@ components lead. One representative of each is in the prototype.
 | Guide | Lead | Anything that explains how something works | `/how-b3-keeps-knowledge` |
 
 Also in the prototype: a glossary (`/favor-words`), a privacy policy written with the same
-components (`/your-privacy-in-b3`), and the specimen sheet (`/article-components`).
+components (`/your-privacy-in-idk`), and the specimen sheet (`/article-components`).
 
 ## 4. Rules that hold across components
 

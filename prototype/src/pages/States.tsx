@@ -16,9 +16,9 @@ export function SignIn() {
     <section className="signin">
       <div className="signin__in">
         <p className="wordmark" aria-hidden="true">
-          B3.
+          idk.
         </p>
-        <h1 className="hero">I don’t know who you are yet.</h1>
+        <h1 className="hero">idk who you are yet.</h1>
         <p className="hero__sub">Sign in with your Rock account. Your conversations and your knowledge are waiting for you.</p>
         {choosing ? (
           <div className="signin__pick">
@@ -52,12 +52,12 @@ export function SignIn() {
 export function NotFound() {
   useEffect(() => setCorner({ context: 'lost', slot: null, inset: 0, pose: 'confused' }), []);
   return (
-    <div className="page__in dontknow">
-      <Title className="title--xl">can’t find that page</Title>
+    <div className="page__in idk">
+      <Title className="title--xl">idk that page</Title>
       <p className="lede">It might not exist, or it might not be yours to see. I can’t tell you which.</p>
       <div className="acts">
         <Link className="btn btn--ink" to="/">
-          ask B3
+          ask idk
         </Link>
         <Link className="btn btn--line" to="/knowledge">
           open your knowledge
@@ -71,7 +71,7 @@ export function NotFound() {
 export function NotAllowed({ what, back }: { what: string; back: string }) {
   useEffect(() => setCorner({ context: 'lost', slot: null, inset: 0, pose: 'think' }), []);
   return (
-    <div className="page__in dontknow">
+    <div className="page__in idk">
       <Title className="title--l">not yours to change</Title>
       <p className="lede">{what} That permission comes from Rock Security.</p>
       <div className="acts">

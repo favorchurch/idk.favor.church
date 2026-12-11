@@ -24,13 +24,13 @@ describe('signed out', () => {
   it('shows the sign-in page and nothing else: no title, no name, no count', async () => {
     const { el, unmount, calls } = await open('/basecamp-101', null);
     const text = visibleText(el);
-    expect(text).toContain('B3 doesn’t know who you are yet.');
+    expect(text).toContain('idk who you are yet.');
     expect(text).not.toMatch(/Basecamp 101|Thank-you email|Sam Sample|Awaiting Reply|starred|explore/i);
     // No count of anything. (B3's name is the only digit on the page.)
     expect(text.replace(/B3/g, '')).not.toMatch(/\d/);
     // Only the question "who is this" was asked. Nothing else was fetched.
     expect(calls.map((c) => c.path)).toEqual(['/v1/me']);
-    expect(el.querySelector('nav[aria-label="B3"]')).toBeNull();
+    expect(el.querySelector('nav[aria-label="idk"]')).toBeNull();
     await unmount();
   });
 
@@ -45,7 +45,7 @@ describe('signed out', () => {
     expect(getState().phase).toBe('signed-out');
     expect(Object.keys(getState().articles)).toHaveLength(0);
     expect(getState().conversations).toHaveLength(0);
-    expect(visibleText(el)).toContain('B3 doesn’t know who you are yet.');
+    expect(visibleText(el)).toContain('idk who you are yet.');
     expect(visibleText(el)).not.toMatch(/Basecamp 101|starred|Sam Sample/);
     await unmount();
   });
@@ -74,7 +74,7 @@ describe('an article', () => {
     const restrictedText = visibleText(restricted.el);
     await restricted.unmount();
     const missing = await open('/no-such-article', 'member');
-    expect(restrictedText).toContain('B3 doesn’t know that page');
+    expect(restrictedText).toContain('idk that page');
     expect(visibleText(missing.el)).toBe(restrictedText);
     await missing.unmount();
   });

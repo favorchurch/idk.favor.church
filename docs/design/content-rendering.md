@@ -26,7 +26,7 @@ type, with the shape that type allows, containing plain text?
    it is shown as text and never interpreted.
 3. **Four inline marks.** `**bold**`, `` `code` ``, `[words](address)`, `[^n]`. The parser
    produces tokens, and the app renders each token itself. Anything else stays as typed.
-4. **One judge for addresses.** A link is either a path on B3, or `https` on an approved host
+4. **One judge for addresses.** A link is either a path on idk, or `https` on an approved host
    list, with no credentials and no port. `javascript:`, `data:`, protocol-relative addresses,
    `http`, look-alike hosts and everything else are refused, and the words are shown without a
    link. Outside links open in a new tab with `rel="noopener noreferrer"`.

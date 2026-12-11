@@ -18,7 +18,7 @@ describe('a streamed reply', () => {
       ...c,
       messages: [
         { id: 'you-tmp', from: 'you', text: 'How do I book the projector?' },
-        { id: 'reply-tmp', from: 'b3', text: '', streaming: true, steps: [] },
+        { id: 'reply-tmp', from: 'idk', text: '', streaming: true, steps: [] },
       ],
     }));
     const turn = { pending: 'reply-tmp', youPending: 'you-tmp', replyId: null as string | null };
@@ -26,8 +26,8 @@ describe('a streamed reply', () => {
     apply({ event: 'message', data: { youId: 'm-you', replyId: 'm-reply' } });
     apply({ event: 'delta', data: { replyId: 'm-reply', text: 'First ' } });
     // B3 comes back about an earlier question while the reply is still streaming. It is now the
-    // last message from B3.
-    actions.patchConversation('c-x', (c) => ({ ...c, messages: [...c.messages, { id: 'm-b3', from: 'b3', text: 'B3 looked into it.', followUp: 'gap-1' }] }));
+    // last message from idk.
+    actions.patchConversation('c-x', (c) => ({ ...c, messages: [...c.messages, { id: 'm-b3', from: 'idk', text: 'B3 looked into it.', followUp: 'gap-1' }] }));
     apply({ event: 'delta', data: { replyId: 'm-reply', text: 'part.' } });
     apply({ event: 'done', data: { replyId: 'm-reply', status: 'complete' } });
     const messages = conv('c-x').messages;
@@ -39,10 +39,10 @@ describe('a streamed reply', () => {
   it('streams from the service into the reply it named, then reads back what the service saved', async () => {
     const id = await startConversation('What does Awaiting Reply mean?');
     const running = runTurn(id, 'What does Awaiting Reply mean?');
-    await until(() => conv(id).messages.some((m) => m.from === 'b3' && m.text.length > 0));
+    await until(() => conv(id).messages.some((m) => m.from === 'idk' && m.text.length > 0));
     await running;
     const c = conv(id);
-    const reply = c.messages.find((m) => m.from === 'b3' && !m.followUp)!;
+    const reply = c.messages.find((m) => m.from === 'idk' && !m.followUp)!;
     expect(reply.streaming).toBeFalsy();
     expect(reply.text.length).toBeGreaterThan(20);
     expect(reply.sources).toEqual(['awaiting-reply']);

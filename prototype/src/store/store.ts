@@ -34,7 +34,7 @@ const params = () => (typeof location === 'undefined' ? new URLSearchParams() : 
  * `?as=` and `?frame=` give a window its own saved state, so the design stage can show a desktop,
  * a phone and a Rock-embedded window side by side without one overwriting another.
  */
-const KEY = ['b3-prototype-v4', params().get('as'), params().get('frame')].filter(Boolean).join(':');
+const KEY = ['idk-prototype-v4', params().get('as'), params().get('frame')].filter(Boolean).join(':');
 
 export interface State {
   viewerId: string;
@@ -127,7 +127,7 @@ export function sweepFiles(conversations: Conversation[]): Conversation[] {
 }
 
 /** What a draft says after a file came off it, until the requester changes or files it. */
-export const FILE_GONE = 'A file on this request passed its 30 days, so B3 deleted it and took it off. Read the request again before you file it.';
+export const FILE_GONE = 'A file on this request passed its 30 days, so idk deleted it and took it off. Read the request again before you file it.';
 
 /** How long a file is kept. A founder decision: 30 days, then it is really deleted. */
 export const FILE_DAYS = 30;
@@ -163,7 +163,7 @@ function dropExpired(c: Conversation): Conversation {
 }
 
 /**
- * The short answer B3 gives from an article, taken from what was published: the first paragraph
+ * The short answer idk gives from an article, taken from what was published: the first paragraph
  * that states a fact in bold, else the first paragraph, else the summary. A corrected article can
  * never keep answering with its old text.
  */
@@ -315,7 +315,7 @@ function publishVersion(
     title: text.title,
     summary: text.summary,
     blocks: text.blocks,
-    // What B3 says, and what search matches, follow the published text.
+    // What idk says, and what search matches, follow the published text.
     answer: answerFrom(text.summary, text.blocks),
     keywords: [...new Set([...(previous?.keywords ?? []), ...wordsOf(`${text.title} ${text.summary}`)])],
     sources: text.sources.map((src) => ({ ...src, checked: today() })),
@@ -457,7 +457,7 @@ export const actions = {
   setCampus(who: string, campus: string | null) {
     update((s) => mine(s, who, (p) => ({ ...p, campus })));
   },
-  /** Whether B3 may use what this person does in Rock. Off until they turn it on. */
+  /** Whether idk may use what this person does in Rock. Off until they turn it on. */
   setRockUsage(who: string, rockUsage: boolean) {
     update((s) => mine(s, who, (p) => ({ ...p, rockUsage })));
   },

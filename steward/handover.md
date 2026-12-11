@@ -1,13 +1,13 @@
-> **Start here:** the [current v1 handover](../docs/handovers/2026-12-10-b3-v1-handover-to-bananabot.md) supersedes this page's historical claims about operator mapping, the optional bridge and deployment status.
+> **Start here:** the [current v1 handover](../docs/handovers/2026-12-10-idk-v1-handover-to-bananabot.md) supersedes this page's historical claims about operator mapping, the optional bridge and deployment status.
 
-# Handover: Bananabot's tools in B3
+# Handover: Bananabot's tools in idk
 
 For the next engineer on the steward lane, or for Bananabot itself.
 
 ## State on 2026-12-10
 
 - Reconciled with founder decisions #57, #58, #59 and #64: Bananabot runs in Dots and owns its own
-  work; B3 provides tools and guardrails. Removed from active scope: the agent loop, leasing work
+  work; idk provides tools and guardrails. Removed from active scope: the agent loop, leasing work
   to Bananabot, B3's Basecamp work items, notices to the founder, the sensitive-subject list and
   escalations through the control plane.
 - Built and tested against synthetic data on an in-process database: the control plane

@@ -12,7 +12,7 @@ is gated by rock-mcp; a Basecamp connection is required, through Favor's app
 or the person's own harness; a downloadable page is the fallback.
 **Proposed**: the rest.
 
-Ratified by: [Decision: the own-agent path through rock-mcp: operations, confirmation and where the tools live](https://github.com/favorchurch/b3.favor.church/issues/37)
+Ratified by: [Decision: the own-agent path through rock-mcp: operations, confirmation and where the tools live](https://github.com/favorchurch/idk.favor.church/issues/37)
 
 ## Context
 
@@ -89,7 +89,7 @@ The founder answered four of the open questions. His words are in
 
 **Confirmation is required.** Point 4 stands. The founder asked for it to be
 shown through design; a clickable prototype of the step is the next artifact,
-and is [Prototype: the "Use your own agent" panel and its copy prompt](https://github.com/favorchurch/b3.favor.church/issues/38).
+and is [Prototype: the "Use your own agent" panel and its copy prompt](https://github.com/favorchurch/idk.favor.church/issues/38).
 
 **Any subscription is acceptable. The gate is rock-mcp, not this system.**
 Someone who can reach rock-mcp is authorized; someone who cannot, is not. This

@@ -21,7 +21,7 @@ Three consequences for reading this page:
 - **Fog** is in-scope work that cannot yet be stated sharply. It is written on
   the map, not turned into speculative tickets.
 
-**The map:** [Wayfinder: Request Intelligence, from foundations to two pilots](https://github.com/favorchurch/b3.favor.church/issues/1) (#1)
+**The map:** [Wayfinder: Request Intelligence, from foundations to two pilots](https://github.com/favorchurch/idk.favor.church/issues/1) (#1)
 
 **How this was charted.** From the founder's written intent on 2026-12-01. The
 wayfinder skills are not installed in the charting harness, so the skill text was
@@ -39,29 +39,29 @@ this section is what changed.
 
 | # | Ticket | Answer |
 |---:|---|---|
-| 2 | [Decision: runtime, hosting and environments for the service](https://github.com/favorchurch/b3.favor.church/issues/2) | Vercel, in the shape `rock-mcp` uses; Upstash Redis for state |
-| 3 | [Decision: staff sign-in, session and ownership of the Ask Rock page](https://github.com/favorchurch/b3.favor.church/issues/3) | Auth0, resolving to a Rock person; page shell read as living in `rock-pages` |
-| 5 | [Research: Claude API entitlement, workspace, spend limit, retention and keyless auth](https://github.com/favorchurch/b3.favor.church/issues/5) | Console API credits, confirmed by the founder; 30-day retention; federation preferred |
-| 6 | [Decision: model, budget, data handling and retention policy](https://github.com/favorchurch/b3.favor.church/issues/6) | Sonnet at medium effort; US$120 a month, resetting on the 23rd; 30 days |
-| 7 | [Decision: review, CI and access settings for this repository](https://github.com/favorchurch/b3.favor.church/issues/7) | No approvals; local checks; both founder accounts as code owners |
+| 2 | [Decision: runtime, hosting and environments for the service](https://github.com/favorchurch/idk.favor.church/issues/2) | Vercel, in the shape `rock-mcp` uses; Upstash Redis for state |
+| 3 | [Decision: staff sign-in, session and ownership of the Ask Rock page](https://github.com/favorchurch/idk.favor.church/issues/3) | Auth0, resolving to a Rock person; page shell read as living in `rock-pages` |
+| 5 | [Research: Claude API entitlement, workspace, spend limit, retention and keyless auth](https://github.com/favorchurch/idk.favor.church/issues/5) | Console API credits, confirmed by the founder; 30-day retention; federation preferred |
+| 6 | [Decision: model, budget, data handling and retention policy](https://github.com/favorchurch/idk.favor.church/issues/6) | Sonnet at medium effort; US$120 a month, resetting on the 23rd; 30 days |
+| 7 | [Decision: review, CI and access settings for this repository](https://github.com/favorchurch/idk.favor.church/issues/7) | No approvals; local checks; both founder accounts as code owners |
 
 **Partly answered, still open**
 
 | # | Ticket | Answered | Still open |
 |---:|---|---|---|
-| 14 | [Decision: notification policy and the pilot cohort](https://github.com/favorchurch/b3.favor.church/issues/14) | Opt-in | The cohort |
-| 15 | [Decision: Awaiting Reply, completion and QA evidence](https://github.com/favorchurch/b3.favor.church/issues/15) | Option B: a mention of the requester on an open request. Department Heads do QA | Which request types need QA, and the evidence |
-| 13 | [Decision: the bridge's Basecamp identity and who owns the webhook](https://github.com/favorchurch/b3.favor.church/issues/13) | No existing integration to reuse | The identity itself |
+| 14 | [Decision: notification policy and the pilot cohort](https://github.com/favorchurch/idk.favor.church/issues/14) | Opt-in | The cohort |
+| 15 | [Decision: Awaiting Reply, completion and QA evidence](https://github.com/favorchurch/idk.favor.church/issues/15) | Option B: a mention of the requester on an open request. Department Heads do QA | Which request types need QA, and the evidence |
+| 13 | [Decision: the bridge's Basecamp identity and who owns the webhook](https://github.com/favorchurch/idk.favor.church/issues/13) | No existing integration to reuse | The identity itself |
 
 **New**
 
 | # | Ticket | Kind | Milestone | Rests on |
 |---:|---|---|---|---|
-| 25 | [Decision: founder-only settings for bot credentials](https://github.com/favorchurch/b3.favor.church/issues/25) | Decision, with the founder | M0 | Founder instruction |
-| 26 | [Build: service shell for Vercel, with a health path, the environment gate and a state store](https://github.com/favorchurch/b3.favor.church/issues/26) | Build | M0 | #2 |
-| 27 | [Build: live Claude provider for the model gateway, with the monthly spend limit](https://github.com/favorchurch/b3.favor.church/issues/27) | Build | M0 | #6 |
-| 28 | [Build: Auth0 session verification that resolves to a Rock person](https://github.com/favorchurch/b3.favor.church/issues/28) | Build | M0 | #3 |
-| 29 | [Build: notification engine, from a fresh read to a delivery through ports](https://github.com/favorchurch/b3.favor.church/issues/29) | Build | M1 | #14 and #15, as far as answered |
+| 25 | [Decision: founder-only settings for bot credentials](https://github.com/favorchurch/idk.favor.church/issues/25) | Decision, with the founder | M0 | Founder instruction |
+| 26 | [Build: service shell for Vercel, with a health path, the environment gate and a state store](https://github.com/favorchurch/idk.favor.church/issues/26) | Build | M0 | #2 |
+| 27 | [Build: live Claude provider for the model gateway, with the monthly spend limit](https://github.com/favorchurch/idk.favor.church/issues/27) | Build | M0 | #6 |
+| 28 | [Build: Auth0 session verification that resolves to a Rock person](https://github.com/favorchurch/idk.favor.church/issues/28) | Build | M0 | #3 |
+| 29 | [Build: notification engine, from a fresh read to a delivery through ports](https://github.com/favorchurch/idk.favor.church/issues/29) | Build | M1 | #14 and #15, as far as answered |
 
 These are the first build issues. Each rests only on decisions that are made,
 and none needs a credential, a deployment or a call to another system.
@@ -70,12 +70,12 @@ and none needs a credential, a deployment or a call to another system.
 
 | # | Ticket | Kind | Milestone | Blocked by |
 |---:|---|---|---|---|
-| 36 | [Research: connecting rock-mcp from Claude, ChatGPT and Codex, and Antigravity, and what a copy prompt can set up](https://github.com/favorchurch/b3.favor.church/issues/36) | Research, agent alone | M2 | nothing |
-| 37 | [Decision: the own-agent path through rock-mcp: operations, confirmation and where the tools live](https://github.com/favorchurch/b3.favor.church/issues/37) | Decision, with the founder | M2 | nothing |
-| 38 | [Prototype: the "Use your own agent" panel and its copy prompt](https://github.com/favorchurch/b3.favor.church/issues/38) | Prototype, with the founder | M2 | #36, #37 |
+| 36 | [Research: connecting rock-mcp from Claude, ChatGPT and Codex, and Antigravity, and what a copy prompt can set up](https://github.com/favorchurch/idk.favor.church/issues/36) | Research, agent alone | M2 | nothing |
+| 37 | [Decision: the own-agent path through rock-mcp: operations, confirmation and where the tools live](https://github.com/favorchurch/idk.favor.church/issues/37) | Decision, with the founder | M2 | nothing |
+| 38 | [Prototype: the "Use your own agent" panel and its copy prompt](https://github.com/favorchurch/idk.favor.church/issues/38) | Prototype, with the founder | M2 | #36, #37 |
 
 **Unblocked by the closures:**
-[Task: provision the deployed preview environment and its secret store](https://github.com/favorchurch/b3.favor.church/issues/8).
+[Task: provision the deployed preview environment and its secret store](https://github.com/favorchurch/idk.favor.church/issues/8).
 It creates a project in Favor's Vercel team, so it waits for the founder's
 go-ahead.
 
@@ -83,11 +83,11 @@ go-ahead.
 
 | Milestone | Outcome | Tickets |
 |---|---|---:|
-| [M0 · Foundations and preflight](https://github.com/favorchurch/b3.favor.church/milestone/1) | Hosting, sign-in and model policy decided. The preview environment and the Claude credential provisioned by their owners. No product behaviour ships. | 8 |
-| [M1 · Notification bridge pilot](https://github.com/favorchurch/b3.favor.church/milestone/2) | The founder's first priority. Private Google Chat notices for the five things that concern a person in Basecamp, for a restricted cohort. | 10 |
-| [M2 · Ask Rock compiler pilot](https://github.com/favorchurch/b3.favor.church/milestone/3) | A chat page in Rock that turns intent into a complete request in the authoritative template, filed as the requester after confirmation. | 3 |
-| [M3 · Authorized fulfillment](https://github.com/favorchurch/b3.favor.church/milestone/4) | AI-assisted email and form help inside existing permissions, QA and approvals. Charted as fog apart from one research ticket. | 1 |
-| [M4 · Future integrations](https://github.com/favorchurch/b3.favor.church/milestone/5) | Explicitly shared intake, the engineering handoff, and the provider contract for a future platform. Fog only. | 0 |
+| [M0 · Foundations and preflight](https://github.com/favorchurch/idk.favor.church/milestone/1) | Hosting, sign-in and model policy decided. The preview environment and the Claude credential provisioned by their owners. No product behaviour ships. | 8 |
+| [M1 · Notification bridge pilot](https://github.com/favorchurch/idk.favor.church/milestone/2) | The founder's first priority. Private Google Chat notices for the five things that concern a person in Basecamp, for a restricted cohort. | 10 |
+| [M2 · Ask Rock compiler pilot](https://github.com/favorchurch/idk.favor.church/milestone/3) | A chat page in Rock that turns intent into a complete request in the authoritative template, filed as the requester after confirmation. | 3 |
+| [M3 · Authorized fulfillment](https://github.com/favorchurch/idk.favor.church/milestone/4) | AI-assisted email and form help inside existing permissions, QA and approvals. Charted as fog apart from one research ticket. | 1 |
+| [M4 · Future integrations](https://github.com/favorchurch/idk.favor.church/milestone/5) | Explicitly shared intake, the engineering handoff, and the provider contract for a future platform. Fog only. | 0 |
 
 Milestones have no dates. None has been committed.
 
@@ -97,43 +97,43 @@ Milestones have no dates. None has been committed.
 
 | # | Ticket | Kind | Priority | Blocked by |
 |---:|---|---|---|---|
-| 2 | [Decision: runtime, hosting and environments for the service](https://github.com/favorchurch/b3.favor.church/issues/2) | Decision, with the founder | P1 | nothing |
-| 3 | [Decision: staff sign-in, session and ownership of the Ask Rock page](https://github.com/favorchurch/b3.favor.church/issues/3) | Decision, with the founder | P1 | nothing |
-| 4 | [Research: acting in Rock as the staff member, and a least-privilege service key](https://github.com/favorchurch/b3.favor.church/issues/4) | Research, agent alone | P1 | nothing |
-| 5 | [Research: Claude API entitlement, workspace, spend limit, retention and keyless auth](https://github.com/favorchurch/b3.favor.church/issues/5) | Research, agent alone | P1 | nothing |
-| 6 | [Decision: model, budget, data handling and retention policy](https://github.com/favorchurch/b3.favor.church/issues/6) | Decision, with the founder | P1 | #5 |
-| 7 | [Decision: review, CI and access settings for this repository](https://github.com/favorchurch/b3.favor.church/issues/7) | Decision, with the founder | P2 | nothing |
-| 8 | [Task: provision the deployed preview environment and its secret store](https://github.com/favorchurch/b3.favor.church/issues/8) | Task | P1 | #2 |
-| 9 | [Task: provision the Claude credential in the deployed preview environment](https://github.com/favorchurch/b3.favor.church/issues/9) | Task | P1 | #6, #8 |
+| 2 | [Decision: runtime, hosting and environments for the service](https://github.com/favorchurch/idk.favor.church/issues/2) | Decision, with the founder | P1 | nothing |
+| 3 | [Decision: staff sign-in, session and ownership of the Ask Rock page](https://github.com/favorchurch/idk.favor.church/issues/3) | Decision, with the founder | P1 | nothing |
+| 4 | [Research: acting in Rock as the staff member, and a least-privilege service key](https://github.com/favorchurch/idk.favor.church/issues/4) | Research, agent alone | P1 | nothing |
+| 5 | [Research: Claude API entitlement, workspace, spend limit, retention and keyless auth](https://github.com/favorchurch/idk.favor.church/issues/5) | Research, agent alone | P1 | nothing |
+| 6 | [Decision: model, budget, data handling and retention policy](https://github.com/favorchurch/idk.favor.church/issues/6) | Decision, with the founder | P1 | #5 |
+| 7 | [Decision: review, CI and access settings for this repository](https://github.com/favorchurch/idk.favor.church/issues/7) | Decision, with the founder | P2 | nothing |
+| 8 | [Task: provision the deployed preview environment and its secret store](https://github.com/favorchurch/idk.favor.church/issues/8) | Task | P1 | #2 |
+| 9 | [Task: provision the Claude credential in the deployed preview environment](https://github.com/favorchurch/idk.favor.church/issues/9) | Task | P1 | #6, #8 |
 
 ### M1 · Notification bridge pilot
 
 | # | Ticket | Kind | Priority | Blocked by |
 |---:|---|---|---|---|
-| 10 | [Research: Basecamp events, mentions and list moves on a sandbox project](https://github.com/favorchurch/b3.favor.church/issues/10) | Research, agent alone | P1 | nothing |
-| 11 | [Research: Basecamp identities for a service: integration, scoped tokens and agents](https://github.com/favorchurch/b3.favor.church/issues/11) | Research, agent alone | P1 | nothing |
-| 12 | [Research: Google Chat direct-message reach, Workspace edition and other campuses](https://github.com/favorchurch/b3.favor.church/issues/12) | Research, agent alone | P1 | nothing |
-| 13 | [Decision: the bridge's Basecamp identity and who owns the webhook](https://github.com/favorchurch/b3.favor.church/issues/13) | Decision, with the founder | P1 | #10, #11 |
-| 14 | [Decision: notification policy and the pilot cohort](https://github.com/favorchurch/b3.favor.church/issues/14) | Decision, with the founder | P1 | #10, #12 |
-| 15 | [Decision: Awaiting Reply, completion and QA evidence](https://github.com/favorchurch/b3.favor.church/issues/15) | Decision, with the founder | P1 | #10 |
-| 16 | [Task: create the Google Chat app and get Workspace approval](https://github.com/favorchurch/b3.favor.church/issues/16) | Task | P1 | #2, #12 |
-| 17 | [Task: register the Basecamp integration and the bridge identity for preview](https://github.com/favorchurch/b3.favor.church/issues/17) | Task | P1 | #8, #13 |
-| 18 | [Prototype: the five notification messages](https://github.com/favorchurch/b3.favor.church/issues/18) | Prototype, with the founder | P1 | nothing |
-| 22 | [Decision: pilot measures and how the baseline is captured](https://github.com/favorchurch/b3.favor.church/issues/22) | Decision, with the founder | P2 | nothing |
+| 10 | [Research: Basecamp events, mentions and list moves on a sandbox project](https://github.com/favorchurch/idk.favor.church/issues/10) | Research, agent alone | P1 | nothing |
+| 11 | [Research: Basecamp identities for a service: integration, scoped tokens and agents](https://github.com/favorchurch/idk.favor.church/issues/11) | Research, agent alone | P1 | nothing |
+| 12 | [Research: Google Chat direct-message reach, Workspace edition and other campuses](https://github.com/favorchurch/idk.favor.church/issues/12) | Research, agent alone | P1 | nothing |
+| 13 | [Decision: the bridge's Basecamp identity and who owns the webhook](https://github.com/favorchurch/idk.favor.church/issues/13) | Decision, with the founder | P1 | #10, #11 |
+| 14 | [Decision: notification policy and the pilot cohort](https://github.com/favorchurch/idk.favor.church/issues/14) | Decision, with the founder | P1 | #10, #12 |
+| 15 | [Decision: Awaiting Reply, completion and QA evidence](https://github.com/favorchurch/idk.favor.church/issues/15) | Decision, with the founder | P1 | #10 |
+| 16 | [Task: create the Google Chat app and get Workspace approval](https://github.com/favorchurch/idk.favor.church/issues/16) | Task | P1 | #2, #12 |
+| 17 | [Task: register the Basecamp integration and the bridge identity for preview](https://github.com/favorchurch/idk.favor.church/issues/17) | Task | P1 | #8, #13 |
+| 18 | [Prototype: the five notification messages](https://github.com/favorchurch/idk.favor.church/issues/18) | Prototype, with the founder | P1 | nothing |
+| 22 | [Decision: pilot measures and how the baseline is captured](https://github.com/favorchurch/idk.favor.church/issues/22) | Decision, with the founder | P2 | nothing |
 
 ### M2 · Ask Rock compiler pilot
 
 | # | Ticket | Kind | Priority | Blocked by |
 |---:|---|---|---|---|
-| 19 | [Decision: template registry ownership, review of changes and the first template](https://github.com/favorchurch/b3.favor.church/issues/19) | Decision, with the founder | P2 | nothing |
-| 20 | [Prototype: the Ask Rock conversation and draft review](https://github.com/favorchurch/b3.favor.church/issues/20) | Prototype, with the founder | P2 | nothing |
-| 21 | [Task: Auth0 application and host mapping for Ask Rock in preview](https://github.com/favorchurch/b3.favor.church/issues/21) | Task | P2 | #3, #8 |
+| 19 | [Decision: template registry ownership, review of changes and the first template](https://github.com/favorchurch/idk.favor.church/issues/19) | Decision, with the founder | P2 | nothing |
+| 20 | [Prototype: the Ask Rock conversation and draft review](https://github.com/favorchurch/idk.favor.church/issues/20) | Prototype, with the founder | P2 | nothing |
+| 21 | [Task: Auth0 application and host mapping for Ask Rock in preview](https://github.com/favorchurch/idk.favor.church/issues/21) | Task | P2 | #3, #8 |
 
 ### M3 · Authorized fulfillment
 
 | # | Ticket | Kind | Priority | Blocked by |
 |---:|---|---|---|---|
-| 23 | [Research: what email and form work staff can already do in Rock, and its approval gates](https://github.com/favorchurch/b3.favor.church/issues/23) | Research, agent alone | P3 | nothing |
+| 23 | [Research: what email and form work staff can already do in Rock, and its approval gates](https://github.com/favorchurch/idk.favor.church/issues/23) | Research, agent alone | P3 | nothing |
 
 Priorities are proposals for the founder to confirm. No ticket is assigned to
 anyone.
@@ -190,7 +190,7 @@ arrow means "must close before". Numbers are issue numbers. Hosting and the
 preview environment appear in both diagrams because both chains wait on them.
 
 Not in the diagram, because nothing blocks them and they block nothing:
-[Research: acting in Rock as the staff member, and a least-privilege service key](https://github.com/favorchurch/b3.favor.church/issues/4), [Decision: review, CI and access settings for this repository](https://github.com/favorchurch/b3.favor.church/issues/7), [Prototype: the five notification messages](https://github.com/favorchurch/b3.favor.church/issues/18), [Decision: template registry ownership, review of changes and the first template](https://github.com/favorchurch/b3.favor.church/issues/19), [Prototype: the Ask Rock conversation and draft review](https://github.com/favorchurch/b3.favor.church/issues/20), [Decision: pilot measures and how the baseline is captured](https://github.com/favorchurch/b3.favor.church/issues/22), [Research: what email and form work staff can already do in Rock, and its approval gates](https://github.com/favorchurch/b3.favor.church/issues/23).
+[Research: acting in Rock as the staff member, and a least-privilege service key](https://github.com/favorchurch/idk.favor.church/issues/4), [Decision: review, CI and access settings for this repository](https://github.com/favorchurch/idk.favor.church/issues/7), [Prototype: the five notification messages](https://github.com/favorchurch/idk.favor.church/issues/18), [Decision: template registry ownership, review of changes and the first template](https://github.com/favorchurch/idk.favor.church/issues/19), [Prototype: the Ask Rock conversation and draft review](https://github.com/favorchurch/idk.favor.church/issues/20), [Decision: pilot measures and how the baseline is captured](https://github.com/favorchurch/idk.favor.church/issues/22), [Research: what email and form work staff can already do in Rock, and its approval gates](https://github.com/favorchurch/idk.favor.church/issues/23).
 
 ## The frontier as charted
 
@@ -199,22 +199,22 @@ are now closed; see the status section above.
 
 | Ticket | Needs |
 |---|---|
-| [Decision: runtime, hosting and environments for the service](https://github.com/favorchurch/b3.favor.church/issues/2) | The founder and the Tech lead |
-| [Decision: staff sign-in, session and ownership of the Ask Rock page](https://github.com/favorchurch/b3.favor.church/issues/3) | The founder and the Tech lead |
-| [Research: acting in Rock as the staff member, and a least-privilege service key](https://github.com/favorchurch/b3.favor.church/issues/4) | An agent session with the `rock-favor` skill; read-only on Rock Preview |
-| [Research: Claude API entitlement, workspace, spend limit, retention and keyless auth](https://github.com/favorchurch/b3.favor.church/issues/5) | Account facts from the founder; no model call |
-| [Decision: review, CI and access settings for this repository](https://github.com/favorchurch/b3.favor.church/issues/7) | The founder |
-| [Research: Basecamp events, mentions and list moves on a sandbox project](https://github.com/favorchurch/b3.favor.church/issues/10) | A sandbox Basecamp project and webhook, created by the founder |
-| [Research: Basecamp identities for a service: integration, scoped tokens and agents](https://github.com/favorchurch/b3.favor.church/issues/11) | An agent session; documentation only |
-| [Research: Google Chat direct-message reach, Workspace edition and other campuses](https://github.com/favorchurch/b3.favor.church/issues/12) | Facts from the Workspace administrator |
-| [Prototype: the five notification messages](https://github.com/favorchurch/b3.favor.church/issues/18) | The founder's reaction to drafts |
-| [Decision: template registry ownership, review of changes and the first template](https://github.com/favorchurch/b3.favor.church/issues/19) | The founder, the PM and the template owners |
-| [Prototype: the Ask Rock conversation and draft review](https://github.com/favorchurch/b3.favor.church/issues/20) | The founder's reaction to a prototype; no model call |
-| [Decision: pilot measures and how the baseline is captured](https://github.com/favorchurch/b3.favor.church/issues/22) | The founder |
-| [Research: what email and form work staff can already do in Rock, and its approval gates](https://github.com/favorchurch/b3.favor.church/issues/23) | An agent session with the `rock-favor` skill; read-only on Rock Preview |
+| [Decision: runtime, hosting and environments for the service](https://github.com/favorchurch/idk.favor.church/issues/2) | The founder and the Tech lead |
+| [Decision: staff sign-in, session and ownership of the Ask Rock page](https://github.com/favorchurch/idk.favor.church/issues/3) | The founder and the Tech lead |
+| [Research: acting in Rock as the staff member, and a least-privilege service key](https://github.com/favorchurch/idk.favor.church/issues/4) | An agent session with the `rock-favor` skill; read-only on Rock Preview |
+| [Research: Claude API entitlement, workspace, spend limit, retention and keyless auth](https://github.com/favorchurch/idk.favor.church/issues/5) | Account facts from the founder; no model call |
+| [Decision: review, CI and access settings for this repository](https://github.com/favorchurch/idk.favor.church/issues/7) | The founder |
+| [Research: Basecamp events, mentions and list moves on a sandbox project](https://github.com/favorchurch/idk.favor.church/issues/10) | A sandbox Basecamp project and webhook, created by the founder |
+| [Research: Basecamp identities for a service: integration, scoped tokens and agents](https://github.com/favorchurch/idk.favor.church/issues/11) | An agent session; documentation only |
+| [Research: Google Chat direct-message reach, Workspace edition and other campuses](https://github.com/favorchurch/idk.favor.church/issues/12) | Facts from the Workspace administrator |
+| [Prototype: the five notification messages](https://github.com/favorchurch/idk.favor.church/issues/18) | The founder's reaction to drafts |
+| [Decision: template registry ownership, review of changes and the first template](https://github.com/favorchurch/idk.favor.church/issues/19) | The founder, the PM and the template owners |
+| [Prototype: the Ask Rock conversation and draft review](https://github.com/favorchurch/idk.favor.church/issues/20) | The founder's reaction to a prototype; no model call |
+| [Decision: pilot measures and how the baseline is captured](https://github.com/favorchurch/idk.favor.church/issues/22) | The founder |
+| [Research: what email and form work staff can already do in Rock, and its approval gates](https://github.com/favorchurch/idk.favor.church/issues/23) | An agent session with the `rock-favor` skill; read-only on Rock Preview |
 
 **Suggested first three**, because the most hangs on them:
-[Decision: runtime, hosting and environments for the service](https://github.com/favorchurch/b3.favor.church/issues/2), [Research: Claude API entitlement, workspace, spend limit, retention and keyless auth](https://github.com/favorchurch/b3.favor.church/issues/5) and [Research: Basecamp events, mentions and list moves on a sandbox project](https://github.com/favorchurch/b3.favor.church/issues/10).
+[Decision: runtime, hosting and environments for the service](https://github.com/favorchurch/idk.favor.church/issues/2), [Research: Claude API entitlement, workspace, spend limit, retention and keyless auth](https://github.com/favorchurch/idk.favor.church/issues/5) and [Research: Basecamp events, mentions and list moves on a sandbox project](https://github.com/favorchurch/idk.favor.church/issues/10).
 
 ## Fog
 

@@ -18,7 +18,7 @@ export const SEED_CONVERSATIONS: Conversation[] = [
       { id: 'm-e1', from: 'you', text: 'I need an email sent to thank everyone who served this year.' },
       {
         id: 'm-e2',
-        from: 'b3',
+        from: 'idk',
         text: "That's an **Email request**.\n\nTwo things I still need:\n\n1. Who should get it?\n2. When should it go out? Weekend sends have a cut-off, so the earlier the better.",
         steps: [
           { id: 's-e1', label: 'Checking this is something Tech handles', status: 'done' },
@@ -29,7 +29,7 @@ export const SEED_CONVERSATIONS: Conversation[] = [
       { id: 'm-e3', from: 'you', text: "It's for volunteers who served this year, and it should go out Saturday, Dec 19, 9AM." },
       {
         id: 'm-e4',
-        from: 'b3',
+        from: 'idk',
         text: 'That is everything the template needs, and you told me your department head has seen it.\n\nHave a look at the request. When it reads right, submit it to Basecamp.',
         steps: [
           { id: 's-e4', label: 'Reading your answer', status: 'done' },
@@ -121,7 +121,7 @@ export const SEED_CONVERSATIONS: Conversation[] = [
       { id: 'm-f1', from: 'you', text: 'I need a sign-up form for our volunteer orientation night.' },
       {
         id: 'm-f2',
-        from: 'b3',
+        from: 'idk',
         text: "Got it. That's a **Form request**.\n\nTwo things I still need:\n\n1. Who fills it in: staff, volunteers, or the public?\n2. When does it have to be live?",
         steps: [
           { id: 's-f1', label: 'Checking this is something Tech handles', status: 'done' },
@@ -224,7 +224,7 @@ export const SEED_CONVERSATIONS: Conversation[] = [
       },
       {
         id: 'm-i2',
-        from: 'b3',
+        from: 'idk',
         text: "That sounds like something live that isn't working right, so I set this up as a **General issue request** and added **schedule-page.png** to it.\n\nYou gave me the rest in our last messages, so it is ready. Have a look, and submit it when it reads right.",
         steps: [
           { id: 's-i1', label: 'Checking this is something Tech handles', status: 'done' },
@@ -316,7 +316,7 @@ export const SEED_CONVERSATIONS: Conversation[] = [
       { id: 'm-q1', from: 'you', text: 'What does Awaiting Reply mean?' },
       {
         id: 'm-q2',
-        from: 'b3',
+        from: 'idk',
         text: 'Awaiting Reply means Tech asked you for something and the next move is yours. The request waits until you answer in Basecamp.',
         steps: [
           { id: 's-q1', label: 'Looking through the articles you can read', status: 'done' },
@@ -327,7 +327,7 @@ export const SEED_CONVERSATIONS: Conversation[] = [
     ],
   },
   {
-    // A question B3 could not answer, not sent anywhere yet. The offer to send it on is showing.
+    // A question idk could not answer, not sent anywhere yet. The offer to send it to B3 is showing.
     id: 'c-prayer',
     owner: 'staff',
     startedAt: at(1, '16:20:00'),
@@ -339,15 +339,15 @@ export const SEED_CONVERSATIONS: Conversation[] = [
       { id: 'm-r1', from: 'you', text: 'Can I book the prayer room for a team night, and who do I ask?' },
       {
         id: 'm-r2',
-        from: 'b3',
-        text: "I don't know. I couldn't find an article that answers that, and I'd rather say so than guess.",
+        from: 'idk',
+        text: "idk. I couldn't find an article that answers that, and I'd rather say so than guess.",
         steps: [{ id: 's-r1', label: 'Looking through the articles you can read', status: 'done' }],
         uncertain: true,
       },
     ],
   },
   {
-    // A question B3 could not answer, which its asker chose to send on. B3 is still on it.
+    // A question idk could not answer, which its asker chose to send to B3. B3 is still on it.
     id: 'c-projector',
     owner: 'staff',
     startedAt: at(2, '11:05:00'),
@@ -359,12 +359,12 @@ export const SEED_CONVERSATIONS: Conversation[] = [
       { id: 'm-p1', from: 'you', text: 'How do I book the portable projector?' },
       {
         id: 'm-p2',
-        from: 'b3',
-        text: "I don't know. I couldn't find an article that answers that, and I'd rather say so than guess.",
+        from: 'idk',
+        text: "idk. I couldn't find an article that answers that, and I'd rather say so than guess.",
         steps: [{ id: 's-p1', label: 'Looking through the articles you can read', status: 'done' }],
         uncertain: true,
       },
-      { id: 'm-p3', from: 'b3', text: 'Sent to B3.', gap: 'gap-projector' },
+      { id: 'm-p3', from: 'idk', text: 'Sent to B3.', gap: 'gap-projector' },
     ],
   },
   {
@@ -396,15 +396,15 @@ export const SEED_CONVERSATIONS: Conversation[] = [
       },
       {
         id: 'm-t2',
-        from: 'b3',
-        text: "I don't know. I couldn't find an article that answers that, and I'd rather say so than guess.",
+        from: 'idk',
+        text: "idk. I couldn't find an article that answers that, and I'd rather say so than guess.",
         steps: [{ id: 's-t1', label: 'Looking through the articles you can read', status: 'done' }],
         uncertain: true,
       },
-      { id: 'm-t3', from: 'b3', text: 'Sent to B3.', gap: 'gap-tablet' },
+      { id: 'm-t3', from: 'idk', text: 'Sent to B3.', gap: 'gap-tablet' },
       {
         id: 'm-t4',
-        from: 'b3',
+        from: 'idk',
         text: 'B3 looked into this, and it was two things.\n\nNobody had written down who looks after shared devices, so B3 wrote it into **who to ask for what**. The short answer: Tech does.\n\nThe tablet itself needed a person, so B3 opened a work item for Tech under its own name. That is B3’s to-do, not a request from you.',
         followUp: 'gap-tablet',
         sources: ['who-to-ask'],
@@ -421,7 +421,7 @@ export const SEED_GAPS: Gap[] = [
     sentAt: at(2, '11:09:00'),
     question: 'How do I book the portable projector?',
     shared: 'summary',
-    summary: 'I asked how to book the portable projector. B3 had no article that answers it.',
+    summary: 'I asked how to book the portable projector. idk had no article that answers it.',
     messages: 0,
     files: [],
     status: 'researching',

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CAMPUSES, principalKey, type AccessMapGrant, type Campus } from '../../domain/b3/access-v2.js';
+import { CAMPUSES, principalKey, type AccessMapGrant, type Campus } from '../../domain/idk/access-v2.js';
 import { RockAccessError } from './internal-access.js';
 import { createRockGet, idBatches, ROCK_PERSON_ID, type RockReaderOptions } from './rest.js';
 

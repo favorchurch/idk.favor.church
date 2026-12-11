@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import type { ActorScope, Database, Queryable } from '../../ports/b3/database.js';
-import type { FieldBinding, FieldCipher } from '../../ports/b3/encryption.js';
+import type { ActorScope, Database, Queryable } from '../../ports/idk/database.js';
+import type { FieldBinding, FieldCipher } from '../../ports/idk/encryption.js';
 import {
   assertValidChange,
   assertValidTtlSeconds,
@@ -11,7 +11,7 @@ import {
 } from '../../ports/state-store.js';
 
 /**
- * B3's person sessions and pending sign-ins, in Postgres (`idk.sessions`, migration 0017), so B3
+ * idk's person sessions and pending sign-ins, in Postgres (`idk.sessions`, migration 0017), so idk
  * needs no Redis. Ask Rock keeps its own Upstash store.
  *
  * - Keys are stored as their SHA-256 (hex). The identity lane already puts only a hash of the
@@ -28,7 +28,7 @@ import {
  *   transaction, reads, compares and writes in that one transaction. Every other write takes the
  *   same lock, so of any number of concurrent writers exactly one wins, as with Redis.
  */
-export const SESSION_STORE_ACTOR = 'b3:session-store';
+export const SESSION_STORE_ACTOR = 'idk:session-store';
 export const MAX_SESSION_STORE_TTL_SECONDS = 24 * 60 * 60;
 
 const SCOPE: ActorScope = { role: 'app', actorId: SESSION_STORE_ACTOR, audiences: [] };

@@ -2,9 +2,9 @@
 
 <!-- impeccable:product-schema 1 -->
 
-> **Status: third design pass, 2026-12-10. Gold Stamp granted by the founder on 2026-12-10 ([PR 52](https://github.com/favorchurch/b3.favor.church/pull/52)); engineering authorized. The stamp is design approval, not production release authority, and the final design had no independent ship verdict.** The first pass
+> **Status: third design pass, 2026-12-10. Gold Stamp granted by the founder on 2026-12-10 ([PR 52](https://github.com/favorchurch/idk.favor.church/pull/52)); engineering authorized. The stamp is design approval, not production release authority, and the final design had no independent ship verdict.** The first pass
 > was approved as an initial design on 2026-12-09 without the stamp. The founder then revised the
-> direction: "B3 is my personal assistant, backed by our collective knowledge." This file records
+> direction: "idk is my personal assistant, backed by our collective knowledge." This file records
 > that direction. [Founder intent](docs/context/founder-intent.md) still governs requests,
 > Basecamp and the standing limits. Lines marked proposed or undecided are still proposed or
 > undecided, whatever happens to the stamp.
@@ -39,7 +39,7 @@ Every one of them is one person with their own assistant. Nobody is "the team" i
 
 ## Product Purpose
 
-B3 is each person's own assistant at Favor, backed by what Favor collectively knows. You tell it
+idk is each person's own assistant at Favor, backed by what Favor collectively knows. You tell it
 what you need. If that is work for Tech, it gets a complete Basecamp request ready with you and
 files it when you say so. If it is a question, it answers from the knowledge base and says where
 the answer came from. Not knowing is treated as the normal way in, not a failure.
@@ -51,7 +51,7 @@ the knowledge base stays right without anyone being its bottleneck.
 
 ## Positioning
 
-- **B3** is the product and the assistant you talk to. Always lowercase. It is yours: your
+- **idk** is the product and the assistant you talk to. Always lowercase. It is yours: your
   conversations, your history, your knowledge.
 - **B3** is the character and the steward of the shared knowledge base: a small banana in
   mint-striped pajamas. It is in the lower-right corner of every screen, phone and desktop, unless
@@ -66,7 +66,7 @@ the knowledge base stays right without anyone being its bottleneck.
 What a neighbouring assistant or help centre could not truthfully claim: it is request-first and
 never files without a second explicit yes; every article keeps three claims apart (who wrote it,
 what checked it, whether a person stamped it); what it suggests to you comes with its reason and an
-off switch; and "I don't know" is an answer it is allowed to give.
+off switch; and "idk" is an answer it is allowed to give.
 
 ## Operating Context
 
@@ -85,8 +85,8 @@ Decided by the founder:
 - **Ask is a conversation**, in the shape people already know: a sidebar with new conversation,
   search and their own history; one conversation; one composer. No modes to choose first.
 - **Requests come first.** Helping someone create a complete, accurate request for the existing
-  Basecamp pipeline is the primary use, and the one operational action B3 endorses. A person may
-  ask broadly and knowledge questions are a valued second. Nothing on the page implies B3 will
+  Basecamp pipeline is the primary use, and the one operational action idk endorses. A person may
+  ask broadly and knowledge questions are a valued second. Nothing on the page implies idk will
   take any other action for them. The five request kinds of the original Ask Rock page (an issue,
   a feature, a form, an email, an app) are the first thing offered under the composer.
 - **Attachments**: images and files, several at a time, with clear uploading, processing and error
@@ -103,7 +103,7 @@ Decided by the founder:
   central standards beside campus guidance, and the record of what changed. The knowledge base
   shows that it is kept, without becoming a feed of who did what.
 - **Rock usage-based personalization is off by default.** Suggestions come from a person's role
-  and their own requests in B3. What a person does in Rock is used only after they turn that on,
+  and their own requests in idk. What a person does in Rock is used only after they turn that on,
   and never assumed. Every suggestion says why, and can be dismissed or switched off. Nothing
   suggested exposes a restricted article, a private record or another person's behaviour.
 - **B3 owns the knowledge base.** Bananabot (`bananabot@favor.church`) discovers, researches,
@@ -113,7 +113,7 @@ Decided by the founder:
   verification and human endorsement are kept apart, and nothing implies a person reviewed what
   they did not. Escalation to a person is the exception. Stewardship is not authority to expose
   restricted content or to act as a staff member.
-- **A question B3 cannot answer can become knowledge.** B3 says it does not know. The person may
+- **A question idk cannot answer can become knowledge.** idk says it does not know. The person may
   then send the conversation, or a summary, to Bananabot. They see exactly what would go and
   choose it, files included, before anything is shared. Bananabot decides whether it is a
   knowledge gap, work for a person, both or neither, researches it, follows up in the same
@@ -175,12 +175,12 @@ Words to keep: **request**, **requester**, **template**, **draft**, **confirmati
 
 - The visual world is Favor's 2026 campaign print, put to work: approved in the first pass and kept.
   It is recorded in [DESIGN.md](DESIGN.md).
-- The playful voice stays, and is used where it is true: the `B3.` wordmark, the working
-  line, "I don't know." when there is no answer, "B3 doesn't know who you are yet.",
-  "B3 doesn't know that page.", and "what B3 knows about you."
+- The playful lowercase `idk` voice stays, and is used where it is true: the wordmark, the working
+  line, "idk." when there is no answer, "idk who you are yet.", "idk that page.", and "what idk
+  knows about you."
 - B3 is Astra's character at commit `ad0b298` of `favorchurch/b3-pet`. It is used as it is and
   never redrawn.
-- Claude is the reference for familiarity and usability, not for looks. B3 does not look like it.
+- Claude is the reference for familiarity and usability, not for looks. idk does not look like it.
 - Not another corporate AI dashboard, and not a communal workspace. Playful and warm, and still
   fit for daily church operations.
 - Voice follows `speak-like-favor`: a peer, plain-spoken, hospitable.
@@ -191,7 +191,7 @@ Words to keep: **request**, **requester**, **template**, **draft**, **confirmati
 - The Ask Rock page and its guarantees: `favorchurch/rock-pages` PR 1233.
 - The service contract the conversation speaks:
   `docs/architecture/ask-rock-wire-contract.md` on
-  [PR #43](https://github.com/favorchurch/b3.favor.church/pull/43). It has no attachments, stop
+  [PR #43](https://github.com/favorchurch/idk.favor.church/pull/43). It has no attachments, stop
   or retry yet.
 - Favor's tokens, fonts and motifs: `favorchurch/rock-dashboards` `design/`.
 - **Absent, and not to be invented:** real knowledge articles, real usage data, any real Rock
@@ -207,7 +207,7 @@ Words to keep: **request**, **requester**, **template**, **draft**, **confirmati
    question to B3, deleting and stamping each take an explicit yes from the person allowed to give
    it. B3's own knowledge work needs nobody's yes.
 4. **Say what is true.** A draft is a draft, a simulation is labelled, written is not checked,
-   checked is not stamped, and "I don't know" is said plainly with a next step.
+   checked is not stamped, and "idk" is said plainly with a next step.
 5. **Explain yourself.** A suggestion says why. An article says where it came from. A stopped
    decision says why B3 stopped.
 6. **Present, never in the way.** B3 is there on every screen and moves because work is

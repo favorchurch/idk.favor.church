@@ -10,7 +10,7 @@ import type { Attachment } from '../data/types';
 
 export const MAX_FILES = 5;
 export const MAX_BYTES = 10 * 1024 * 1024;
-// The service's own list (src/domain/b3/attachments.ts). Anything else it refuses, so the composer says so first.
+// The service's own list (src/domain/idk/attachments.ts). Anything else it refuses, so the composer says so first.
 const IMAGES = ['image/png', 'image/jpeg', 'image/webp'];
 const FILES = ['application/pdf', 'text/plain'];
 export const ACCEPT = [...IMAGES, ...FILES].join(',');
@@ -28,12 +28,12 @@ const ext = (name: string) => (name.includes('.') ? name.slice(name.lastIndexOf(
 
 /** Why a file cannot be attached, in words that say what to do. Null when it can. */
 export function refusal(a: Pick<Attachment, 'name' | 'size' | 'type'>): string | null {
-  if (![...IMAGES, ...FILES].includes(a.type)) return `B3 can't read ${ext(a.name)} files. Try a PDF, a picture, or a plain text file.`;
+  if (![...IMAGES, ...FILES].includes(a.type)) return `idk can't read ${ext(a.name)} files. Try a PDF, a picture, or a plain text file.`;
   if (a.size > MAX_BYTES) return `Too big at ${fmtSize(a.size)}. The limit is 10 MB.`;
   return null;
 }
 
-/** How long B3 keeps a file a person sent. After that it is really deleted. */
+/** How long idk keeps a file a person sent. After that it is really deleted. */
 export const KEEP_DAYS = 30;
 
 /** Addresses this module made, so it never revokes one it did not create. */
@@ -133,11 +133,11 @@ export function play(a: Attachment, change: Change, conversationFor: () => Promi
 
 /** The service's reasons for refusing a file, in words. */
 const REFUSED: Record<string, string> = {
-  type_not_allowed: 'B3 can’t read this kind of file. Pictures, PDFs and plain text work.',
-  rejected: 'B3 can’t use this file. It may not be what its name says, or file storage may not be set up here yet.',
+  type_not_allowed: 'idk can’t read this kind of file. Pictures, PDFs and plain text work.',
+  rejected: 'idk can’t use this file. It may not be what its name says, or file storage may not be set up here yet.',
   size_mismatch: 'The file changed while it was uploading. Try again.',
   expired: 'This file passed its 30 days before it finished uploading.',
-  invalid: 'B3 can’t use a file with that name.',
+  invalid: 'idk can’t use a file with that name.',
 };
 
 /** A second try at a failed upload, from the start. */

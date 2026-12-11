@@ -132,8 +132,8 @@ describe('a person’s own knowledge page', () => {
   });
 
   it('remembers where you stopped, and not while history is paused', () => {
-    actions.recordReading('staff', 'how-b3-works', 0.4, 'who B3 is');
-    expect(personalOf(getState(), 'staff').reading['how-b3-works']).toMatchObject({ progress: 0.4, section: 'who B3 is' });
+    actions.recordReading('staff', 'how-idk-works', 0.4, 'who B3 is');
+    expect(personalOf(getState(), 'staff').reading['how-idk-works']).toMatchObject({ progress: 0.4, section: 'who B3 is' });
     actions.setHistoryPaused('staff', true);
     actions.recordReading('staff', 'first-week', 0.9, null);
     expect(personalOf(getState(), 'staff').reading['first-week']).toBeUndefined();

@@ -14,7 +14,7 @@ B3 is Astra's character. This document never changes it. Read Astra's guide firs
 |---|---|
 | B3 at three times size on the ask and knowledge bands, on the composer, beside state messages, and in the article corner | **One place: the lower-right corner, at 96 px, on every page** |
 | B3 was the working indicator in a conversation | The conversation has its own working line. B3 follows your turn from the corner |
-| "Ask B3"; replies carried B3's stripe | **You talk to B3**, which is also the steward of the knowledge base |
+| "Ask B3"; replies carried B3's stripe | **You talk to idk.** B3 is the steward of the knowledge base |
 | B3 read along while you scrolled | Removed. Reading is a work pose, and nothing was being read |
 | A person published; B3 drafted | B3 works on its own within its scope, and its real work is what moves it |
 
@@ -39,9 +39,9 @@ commit instead of carrying a copy. Nothing of Astra's playground is used.
 
 | Name | What it is | Where it shows |
 |---|---|---|
-| **B3** | The product, and the assistant a person talks to | The wordmark, the working line, every reply |
+| **idk** | The product, and the assistant a person talks to | The wordmark, the working line, every reply |
 | **B3** | The character, and the steward of the shared knowledge base | The corner, the pajama stripe, the "Written" and "Checked" rows of an article |
-| **Bananabot** | B3's operational identity, `bananabot@favor.church` | "How B3 works", and wherever an account is the honest answer |
+| **Bananabot** | B3's operational identity, `bananabot@favor.church` | "How idk works", and wherever an account is the honest answer |
 
 Two identities act in this product and they never borrow from each other. A request is filed by the
 **person**, under their own Basecamp connection, after their explicit yes. Knowledge is written,
@@ -63,7 +63,7 @@ The stripe drifts one period every half second in six steps, which is B3's own 1
 A moving stripe always has words beside it and an outline around it, so the state never depends on
 motion or colour alone. With reduced motion on, the outline and the words remain and the drift stops.
 
-The stripe is not used on a person's request. What B3 filled in there is tagged "B3 suggested" in
+The stripe is not used on a person's request. What idk filled in there is tagged "idk suggested" in
 ink.
 
 ## 4. Two kinds of movement
@@ -80,7 +80,7 @@ This is the rule that keeps B3 honest.
 
 Presence is what makes the corner feel lived in:
 
-- **Hatch.** Once per browser, the first time someone opens B3. About 2.5 seconds.
+- **Hatch.** Once per browser, the first time someone opens idk. About 2.5 seconds.
 - **Hello.** One wave when you arrive, once a visit. Tapping or pressing B3 waves for 1.8 seconds.
 - **Resting.** After two minutes with no scroll, pointer or key, B3 sleeps. The next input wakes it
   with a wave.
@@ -88,7 +88,7 @@ Presence is what makes the corner feel lived in:
 Presence never uses a work pose. A pose that means work appears only when an event says work is
 happening. Work always wins: while an activity is in effect, presence is suppressed.
 
-One exception is not presence and not work: a **state** page may ask B3 to hold a pose. "B3 doesn't know that
+One exception is not presence and not work: a **state** page may ask B3 to hold a pose. "idk that
 page" asks for unsure, and the sign-in page for hello. No caption, no stripe.
 
 ## 5. Where work events come from
@@ -97,14 +97,14 @@ There are two streams. A page listens to exactly one.
 
 | Stream | Context | What it carries | Who may receive it |
 |---|---|---|---|
-| **Your own turn** | `conversation:{id}` | The steps of the reply B3 is writing for you | The owner of that conversation, and nobody else |
+| **Your own turn** | `conversation:{id}` | The steps of the reply idk is writing for you | The owner of that conversation, and nobody else |
 | **Bananabot's stewardship** | `article:{slug}` | Checks, revisions and publications of an article | Anyone who may read that article |
 
 Elsewhere (a new conversation, knowledge, settings) B3 has no stream and only keeps company.
 
 ### Your own turn
 
-The conversation has its own working indicator: the line `B3...` with the step in words. That
+The conversation has its own working indicator: the line `idk...` with the step in words. That
 line is the text equivalent, so the corner shows no caption in a conversation. B3 follows the turn:
 
 | The service reports | Kind sent to B3 | Pose |
@@ -174,7 +174,7 @@ that is at least 44 CSS px. `<b3-pet>` is unmodified. Only its width is set.
 | The main area is at least 880 px wide, clear of any request panel | Standing free at 96 px, 20 px from the right and 14 px from the bottom. Pages keep a 116 px gutter for it, so it never stands on content |
 | Narrower than that: a phone, a small window, a conversation with its request open beside it | Standing at its compact size in a white tile (2 px ink border, 18 px corners), 12 px from the corner and inside the safe-area insets. Every page ends with room for it |
 | A conversation, without a gutter | The tile stands on the top rule of the composer's dock, at its right end. It is part of the dock, so it moves with the composer and can never drift onto it. The thread leaves room above the dock, so the last message clears it |
-| Reading an article on a phone | The tile keeps the bottom right. The article's own tools are an ink bar at the bottom left ("on this page", star, "ask B3"). The article ends with room for both |
+| Reading an article on a phone | The tile keeps the bottom right. The article's own tools are an ink bar at the bottom left ("on this page", star, "ask idk"). The article ends with room for both |
 | An on-screen keyboard is up | Not shown. The screen is too short to share. B3 returns when the keyboard closes. Detected from the visual viewport, and from a focused text field on a touch screen. `?typing=1` shows the state at any width |
 | Minimized by the person | A small tab with the stripe and "B3", in the same place, so nothing moves. The choice is remembered. The stripe still moves when work is happening |
 | A request is being confirmed | Stepped back with everything else |
@@ -197,7 +197,7 @@ stands free.
 - On a phone article B3 has no tile. It stands in the article's bottom bar, at the right, with the
   same options button beside it at 40 px. The bar is its ground, so nothing scrolls under it. The
   page hands B3 a slot (`setCorner({ slot })`) exactly as a conversation's composer does.
-- Both settings are also in "what B3 knows about you", and pause is in the account menu.
+- Both settings are also in "what idk knows about you", and pause is in the account menu.
 - Minimizing moves focus to the tab, and restoring moves it back, so a keyboard user is never
   dropped at the top of the page.
 
@@ -248,7 +248,7 @@ The interface moves like print. B3 is where the life is.
 | The stamp | A person stamped this version | 240 ms, lands rotated 8 degrees |
 | Overlays | Search, a confirmation, the drawer, a menu | 200 to 220 ms |
 | Page change | Continuity between pages | 180 ms cross-fade |
-| `B3...` | B3 is working on your turn | 1.2 s, stepped, only while true |
+| `idk...` | idk is working on your turn | 1.2 s, stepped, only while true |
 | The stripe | B3 is working | 0.5 s per period, 6 steps, only while true |
 | B3 | Sections 4 and 5 | 12 frames a second, Astra's |
 
@@ -285,7 +285,7 @@ The independent motion review of this pass, and what it found, is in
 1. Whether a step in the conversation carries an activity kind from the service, or is mapped in
    the host.
 2. Whether pause and minimize are remembered per browser (as now) or per person in Rock.
-3. A dark theme for when Rock embeds B3 in dark mode. B3's sprite has a light ground line and has
+3. A dark theme for when Rock embeds idk in dark mode. B3's sprite has a light ground line and has
    not been checked on a dark ground.
 4. How Bananabot's real worker emits stewardship events, and which of its jobs count as "working on
    this article". Opus and whoever onboards Bananabot decide.

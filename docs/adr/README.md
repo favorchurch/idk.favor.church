@@ -41,4 +41,4 @@ accepted.
 | [0016](0016-ask-rock-wire-contract.md) | The Ask Rock page presents; one wire contract carries what the service decided | Proposed | [Prototype: the Ask Rock conversation and draft review](https://github.com/favorchurch/request-intelligence/issues/20) |
 | [0017](0017-one-upstash-database-and-conditional-writes.md) | One free Upstash database for preview and production, fenced by conditional writes | Accepted in part | The founder's D1 directive and answers, 2026-12-03 ([handoff](../handovers/2026-12-03-ask-rock-upstash-preview.md)) |
 
-| [0018](0018-b3-autonomy-personal-data-and-intake.md) | Steward autonomy, personal data and retention, voluntary knowledge-gap intake | Accepted | Founder direction, 2026-12-10 |
+| [0018](0018-idk-autonomy-personal-data-and-intake.md) | Steward autonomy, personal data and retention, voluntary knowledge-gap intake | Accepted | Founder direction, 2026-12-10 |

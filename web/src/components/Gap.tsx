@@ -1,4 +1,4 @@
-// A question B3 could not answer, and what its asker chose to do about it. Three parts:
+// A question idk could not answer, and what its asker chose to do about it. Three parts:
 //   the SHEET, where the person sees exactly what would go to B3 before any of it does;
 //   the RECEIPT, which stays in the conversation and says where B3 has got to;
 //   the ROW, the same question in the person's own list.
@@ -185,7 +185,7 @@ export function GapSheet({ conv, onClose }: { conv: Conversation; onClose: () =>
                     <ol className="gapsheet__log">
                       {(shown?.messages ?? []).map((m, i) => (
                         <li key={i}>
-                          <strong>{m.from === 'you' ? 'You' : 'B3'}</strong>
+                          <strong>{m.from === 'you' ? 'You' : 'idk'}</strong>
                           <span>{m.text.replace(/\*\*/g, '')}</span>
                         </li>
                       ))}
@@ -198,7 +198,7 @@ export function GapSheet({ conv, onClose }: { conv: Conversation; onClose: () =>
                 <dd>{shown ? (shown.files.length ? shown.files.map((f) => f.name).join(', ') : 'None') : '…'}</dd>
               </div>
             </dl>
-            {got.failed && <p className="quiet">B3 could not put together what would go. Nothing was sent. Try again in a moment.</p>}
+            {got.failed && <p className="quiet">idk could not put together what would go. Nothing was sent. Try again in a moment.</p>}
           </div>
 
           <ul className="gapsheet__terms">
@@ -208,7 +208,7 @@ export function GapSheet({ conv, onClose }: { conv: Conversation; onClose: () =>
               <span className="nb">bananabot@favor.church</span>. It never files a request as you.
             </li>
             <li>You can take this back from your knowledge page, and B3 deletes what you shared.</li>
-            <li>Marco, who looks after B3, can read what you send here and add to B3’s answer. Your other conversations aren’t part of it.</li>
+            <li>Marco, who looks after idk, can read what you send here and add to B3’s answer. Your other conversations aren’t part of it.</li>
             {device && <li>{PRIVACY.toB3}</li>}
           </ul>
           {refused && (
