@@ -229,6 +229,7 @@ the undecided remainder written down as fog on the map. The skill lives in
 
 | Before you | Load |
 |---|---|
+| Start a dev session, or hit a login or sign-in blocker | `idk-dev-setup` (in this repository) |
 | Make any Rock call | `rock-favor` |
 | Draft, preview or send anything to people out of Rock | `rock-communication` |
 | Build or change a Rock form | `rock-workflow-forms` |
