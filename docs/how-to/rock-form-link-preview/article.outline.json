@@ -1,0 +1,178 @@
+{
+  "format": "idk-offline-draft-v1",
+  "status": "Proposed",
+  "title": "fix a Rock form link that previews as “Generic Workflow Entry”.",
+  "summary": "A pasted Rock form link shows “Generic Workflow Entry” instead of the form name. Here is where that title comes from, how to fix it, and how to check it without posting in a real channel.",
+  "kind": "Troubleshooting",
+  "section": "Rock / Forms",
+  "draftKey": null,
+  "audience": [],
+  "campuses": [],
+  "provenance": {
+    "authorship": "Fully AI generated",
+    "author": "Claude (Sonnet draft, Opus review)",
+    "checked": "14 Dec 2026 · Rock source and Page Properties screenshots. Not tried on a live form.",
+    "stamped": null
+  },
+  "sources": [
+    {
+      "title": "Rock source: RockPage puts Header Content in the page head",
+      "detail": "Rock on GitHub, commit 4c89b58",
+      "url": "https://github.com/SparkDevNetwork/Rock/blob/4c89b5859e12c867984c110db61631edf309bd9d/Rock/Web/UI/RockPage.cs#L1589-L1597"
+    },
+    {
+      "title": "Rock source: Workflow Entry block sets the page title",
+      "detail": "Rock on GitHub, commit 4c89b58",
+      "url": "https://github.com/SparkDevNetwork/Rock/blob/4c89b5859e12c867984c110db61631edf309bd9d/Rock.Blocks/Workflow/WorkflowEntry.cs#L389-L396"
+    }
+  ],
+  "related": [],
+  "revision": "First version, from issue 101 and the visual guide.",
+  "agentStopConditions": "Audience and campus are unset: not yet approved. Proposed: Staff, all campuses.\nNothing was tried on a live Rock form. Before publishing, test one dedicated form page on Rock Preview: logged-out page source shows one og:title, and a private test unfurl shows the form name.\nUse Form Name for Page Title and its effect on og:title come from Rock source notes, not a live check.\nScreenshots are captures of Favor Rock Page Properties with no personal data. No approved asset id yet: capture pending approval for idk.\nCategory Rock / Forms is proposed; B3 assigns the node.",
+  "blocks": [
+    {
+      "t": "answer",
+      "text": "The title comes from the Rock page that owns the link. If the form has its own page, set its Browser Title and add an og:title tag to its Header Content. If many forms share the page, ask a Rock admin.[^1]"
+    },
+    {
+      "t": "h2",
+      "text": "where the title comes from."
+    },
+    {
+      "t": "p",
+      "text": "When you paste a link, the messaging app reads the page’s og:title tag. If there isn’t one, it usually uses the page’s browser title. Many forms share one Rock page called Generic Workflow Entry, so that’s the name the app sees."
+    },
+    {
+      "t": "h2",
+      "text": "before you start."
+    },
+    {
+      "t": "prereqs",
+      "items": [
+        "The exact link people share.",
+        "Permission to edit that Rock page. If you can’t see Page Properties, ask a Rock admin.",
+        "The page is used by this form only. If many forms share it, go to “if you get stuck”."
+      ]
+    },
+    {
+      "t": "h2",
+      "text": "fix it when the form has its own page."
+    },
+    {
+      "t": "steps",
+      "items": [
+        {
+          "title": "Open Page Properties",
+          "text": "Open the exact link people share, then click Page Properties in the Rock admin toolbar."
+        },
+        {
+          "title": "Name the browser tab",
+          "text": "In Basic Settings, set Browser Title to the form name. Page Title is the heading on the page, and it’s a separate setting."
+        },
+        {
+          "title": "Set the preview title",
+          "text": "In Advanced Settings, open Header Content. If an og:title tag is already there, update it. If not, add the line below on its own line before the existing content, not inside a style or script block. Keep the rest as it is.[^1]"
+        },
+        {
+          "title": "Save",
+          "text": "Swap in your own form name for Volunteer To Serve, then save."
+        }
+      ]
+    },
+    {
+      "t": "h2",
+      "text": "how you know it worked."
+    },
+    {
+      "t": "steps",
+      "items": [
+        {
+          "title": "Open the exact link in a private window",
+          "text": "If it opens the form, carry on. If it lands on sign-in, see below."
+        },
+        {
+          "title": "Search the page source",
+          "text": "Open View Page Source and search for og:title. It should show once, with the right name."
+        },
+        {
+          "title": "Test it privately",
+          "text": "Paste the link in a private test space to see the card. Never use a real channel to test."
+        }
+      ]
+    },
+    {
+      "t": "h2",
+      "text": "if you get stuck."
+    },
+    {
+      "t": "trouble",
+      "items": [
+        {
+          "symptom": "The link lands on a sign-in page",
+          "cause": "The messaging app only sees the sign-in page, so it can’t read the form’s title.",
+          "fix": [
+            "Don’t remove sign-in to fix a preview. Ask a Rock admin."
+          ]
+        },
+        {
+          "symptom": "The preview still shows the old title",
+          "cause": "The messaging app kept an old copy of the preview.",
+          "fix": [
+            "Give it time, or check the page source again. If the tag is right there, the page is fixed."
+          ]
+        },
+        {
+          "symptom": "og:title shows up twice",
+          "cause": "The page already had a tag, and a second one was added.",
+          "fix": [
+            "Keep one tag with the right name and delete the other."
+          ]
+        },
+        {
+          "symptom": "Many forms share the Generic Workflow Entry page",
+          "cause": "One shared page serves every form, so its settings can’t name just one form.[^2]",
+          "fix": [
+            "Don’t put one form’s name in the shared page’s Browser Title or Header Content. Every other form would show it.",
+            "Rock admins: when a Form Builder form is pinned to the Workflow Entry block, turn on Use Form Name for Page Title. It changes the page title, and may not change og:title, so check the page source.[^2]",
+            "If the preview is still generic, give the form its own page and link, then follow the steps above."
+          ]
+        }
+      ]
+    }
+  ],
+  "componentsOutsideEditor": [
+    {
+      "t": "code",
+      "in": "steps[2]",
+      "lang": "html",
+      "label": "Add to Header Content",
+      "text": "<meta property=\"og:title\" content=\"Volunteer To Serve\">"
+    },
+    {
+      "t": "figure",
+      "in": "steps[0]",
+      "asset": null,
+      "capture": "pending approval",
+      "file": "settings-tabs.png",
+      "alt": "Rock Page Properties tabs: Basic Settings, Display Settings and Advanced Settings."
+    },
+    {
+      "t": "figure",
+      "in": "steps[1]",
+      "asset": null,
+      "capture": "pending approval",
+      "file": "browser-title.png",
+      "alt": "Page Title and Browser Title are separate fields, both set to Volunteer To Serve."
+    },
+    {
+      "t": "figure",
+      "in": "steps[2]",
+      "asset": null,
+      "capture": "pending approval",
+      "file": "header-content.png",
+      "alt": "The Header Content editor already has code. Keep it, and add the new tag on its own line above it."
+    }
+  ],
+  "slug": "fix-rock-form-link-preview-title",
+  "issue": 101
+}
