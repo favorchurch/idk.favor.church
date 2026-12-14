@@ -4,7 +4,7 @@
   "title": "fix a Rock form link that previews as “Generic Workflow Entry”.",
   "summary": "A pasted Rock form link shows “Generic Workflow Entry” instead of the form name. Here is where that title comes from, how to fix it, and how to check it without posting in a real channel.",
   "kind": "Troubleshooting",
-  "section": "Rock / Forms",
+  "section": "Rock / forms and workflows",
   "draftKey": null,
   "audience": [],
   "campuses": [],
@@ -27,8 +27,8 @@
     }
   ],
   "related": [],
-  "revision": "First version, from issue 101 and the visual guide.",
-  "agentStopConditions": "Audience and campus are unset: not yet approved. Proposed: Staff, all campuses.\nNothing was tried on a live Rock form. Before publishing, test one dedicated form page on Rock Preview: logged-out page source shows one og:title, and a private test unfurl shows the form name.\nUse Form Name for Page Title and its effect on og:title come from Rock source notes, not a live check.\nScreenshots are captures of Favor Rock Page Properties with no personal data. No approved asset id yet: capture pending approval for idk.\nCategory Rock / Forms is proposed; B3 assigns the node.",
+  "revision": "Editorial review: classified as Rock / forms and workflows, scoped changes to authorized page editors, and clarified verification limits.",
+  "agentStopConditions": "Publication audience and campuses are unset. The offline instructions are for authorized Rock page editors; this does not grant access.\nNo live form test. Validate a dedicated page on approved Rock Preview and confirm the exact URL emits a single og:title. Preview caching may still vary by client.\nDo not change the shared Workflow Entry page or sign-in controls to fix a single preview.\nUser-authorized, cropped screenshots may be used in this private offline copy. No hosted asset IDs have been approved.",
   "blocks": [
     {
       "t": "answer",
@@ -50,7 +50,7 @@
       "t": "prereqs",
       "items": [
         "The exact link people share.",
-        "Permission to edit that Rock page. If you can’t see Page Properties, ask a Rock admin.",
+        "For authorized Rock page editors. If you can’t edit the page or see Page Properties, ask a Rock admin or the page owner.",
         "The page is used by this form only. If many forms share it, go to “if you get stuck”."
       ]
     },
@@ -75,7 +75,7 @@
         },
         {
           "title": "Save",
-          "text": "Swap in your own form name for Volunteer To Serve, then save."
+          "text": "Replace the sample title with your own. Save only if you’re authorized to edit that dedicated page."
         }
       ]
     },
@@ -96,7 +96,7 @@
         },
         {
           "title": "Test it privately",
-          "text": "Paste the link in a private test space to see the card. Never use a real channel to test."
+          "text": "Use an approved private test space and only a link safe to share there. Never use a real channel to test."
         }
       ]
     },
@@ -116,16 +116,16 @@
         },
         {
           "symptom": "The preview still shows the old title",
-          "cause": "The messaging app kept an old copy of the preview.",
+          "cause": "The messaging app may have cached the old preview.",
           "fix": [
-            "Give it time, or check the page source again. If the tag is right there, the page is fixed."
+            "Confirm the exact shared URL emits one correct tag. That verifies what the page sends, not what every chat client displays. Recheck in an approved private test space."
           ]
         },
         {
           "symptom": "og:title shows up twice",
           "cause": "The page already had a tag, and a second one was added.",
           "fix": [
-            "Keep one tag with the right name and delete the other."
+            "Check which component emits each tag. If both come from this editable field, leave just one corrected tag. If they come from different components, ask a Rock admin before removing anything."
           ]
         },
         {
