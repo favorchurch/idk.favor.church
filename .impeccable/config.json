@@ -1,3 +1,36 @@
 {
-  "buildPath": "code"
+  "buildPath": "code",
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "cream-palette",
+        "value": "*",
+        "files": [
+          "docs/how-to/rock-form-link-preview/article.html"
+        ],
+        "createdAt": "2026-12-14T03:18:23.097Z",
+        "reason": "agent: background is DESIGN.md colors.paper #fef1e8 via the article studio theme (#104)"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "sans\",\"helvetica neue\",arial,sans-serif",
+        "createdAt": "2026-12-14T03:18:23.115Z",
+        "reason": "agent: fragment of DESIGN.md body stack Favor Sans, Helvetica Neue, Arial, sans-serif; detector splits the quoted stack"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "neue\",helvetica,arial,sans-serif",
+        "createdAt": "2026-12-14T03:18:23.131Z",
+        "reason": "agent: fragment of DESIGN.md reading stack Helvetica Neue, Helvetica, Arial, sans-serif; detector splits the quoted stack"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "menlo",
+        "createdAt": "2026-12-14T03:18:23.147Z",
+        "reason": "agent: DESIGN.md Mono Font is the system monospace stack; web tokens.css --mono includes Menlo"
+      }
+    ]
+  }
 }
