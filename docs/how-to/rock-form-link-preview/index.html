@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Change a Rock form’s link preview title</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #faf8f4; color: #22201e; font: 1rem/1.6 system-ui, sans-serif; }
+    main { max-width: 46rem; margin: auto; padding: 2.5rem 1.25rem 4rem; }
+    h1, h2 { line-height: 1.15; }
+    h1 { font-size: clamp(2rem, 6vw, 3rem); margin: .35em 0; letter-spacing: -.035em; }
+    h2 { font-size: 1.45rem; margin-top: 2rem; }
+    .eyebrow { color: #7b3514; font-weight: 700; }
+    .note { background: #f7ebdc; border-left: .25rem solid #a84b18; padding: .85rem 1rem; }
+    figure { margin: 1rem 0; }
+    img { display: block; max-width: 100%; height: auto; border-radius: .4rem; }
+    figcaption { color: #554d46; font-size: .9rem; margin-top: .35rem; }
+    pre { background: #28231f; color: #fff6ec; padding: .85rem 1rem; border-radius: .4rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+    a { color: #81370f; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="eyebrow">Rock how-to</p>
+      <h1>Change a form’s link preview title</h1>
+      <p>If a pasted link shows <strong>Generic Workflow Entry</strong> instead of the form name, start with the settings on the Rock page that owns the link.</p>
+    </header>
+    <p class="note"><strong>First, check that the page is only for this form.</strong> If several forms use the same Rock page, don’t put one form’s name in that page’s shared settings. Ask a Rock admin to check the shared setup or give the form its own page.</p>
+    <section>
+      <h2>1. Open Page Properties</h2>
+      <p>Open the exact form link people will share. In the Rock admin toolbar, click <strong>Page Properties</strong>. If you don’t see it, ask a Rock admin to help.</p>
+      <figure>
+        <img src="settings-tabs.png" alt="Rock Page Properties tabs: Basic Settings, Display Settings, and Advanced Settings.">
+        <figcaption>You’ll use Basic Settings and Advanced Settings.</figcaption>
+      </figure>
+    </section>
+    <section>
+      <h2>2. Name the browser tab</h2>
+      <p>In <strong>Basic Settings</strong>, set <strong>Browser Title</strong> to the form name. This is the browser tab title and may be used as a fallback by the messaging app. <strong>Page Title</strong> is a separate setting for the heading on the page.</p>
+      <figure>
+        <img src="browser-title.png" alt="Page Title and Browser Title are separate fields, both set to Volunteer To Serve in this example.">
+        <figcaption>Live example: the Volunteer To Serve page already has the right Browser Title.</figcaption>
+      </figure>
+    </section>
+    <section>
+      <h2>3. Set the title for link previews</h2>
+      <p>Open <strong>Advanced Settings → Header Content</strong>. If there’s already a tag named <code>og:title</code>, update it instead of adding a second one. Otherwise, add this on its own line before the existing content, not inside a <code>&lt;style&gt;</code> or <code>&lt;script&gt;</code> block. Keep the rest of the content as it is.</p>
+      <pre><code>&lt;meta property="og:title" content="Volunteer To Serve"&gt;</code></pre>
+      <p>Replace <strong>Volunteer To Serve</strong> with your form name. Save only if you’re authorized to edit that page.</p>
+      <figure>
+        <img src="header-content.png" alt="The Header Content editor already contains code. Keep that code and add the new tag on its own line above it.">
+        <figcaption>Live example before any changes. <code>og:title</code> tells messaging apps what title to use for the preview card.</figcaption>
+      </figure>
+    </section>
+    <section>
+      <h2>4. Check the exact link</h2>
+      <p>Open the link in a private window. If it opens the form, use <strong>View Page Source</strong> and search for <code>og:title</code>. It should appear once, with the right name. Then check the preview in a private test space before sharing it widely.</p>
+      <p>If the link redirects to sign-in, the messaging app may only see the sign-in page. Don’t remove sign-in to fix a preview. If the tag is right but the preview still looks old, the app may have cached it.</p>
+    </section>
+  </main>
+</body>
+</html>
