@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>idk. article studio</title>
+<style id="theme">
+:root{color-scheme:light;--paper:#fef1e8;--ink:#121411;--muted:#625f59;--rule:#ded8d1;--blue:#007fae;--wash:#dcecf2;--link:#00647f;--yellow:#ffb42a;--sheet:#fff}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:1rem/1.5 "Favor Sans","Helvetica Neue",Arial,sans-serif}a{color:var(--link);text-underline-offset:.17em}a:hover{color:var(--ink)}:focus-visible{outline:3px solid #005eb8;outline-offset:3px}h1,h2,h3,.mast strong{font-family:Favorvetica,"Helvetica Neue",Arial,sans-serif;letter-spacing:-.025em}button,input,select,textarea{font:inherit}button{min-height:44px;border:1px solid var(--ink);border-radius:999px;padding:.55rem 1rem;background:transparent;color:var(--ink);cursor:pointer;font-weight:700}button:hover{background:var(--sheet)}button.primary{background:var(--ink);color:var(--paper)}button.primary:hover{background:#2e302b}
+.mast{border-bottom:2px solid var(--ink);padding:1rem clamp(1rem,4vw,3rem);display:flex;align-items:center;gap:1rem}.mast strong{font-size:2rem;line-height:1}.mast span{border-left:1px solid var(--ink);padding-left:1rem}.edition{margin-left:auto;text-align:right;font-size:.8125rem;font-weight:700}
+.workspace{max-width:96rem;margin:auto;padding:clamp(1rem,3vw,2.5rem);display:grid;grid-template-columns:minmax(17rem,22rem) minmax(0,1fr);gap:clamp(1.5rem,4vw,4rem);align-items:start}.editor{border-top:2px solid var(--ink)}.editor h2{margin:.75rem 0 .25rem;font-size:1.75rem}.hint,.status{font-size:.875rem;color:var(--muted);margin:.25rem 0 1rem}.editor details{border-top:1px solid var(--rule);padding:.75rem 0}.editor summary{cursor:pointer;font-weight:700}.editor label{display:block;font-size:.875rem;font-weight:700;margin:.85rem 0 0}.editor label span{display:block;color:var(--muted);font-weight:400}.editor input,.editor select,.editor textarea{display:block;width:100%;margin-top:.3rem;background:var(--sheet);color:var(--ink);border:1px solid var(--muted);border-radius:6px;padding:.55rem .65rem}.editor textarea{min-height:5rem;resize:vertical}.editor fieldset{border:0;padding:0;margin:.9rem 0 0}.editor legend{font-size:.875rem;font-weight:700}.editor fieldset input{display:inline;width:auto;margin:0 .28rem 0 0;accent-color:var(--ink)}.editor fieldset label{display:inline-block;margin:.45rem .55rem 0 0}.buttons{display:flex;flex-wrap:wrap;gap:.55rem;margin-top:.8rem}.actions{border-top:2px solid var(--ink);margin-top:1rem;padding-top:.35rem}.handoff textarea{min-height:10rem}
+.preview{min-width:0}.banner{background:var(--blue);color:#fff;padding:.45rem 1rem;font-size:1.5rem;font-family:Favorvetica,"Helvetica Neue",Arial,sans-serif;font-weight:700;letter-spacing:-.025em}.article-frame{max-width:57rem;margin:0 auto;padding:1.4rem 0 0}.crumb,.tags,.ledger,.article-foot,.dek{max-width:39rem;overflow-wrap:anywhere}.crumb{color:var(--muted);font-size:.875rem}.article-frame h1{max-width:18ch;font-size:3rem;line-height:.96;margin:.7rem 0;overflow-wrap:anywhere}.dek{font:1.25rem/1.45 "Helvetica Neue",Helvetica,Arial,sans-serif;color:var(--muted);margin:.75rem 0}.tags{display:flex;flex-wrap:wrap;gap:.35rem;margin:1rem 0}.tag{background:var(--sheet);padding:.15rem .55rem;border-radius:4px;font-size:.8125rem;font-weight:700}.tag.kind{background:var(--ink);color:var(--paper)}.ledger{border-top:2px solid var(--ink);margin:0 0 .8rem}.ledger div{display:grid;grid-template-columns:5rem 1fr;gap:.5rem;padding:.35rem .1rem;border-bottom:1px solid var(--rule);font-size:.875rem}.ledger dt{font-weight:700}.ledger dd{margin:0}.article-foot,.ai{font-size:.875rem;color:var(--muted)}.ai{margin:.25rem 0 1rem}
+.reading{display:grid;grid-template-columns:minmax(0,39rem) minmax(8rem,1fr);gap:clamp(1rem,4vw,4rem);align-items:start}.sheet{margin:0;background:var(--sheet);border:1px solid var(--ink);border-radius:18px;padding:clamp(1rem,3vw,2rem);min-width:0;overflow-wrap:anywhere;font:1.125rem/1.65 "Helvetica Neue",Helvetica,Arial,sans-serif}.sheet h2{font-size:2rem;line-height:1.05;margin:1.65rem 0 .6rem}.sheet h3{font-size:1.25rem;line-height:1.2;margin:.15rem 0}.sheet p{margin:.45rem 0 .9rem}.sheet .answer{background:var(--wash);padding:.85rem 1rem;margin:0 0 1rem;border-radius:10px}.sheet .lead{font-size:1.22rem}.sheet .check{border-top:1px solid var(--rule);padding-top:.65rem}.steps{list-style:none;padding:0;counter-reset:steps;margin:.65rem 0}.steps li{position:relative;counter-increment:steps;padding:.15rem 0 .75rem 3rem}.steps li:before{content:counter(steps);position:absolute;z-index:1;left:0;top:0;display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:var(--ink);color:var(--sheet);font:bold 1rem/1 Arial}.steps li:not(:last-child):after{content:"";position:absolute;left:16px;top:30px;bottom:-2px;border-left:1px solid var(--ink)}.tocs{border-top:2px solid var(--ink);padding-top:.5rem;font-size:.875rem}.tocs a{display:block;margin:.25rem 0}.article-foot h2{font-size:1.5rem;color:var(--ink);margin:1.15rem 0 .25rem}.article-foot ol,.article-foot ul{padding-left:1.4rem}.article-foot li{padding:.25rem 0;border-bottom:1px solid var(--rule)}.exported{max-width:64rem;margin:auto;padding:1rem 1rem 2rem}
+@media(max-width:1100px){.reading{grid-template-columns:1fr}.tocs{max-width:39rem;grid-row:2}.sheet{max-width:39rem}}
+@media(max-width:760px){.workspace{grid-template-columns:minmax(0,1fr)}.article-frame h1{font-size:2.25rem}.edition{font-size:.7rem}.mast span{font-size:.85rem}}
+@media print{body{background:#fff}.mast,.editor,.tocs{display:none}.workspace,.reading{display:block;padding:0}.sheet{border:none;padding:0}.banner{color:#121411;background:#fff;border-bottom:2px solid}.exported{padding:0}.article-frame h1{font-size:2.25rem}.steps li:before{color:#121411;background:#fff;border:1px solid}.tag.kind{color:#121411;background:#fff}}
+</style>
+</head>
+<body>
+<header class="mast"><strong>idk.</strong><span>article studio</span><small class="edition">OFFLINE · v1</small></header>
+<main class="workspace">
+  <section class="editor" aria-labelledby="write"><h2 id="write">start an article.</h2><p class="hint">One staff outcome at a time. Nothing is saved or sent automatically. Download before closing.</p>
+    <form id="draft" autocomplete="off">
+      <details open><summary>01 / Frame the outcome</summary>
+        <label>Title <span>Use plain lowercase, keep proper names, and end with a period or question mark.</span><input name="title" maxlength="160" placeholder="download a Runsheet as a PDF."></label>
+        <label>Summary<input name="summary" maxlength="300" placeholder="What this helps a staff member do."></label>
+        <label>Kind<select name="kind"><option>Procedure</option><option>Guide</option><option>Tutorial</option><option>Troubleshooting</option><option>Policy</option><option>Reference</option><option>Onboarding</option></select></label>
+        <label>Category / Section<input name="section" maxlength="160" placeholder="Tools / Runsheet"></label>
+        <label>Existing KB number or draft key<input name="kb" maxlength="36" placeholder="Leave blank for a new, unnumbered draft"></label>
+        <fieldset><legend>Intended audience (exact selections)</legend><label><input type="checkbox" name="audience" value="Signed-in">Signed-in</label><label><input type="checkbox" name="audience" value="Leaders">Leaders</label><label><input type="checkbox" name="audience" value="Staff">Staff</label><label><input type="checkbox" name="audience" value="Admins">Admins</label></fieldset>
+        <fieldset><legend>Campus scope</legend><label><input type="checkbox" name="campus" value="MNL">MNL</label><label><input type="checkbox" name="campus" value="BNE">BNE</label><label><input type="checkbox" name="campus" value="SEL">SEL</label></fieldset>
+      </details>
+      <details open><summary>02 / Write the answer and steps</summary>
+        <label>Opening style<select name="opening"><option value="answer">Short answer</option><option value="lead">Lead</option></select></label>
+        <label>Opening<textarea name="answer" maxlength="4000" placeholder="Answer directly. Give the result and why it matters."></textarea></label>
+        <label>Before you start <span>One prerequisite per line.</span><textarea name="prereqs" maxlength="6000" placeholder="Who can do this? What access, tools or inputs do they need?"></textarea></label>
+        <label>Main section title<input name="mainHeading" maxlength="120" placeholder="how to do it."></label>
+        <label>Numbered steps <span>One per line: action | explanation. Leave blank for a non-procedure.</span><textarea name="steps" maxlength="12000" placeholder="Open the correct item | Confirm the campus and date."></textarea></label>
+        <label>Explanation or notes <span>Separate paragraphs with a blank line.</span><textarea name="notes" maxlength="12000"></textarea></label>
+        <label>Success check<textarea name="success" maxlength="4000" placeholder="What can the reader see or verify afterward?"></textarea></label>
+        <label>If you get stuck <span>One per line: symptom | likely cause | safe next step.</span><textarea name="trouble" maxlength="9000" placeholder="I can’t open it | Access may be missing | Use the confirmed support route."></textarea></label>
+      </details>
+      <details><summary>03 / Sources, review and agent notes</summary>
+        <label>Written<select name="authorship"><option value="">Not recorded</option><option>Fully human written</option><option>Partially AI generated</option><option>Fully AI generated</option></select></label>
+        <label>Author or role<input name="author" maxlength="100"></label>
+        <label>Evidence actually checked<input name="checked" maxlength="230" placeholder="Date, source scope and what you verified"></label>
+        <label>Reader-visible sources <span>One per line: title | kind, revision and date | approved URL (optional). Cite as [^1] in prose.</span><textarea name="sources" maxlength="9000"></textarea></label>
+        <label>Related articles <span>One per line: label | approved URL or idk path.</span><textarea name="related" maxlength="6000"></textarea></label>
+        <label>Change note<input name="revision" maxlength="260" placeholder="What changed in this draft, and why?"></label>
+        <label>Open checks and agent stop conditions <span>Included only in the agent outline, not the reader HTML.</span><textarea name="gaps" maxlength="5000" placeholder="Check ordinary-staff permissions with an approved sample; stop if the route is unclear."></textarea></label>
+      </details>
+      <div class="actions">
+        <div class="buttons"><button type="button" class="primary" id="download">Download HTML draft</button><button type="button" id="copy">Copy agent outline</button><button type="button" id="example">Load demo</button></div>
+        <p class="status" id="status" role="status">Draft only. This file does not enforce access or publish to idk.</p>
+      </div>
+      <details class="handoff" id="handoff"><summary>Agent outline (JSON)</summary><label for="outline">Select and copy, or use the button above.</label><textarea id="outline" readonly spellcheck="false"></textarea></details>
+    </form>
+  </section>
+  <section class="preview" aria-label="Draft article preview"><div class="banner">knowledge.</div><div id="preview"></div></section>
+</main>
+<script>
+'use strict';
+const form = document.querySelector('#draft');
+const preview = document.querySelector('#preview');
+const outline = document.querySelector('#outline');
+const status = document.querySelector('#status');
+const $ = selector => document.querySelector(selector);
+const rows = value => String(value || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+const split = (line, limit) => {const parts=line.split('|').map(s=>s.trim());return [...parts.slice(0,limit-1),parts.slice(limit-1).join(' | ')];};
+const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function href(value, allowPath = false){
+  if (allowPath && /^\/(?![\/\\])[^\s\\]*$/.test(value || '')) return 'https://idk.favor.church' + value;
+  if (!/^https:\/\//i.test(value || '')) return '';
+  try { const u = new URL(value); return u.protocol === 'https:' && !u.username && !u.password && !u.port ? u.href : ''; } catch {return '';}
+}
+function link(label, url) {return url ? '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + esc(label) + '</a>' : esc(label);}
+const block = (t,text) => ({t,text});
+function capture(){
+  const f = new FormData(form);
+  const get = name => String(f.get(name) || '').trim();
+  const items = name => rows(get(name));
+  const sourceRows = items('sources').map(i => {const [title, detail, url] = split(i,3); return {title,detail,url:href(url,true)};}).filter(i=>i.title);
+  const related = items('related').map(i => {const [label,path]=split(i,2);return {label,href:href(path,true)};}).filter(i=>i.label);
+  const sections=[];
+  const push = (id,title,blocks) => {if(blocks.length)sections.push({id,title,blocks:[block('h2',title),...blocks]});};
+  const lead = get('answer') ? [block(get('opening'),get('answer'))] : [];
+  push('before','before you start.',items('prereqs').length ? [{t:'prereqs',items:items('prereqs')}] : []);
+  const steps = items('steps').map(i=>{const [title,text]=split(i,2);return {title,text};}).filter(i=>i.title);
+  const notes=get('notes').split(/\n\s*\n/).map(s=>s.trim()).filter(Boolean);
+  push('main-steps',get('mainHeading') || (steps.length ? 'how to do it.' : 'what to know.'),[...(steps.length?[{t:'steps',items:steps}]:[]),...notes.map(i=>block('p',i))]);
+  push('success','how you know it worked.',get('success')?[block('p',get('success'))]:[]);
+  const trouble=items('trouble').map(i=>{const [symptom,cause,next]=split(i,3);return {symptom,cause,fix:next?[next]:[]};}).filter(i=>i.symptom);
+  push('trouble','if you get stuck.',trouble.length?[{t:'trouble',items:trouble}]:[]);
+  return {format:'idk-offline-draft-v1',status:'Proposed',title:get('title'),summary:get('summary'),kind:get('kind'),section:get('section'),draftKey:get('kb')||null,
+    audience:f.getAll('audience'),campuses:f.getAll('campus'),
+    provenance:{authorship:get('authorship')||null,author:get('author')||null,checked:get('checked')||null,stamped:null},
+    sources:sourceRows,related,revision:get('revision')||null,agentStopConditions:get('gaps')||null,
+    blocks:[...lead,...sections.flatMap(i=>i.blocks)],sections};
+}
+function render(d){
+  const cite = val => esc(val).replace(/\[\^([1-9][0-9]*)\]/g,(m,n)=>Number(n)<=d.sources.length?'<sup><a href="#source-'+n+'" aria-label="Source '+n+'">['+n+']</a></sup>':m);
+  const content = b => {
+    switch(b.t){
+      case 'answer': return '<div class="answer"><strong>Short answer</strong><p>'+cite(b.text)+'</p></div>';
+      case 'lead': return '<p class="lead">'+cite(b.text)+'</p>';
+      case 'p': return '<p>'+cite(b.text)+'</p>';
+      case 'prereqs':return '<ul>'+b.items.map(i=>'<li>'+cite(i)+'</li>').join('')+'</ul>';
+      case 'steps':return '<ol class="steps">'+b.items.map(i=>'<li><h3>'+cite(i.title)+'</h3>'+(i.text?'<p>'+cite(i.text)+'</p>':'')+'</li>').join('')+'</ol>';
+      case 'trouble':return b.items.map(i=>'<details><summary>'+cite(i.symptom)+'</summary>'+(i.cause?'<p>'+cite(i.cause)+'</p>':'')+i.fix.map(x=>'<p>'+cite(x)+'</p>').join('')+'</details>').join('');
+      default:return '';
+    }
+  };
+  const tags=[d.kind,d.draftKey,...d.campuses,...d.audience,'Proposed · offline'].filter(Boolean).map((x,i)=>'<span class="tag'+(i?'':' kind')+'">'+esc(x)+'</span>').join('');
+  const src=d.sources.length?'<ol>'+d.sources.map((i,n)=>'<li id="source-'+(n+1)+'">'+link(i.title,i.url)+(i.detail?' <span>· '+esc(i.detail)+'</span>':'')+'</li>').join('')+'</ol>':'<p>No reader-visible sources recorded.</p>';
+  const related=d.related.length?'<h2>keep reading.</h2><ul>'+d.related.map(i=>'<li>'+link(i.label,i.href)+'</li>').join('')+'</ul>':'';
+  const ai=d.provenance.authorship?.includes('AI')?'<p class="ai">This draft includes AI-written text. <a href="#sources">Check its sources</a>.</p>':'';
+  return '<article class="article-frame"><nav class="crumb" aria-label="Breadcrumb">knowledge'+(d.section?' / '+esc(d.section):'')+'</nav><h1>'+esc(d.title||'your article title.')+'</h1><p class="dek">'+esc(d.summary||'A short summary of what the reader will be able to do.')+'</p><div class="tags">'+tags+'</div><dl class="ledger"><div><dt>Written</dt><dd>'+esc([d.provenance.authorship,d.provenance.author].filter(Boolean).join(' · ')||'Not recorded')+'</dd></div><div><dt>Checked</dt><dd>'+esc(d.provenance.checked||'Not verified')+'</dd></div><div><dt>Stamped</dt><dd>Not stamped</dd></div></dl>'+ai+
+    '<div class="reading"><div class="sheet">'+(d.blocks.length ? d.blocks.filter(b=>b.t==='answer'||b.t==='lead').map(content).join('')+d.sections.map(s=>'<section id="'+s.id+'"><h2>'+cite(s.title)+'</h2>'+s.blocks.slice(1).map(content).join('')+'</section>').join('') : '<p>Add a short answer or a lead to begin.</p>')+'</div><nav class="tocs" aria-label="On this page"><strong>On this page</strong>'+d.sections.map(s=>'<a href="#'+s.id+'">'+esc(s.title)+'</a>').join('')+'<a href="#sources">Where this came from</a></nav></div><footer class="article-foot"><section id="sources"><h2>where this came from.</h2>'+src+'</section>'+(d.revision?'<h2>how this has changed.</h2><p>'+esc(d.revision)+'</p>':'')+related+'</footer></article>';
+}
+function refresh(){
+  const d=capture();
+  preview.innerHTML=render(d);
+  const {sections,...handoff}=d;
+  outline.value=JSON.stringify(handoff,null,2);
+  return d;
+}
+form.addEventListener('submit',e=>e.preventDefault());
+form.addEventListener('input',refresh);
+form.addEventListener('change',refresh);
+$('#download').addEventListener('click',()=>{
+  const d=refresh();
+  if(!d.title || !d.summary || !d.blocks.length){
+    status.textContent='Add a title, summary and some article content before exporting.';
+    form.elements.namedItem(!d.title?'title':!d.summary?'summary':'answer').focus();return;
+  }
+  const page='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'"><title>'+esc(d.title)+'</title><style>'+$('#theme').textContent+'</style></head><body><main class="exported"><div class="banner">knowledge. <small> / offline draft</small></div>'+render(d)+'</main></body></html>';
+  const url=URL.createObjectURL(new Blob([page],{type:'text/html;charset=utf-8'}));
+  const a=document.createElement('a');a.href=url;
+  a.download=(d.title.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,90)||'idk-article')+'-draft.html';
+  a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  status.textContent='HTML draft downloaded. Agent-only notes were not included.';
+});
+$('#copy').addEventListener('click',async ()=>{
+  refresh();
+  try {await navigator.clipboard.writeText(outline.value);status.textContent='Agent outline copied.';}
+  catch {$('#handoff').open=true;outline.focus();outline.select();status.textContent='The outline is selected. Copy it with your keyboard.';}
+});
+$('#example').addEventListener('click',()=>{
+  if([...new FormData(form)].some(([key,value])=>!['kind','opening'].includes(key)&&value) && !window.confirm('Replace the current draft with the fictional example?'))return;
+  form.reset();
+  const demo={title:'check a sample rota.',summary:'Make sure you have the right copy before sharing a fictional rota.',section:'Tools / Sample workflows',answer:'Open the sample rota and check the service label and date before sharing. This example is fictional and does not describe a Favor process.',prereqs:'Use a fictional rota with no personal data.',steps:'Open the sample rota | Compare its service label and date to your brief.\nCheck the version | Read the date on the rota before sharing.',success:'The service, date and version match the brief. You have not changed the original.',trouble:'The sample is missing | The link may point elsewhere | Stop and confirm the source of the sample.',authorship:'Fully AI generated',author:'Template example',sources:'Fictional brief | Example only; no operational authority',revision:'First offline draft.',gaps:'No actual app or permissions checked. Do not promote this example.'};
+  for(const [key,value] of Object.entries(demo))form.elements.namedItem(key).value=value;
+  refresh();status.textContent='Fictional example loaded. Replace it with your own content.';
+});
+refresh();
+</script>
+</body>
+</html>
