@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from '../app/router';
 import { Title } from '../components/ui';
 import { setCorner } from '../store/layout';
@@ -8,8 +8,25 @@ import { actions } from '../store/store';
  * What an unauthenticated visitor gets for every address. It names no article
  * and shows no count, and it is the same page whether or not the address exists.
  */
+const SIGN_IN_PROBLEMS = {
+  expired: 'That sign-in took longer than idk waits. Sign in again. If you just registered, you won’t need to do it twice.',
+  refused:
+    'Rock couldn’t confirm who you are yet. If you just registered, your account may still be setting up. Try again in a few minutes, or ask the Tech team.',
+} as const;
+
+/** What the callback said about a sign-in that did not finish, read once and then removed from the address. */
+function takeSignInProblem(): string | null {
+  const url = new URL(location.href);
+  const problem = url.searchParams.get('signin');
+  if (problem === null) return null;
+  url.searchParams.delete('signin');
+  history.replaceState(history.state, '', `${url.pathname}${url.search}${url.hash}`);
+  return problem in SIGN_IN_PROBLEMS ? SIGN_IN_PROBLEMS[problem as keyof typeof SIGN_IN_PROBLEMS] : null;
+}
+
 export function SignIn() {
   useEffect(() => setCorner({ context: 'signin', slot: null, inset: 0, pose: 'hello' }), []);
+  const [problem] = useState(takeSignInProblem);
   return (
     <section className="signin">
       <div className="signin__in">
@@ -18,6 +35,11 @@ export function SignIn() {
         </p>
         <h1 className="hero">idk who you are yet.</h1>
         <p className="hero__sub">Sign in with your Rock account. Your conversations and your knowledge are waiting for you.</p>
+        {problem !== null && (
+          <p className="signin__problem" role="status">
+            {problem}
+          </p>
+        )}
         <button className="btn btn--ink btn--l" onClick={() => actions.signIn()}>
           sign in with Rock
         </button>

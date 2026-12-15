@@ -287,9 +287,10 @@ describe('person sessions on the Postgres store', () => {
       const { handler } = identityOn(build(), { signIn });
       const { state, signInCookie } = await start(handler);
       const both = await Promise.all([callback(handler, state, signInCookie), callback(handler, state, signInCookie)]);
-      expect(both.map((r) => r.status).sort()).toEqual([302, 400]);
+      const refused = `${ORIGIN}/?signin=expired`;
+      expect(both.map((r) => r.headers.get('location') === refused).sort()).toEqual([false, true]);
       expect(signIn.exchanges).toBe(1);
-      expect((await callback(handler, state, signInCookie)).status).toBe(400);
+      expect((await callback(handler, state, signInCookie)).headers.get('location')).toBe(refused);
     });
   }
 

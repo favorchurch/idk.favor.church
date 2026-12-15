@@ -228,14 +228,40 @@ describe('person sessions', () => {
     const start = await s.handler(new Request(`${ORIGIN}/auth/sign-in`));
     const state = new URL(start.headers.get('location') ?? '').searchParams.get('state') ?? '';
     const forged = await s.handler(new Request(`${ORIGIN}/auth/callback?code=c&state=${state}`));
-    expect(forged.status).toBe(400);
+    expect(forged.status).toBe(302);
+    expect(forged.headers.get('location')).toBe(`${ORIGIN}/?signin=expired`);
     expect(forged.headers.getSetCookie().some((c) => c.startsWith(`${IDK_SESSION_COOKIE}=`) && !c.includes('Max-Age=0'))).toBe(false);
 
     const s2 = setup();
     const first = await signIn(s2);
     const replay = await s2.handler(new Request(`${ORIGIN}/auth/callback?code=synthetic-code&state=${first.state}`,
       { headers: { cookie: first.signInCookie } }));
-    expect(replay.status).toBe(400);
+    expect(replay.headers.get('location')).toBe(`${ORIGIN}/?signin=expired`);
+    expect(replay.headers.getSetCookie().some((c) => c.startsWith(`${IDK_SESSION_COOKIE}=`))).toBe(false);
+  });
+
+  it('waits long enough for a first sign-in that includes registering with Rock (#119)', async () => {
+    const s = setup();
+    const start = await s.handler(new Request(`${ORIGIN}/auth/sign-in`));
+    const state = new URL(start.headers.get('location') ?? '').searchParams.get('state') ?? '';
+    const signInCookie = start.headers.getSetCookie()[0] ?? '';
+    expect(signInCookie).toContain('Max-Age=1800');
+    clock.now += 11 * 60_000;
+    const late = await s.handler(new Request(`${ORIGIN}/auth/callback?code=synthetic-code&state=${state}`,
+      { headers: { cookie: signInCookie.split(';')[0] ?? '' } }));
+    expect(late.status).toBe(302);
+    expect(late.headers.getSetCookie().some((c) => c.startsWith(`${IDK_SESSION_COOKIE}=`) && !c.includes('Max-Age=0'))).toBe(true);
+  });
+
+  it('sends a sign-in Auth0 declined, or Rock cannot confirm, back to the sign-in page with a reason', async () => {
+    const s = setup();
+    const declined = await s.handler(new Request(`${ORIGIN}/auth/callback?error=access_denied&state=x`));
+    expect(declined.headers.get('location')).toBe(`${ORIGIN}/?signin=refused`);
+    const noPerson = setup({ signIn: { ...fakeSignIn(PERSON), exchange: () => Promise.resolve({ ok: false as const, reason: 'missing-rock-person' as const }) } });
+    const { callback } = await signIn(noPerson);
+    expect(callback.status).toBe(302);
+    expect(callback.headers.get('location')).toBe(`${ORIGIN}/?signin=refused`);
+    expect(callback.headers.getSetCookie().some((c) => c.startsWith(`${IDK_SESSION_COOKIE}=`))).toBe(false);
   });
 
   it('ends a session at its expiry', async () => {
