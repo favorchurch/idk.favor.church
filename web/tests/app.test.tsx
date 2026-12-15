@@ -6,8 +6,8 @@ import { navigate } from '../src/app/router';
 import { getState, update } from '../src/store/store';
 import { render, settle, until, useFake } from './helpers';
 
-async function open(path: string, as: string | null = 'staff', pace = 0.02) {
-  const got = useFake(as, pace);
+async function open(path: string, as: string | null = 'staff', pace = 0.02, more: Parameters<typeof useFake>[2] = {}) {
+  const got = useFake(as, pace, more);
   // A fresh page: nothing is drawn until the service says who this is.
   update((s) => ({ ...s, phase: 'booting' }));
   await act(async () => navigate(path));
@@ -94,6 +94,31 @@ describe('an article', () => {
     expect(sections.length).toBeGreaterThan(1);
     const copies = el.querySelectorAll('.reading h2[data-section] button, .reading .ab-copy');
     expect(copies.length).toBeGreaterThanOrEqual(sections.length);
+    await unmount();
+  });
+});
+
+describe('Ask before Basecamp is connected', () => {
+  it('is on the page, greyed out, with one button that connects Basecamp and comes back here', async () => {
+    const { el, unmount, calls } = await open('/', 'staff', 0.02, { basecamp: 'off' });
+    const box = el.querySelector('#ask-input') as HTMLTextAreaElement;
+    expect(box).not.toBeNull();
+    expect(box.disabled).toBe(true);
+    expect(el.querySelector('.composer')?.hasAttribute('data-locked')).toBe(true);
+    // Nothing can be sent or started yet: no Send, and the request starters wait too.
+    expect(el.querySelector('button[aria-label="Send"]')).toBeNull();
+    const starters = [...el.querySelectorAll('[aria-labelledby="starts-req"] button')] as HTMLButtonElement[];
+    expect(starters.length).toBeGreaterThan(0);
+    expect(starters.every((b) => b.disabled)).toBe(true);
+    // One way forward, said once: the hint names why, the button does it.
+    const connect = [...el.querySelectorAll('button')].filter((b) => /basecamp/i.test(b.textContent ?? ''));
+    expect(connect.map((b) => b.textContent?.trim())).toEqual(['connect your Basecamp']);
+    expect(document.getElementById('ask-hint')?.textContent).toContain('idk files your requests as you');
+    await act(async () => connect[0]!.click());
+    await settle(4);
+    const start = calls.find((c) => c.path === '/v1/connections/basecamp/start');
+    expect(start?.method).toBe('POST');
+    expect(start?.body).toEqual({ return: '/' });
     await unmount();
   });
 });
