@@ -79,6 +79,14 @@ describe('what is sent to the Messages API', () => {
     expect(params).not.toHaveProperty('tools');
   });
 
+  it('holds the reply to a schema when the step gives one, and not otherwise', () => {
+    const schema = { type: 'object', additionalProperties: false, required: ['kind'], properties: { kind: { type: 'string' } } };
+    expect(buildMessageParams({ ...request, responseSchema: schema }, settings).output_config).toEqual({
+      effort: 'medium', format: { type: 'json_schema', schema },
+    });
+    expect(buildMessageParams(request, settings).output_config).toEqual({ effort: 'medium' });
+  });
+
   it('turns thinking off for a step that asks, in the form each model accepts', () => {
     const off = (model: string, effort: ModelEffort = 'medium') =>
       buildMessageParams({ ...request, model, thinking: 'off' }, { ...settings, effort }).thinking;

@@ -136,6 +136,38 @@ export function parseModelJson<T>(text: string, schema: z.ZodType<T>, why?: (rea
   return parsed.data;
 }
 
+/**
+ * The schemas the API holds the scope and draft replies to (structured outputs). Live Sonnet 5.5
+ * sometimes answered the draft step in plain sentences despite the prompt; a schema makes the reply
+ * JSON. The API takes no length limits and needs `additionalProperties: false` on every object, so
+ * a draft's fields are listed by name: the union of every template's field keys, all optional.
+ */
+const SCOPE_RESPONSE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['kind'],
+  properties: { kind: { type: 'string', enum: [...IDK_SCOPE_KINDS] } },
+} as const;
+
+export function draftResponseSchema(templates: readonly { readonly fields: readonly { readonly key: string }[] }[]): Record<string, unknown> {
+  const keys = [...new Set(templates.flatMap((template) => template.fields.map((field) => field.key)))].sort();
+  const pair = (second: string) => ({
+    type: 'object', additionalProperties: false, required: ['key', second],
+    properties: { key: { type: 'string' }, [second]: { type: 'string' } },
+  });
+  return {
+    type: 'object',
+    additionalProperties: false,
+    required: ['reply', 'templateId', 'fields', 'unknowns'],
+    properties: {
+      reply: { type: 'string' },
+      templateId: { anyOf: [{ type: 'string' }, { type: 'null' }] },
+      fields: { type: 'object', additionalProperties: false, properties: Object.fromEntries(keys.map((key) => [key, { type: 'string' }])) },
+      unknowns: { type: 'array', items: pair('question') },
+    },
+  };
+}
+
 /** A log line for an answer idk could not read: the step, why, how it stopped and its size. */
 const unreadable = (step: string, result: { stopReason: string; usage: { outputTokens: number } }) => (reason: string) =>
   `Ask ${step} answer unreadable: ${reason}; stop ${result.stopReason}; ${result.usage.outputTokens} output tokens.`;
@@ -528,7 +560,7 @@ export class TurnEngine {
     // Thinking off: a one-word classification needs none, and thinking tokens would eat its small budget.
     const scopeResult = await deps.gateway.complete({
       ...ask, purpose: SCOPE_PURPOSE, system: IDK_SCOPE_SYSTEM, input: [...context.history, ...fileParts, current],
-      maxOutputTokens: IDK_SCOPE_MAX_OUTPUT_TOKENS, thinking: 'off',
+      maxOutputTokens: IDK_SCOPE_MAX_OUTPUT_TOKENS, thinking: 'off', responseSchema: SCOPE_RESPONSE_SCHEMA,
     });
     const scope = parseModelJson(scopeResult.text, ScopeAnswerSchema, (reason) => deps.log?.(unreadable('scope', scopeResult)(reason)));
     if (scope === null) {
@@ -569,6 +601,7 @@ export class TurnEngine {
     const draftResult = await deps.gateway.complete({
       ...ask, purpose: DRAFT_PURPOSE, system: draftSystem(templates),
       input: [...context.history, ...fileParts, ...draftContext, current], maxOutputTokens: DRAFT_MAX_OUTPUT_TOKENS, thinking: 'off',
+      responseSchema: draftResponseSchema(templates),
     });
     const answer = parseModelJson(draftResult.text, DraftAnswerSchema, (reason) => deps.log?.(unreadable('draft', draftResult)(reason)));
     if (answer === null) {

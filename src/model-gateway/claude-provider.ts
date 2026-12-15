@@ -30,6 +30,9 @@ import type {
  *   count toward `max_tokens` and are billed as output, so a small
  *   `max_tokens` with thinking on can end before any text is written.
  * - Responses are read by block type. Thinking blocks are ignored.
+ * - A step that must answer in JSON can pass a schema, sent as
+ *   `output_config.format` (structured outputs), so the reply is JSON even when
+ *   the model would rather talk.
  * - A refusal is HTTP 200 with `stop_reason: "refusal"`. It is checked before
  *   any content is read, and partial content is discarded.
  * - No refusal fallback to another model is configured: the allowlist decides
@@ -140,7 +143,10 @@ export function buildMessageParams(
     max_tokens: request.maxOutputTokens,
     system,
     messages: [{ role: 'user', content }],
-    output_config: { effort: settings.effort },
+    output_config: {
+      effort: settings.effort,
+      ...(request.responseSchema === undefined ? {} : { format: { type: 'json_schema', schema: { ...request.responseSchema } } }),
+    },
     ...(thinking === undefined ? {} : { thinking }),
   };
 }
