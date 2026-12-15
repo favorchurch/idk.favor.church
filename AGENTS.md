@@ -25,8 +25,11 @@ names on purpose.
   deploys nothing there, and every one of its deployments is behind Vercel sign-in. It has no
   environment variables and must never get the service's.
 - **idk application project:** `idk-favor-church` in Favor's Vercel team (created 2026-12-10,
-  issue #60), **not** connected to Git. The preview is deployed and `idk-preview.favor.church`
-  points to a preview deployment, moved by hand with `vercel alias set`. Preview variables only (names in
+  issue #60), **connected to this repository** since 2026-12-15 (founder). Settings: framework Vite,
+  Node 22.x, functions in `sin1`; `vercel.json` gives the install, build and output. Its production
+  branch is `production`, which nothing deploys from yet, and an Ignored Build Step skips every
+  production build and every branch but `main`. So a push to `main` builds a **preview**, and
+  `idk-preview.favor.church` is a project domain on branch `main` that follows it. Preview variables only (names in
   `.env.example`; database URLs, `IDK_DATA_KEYS`, `IDK_CRON_SECRET`, the Rock key and
   `BASECAMP_CLIENT_SECRET` are write-only). Model calls are live on Preview (`RI_MODEL_CALLS=enabled`,
   Sonnet 5.5 only, founder 2026-12-15). Basecamp uses the Launchpad integration "idk.favor.church
@@ -36,16 +39,17 @@ names on purpose.
   signed-out `/v1/*` answers 401. It was `all` from 2026-12-10, after a three-minute public window
   (see the evidence matrix). Standard Protection does not help here: it exempts production domains
   only, not an alias on a preview deployment. Its production slot holds one inert deployment with
-  no variables (Vercel promotes a Git-less project's first deployment); deploy with
-  `vercel deploy --target preview` and never `--prod`.
+  no variables (Vercel promoted the Git-less project's first deployment). A deploy by hand is still
+  `vercel deploy --target preview`, never `--prod`.
   Its database is the `idk` schema in Supabase `shared-apps-favor-church` (preview, provisional per
   #56/#60), reached only through the `idk_app`, `idk_worker` and `idk_system` logins; the migrator
   login and the preview passwords live outside the repository. Production is not created.
-- **Merge to main auto-deploys prod:** no. There is no production. A merge does
-  not deploy the preview either: Vercel blocks every deployment whose commit
-  author is not on its team, including ones started by a deploy hook, and
-  nobody who commits here is on it. The preview is deployed by hand, by someone
-  on the Vercel team starting a deployment of the commit.
+- **Merge to main auto-deploys prod:** no. There is no production. For `idk-favor-church`, a
+  merge to `main` builds the **preview** and moves `idk-preview.favor.church` to it, as long as
+  Vercel accepts the commit author. Vercel builds only commits by a member of its team, and
+  `rico-favor` is the team's owner: commit as `rico-favor`, with the noreply address or
+  `techteam@favor.church` (both approved by the Tech lead, 2026-12-15). If Vercel refuses a merge
+  commit, deploy the commit by hand with the Vercel CLI signed in as `rico-favor`.
 - **Required env vars (names only):** see `.env.example`. Set on the Vercel
   project today: `RI_ENVIRONMENT`, `RI_MODEL_CALLS` (`mock`) and
   `REDIS_KEY_PREFIX` (`ri:preview`) on both targets; on **Preview** only,
