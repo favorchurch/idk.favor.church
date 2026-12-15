@@ -90,9 +90,20 @@ export const DraftAnswerSchema = z.preprocess((raw) => {
   const answer: Record<string, unknown> = { ...raw };
   if (answer['templateId'] === '') answer['templateId'] = null;
   if (answer['unknowns'] === null) answer['unknowns'] = [];
-  const fields = answer['fields'];
+  let fields = answer['fields'];
+  // The schema-held shape: a list of key and value, read back into a record. The first value wins.
+  if (Array.isArray(fields)) {
+    const record: Record<string, unknown> = {};
+    for (const pair of fields) {
+      if (typeof pair === 'object' && pair !== null && typeof (pair as { key?: unknown }).key === 'string') {
+        const { key, value } = pair as { key: string; value?: unknown };
+        if (!(key in record)) record[key] = value;
+      }
+    }
+    fields = record;
+  }
   if (fields === null) answer['fields'] = {};
-  else if (typeof fields === 'object' && !Array.isArray(fields)) {
+  else if (typeof fields === 'object') {
     answer['fields'] = Object.fromEntries(Object.entries(fields).flatMap(([key, value]): [string, string][] =>
       typeof value === 'string' ? [[key, value]] : typeof value === 'number' || typeof value === 'boolean' ? [[key, String(value)]] : []));
   }
@@ -139,8 +150,9 @@ export function parseModelJson<T>(text: string, schema: z.ZodType<T>, why?: (rea
 /**
  * The schemas the API holds the scope and draft replies to (structured outputs). Live Sonnet 5.5
  * sometimes answered the draft step in plain sentences despite the prompt; a schema makes the reply
- * JSON. The API takes no length limits and needs `additionalProperties: false` on every object, so
- * a draft's fields are listed by name: the union of every template's field keys, all optional.
+ * JSON. The API takes no length limits, needs `additionalProperties: false` on every object and
+ * allows at most 24 optional parameters per request, so every property is required and a draft's
+ * fields come as a list of key and value (the docs' answer for keys not known in advance).
  */
 const SCOPE_RESPONSE_SCHEMA = {
   type: 'object',
@@ -149,24 +161,22 @@ const SCOPE_RESPONSE_SCHEMA = {
   properties: { kind: { type: 'string', enum: [...IDK_SCOPE_KINDS] } },
 } as const;
 
-export function draftResponseSchema(templates: readonly { readonly fields: readonly { readonly key: string }[] }[]): Record<string, unknown> {
-  const keys = [...new Set(templates.flatMap((template) => template.fields.map((field) => field.key)))].sort();
-  const pair = (second: string) => ({
-    type: 'object', additionalProperties: false, required: ['key', second],
-    properties: { key: { type: 'string' }, [second]: { type: 'string' } },
-  });
-  return {
-    type: 'object',
-    additionalProperties: false,
-    required: ['reply', 'templateId', 'fields', 'unknowns'],
-    properties: {
-      reply: { type: 'string' },
-      templateId: { anyOf: [{ type: 'string' }, { type: 'null' }] },
-      fields: { type: 'object', additionalProperties: false, properties: Object.fromEntries(keys.map((key) => [key, { type: 'string' }])) },
-      unknowns: { type: 'array', items: pair('question') },
-    },
-  };
-}
+const pairOf = (second: string) => ({
+  type: 'object', additionalProperties: false, required: ['key', second],
+  properties: { key: { type: 'string' }, [second]: { type: 'string' } },
+});
+
+export const DRAFT_RESPONSE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['reply', 'templateId', 'fields', 'unknowns'],
+  properties: {
+    reply: { type: 'string' },
+    templateId: { anyOf: [{ type: 'string' }, { type: 'null' }] },
+    fields: { type: 'array', items: pairOf('value') },
+    unknowns: { type: 'array', items: pairOf('question') },
+  },
+};
 
 /** A log line for an answer idk could not read: the step, why, how it stopped and its size. */
 const unreadable = (step: string, result: { stopReason: string; usage: { outputTokens: number } }) => (reason: string) =>
@@ -599,9 +609,9 @@ export class TurnEngine {
     }];
     step('draft', 'Read the request templates', 'running');
     const draftResult = await deps.gateway.complete({
-      ...ask, purpose: DRAFT_PURPOSE, system: draftSystem(templates),
+      ...ask, purpose: DRAFT_PURPOSE, system: draftSystem(templates, { fields: 'pairs' }),
       input: [...context.history, ...fileParts, ...draftContext, current], maxOutputTokens: DRAFT_MAX_OUTPUT_TOKENS, thinking: 'off',
-      responseSchema: draftResponseSchema(templates),
+      responseSchema: DRAFT_RESPONSE_SCHEMA,
     });
     const answer = parseModelJson(draftResult.text, DraftAnswerSchema, (reason) => deps.log?.(unreadable('draft', draftResult)(reason)));
     if (answer === null) {
