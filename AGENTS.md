@@ -20,13 +20,12 @@ names on purpose.
   Pull requests target `main`, or an integration branch during long-running work (see "Integration
   branches" under Working here).
 - **Design prototype:** `prototype/` is the idk.favor.church design prototype (mock data only). It
-  deploys to its own Vercel project, `idk-design-preview`, by hand from inside `prototype/`
-  (`vercel deploy`, never `--prod`). That project is **not** connected to this repository, so a push
-  deploys nothing there, and every one of its deployments is behind Vercel sign-in. It has no
-  environment variables and must never get the service's.
+  is **not deployed anywhere**: the Tech lead asked that the `idk-design-preview` Vercel project not
+  be used, and the founder removed it on 2026-12-15. Run it locally (`pnpm --dir prototype dev`), and
+  see the real client locally with `pnpm --dir web dev`. Never give it the service's variables.
 - **idk application project:** `idk-favor-church` in Favor's Vercel team (created 2026-12-10,
   issue #60), **connected to this repository** since 2026-12-15 (founder). Settings: framework Vite,
-  Node 22.x, functions in `sin1`; `vercel.json` gives the install, build and output. Its production
+  Node 26.x (the latest Vercel offers; founder 2026-12-15), functions in `sin1`; `vercel.json` gives the install, build and output. Its production
   branch is `production`, which nothing deploys from yet, and an Ignored Build Step skips every
   production build and every branch but `main`. So a push to `main` builds a **preview**, and
   `idk-preview.favor.church` is a project domain on branch `main` that follows it. Preview variables only (names in

@@ -29,7 +29,7 @@ cost more than it gives.
 | 12 | `prototype/public/b3/` | **Deferred to Opus** | Still a byte-identical copy with its hashes. Replace with a pinned dependency on `favorchurch/b3-pet` when the production frontend starts |
 | 13 | Favor's font files in `prototype/public/fonts/` | **Deferred to Opus** | Decide one home in the organization and serve WOFF2 |
 | 14 | The prototype controls, the design stage, `?slow`, `?bare`, `?as` | **Kept until the stamp, then cut** | Review tools. They leave with the prototype. Their two bugs are fixed below |
-| 15 | The Vercel project `idk-design-preview` | **Kept until the stamp, then removed** | `vercel project rm idk-design-preview --scope favor-church`. The founder's or Opus's to run |
+| 15 | The Vercel project `idk-design-preview` | **Removed** | The founder removed it on 2026-12-15, at the Tech lead's request not to use it. The prototype is not deployed anywhere; run it locally |
 | 16 | `prototype/` itself | **Kept as a reference, not as the seed** | Recommended: Opus builds the production frontend fresh against the service and retires this folder when it reaches parity. The decision is Opus's |
 | 17 | `.impeccable/` in the repository | **Kept**: the surface brief and the design sidecar | Captures, mocks and builds are already ignored |
 
