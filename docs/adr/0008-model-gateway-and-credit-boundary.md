@@ -73,7 +73,7 @@ reference cached 2026-11-03. See [model gateway](../architecture/model-gateway.m
 
 ## Resolution (2026-12-01)
 
-The founder confirmed and decided, recorded in [founder actions](../preflight/founder-actions.md):
+The founder confirmed and decided, recorded in [founder actions (private)](https://github.com/favorchurch/b3-private/blob/main/idk/preflight/founder-actions.md):
 
 | | Decision |
 |---|---|

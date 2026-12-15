@@ -25,7 +25,7 @@ switch. idk does not prescribe how Bananabot thinks or works.
 | [instructions.md](instructions.md) | The standing limits idk enforces, and the few Bananabot is asked to keep |
 | [runtime/client.ts](runtime/client.ts) | A thin typed client for the API. No loop, no scheduler, no model |
 | [sources/registry.yaml](sources/registry.yaml) | The registry's shape, with synthetic, disabled examples. The live registry is `/v1/steward/sources` |
-| [procedures/](procedures/) | Bananabot's own procedures, if it keeps any here, plus the operator's kill switch and repository authority |
-| [memory/](memory/) | Durable notes Bananabot chooses to keep in the repository |
+| [procedures/ (private)](https://github.com/favorchurch/b3-private/blob/main/steward/procedures/) | Bananabot's own procedures, if it keeps any here, plus the operator's kill switch and repository authority |
+| [memory/ (private)](https://github.com/favorchurch/b3-private/blob/main/steward/memory/) | Durable notes Bananabot chooses to keep in the repository |
 | [jobs/](jobs/) | idk's own scheduled jobs (not Bananabot's) |
-| [handover.md](handover.md) | Current state for the next person or agent |
+| [handover.md (private)](https://github.com/favorchurch/b3-private/blob/main/steward/handover.md) | Current state for the next person or agent |

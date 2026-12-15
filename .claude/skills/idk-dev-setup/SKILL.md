@@ -33,7 +33,7 @@ reports `READY`, and 1 with `BLOCKED` lines (each with its fix) otherwise.
 | Repository | `core.hooksPath=.githooks`, dependencies installed | `git config core.hooksPath .githooks`, `pnpm install --frozen-lockfile` |
 | GitHub | `gh` signed in (marco-favor) and the repository reachable | `gh auth login` |
 | Vercel | CLI signed in to an account on the favor-church team; `~/idk-deploy-main` linked to `idk-favor-church` | `vercel login`, `vercel link --project idk-favor-church --scope favor-church` |
-| Preview | `/health` answers `ok`; one complete sign-in group on Preview (all four `AUTH0_*`, or the three `IDK_VERCEL_*`); `IDK_ROCK_ACCESS_MAP_GUID` | `docs/handovers/2026-12-11-idk-preview-activation-runbook.md` |
+| Preview | `/health` answers `ok`; one complete sign-in group on Preview (all four `AUTH0_*`, or the three `IDK_VERCEL_*`); `IDK_ROCK_ACCESS_MAP_GUID` | `favorchurch/b3-private idk/handovers/2026-12-11-idk-preview-activation-runbook.md (private)` |
 | Auth0 CLI | It can read the Rock Post-Login Action on `favorchurch.au.auth0.com` | `auth0 login --domain favorchurch.au.auth0.com` (as a user) |
 | Auth0 preview path | That Action has a `ROCK_PREVIEW_API_TOKEN` secret, when the preview signs in with Auth0 | Deploy rock-auth0 #150 and add the preview key on all three Rock Actions |
 | Rock | `~/.config/rock-favor/.env` is chmod 600 and holds the preview URL and key | the `rock-favor` plugin's environment setup |

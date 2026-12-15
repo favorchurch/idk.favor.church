@@ -22,11 +22,11 @@ These documents go deeper on one topic each.
 
 - **Verified** means checked against a live system or a primary source, with
   the date. Evidence is in the
-  [preflight evidence matrix](../preflight/evidence-matrix.md).
+  [preflight evidence matrix (private)](https://github.com/favorchurch/b3-private/blob/main/idk/preflight/evidence-matrix.md).
 - **Proposed** means a recommendation with reasons. It becomes a decision when
   its ticket resolves and its decision record is marked accepted.
 - **Open** means a fact or a decision is missing. Each open item has a ticket
-  on the [issue map](../planning/issue-map.md) or is listed there as fog.
+  on the [issue map (private)](https://github.com/favorchurch/b3-private/blob/main/idk/planning/issue-map.md) or is listed there as fog.
 
 Founder intent overrides anything here. See
 [founder intent](../context/founder-intent.md).

@@ -210,15 +210,16 @@ what to do with them. The asker never sees an operator's words unless Bananabot 
 
 ## Memory and handover
 
-Bananabot's memory is its own, in Dots, plus whatever it chooses to keep in this repository:
+Bananabot's memory is its own, in Dots, plus whatever it chooses to keep in the private repository
+`favorchurch/b3-private` (never in this public one):
 
-- `steward/memory/summaries/<yyyy-mm-dd>-<topic>.md`: durable notes, by pull request, never a
+- `steward/memory/summaries/<yyyy-mm-dd>-<topic>.md` (in `b3-private`): durable notes, by pull request, never a
   person's name or id, a question's text, a conversation or a credential.
-- `steward/handover.md`: current state for whoever picks the work up next.
-- `steward/procedures/`: Bananabot's own procedures, if it wants them in the repository.
+- `steward/handover.md` (in `b3-private`): current state for whoever picks the work up next.
+- `steward/procedures/` (in `b3-private`): Bananabot's own procedures, if it wants to keep them.
 
 Writing to the repository needs the GitHub authority described in
-[procedures/repository-maintenance.md](procedures/repository-maintenance.md), which is not yet granted.
+[procedures/repository-maintenance.md (private)](https://github.com/favorchurch/b3-private/blob/main/steward/procedures/repository-maintenance.md), which is not yet granted.
 
 ## Connecting from Dots
 
@@ -296,7 +297,7 @@ small MCP adapter; this API is ready for it.
 
 ## Access inventory (approach; no account was accessed)
 
-Keep one row per system in `steward/memory/summaries/<date>-access-inventory.md`, by pull request.
+Keep one row per system in `steward/memory/summaries/<date>-access-inventory.md` in `b3-private`, by pull request.
 List what exists, never a credential.
 
 | System | Identity | How connected | Intended use | Who can see and revoke it |

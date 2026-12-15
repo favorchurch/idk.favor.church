@@ -96,7 +96,7 @@ For the first pilot the recommended behaviour is: Ask Rock collects the
 content, tells the requester exactly which artifact is still needed, and treats
 the link to it as a required field. Creating the Google Doc for them needs
 access to their Drive and is a later decision. It is listed as fog in the
-[issue map](../planning/issue-map.md).
+[issue map (private)](https://github.com/favorchurch/b3-private/blob/main/idk/planning/issue-map.md).
 
 ## Order of work
 

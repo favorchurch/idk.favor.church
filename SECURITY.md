@@ -12,7 +12,7 @@ paste the secret, the payload or the personal data into the report. Say where
 it is and what you saw.
 
 If a credential may be exposed, the first action is to revoke it at its source.
-[Founder actions](docs/preflight/founder-actions.md) lists how for each one.
+[Founder actions (private)](https://github.com/favorchurch/b3-private/blob/main/idk/preflight/founder-actions.md) lists how for each one.
 
 ## Secrets
 

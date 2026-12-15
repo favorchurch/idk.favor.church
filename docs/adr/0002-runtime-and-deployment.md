@@ -72,12 +72,12 @@ production (not authorized).
 `favorchurch/rock-pages` `AGENTS.md` and its `create-rock-page` skill;
 `favorchurch/rock-mcp` `README.md` and `package.json`;
 `favorchurch/rock-steward` `AGENTS.md`. Details in the
-[evidence matrix](../preflight/evidence-matrix.md).
+[evidence matrix (private)](https://github.com/favorchurch/b3-private/blob/main/idk/preflight/evidence-matrix.md).
 
 ## Resolution (2026-12-01)
 
 The founder decided, with the Tech lead's agreement: **Vercel**, in the shape
-`rock-mcp` uses. Recorded in [founder actions](../preflight/founder-actions.md).
+`rock-mcp` uses. Recorded in [founder actions (private)](https://github.com/favorchurch/b3-private/blob/main/idk/preflight/founder-actions.md).
 
 What follows from it, and how far each point is verified:
 

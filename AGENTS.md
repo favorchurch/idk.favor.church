@@ -11,6 +11,11 @@ is idk again, and B3 is once more only its banana character (see `PRODUCT.md`).
 The Vercel project, the `RI_*` variables and the `ri:` key prefixes keep their
 names on purpose.
 
+**This repository is public from 2026-12-15 (founder).** The private ledger
+(handovers, planning, preflight evidence, B3's memory, handover and procedures)
+lives in the private repository `favorchurch/b3-private`. Nothing private, no
+secret, no personal data and no real request content may be committed here.
+
 ## Deploy facts
 
 - **Deploy target and branch:** the Vercel project `request-intelligence-preview`
@@ -36,7 +41,7 @@ names on purpose.
   **Vercel sign-in is off** (`ssoProtection: null`, founder 2026-12-15, so staff can reach the
   preview): every deployment address is public, and idk's own Auth0 sign-in is what guards it;
   signed-out `/v1/*` answers 401. It was `all` from 2026-12-10, after a three-minute public window
-  (see the evidence matrix). Standard Protection does not help here: it exempts production domains
+  (see the evidence matrix in `favorchurch/b3-private`, private). Standard Protection does not help here: it exempts production domains
   only, not an alias on a preview deployment. Its production slot holds one inert deployment with
   no variables (Vercel promoted the Git-less project's first deployment). A deploy by hand is still
   `vercel deploy --target preview`, never `--prod`.
@@ -44,11 +49,8 @@ names on purpose.
   #56/#60), reached only through the `idk_app`, `idk_worker` and `idk_system` logins; the migrator
   login and the preview passwords live outside the repository. Production is not created.
 - **Merge to main auto-deploys prod:** no. There is no production. For `idk-favor-church`, a
-  merge to `main` builds the **preview** and moves `idk-preview.favor.church` to it, as long as
-  Vercel accepts the commit author. Vercel builds only commits by a member of its team, and
-  `rico-favor` is the team's owner: commit as `rico-favor`, with the noreply address or
-  `techteam@favor.church` (both approved by the Tech lead, 2026-12-15). If Vercel refuses a merge
-  commit, deploy the commit by hand with the Vercel CLI signed in as `rico-favor`.
+  merge to `main` builds the **preview** and moves `idk-preview.favor.church` to it. Vercel
+  accepts any commit author because the repository is public.
 - **Required env vars (names only):** see `.env.example`. Set on the Vercel
   project today: `RI_ENVIRONMENT`, `RI_MODEL_CALLS` (`mock`) and
   `REDIS_KEY_PREFIX` (`ri:preview`) on both targets; on **Preview** only,
@@ -154,8 +156,8 @@ Never use a production key against preview or a preview key against production.
 | Synthetic examples | `examples/`, file name containing `.synthetic.` |
 | A material decision | `docs/adr/`, status `Proposed` until its ticket resolves |
 | A new term | `CONTEXT.md` |
-| What was verified, and how | `docs/preflight/evidence-matrix.md` |
-| A handoff | `docs/handovers/` |
+| What was verified, and how | `idk/preflight/evidence-matrix.md` in the private repository `favorchurch/b3-private` |
+| A handoff | `idk/handovers/` in the private repository `favorchurch/b3-private` |
 
 Work that belongs to another repository goes there: Rock pages and Lava in
 `rock-pages`, Rock grants in `rock-security`, sign-in in `rock-auth0`. Check
@@ -193,10 +195,10 @@ safety, not incidental structure.
 
 - **Branch, then pull request.** Never push to `main`. Enable the local hook
   once with `git config core.hooksPath .githooks`.
-- **Commit as `rico-favor`, and say who pushed.** The founder's rule, so that
-  Vercel will deploy: author commits as the Tech team's account, and end the
-  commit body with `Pushed-by:` and the account that actually did the work
-  (ADR 0011).
+- **Say who pushed.** End the commit body with `Pushed-by:` and the account that
+  actually did the work (ADR 0011). Commits no longer need the `rico-favor`
+  author: the founder decided on 2026-12-15 that any author will do, because
+  Vercel deploys a public repository's commits from any author.
 - **Squash merge only.** Do not merge your own pull request unless the founder
   has told you to.
 - **Integration branches for long-running work** (founder, 2026-12-10). A campaign
@@ -206,8 +208,8 @@ safety, not incidental structure.
   either merges into the integration branch or opens its own pull request with
   the integration branch as its base, so review sees only that lane's diff. The
   integration owner resolves conflicts, runs the full check after every merge,
-  and keeps a ledger of what came from where (`docs/planning/` for that
-  campaign). Only the integration pull request is squash-merged into `main`.
+  and keeps a ledger of what came from where (`idk/planning/` in the private repository
+  `favorchurch/b3-private` for that campaign). Only the integration pull request is squash-merged into `main`.
   Remove a lane's worktree once it is merged.
 - **Keep pull requests focused** and fill in the template, including what was
   not verified.
@@ -225,8 +227,8 @@ Favor plans large work with **wayfinder**: one map issue labelled
 the undecided remainder written down as fog on the map. The skill lives in
 `favorchurch/rock-pages` at `.agents/skills/wayfinder/`.
 
-- The map for this repository is linked from
-  [docs/planning/issue-map.md](docs/planning/issue-map.md).
+- The map for this repository is in the private repository `favorchurch/b3-private`, linked from
+  [idk/planning/issue-map.md (private)](https://github.com/favorchurch/b3-private/blob/main/idk/planning/issue-map.md).
 - A ticket resolves a **decision**. It is not a slice of a build.
 - Build issues are filed only when the decisions they rest on are made.
 - Triage labels are inherited from rock-steward: `P0` to `P3` for priority,

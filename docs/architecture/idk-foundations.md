@@ -152,4 +152,4 @@ through receipt polling. Confirmed and expired previews must drop text.
 Define limited consent evidence, withdrawal and submission retention before
 real intake. No deliveries are active: notice to Marco and worker-owned
 work item are disabled adapters; user-confirmed filing is PR #43's separate
-path (see [handover](../handovers/2026-12-10-idk-engineering-foundations.md)).
+path (see [handover (private)](https://github.com/favorchurch/b3-private/blob/main/idk/handovers/2026-12-10-idk-engineering-foundations.md)).

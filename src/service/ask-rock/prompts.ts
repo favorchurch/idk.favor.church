@@ -4,7 +4,7 @@ import type { AskRockTemplate } from './dependencies.js';
  * Operator text for Ask Rock's two model steps. It holds no requester words,
  * no request content and no person: those arrive as input parts, which the
  * gateway marks as data. Scope rules are the ones the founder approved on
- * 2026-12-02 (docs/handovers/2026-12-02-ask-rock-scope-guardrails.md).
+ * 2026-12-02 (favorchurch/b3-private, idk/handovers/2026-12-02-ask-rock-scope-guardrails.md, private).
  */
 
 export const SCOPE_PURPOSE = 'ask-rock.scope';

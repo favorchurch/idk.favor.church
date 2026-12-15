@@ -70,11 +70,11 @@ tech alerts space, which cannot send a private message.
 
 Google Chat API documentation (app authentication, `spaces.findDirectMessage`,
 `spaces.setup`, sending messages); `favorchurch/rock-lifecycle`
-`tech_alerts.py`. See the [evidence matrix](../preflight/evidence-matrix.md).
+`tech_alerts.py`. See the [evidence matrix (private)](https://github.com/favorchurch/b3-private/blob/main/idk/preflight/evidence-matrix.md).
 
 ## Resolution so far (2026-12-01)
 
-**Accepted** (founder decision, recorded in [founder actions](../preflight/founder-actions.md)): notifications are
+**Accepted** (founder decision, recorded in [founder actions (private)](https://github.com/favorchurch/b3-private/blob/main/idk/preflight/founder-actions.md)): notifications are
 **opt-in**. Nobody receives a private notice from this system until they have
 turned it on themselves. The founder is also the data protection owner for
 this decision.

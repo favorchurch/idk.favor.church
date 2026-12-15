@@ -99,7 +99,7 @@ refusal.
 
 ## Level 3: staff are better off
 
-The founder's hypotheses are in the [SOP audit](../context/basecamp-sop-audit.md).
+The founder's hypotheses are in the [SOP audit (private)](https://github.com/favorchurch/b3-private/blob/main/idk/context/basecamp-sop-audit.md).
 They are hypotheses until measured.
 
 **Baseline first.** Before each pilot, capture the current state for the same

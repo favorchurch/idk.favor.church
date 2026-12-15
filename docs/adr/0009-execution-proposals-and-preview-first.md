@@ -65,4 +65,4 @@ requires an explicit commit and a reason.
 
 The `rock-favor` and `rock-communication` skills; `favorchurch/rock-mcp`
 `README.md`; a read-only probe of Rock Preview. See the
-[evidence matrix](../preflight/evidence-matrix.md).
+[evidence matrix (private)](https://github.com/favorchurch/b3-private/blob/main/idk/preflight/evidence-matrix.md).

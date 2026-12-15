@@ -97,7 +97,7 @@ if [ "$VERCEL_OK" = 1 ]; then
     PREVIEW_SIGNIN="vercel"
   else
     blocked "preview has no complete sign-in (AUTH0_* $auth0_n/4, IDK_VERCEL_* $siwv_n/3)" \
-      "set one complete group on Preview; see docs/handovers/2026-12-11-idk-preview-activation-runbook.md"
+      "set one complete group on Preview; see favorchurch/b3-private idk/handovers/2026-12-11-idk-preview-activation-runbook.md (private repository)"
     PREVIEW_SIGNIN="none"
   fi
   has IDK_ROCK_ACCESS_MAP_GUID && ok "IDK_ROCK_ACCESS_MAP_GUID set" || blocked "IDK_ROCK_ACCESS_MAP_GUID missing" "see the activation runbook, step 2"

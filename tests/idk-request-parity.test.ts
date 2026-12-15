@@ -25,7 +25,7 @@ import { buildOwnAgentPrompt, createOwnAgentRoutes, OWN_AI_INSTRUCTIONS, OWN_AGE
 import { createService } from '../src/service/router.js';
 import { InMemoryStateStore } from '../src/testing/in-memory-state-store.js';
 
-// Request Intelligence parity (docs/planning/request-intelligence-parity.md). Synthetic data only;
+// Request Intelligence parity (favorchurch/b3-private, idk/planning/request-intelligence-parity.md, private). Synthetic data only;
 // nothing here reaches a network: every transport refuses to be called.
 
 const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');

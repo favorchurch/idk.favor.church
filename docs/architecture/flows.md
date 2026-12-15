@@ -2,7 +2,7 @@
 
 How a request moves today, and what changes. The current flow is described
 from the live Basecamp templates and the founder's account of how staff work;
-see the [SOP audit](../context/basecamp-sop-audit.md). The target flows are
+see the [SOP audit (private)](https://github.com/favorchurch/b3-private/blob/main/idk/context/basecamp-sop-audit.md). The target flows are
 *proposed* until their decision tickets resolve.
 
 ## Today

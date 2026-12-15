@@ -280,7 +280,7 @@ them would roll back the other apps too. **Never** restore the project to recove
   expire in 30 days and are not restored.
 - Restore drill (before production, then quarterly): restore the latest dump into a scratch schema
   on a disposable database, run `tests/` against it, record the time taken (RTO) and the dump age
-  (RPO) in `docs/preflight/evidence-matrix.md`. Unmeasured is reported as unknown.
+  (RPO) in the evidence matrix in the private repository (`favorchurch/b3-private`, `idk/preflight/evidence-matrix.md`). Unmeasured is reported as unknown.
 - Deletion: a person's deleted conversation, cleared history or expired file stays in dumps for up
   to 14 days and in Supabase's own backups for their retention, as ciphertext. This is a documented
   limitation. An expired or removed file's key is destroyed at once, so its bytes are unreadable
@@ -307,7 +307,7 @@ before any limit threatens retention or another app.
 ## Incidents
 
 1. Engage the narrowest kill switch that stops harm.
-2. Record what was seen, when, and by whom in the incident note under `docs/handovers/`.
+2. Record what was seen, when, and by whom in the incident note under `idk/handovers/` in the private repository `favorchurch/b3-private`.
 3. Prompt injection or an unauthorized action by Bananabot: engage `steward`, roll back affected
    publications, revoke the worker key, read `idk.audit_log` and `idk.publication_audit` for the
    window.
