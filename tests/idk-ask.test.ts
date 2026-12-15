@@ -174,7 +174,7 @@ describe('the turn engine', () => {
     expect(h.model.calledWith(ANSWER_PURPOSE)).toHaveLength(0);
   });
 
-  it('asks for the scope and draft steps with thinking off and room for their JSON', async () => {
+  it('asks for the scope and draft steps with thinking off, room for their JSON, and a schema the API accepts', async () => {
     h = await harness();
     const id = await newConversation(h);
     await turn(h, id, 'The check-in page is broken');
@@ -183,6 +183,22 @@ describe('the turn engine', () => {
     expect(scope).toMatchObject({ thinking: 'off' });
     expect(scope?.maxOutputTokens).toBeGreaterThanOrEqual(256);
     expect(draft).toMatchObject({ thinking: 'off' });
+    // Structured outputs refuse an object without additionalProperties: false, and any length limit.
+    const objects = (node: unknown): Record<string, unknown>[] => {
+      if (typeof node !== 'object' || node === null) return [];
+      const children = Object.values(node).flatMap(objects);
+      return (node as Record<string, unknown>)['type'] === 'object' ? [node as Record<string, unknown>, ...children] : children;
+    };
+    for (const schema of [scope?.responseSchema, draft?.responseSchema]) {
+      expect(schema).toBeDefined();
+      for (const object of objects(schema)) expect(object['additionalProperties']).toBe(false);
+      expect(JSON.stringify(schema)).not.toMatch(/minLength|maxLength|minimum|maximum/);
+    }
+    expect(scope?.responseSchema).toMatchObject({ properties: { kind: { enum: expect.arrayContaining(['question', 'hello']) } } });
+    // A draft's fields are named: every template's keys, none required.
+    const fields = (draft?.responseSchema as { properties: { fields: { properties: Record<string, unknown>; required?: unknown } } }).properties.fields;
+    expect(Object.keys(fields.properties)).toContain('summary');
+    expect(fields.required).toBeUndefined();
   });
 
   it('writes the reply by its id, so a B3 follow-up that arrives mid-turn is never overwritten', async () => {

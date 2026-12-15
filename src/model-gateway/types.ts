@@ -29,6 +29,12 @@ export interface ModelRequest {
    * Absent means adaptive thinking.
    */
   readonly thinking?: 'off';
+  /**
+   * A JSON schema the reply must follow (structured outputs), for a step that must answer in JSON.
+   * Every object in it sets `additionalProperties: false`, and it carries no length or number
+   * limits: the API refuses both. The caller still validates what comes back.
+   */
+  readonly responseSchema?: Readonly<Record<string, unknown>>;
 }
 
 export type ModelStopReason = 'end' | 'max_tokens' | 'refusal';
