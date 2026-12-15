@@ -4,7 +4,7 @@ Status: Accepted in part (founder, 2026-12-03). Fencing design: Proposed, pendin
 
 Ratified by: the founder's "D1 Approved: Dedicated Upstash" directive and the
 founder's answers in the session of 2026-12-03, recorded in
-[the Upstash preview handoff](../handovers/2026-12-03-ask-rock-upstash-preview.md).
+[the Upstash preview handoff (private)](https://github.com/favorchurch/b3-private/blob/main/idk/handovers/2026-12-03-ask-rock-upstash-preview.md).
 
 ## Context
 

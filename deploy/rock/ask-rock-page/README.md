@@ -18,7 +18,7 @@ directory.
 ## Why it is only a contract
 
 Two things are undecided, and both are tickets on the
-[issue map](../../../docs/planning/issue-map.md):
+[issue map (private)](https://github.com/favorchurch/b3-private/blob/main/idk/planning/issue-map.md):
 
 - **Which repository owns the page.** `rock-pages` owns Rock pages, blocks and
   Lava. The recommendation is that the provisioner lives there and consumes

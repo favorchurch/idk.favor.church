@@ -57,7 +57,7 @@ Live read of the request pipeline lists and templates. See
 
 ## Resolution so far (2026-12-01)
 
-**Accepted** (founder decision, recorded in [founder actions](../preflight/founder-actions.md)): "Awaiting Reply" is
+**Accepted** (founder decision, recorded in [founder actions (private)](https://github.com/favorchurch/b3-private/blob/main/idk/preflight/founder-actions.md)): "Awaiting Reply" is
 **option B, a mention of the requester on an open request**. The
 `[DRAFTS / INCOMPLETE]` list is not the signal. In the founder's words it
 "reflects the state of the ask itself and may be more internal".

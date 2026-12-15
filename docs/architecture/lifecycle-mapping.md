@@ -20,7 +20,7 @@ Observed live on 2026-12-01:
 | Signal in Basecamp | What it tells us |
 |---|---|
 | The to-do exists in a request list | A request was filed |
-| Which list it is in | Either its type, or its workflow state, never both (see the [SOP audit](../context/basecamp-sop-audit.md)) |
+| Which list it is in | Either its type, or its workflow state, never both (see the [SOP audit (private)](https://github.com/favorchurch/b3-private/blob/main/idk/context/basecamp-sop-audit.md)) |
 | `[FOR TRIAGE]` | Waiting for Tech to look at it |
 | `[DRAFTS / INCOMPLETE]` | "If your request is incomplete, we will place them here." |
 | `[NEED MEETING]` | Needs a conversation before work |

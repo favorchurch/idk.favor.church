@@ -37,9 +37,9 @@ credential. Nothing here can reach an external system.
 | The shape | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | The vocabulary | [CONTEXT.md](CONTEXT.md) |
 | The decisions | [docs/adr/](docs/adr/README.md) |
-| What was verified | [docs/preflight/evidence-matrix.md](docs/preflight/evidence-matrix.md) |
-| What the founder needs to do | [docs/preflight/founder-actions.md](docs/preflight/founder-actions.md) |
-| The plan | [docs/planning/issue-map.md](docs/planning/issue-map.md) |
+| What was verified | [idk/preflight/evidence-matrix.md (private)](https://github.com/favorchurch/b3-private/blob/main/idk/preflight/evidence-matrix.md) |
+| What the founder needs to do | [idk/preflight/founder-actions.md (private)](https://github.com/favorchurch/b3-private/blob/main/idk/preflight/founder-actions.md) |
+| The plan | [idk/planning/issue-map.md (private)](https://github.com/favorchurch/b3-private/blob/main/idk/planning/issue-map.md) |
 | Rules for working here | [AGENTS.md](AGENTS.md), [SECURITY.md](SECURITY.md) |
 
 ## Run it locally

@@ -11,7 +11,7 @@ Ratified by: [Decision: founder-only settings for bot credentials](https://githu
 
 ## Context
 
-The founder's note in [founder actions](../preflight/founder-actions.md), against the fallback of a workspace-scoped Claude
+The founder's note in [founder actions (private)](https://github.com/favorchurch/b3-private/blob/main/idk/preflight/founder-actions.md), against the fallback of a workspace-scoped Claude
 key: "add hidden admin settings scoped to the founder's `rock-security`
 profile, including Rico Tiongson, so the founder can enter bot API keys."
 

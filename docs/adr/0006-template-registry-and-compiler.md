@@ -68,5 +68,5 @@ Points 5 to 7 are implemented and tested in `src/domain/request-draft.ts`.
 ## Evidence
 
 Live read of the GUIDE list; see the
-[SOP audit](../context/basecamp-sop-audit.md) and
+[SOP audit (private)](https://github.com/favorchurch/b3-private/blob/main/idk/context/basecamp-sop-audit.md) and
 [template registry](../architecture/template-registry.md).

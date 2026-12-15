@@ -59,11 +59,11 @@ undecided remainder written down as fog.
 ## Evidence
 
 GitHub API read-back of both repositories' settings and rulesets. See the
-[evidence matrix](../preflight/evidence-matrix.md).
+[evidence matrix (private)](https://github.com/favorchurch/b3-private/blob/main/idk/preflight/evidence-matrix.md).
 
 ## Founder decisions (2026-12-01)
 
-Recorded in [founder actions](../preflight/founder-actions.md):
+Recorded in [founder actions (private)](https://github.com/favorchurch/b3-private/blob/main/idk/preflight/founder-actions.md):
 
 - **No required approvals.** The `main` ruleset stays at zero.
 - **Local checks are the merge evidence.** GitHub Actions stays off for this

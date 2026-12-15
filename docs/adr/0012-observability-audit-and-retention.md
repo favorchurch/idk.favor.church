@@ -53,7 +53,7 @@ carry content.
 
 ## Resolution so far (2026-12-01)
 
-**Accepted** (founder decision as data protection owner, recorded in [founder actions](../preflight/founder-actions.md)):
+**Accepted** (founder decision as data protection owner, recorded in [founder actions (private)](https://github.com/favorchurch/b3-private/blob/main/idk/preflight/founder-actions.md)):
 retention is **30 days**, and a staff member's conversation history is theirs.
 See [ADR 0008](0008-model-gateway-and-credit-boundary.md) for how "history is
 the user's" is read.

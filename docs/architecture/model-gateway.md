@@ -50,7 +50,7 @@ host or credential name appears anywhere outside `src/model-gateway/`.
 ## Credentials
 
 Nothing is provisioned. What the founder needs to confirm is in
-[founder actions](../preflight/founder-actions.md). The design position:
+[founder actions (private)](https://github.com/favorchurch/b3-private/blob/main/idk/preflight/founder-actions.md). The design position:
 
 - **Programmatic API entitlement, not a subscription.** Organizational credits
   must be usable through the API by an application.

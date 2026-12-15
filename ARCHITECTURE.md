@@ -166,8 +166,8 @@ integration, no Google Chat app and no model credential. Nothing in this
 repository can reach an external system.
 
 What has to be decided and provisioned before any of that exists is tracked in
-the [issue map](docs/planning/issue-map.md) and
-[founder actions](docs/preflight/founder-actions.md).
+the [issue map (private)](https://github.com/favorchurch/b3-private/blob/main/idk/planning/issue-map.md) and
+[founder actions (private)](https://github.com/favorchurch/b3-private/blob/main/idk/preflight/founder-actions.md).
 
 ## Where to read next
 
@@ -186,4 +186,4 @@ the [issue map](docs/planning/issue-map.md) and
 | Threats | [docs/architecture/threat-model.md](docs/architecture/threat-model.md) |
 | Evaluation | [docs/architecture/evaluation-strategy.md](docs/architecture/evaluation-strategy.md) |
 | Decisions | [docs/adr/README.md](docs/adr/README.md) |
-| What was verified | [docs/preflight/evidence-matrix.md](docs/preflight/evidence-matrix.md) |
+| What was verified | [idk/preflight/evidence-matrix.md (private)](https://github.com/favorchurch/b3-private/blob/main/idk/preflight/evidence-matrix.md) |

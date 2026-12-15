@@ -4,7 +4,7 @@ import type { TemplateDefinition } from '../../../../domain/template-catalog.js'
  * The first template catalog for idk: PROPOSED per issue #19 (ADR 0006). Not yet ratified.
  *
  * Each entry is a reading of one of the five request templates in the GUIDE list of the request
- * pipeline project in Basecamp, as recorded in docs/context/basecamp-sop-audit.md (read live on
+ * pipeline project in Basecamp, as recorded in the private repository favorchurch/b3-private, idk/context/basecamp-sop-audit.md (read live on
  * 2026-12-01). The Basecamp to-do stays the template; this is a reviewed-in-git reading of it, and
  * is never a second place to edit one. Where the audit does not say something (the feature
  * template's list, the nine "why it matters" choices), the entry says so rather than inventing it.
@@ -15,7 +15,7 @@ import type { TemplateDefinition } from '../../../../domain/template-catalog.js'
  */
 
 const VERSION = 'proposed-2026-12-10.1';
-const AUDIT = 'docs/context/basecamp-sop-audit.md';
+const AUDIT = 'https://github.com/favorchurch/b3-private/blob/main/idk/context/basecamp-sop-audit.md';
 const PIPELINE = 'ROCK REQUEST PIPELINE';
 
 const generalIssue: TemplateDefinition = {

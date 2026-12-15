@@ -36,7 +36,7 @@ A call answers `{ kind, result }` with counts only. `503 not_configured` means t
 
 ## Kill switch
 
-See `steward/procedures/incident-and-kill-switch.md`. Engaging `steward` stops Bananabot's writes and
+See `steward/procedures/incident-and-kill-switch.md` in the private repository `favorchurch/b3-private`. Engaging `steward` stops Bananabot's writes and
 the outbox at once, on every instance (one row every instance reads).
 
 ## Turning delivery on (needs Marco's say-so first)

@@ -66,13 +66,13 @@ Verified on 2026-12-01:
 
 `favorchurch/rock-auth0` (`README.md`, `TOKEN_PASSING.md`); the
 `rock-portal-auth` skill; Basecamp API authentication guide; a read-only probe
-of Rock Preview. See the [evidence matrix](../preflight/evidence-matrix.md) and
+of Rock Preview. See the [evidence matrix (private)](https://github.com/favorchurch/b3-private/blob/main/idk/preflight/evidence-matrix.md) and
 [identity and authorization](../architecture/identity-and-authorization.md).
 
 ## Resolution (2026-12-01)
 
 The founder decided, with the Tech lead's agreement: **Auth0** sign-on, resolving
-to a Rock person. Recorded in [founder actions](../preflight/founder-actions.md).
+to a Rock person. Recorded in [founder actions (private)](https://github.com/favorchurch/b3-private/blob/main/idk/preflight/founder-actions.md).
 
 The founder's record says the Tech lead agreed to "hosting, the Auth0
 application and the page shell's home" without naming the home. This record

@@ -5,7 +5,7 @@ name: CI & Governance Guard
 # STATUS: GitHub Actions is disabled for this repository by the organization, so
 # this workflow cannot run until an organization owner enables it. It is not a
 # required check, and the `main` ruleset requires no status checks. Whether and
-# how to enable it is an open founder decision (docs/preflight/founder-actions.md).
+# how to enable it is an open founder decision (favorchurch/b3-private, idk/preflight/founder-actions.md, private).
 #
 # Local validation is the default merge evidence:
 #   pnpm run check     (see AGENTS.md, "Validation")

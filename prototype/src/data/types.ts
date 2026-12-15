@@ -1,5 +1,5 @@
 // Shapes for the prototype's mock data. Nothing here is a production schema.
-// docs/handovers/2026-12-10-idk-personal-redesign-handover.md says which parts are proposals.
+// favorchurch/b3-private idk/handovers/2026-12-10-idk-personal-redesign-handover.md (private repository) says which parts are proposals.
 
 /** Who may see an article. Proposed tiers; Rock Security decides the real mapping. */
 export type Visibility = 'signed-in' | 'leaders' | 'staff';

@@ -9,11 +9,11 @@ decisions and credentials rather than design.
 | `rock/ask-rock-page/` | The contract for the Ask Rock page shell in Rock: fixed identities, placement, and the block's content | No. It contains no provisioner |
 | `../.env.example` | Every environment variable, names only, with where each name comes from | No |
 | [`../docs/architecture/deployment-topology.md`](../docs/architecture/deployment-topology.md) | What runs where, the environments and the promotion gates | No |
-| [`../docs/preflight/founder-actions.md`](../docs/preflight/founder-actions.md) | Who provisions which credential and how it is verified | No |
+| [`idk/preflight/founder-actions.md` (private)](https://github.com/favorchurch/b3-private/blob/main/idk/preflight/founder-actions.md) | Who provisions which credential and how it is verified | No |
 
 ## What has to happen before a first deployment
 
-In order. Each is a ticket on the [issue map](../docs/planning/issue-map.md).
+In order. Each is a ticket on the [issue map (private)](https://github.com/favorchurch/b3-private/blob/main/idk/planning/issue-map.md).
 
 1. Decide the host, the state store and the environments.
 2. Decide how staff sign in and which repository holds the page shell.

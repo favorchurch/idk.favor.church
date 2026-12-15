@@ -22,7 +22,8 @@ running as Claude Code in this repository.
   before the first call.
 - **Do not start sub-agents or workflows** for work in this repository unless
   the founder asks for them in that session.
-- **Handoffs** go in `docs/handovers/`, named by date and topic.
+- **Handoffs** go in `idk/handovers/` in the private repository `favorchurch/b3-private`,
+  named by date and topic. Never commit one to this public repository.
 - **Finish honestly.** Report what was verified, what was only read, what was
   skipped and why, and every decision that is waiting on the founder.
 
