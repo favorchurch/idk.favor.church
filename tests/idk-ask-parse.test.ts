@@ -15,6 +15,11 @@ describe("reading a model's JSON answer", () => {
     });
   });
 
+  it('reads fields that come as a list of key and value, keeping the first of a repeated key', () => {
+    const text = JSON.stringify({ reply: 'Noted.', templateId: 't', fields: [{ key: 'summary', value: 'It broke' }, { key: 'summary', value: 'later' }, { key: 'count', value: '3' }], unknowns: [] });
+    expect(parseModelJson(text, DraftAnswerSchema)).toMatchObject({ fields: { summary: 'It broke', count: '3' } });
+  });
+
   it('says why it could not read an answer, without repeating any of it', () => {
     const reasons: string[] = [];
     const why = (reason: string) => reasons.push(reason);

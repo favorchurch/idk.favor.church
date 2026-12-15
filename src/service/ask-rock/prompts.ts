@@ -46,7 +46,12 @@ function describeTemplate(template: AskRockTemplate): string {
   return [`- id: ${template.id}`, `  name: ${template.label}`, `  use when: ${template.whenToUse}`, '  fields:', ...fields].join('\n');
 }
 
-export function draftSystem(templates: readonly AskRockTemplate[]): string {
+/**
+ * The draft step's operator text. `fields: 'pairs'` asks for fields as a list of key and value, the
+ * shape a JSON schema can hold the reply to (idk); the default object shape is Ask Rock's.
+ */
+export function draftSystem(templates: readonly AskRockTemplate[], options: { readonly fields?: 'object' | 'pairs' } = {}): string {
+  const pairs = options.fields === 'pairs';
   return [
     "You help a Favor Church staff member put together a complete request to the Tech team. It is filed in Basecamp only after they review and confirm it. You never file anything.",
     '',
@@ -62,7 +67,9 @@ export function draftSystem(templates: readonly AskRockTemplate[]): string {
     ...templates.map(describeTemplate),
     '',
     'Answer with JSON only, in exactly this shape:',
-    '{"reply": "<what to say to the staff member>", "templateId": "<a template id above, or null if none fits yet>", "fields": {"<field key>": "<value>"}, "unknowns": [{"key": "<field key>", "question": "<the question you asked>"}]}',
+    pairs
+      ? '{"reply": "<what to say to the staff member>", "templateId": "<a template id above, or null if none fits yet>", "fields": [{"key": "<field key>", "value": "<value>"}], "unknowns": [{"key": "<field key>", "question": "<the question you asked>"}]}'
+      : '{"reply": "<what to say to the staff member>", "templateId": "<a template id above, or null if none fits yet>", "fields": {"<field key>": "<value>"}, "unknowns": [{"key": "<field key>", "question": "<the question you asked>"}]}',
     'Include in "fields" only keys of the chosen template and only values the staff member gave. Leave "fields" empty and "templateId" null until a template clearly fits.',
   ].join('\n');
 }
