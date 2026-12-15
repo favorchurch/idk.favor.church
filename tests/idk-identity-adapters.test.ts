@@ -57,7 +57,7 @@ describe('reading Rock Security memberships', () => {
     expect(headers[0]?.get('Authorization-Token')).toBe(KEY);
   });
 
-  it('asks in batches of 20 ids, because Rock refuses an OData filter over 100 nodes', async () => {
+  it('asks in batches of 12 ids, because Rock refuses an OData filter over 100 nodes', async () => {
     const ids = Array.from({ length: 45 }, (_, i) => i + 1);
     const urls: URL[] = [];
     const reader = createRockGroupMemberships({
@@ -73,9 +73,9 @@ describe('reading Rock Security memberships', () => {
       },
     });
     expect([...await reader.activeSecurityRoles('9001', new Set(ids))].sort((a, b) => a - b)).toEqual(ids);
-    expect(urls).toHaveLength(6);
+    expect(urls).toHaveLength(8);
     for (const url of urls) {
-      expect([...(url.searchParams.get('$filter') ?? '').matchAll(/ eq \d+/g)].length).toBeLessThanOrEqual(21);
+      expect([...(url.searchParams.get('$filter') ?? '').matchAll(/ eq \d+/g)].length).toBeLessThanOrEqual(13);
     }
   });
 

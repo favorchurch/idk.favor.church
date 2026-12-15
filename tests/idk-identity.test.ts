@@ -1,3 +1,4 @@
+import { RockAccessError } from '../src/adapters/rock/internal-access.js';
 import { exportJWK, generateKeyPair, SignJWT, type CryptoKey, type JWK } from 'jose';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -450,6 +451,18 @@ describe('authorization: standing, Ask Rock’s rule, and explicit grants (idk #
     s.rock.members.set(PERSON, new Set());
     const second = await signIn(s);
     expect(await capabilitiesOf(s, second.cookie)).not.toContain('read-staff');
+  });
+
+  it('logs why a decision was unavailable, and only what a Rock reader error says', async () => {
+    const logs: string[] = [];
+    const standing = new FakeStanding();
+    const s = setup({ personStanding: standing, log: (message) => logs.push(message) });
+    const { cookie } = await signIn(s);
+    standing.isActivePerson = () => Promise.reject(new RockAccessError('Rock Campuses answered HTTP 401.'));
+    expect((await s.handler(asPerson(cookie))).status).toBe(503);
+    standing.isActivePerson = () => Promise.reject(new TypeError('person 9001 secret'));
+    expect((await s.handler(asPerson(cookie))).status).toBe(503);
+    expect(logs).toEqual(['Access decision unavailable: Rock Campuses answered HTTP 401.', 'Access decision unavailable: TypeError']);
   });
 
   it('denies during any Rock outage (standing, internal Rock, memberships), a database outage, and a session store outage', async () => {

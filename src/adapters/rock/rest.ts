@@ -46,14 +46,15 @@ export const ROCK_PERSON_ID = /^[1-9][0-9]{0,9}$/;
 
 /**
  * Rock's OData validator refuses a query of more than 100 nodes (HTTP 400, "The node count limit of
- * '100' has been exceeded"); each `Id eq N or` costs four, so one filter carries about 24 ids at
- * most (measured on rock-preview, 2026-12-10). Id filters are sent in batches of this size.
+ * '100' has been exceeded"), and every condition in the filter counts. Measured on rock-preview,
+ * 2026-12-15: 16 Guids pass and 17 fail; four attribute ids with 12 entity ids pass and with 15 fail;
+ * one person id with 16 group ids passes and with 20 fails. 12 fits every filter idk sends.
  */
-export const ODATA_ID_BATCH = 20;
+export const ODATA_ID_BATCH = 12;
 
 /** `ids` in batches of at most `ODATA_ID_BATCH`, in order. */
-export function idBatches(ids: readonly number[]): number[][] {
-  const out: number[][] = [];
+export function idBatches<T>(ids: readonly T[]): T[][] {
+  const out: T[][] = [];
   for (let i = 0; i < ids.length; i += ODATA_ID_BATCH) out.push(ids.slice(i, i + ODATA_ID_BATCH));
   return out;
 }
