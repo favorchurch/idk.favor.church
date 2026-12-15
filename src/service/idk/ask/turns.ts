@@ -6,13 +6,10 @@ import type { ModelInputPart, ModelRequest } from '../../../model-gateway/types.
 import type { Queryable } from '../../../ports/idk/database.js';
 import type { PersonContext } from '../../../ports/idk/request-context.js';
 import {
-  DECLINE_TEXT,
   DRAFT_MAX_OUTPUT_TOKENS,
   DRAFT_PURPOSE,
   draftSystem,
-  SCOPE_MAX_OUTPUT_TOKENS,
   SCOPE_PURPOSE,
-  SCOPE_SYSTEM,
 } from '../../ask-rock/prompts.js';
 import { ATTACHMENT_COLUMNS, attachmentUsable, readAttachmentBytes, selectAttachments, type AttachmentRow } from '../attachments/index.js';
 import { at, unlessWithheld } from '../sealing.js';
@@ -31,7 +28,17 @@ import {
 import type { AskDependencies, IdkAskTemplate } from './dependencies.js';
 import { DRAFT_COLUMNS, draftAttachments, mergeSuggestions, preparedState, sealDraft, selectDraft, type DraftRow } from './drafts.js';
 import type { KnowledgeHit } from './knowledge.js';
-import { ANSWER_MAX_OUTPUT_TOKENS, ANSWER_PURPOSE, ANSWER_SYSTEM, UNKNOWN_TEXT } from './prompts.js';
+import {
+  ANSWER_MAX_OUTPUT_TOKENS,
+  ANSWER_PURPOSE,
+  ANSWER_SYSTEM,
+  IDK_DECLINE_TEXT,
+  IDK_HELLO_TEXT,
+  IDK_SCOPE_KINDS,
+  IDK_SCOPE_MAX_OUTPUT_TOKENS,
+  IDK_SCOPE_SYSTEM,
+  UNKNOWN_TEXT,
+} from './prompts.js';
 
 /** A reply still `streaming` after this long was left by a request that died. It is marked failed. */
 export const STALE_STREAM_MS = 5 * 60 * 1000;
@@ -71,7 +78,7 @@ function historyFrom(context: TurnContext): ModelInputPart[] {
   }));
 }
 
-const ScopeAnswerSchema = z.object({ kind: z.enum(['in_scope', 'adjacent', 'other_team', 'unrelated']) });
+const ScopeAnswerSchema = z.object({ kind: z.enum(IDK_SCOPE_KINDS) });
 const DraftAnswerSchema = z.object({
   reply: z.string().trim().min(1).max(4000),
   templateId: z.string().min(1).nullable(),
@@ -474,8 +481,10 @@ export class TurnEngine {
     const ask = { model: deps.model };
 
     step('scope', 'Checked what you are asking', 'running');
+    // Thinking off: a one-word classification needs none, and thinking tokens would eat its small budget.
     const scopeResult = await deps.gateway.complete({
-      ...ask, purpose: SCOPE_PURPOSE, system: SCOPE_SYSTEM, input: [...context.history, ...fileParts, current], maxOutputTokens: SCOPE_MAX_OUTPUT_TOKENS,
+      ...ask, purpose: SCOPE_PURPOSE, system: IDK_SCOPE_SYSTEM, input: [...context.history, ...fileParts, current],
+      maxOutputTokens: IDK_SCOPE_MAX_OUTPUT_TOKENS, thinking: 'off',
     });
     const scope = parseModelJson(scopeResult.text, ScopeAnswerSchema);
     if (scope === null) {
@@ -487,11 +496,17 @@ export class TurnEngine {
 
     if (scope.kind === 'other_team' || scope.kind === 'unrelated') {
       detail.scope = scope.kind;
-      await this.#write(plan, DECLINE_TEXT[scope.kind], emit, signal);
+      await this.#write(plan, IDK_DECLINE_TEXT[scope.kind], emit, signal);
       return;
     }
 
-    if (!plan.person.capabilities.has('request')) {
+    if (scope.kind === 'hello') {
+      await this.#write(plan, plan.person.capabilities.has('request') ? IDK_HELLO_TEXT.requests : IDK_HELLO_TEXT.questions, emit, signal);
+      return;
+    }
+
+    // A question about how something works at Favor is answered from the articles, by anyone.
+    if (scope.kind === 'question' || !plan.person.capabilities.has('request')) {
       await this.#answerFromKnowledge(plan, context.history, fileParts, current, emit, step, detail, signal);
       return;
     }
@@ -509,7 +524,7 @@ export class TurnEngine {
     step('draft', 'Read the request templates', 'running');
     const draftResult = await deps.gateway.complete({
       ...ask, purpose: DRAFT_PURPOSE, system: draftSystem(templates),
-      input: [...context.history, ...fileParts, ...draftContext, current], maxOutputTokens: DRAFT_MAX_OUTPUT_TOKENS,
+      input: [...context.history, ...fileParts, ...draftContext, current], maxOutputTokens: DRAFT_MAX_OUTPUT_TOKENS, thinking: 'off',
     });
     const answer = parseModelJson(draftResult.text, DraftAnswerSchema);
     if (answer === null) {
