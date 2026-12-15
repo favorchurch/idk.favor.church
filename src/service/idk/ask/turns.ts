@@ -78,23 +78,67 @@ function historyFrom(context: TurnContext): ModelInputPart[] {
   }));
 }
 
-const ScopeAnswerSchema = z.object({ kind: z.enum(IDK_SCOPE_KINDS) });
-const DraftAnswerSchema = z.object({
+export const ScopeAnswerSchema = z.object({ kind: z.enum(IDK_SCOPE_KINDS) });
+
+/**
+ * The draft step's answer. Forgiving where the meaning is clear: an empty template id is none, a
+ * null `fields` or `unknowns` is empty, and a number or yes/no in a field is read as its text.
+ * A field the model left null is simply not filled.
+ */
+export const DraftAnswerSchema = z.preprocess((raw) => {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return raw;
+  const answer: Record<string, unknown> = { ...raw };
+  if (answer['templateId'] === '') answer['templateId'] = null;
+  if (answer['unknowns'] === null) answer['unknowns'] = [];
+  const fields = answer['fields'];
+  if (fields === null) answer['fields'] = {};
+  else if (typeof fields === 'object' && !Array.isArray(fields)) {
+    answer['fields'] = Object.fromEntries(Object.entries(fields).flatMap(([key, value]): [string, string][] =>
+      typeof value === 'string' ? [[key, value]] : typeof value === 'number' || typeof value === 'boolean' ? [[key, String(value)]] : []));
+  }
+  return answer;
+}, z.object({
   reply: z.string().trim().min(1).max(4000),
   templateId: z.string().min(1).nullable(),
   fields: z.record(z.string(), z.string()).default({}),
-  unknowns: z.array(z.object({ key: z.string().trim().min(1).max(80), question: z.string().trim().min(1).max(300) })).max(20).default([]),
-});
+  unknowns: z.array(z.object({ key: z.string().trim().min(1).max(80), question: z.string().trim().min(1).max(600) })).max(20).default([]),
+}));
 
-function parseModelJson<T>(text: string, schema: z.ZodType<T>): T | null {
-  const trimmed = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
-  try {
-    const parsed = schema.safeParse(JSON.parse(trimmed));
-    return parsed.success ? parsed.data : null;
-  } catch {
+/**
+ * Read a model's JSON answer. The object may come fenced or with words around it, so it is read
+ * from the first `{` to the last `}`. When it cannot be read, `why` gets the reason as a code and
+ * the paths that failed, never any of the text.
+ */
+export function parseModelJson<T>(text: string, schema: z.ZodType<T>, why?: (reason: string) => void): T | null {
+  const trimmed = text.trim();
+  if (trimmed === '') {
+    why?.('empty');
     return null;
   }
+  const start = trimmed.indexOf('{');
+  const end = trimmed.lastIndexOf('}');
+  if (start < 0 || end <= start) {
+    why?.('no_object');
+    return null;
+  }
+  let value: unknown;
+  try {
+    value = JSON.parse(trimmed.slice(start, end + 1));
+  } catch {
+    why?.('not_json');
+    return null;
+  }
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) {
+    why?.(`schema ${parsed.error.issues.slice(0, 5).map((issue) => `${issue.path.join('.') || '(root)'}:${issue.code}`).join(', ')}`);
+    return null;
+  }
+  return parsed.data;
 }
+
+/** A log line for an answer idk could not read: the step, why, how it stopped and its size. */
+const unreadable = (step: string, result: { stopReason: string; usage: { outputTokens: number } }) => (reason: string) =>
+  `Ask ${step} answer unreadable: ${reason}; stop ${result.stopReason}; ${result.usage.outputTokens} output tokens.`;
 
 /** The reply was stopped: by its person, from any instance. What arrived is kept. */
 class Stopped extends Error {}
@@ -486,7 +530,7 @@ export class TurnEngine {
       ...ask, purpose: SCOPE_PURPOSE, system: IDK_SCOPE_SYSTEM, input: [...context.history, ...fileParts, current],
       maxOutputTokens: IDK_SCOPE_MAX_OUTPUT_TOKENS, thinking: 'off',
     });
-    const scope = parseModelJson(scopeResult.text, ScopeAnswerSchema);
+    const scope = parseModelJson(scopeResult.text, ScopeAnswerSchema, (reason) => deps.log?.(unreadable('scope', scopeResult)(reason)));
     if (scope === null) {
       step('scope', 'Checked what you are asking', 'failed');
       throw new TurnFailure('reply_unreadable', 'idk could not read its own answer. Try again.', true);
@@ -526,7 +570,7 @@ export class TurnEngine {
       ...ask, purpose: DRAFT_PURPOSE, system: draftSystem(templates),
       input: [...context.history, ...fileParts, ...draftContext, current], maxOutputTokens: DRAFT_MAX_OUTPUT_TOKENS, thinking: 'off',
     });
-    const answer = parseModelJson(draftResult.text, DraftAnswerSchema);
+    const answer = parseModelJson(draftResult.text, DraftAnswerSchema, (reason) => deps.log?.(unreadable('draft', draftResult)(reason)));
     if (answer === null) {
       step('draft', 'Read the request templates', 'failed');
       throw new TurnFailure('reply_unreadable', 'idk could not read its own answer. Try again.', true);

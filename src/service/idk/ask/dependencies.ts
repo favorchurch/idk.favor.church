@@ -83,5 +83,7 @@ export interface AskDependencies {
   /** Absent: saved knowledge answers are withheld, never shown unchecked. */
   readonly savedAnswers?: SavedAnswerGate;
   readonly now?: () => number;
+  /** Operational log. Gets codes and counts only, never a person's words or a model's reply. */
+  readonly log?: (message: string) => void;
   readonly newId?: () => string;
 }

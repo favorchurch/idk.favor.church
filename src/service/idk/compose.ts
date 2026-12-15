@@ -203,6 +203,7 @@ export function createIdkApplication(deps: IdkApplicationDependencies): IdkAppli
       knowledge: retriever,
       savedAnswers,
       now,
+      ...(deps.identity.log === undefined ? {} : { log: deps.identity.log }),
     }),
     ...steward.routes,
     // The operator's model settings: the stored key and live answers on or off.
