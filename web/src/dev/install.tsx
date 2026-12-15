@@ -3,6 +3,8 @@
 //
 //   ?as=member|captain|staff|writer|owner   who the fake signs in (default staff)
 //   ?as=none                                 start signed out
+//   ?basecamp=off|on                         Ask only with Basecamp connected, as the service does
+//   ?basecamp=always                         back to the default: everyone may Ask
 //   window.__idk                             the fake, for the console: __idk.b3('basecamp-101', 'verifying')
 import { renderToStaticMarkup } from 'react-dom/server';
 import { setFetch } from '../api/http';
@@ -13,8 +15,19 @@ export function installFakeApi() {
   const params = new URLSearchParams(location.search);
   const asked = params.get('as') ?? sessionStorage.getItem('idk-dev-as') ?? 'staff';
   sessionStorage.setItem('idk-dev-as', asked);
+  // Kept for the session, because connecting is a full-page round trip and the fake starts again.
+  const wanted = params.get('basecamp');
+  if (wanted === 'off' || wanted === 'on') sessionStorage.setItem('idk-dev-basecamp', wanted);
+  if (wanted === 'always') sessionStorage.removeItem('idk-dev-basecamp');
+  // Read once, then dropped from the address, so coming back from "Basecamp" does not undo it.
+  if (wanted !== null) {
+    params.delete('basecamp');
+    history.replaceState(null, '', `${location.pathname}${params.size ? `?${params}` : ''}${location.hash}`);
+  }
+  const gate = sessionStorage.getItem('idk-dev-basecamp');
   const fake = createFakeApi({
     as: asked === 'none' ? null : asked,
+    ...(gate === 'off' || gate === 'on' ? { basecamp: gate } : {}),
     drawAsset: (id) => (hasDrawing(id) ? renderToStaticMarkup(<Drawing asset={id} />).replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ') : null),
   });
   // Rock Auth0 is a full-page round trip. Here it is a step in place: sign in, then go back.
@@ -28,6 +41,10 @@ export function installFakeApi() {
     if (path.startsWith('/v1/') || path.startsWith('/auth/')) {
       const res = await fake.fetch(input, init);
       if (path === '/auth/sign-out') sessionStorage.setItem('idk-dev-as', 'none');
+      if (path.startsWith('/v1/connections/basecamp') && res.ok && sessionStorage.getItem('idk-dev-basecamp')) {
+        if (path.endsWith('/start')) sessionStorage.setItem('idk-dev-basecamp', 'on');
+        else if (init?.method === 'DELETE') sessionStorage.setItem('idk-dev-basecamp', 'off');
+      }
       return res;
     }
     return globalThis.fetch(input, init);

@@ -58,6 +58,11 @@ export interface FakeOptions {
   pace?: number;
   /** Renders an approved asset as SVG. Given by the dev installer; tests leave it out. */
   drawAsset?: (id: string) => string | null;
+  /**
+   * Ask the way the service gives it: only with a Basecamp connection. 'off' starts unconnected and
+   * 'on' connected. Left out, every persona may Ask and Basecamp starts connected, as before.
+   */
+  basecamp?: 'off' | 'on';
 }
 
 const RANK = { anonymous: 0, member: 1, leader: 2, staff: 3 } as const;
@@ -324,6 +329,8 @@ const MAINTAINED: Revision['action'][] = ['published', 'updated', 'corrected', '
 
 export function createFakeApi(opts: FakeOptions = {}) {
   const db = seed(opts.as === undefined ? 'staff' : opts.as);
+  const gated = opts.basecamp !== undefined;
+  if (gated) db.basecamp = opts.basecamp === 'on';
   const pace = opts.pace ?? 1;
   const turns = new Map<string, { stopped: boolean }>();
   /** What B3 does with the next question it is sent. Dev console only. */
@@ -734,15 +741,16 @@ export function createFakeApi(opts: FakeOptions = {}) {
 
     // /v1/me
     if (area === 'me' && !x && method === 'GET') {
-      const caps: MeResponse['capabilities'] = ['ask'];
+      // The service gives Ask, and requests, only to someone whose Basecamp is connected.
+      const caps: MeResponse['capabilities'] = gated && !db.basecamp ? [] : ['ask'];
       if (canSee(p, 'signed-in')) caps.push('read-signed-in');
       if (canSee(p, 'leaders')) caps.push('read-leaders');
       if (canSee(p, 'staff')) caps.push('read-staff');
-      if (p.idkRock) caps.push('request');
+      if (p.idkRock && (!gated || db.basecamp)) caps.push('request');
       if (p.canWrite) caps.push('contribute');
       if (p.owns.length) caps.push('endorse', 'decide-escalation');
       const audiences = (['signed-in', 'leaders', 'staff'] as const).filter((v) => canSee(p, v));
-      return json({ person: { id: p.id, name: p.name, first: p.first, role: p.role }, capabilities: caps, audiences } satisfies MeResponse);
+      return json({ person: { id: p.id, name: p.name, first: p.first, role: p.role }, capabilities: caps, audiences, ...(gated ? { basecampAvailable: true } : {}) } satisfies MeResponse);
     }
 
     // ----- Knowledge -----
@@ -1084,11 +1092,12 @@ export function createFakeApi(opts: FakeOptions = {}) {
 
     // ----- Basecamp -----
     if (area === 'connections' && x === 'basecamp') {
-      if (!p.idkRock) return NOT_FOUND();
+      if (!p.idkRock && !gated) return NOT_FOUND();
       if (!y && method === 'GET') return json(db.basecamp ? { status: 'connected', account: `${p.name} (synthetic Basecamp)` } : { status: 'not_connected' });
       if (y === 'start' && method === 'POST') {
         db.basecamp = true;
-        return json({ authorizeUrl: '/you#basecamp' });
+        // Basecamp's consent is a round trip; here it is already given, so it goes straight back.
+        return json({ authorizeUrl: gated && typeof b['return'] === 'string' ? b['return'] : '/you#basecamp' });
       }
       if (!y && method === 'DELETE') {
         db.basecamp = false;
