@@ -195,10 +195,15 @@ describe('the turn engine', () => {
       expect(JSON.stringify(schema)).not.toMatch(/minLength|maxLength|minimum|maximum/);
     }
     expect(scope?.responseSchema).toMatchObject({ properties: { kind: { enum: expect.arrayContaining(['question', 'hello']) } } });
-    // A draft's fields are named: every template's keys, none required.
-    const fields = (draft?.responseSchema as { properties: { fields: { properties: Record<string, unknown>; required?: unknown } } }).properties.fields;
-    expect(Object.keys(fields.properties)).toContain('summary');
-    expect(fields.required).toBeUndefined();
+    // At most 24 optional parameters per request: here there are none. Every property is required.
+    for (const schema of [scope?.responseSchema, draft?.responseSchema]) {
+      for (const object of objects(schema)) {
+        expect([...(object['required'] as string[])].sort()).toEqual(Object.keys(object['properties'] as object).sort());
+      }
+    }
+    // A draft's fields come as a list of key and value, and the prompt asks for that shape.
+    expect(draft?.responseSchema).toMatchObject({ properties: { fields: { type: 'array' } } });
+    expect(draft?.system).toContain('"fields": [{"key": "<field key>", "value": "<value>"}]');
   });
 
   it('writes the reply by its id, so a B3 follow-up that arrives mid-turn is never overwritten', async () => {
