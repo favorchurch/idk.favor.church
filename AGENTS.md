@@ -26,10 +26,16 @@ names on purpose.
   environment variables and must never get the service's.
 - **idk application project:** `idk-favor-church` in Favor's Vercel team (created 2026-12-10,
   issue #60), **not** connected to Git. The preview is deployed and `idk-preview.favor.church`
-  points to a protected preview deployment. Preview variables only (names in
-  `.env.example`; database URLs, `IDK_DATA_KEYS`, `IDK_CRON_SECRET` and the Rock key are write-only).
-  Every deployment is behind Vercel sign-in (`ssoProtection: all`, set after a three-minute public
-  window on 2026-12-10, see the evidence matrix). Its production slot holds one inert deployment with
+  points to a preview deployment, moved by hand with `vercel alias set`. Preview variables only (names in
+  `.env.example`; database URLs, `IDK_DATA_KEYS`, `IDK_CRON_SECRET`, the Rock key and
+  `BASECAMP_CLIENT_SECRET` are write-only). Model calls are live on Preview (`RI_MODEL_CALLS=enabled`,
+  Sonnet 5.5 only, founder 2026-12-15). Basecamp uses the Launchpad integration "idk.favor.church
+  (preview)", registered under the founder's Basecamp ID on 2026-12-15.
+  **Vercel sign-in is off** (`ssoProtection: null`, founder 2026-12-15, so staff can reach the
+  preview): every deployment address is public, and idk's own Auth0 sign-in is what guards it;
+  signed-out `/v1/*` answers 401. It was `all` from 2026-12-10, after a three-minute public window
+  (see the evidence matrix). Standard Protection does not help here: it exempts production domains
+  only, not an alias on a preview deployment. Its production slot holds one inert deployment with
   no variables (Vercel promotes a Git-less project's first deployment); deploy with
   `vercel deploy --target preview` and never `--prod`.
   Its database is the `idk` schema in Supabase `shared-apps-favor-church` (preview, provisional per
