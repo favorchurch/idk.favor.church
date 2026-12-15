@@ -236,6 +236,7 @@ export function createIdkFromEnv(
       personStanding: rock.personStanding,
       workerTokens: eitherWorkerVerifier(workerTokens(env, now, log), dots?.minter.verifier),
       now,
+      log,
     },
     gateway,
     modelSettings,

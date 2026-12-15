@@ -7,7 +7,7 @@ import { createRockPrincipalMemberships } from './principal-memberships.js';
 /**
  * Reads a person's current Rock Security standing for idk: of the groups idk's grant table names,
  * which are active, unarchived security roles in which the person is an active, unarchived member.
- * Two reads per decision (GroupMembers, then Groups), each in batches of 20 ids because Rock refuses
+ * Two reads per decision (GroupMembers, then Groups), each in batches of 12 ids because Rock refuses
  * larger OData filters; nothing cached here; the service caches a whole decision for at most 60
  * seconds. Fails closed: anything unreadable throws.
  *

@@ -76,6 +76,7 @@ export interface IdentityDependencies {
   readonly random?: (bytes: number) => Buffer;
   /** At most 60 seconds (the default). */
   readonly decisionTtlMs?: number;
+  readonly log?: (message: string) => void;
 }
 
 export interface Identity {
@@ -120,6 +121,7 @@ export function createIdentity(deps: IdentityDependencies): Identity {
     ...(deps.accessMap === undefined ? {} : { accessMap: deps.accessMap }),
     now,
     ...(deps.decisionTtlMs === undefined ? {} : { ttlMs: deps.decisionTtlMs }),
+    ...(deps.log === undefined ? {} : { log: deps.log }),
   });
   const sessions = createPersonSessions({
     environment: deps.environment,
