@@ -19,6 +19,7 @@ import {
   type ClaudeMessagesClient,
 } from '../src/model-gateway/claude-provider.js';
 import { createModelGateway, ModelProviderError } from '../src/model-gateway/gateway.js';
+import type { ModelEffort } from '../src/model-gateway/claude-provider.js';
 import type { ModelRequest, UsageRecord } from '../src/model-gateway/types.js';
 import { InMemoryUsageLedger } from '../src/testing/in-memory-usage-ledger.js';
 
@@ -76,6 +77,19 @@ describe('what is sent to the Messages API', () => {
     expect(params).not.toHaveProperty('thinking');
     expect(params).not.toHaveProperty('temperature');
     expect(params).not.toHaveProperty('tools');
+  });
+
+  it('turns thinking off for a step that asks, in the form each model accepts', () => {
+    const off = (model: string, effort: ModelEffort = 'medium') =>
+      buildMessageParams({ ...request, model, thinking: 'off' }, { ...settings, effort }).thinking;
+    // claude-sonnet-5-5 refuses `disabled`; `between_tools` with no tools means no thinking.
+    expect(off('claude-sonnet-5-5')).toEqual({ type: 'between_tools' });
+    expect(off('claude-sonnet-5')).toEqual({ type: 'disabled' });
+    // No form is accepted above `high`, and a model that cannot turn thinking off keeps it.
+    expect(off('claude-sonnet-5-5', 'xhigh')).toBeUndefined();
+    expect(off('claude-opus-5-5')).toBeUndefined();
+    // Asking for nothing leaves the model default.
+    expect(buildMessageParams({ ...request, model: 'claude-sonnet-5-5' }, settings)).not.toHaveProperty('thinking');
   });
 
   it('keeps operator text in system and every input part in one user turn, delimited', () => {

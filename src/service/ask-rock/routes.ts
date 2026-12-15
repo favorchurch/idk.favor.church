@@ -340,6 +340,7 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
         system: SCOPE_SYSTEM,
         input: [...history, current],
         maxOutputTokens: SCOPE_MAX_OUTPUT_TOKENS,
+        thinking: 'off',
       });
       const scope = parseModelJson(scopeResult.text, ScopeAnswerSchema);
       if (scope === null) {
@@ -388,6 +389,7 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
           system: draftSystem(templates),
           input: [...history, ...draftContext, current],
           maxOutputTokens: DRAFT_MAX_OUTPUT_TOKENS,
+          thinking: 'off',
         });
         const answer = parseModelJson(draftResult.text, DraftAnswerSchema);
         if (answer === null) {
