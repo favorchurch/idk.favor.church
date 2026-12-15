@@ -164,6 +164,15 @@ describe('the turn engine', () => {
     expect(h.model.calledWith(ANSWER_PURPOSE).length > 0 || reply.text === UNKNOWN_TEXT).toBe(true);
   });
 
+  it('tells the scope step that emails and the other request kinds belong to Tech', async () => {
+    h = await harness();
+    const id = await newConversation(h);
+    await turn(h, id, 'The check-in page is broken');
+    const [scope] = h.model.calledWith(SCOPE_PURPOSE);
+    expect(scope?.system).toMatch(/Sending an email to a group, a team or the whole church is a request to Tech/);
+    expect(scope?.system).toMatch(/none of the five kinds/);
+  });
+
   it('greets a hello with fixed words and no further model call', async () => {
     h = await harness();
     const id = await newConversation(h);
