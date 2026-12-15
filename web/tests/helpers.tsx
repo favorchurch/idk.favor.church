@@ -3,7 +3,7 @@
 import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { setFetch } from '../src/api/http';
-import { createFakeApi, type FakeApi } from '../src/dev/fake-api';
+import { createFakeApi, type FakeApi, type FakeOptions } from '../src/dev/fake-api';
 import { boot } from '../src/store/boot';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
@@ -15,8 +15,8 @@ export interface Call {
 }
 
 /** A fake API, signed in as `as` (or signed out for null), with every request recorded. */
-export function useFake(as: string | null = 'staff', pace = 0.02): { fake: FakeApi; calls: Call[] } {
-  const fake = createFakeApi({ as, pace });
+export function useFake(as: string | null = 'staff', pace = 0.02, more: Pick<FakeOptions, 'basecamp'> = {}): { fake: FakeApi; calls: Call[] } {
+  const fake = createFakeApi({ as, pace, ...more });
   const calls: Call[] = [];
   setFetch(async (input, init) => {
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) : init?.body;
