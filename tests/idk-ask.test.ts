@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { PgliteDatabase } from '../src/adapters/postgres/pglite-database.js';
 import { DRAFT_PURPOSE, SCOPE_PURPOSE } from '../src/service/ask-rock/prompts.js';
-import { ANSWER_PURPOSE, UNKNOWN_TEXT } from '../src/service/idk/ask/prompts.js';
+import { ANSWER_PURPOSE, IDK_DECLINE_TEXT, IDK_HELLO_TEXT, UNKNOWN_TEXT } from '../src/service/idk/ask/prompts.js';
 import { at } from '../src/service/idk/sealing.js';
 import { sealedMessage } from './idk-sealing-support.js';
 import {
@@ -142,13 +142,47 @@ describe('the turn engine', () => {
     expect(conversation.artifact.fields.find((f: { key: string }) => f.key === 'summary')).toMatchObject({ provenance: 'model-suggested' });
   });
 
-  it('declines a turn that is not a request to Tech or a question for idk, with PR 43 wording', async () => {
+  it('declines a turn that is not about Favor, in idk\'s own words', async () => {
     h = await harness();
     const id = await newConversation(h);
     await turn(h, id, 'Write me a poem');
     const reply = (await conversationOf(id)).messages[1];
     expect(reply.scope).toBe('unrelated');
+    expect(reply.text).toBe(IDK_DECLINE_TEXT.unrelated);
+    expect(reply.text).not.toMatch(/Ask Rock/);
     expect(h.model.calledWith(DRAFT_PURPOSE)).toHaveLength(0);
+  });
+
+  it('answers a question about how something works at Favor from the articles, even for someone who can file requests', async () => {
+    h = await harness();
+    const id = await newConversation(h);
+    await turn(h, id, 'How do I book the prayer room?');
+    const reply = (await conversationOf(id)).messages[1];
+    expect(reply.scope).toBeUndefined();
+    expect(h.model.calledWith(DRAFT_PURPOSE)).toHaveLength(0);
+    // Answered from the articles, or told plainly that idk does not know yet: never drafted.
+    expect(h.model.calledWith(ANSWER_PURPOSE).length > 0 || reply.text === UNKNOWN_TEXT).toBe(true);
+  });
+
+  it('greets a hello with fixed words and no further model call', async () => {
+    h = await harness();
+    const id = await newConversation(h);
+    await turn(h, id, 'Hi there just testing');
+    const reply = (await conversationOf(id)).messages[1];
+    expect(reply.text).toBe(IDK_HELLO_TEXT.requests);
+    expect(h.model.calledWith(DRAFT_PURPOSE)).toHaveLength(0);
+    expect(h.model.calledWith(ANSWER_PURPOSE)).toHaveLength(0);
+  });
+
+  it('asks for the scope and draft steps with thinking off and room for their JSON', async () => {
+    h = await harness();
+    const id = await newConversation(h);
+    await turn(h, id, 'The check-in page is broken');
+    const [scope] = h.model.calledWith(SCOPE_PURPOSE);
+    const [draft] = h.model.calledWith(DRAFT_PURPOSE);
+    expect(scope).toMatchObject({ thinking: 'off' });
+    expect(scope?.maxOutputTokens).toBeGreaterThanOrEqual(256);
+    expect(draft).toMatchObject({ thinking: 'off' });
   });
 
   it('writes the reply by its id, so a B3 follow-up that arrives mid-turn is never overwritten', async () => {

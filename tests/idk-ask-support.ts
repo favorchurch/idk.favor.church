@@ -132,7 +132,13 @@ export const said = (request: ModelRequest) => request.input.filter((part) => pa
 /** The default script: issue reports open a draft; questions go to knowledge. */
 export function defaultModel(): ScriptedModel {
   return new ScriptedModel()
-    .script(SCOPE_PURPOSE, (request) => JSON.stringify({ kind: /poem/i.test(said(request)) ? 'unrelated' : 'in_scope' }))
+    .script(SCOPE_PURPOSE, (request) => {
+      const text = said(request);
+      if (/poem/i.test(text)) return JSON.stringify({ kind: 'unrelated' });
+      if (/^(hi|hello)\b/i.test(text)) return JSON.stringify({ kind: 'hello' });
+      if (/^how do (i|we)\b/i.test(text)) return JSON.stringify({ kind: 'question' });
+      return JSON.stringify({ kind: 'in_scope' });
+    })
     .script(DRAFT_PURPOSE, (request) => {
       const text = said(request);
       if (/broken/i.test(text)) {
