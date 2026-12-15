@@ -2276,6 +2276,15 @@ a.row:hover strong {
 .signin .btn--l {
   margin-top: var(--s3);
 }
+.signin__problem {
+  max-width: 52ch;
+  padding: var(--s3) var(--s4);
+  border: 2px solid var(--ink);
+  font-family: var(--read);
+  font-size: 1rem;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
 .signin__pick {
   display: grid;
   gap: var(--s3);

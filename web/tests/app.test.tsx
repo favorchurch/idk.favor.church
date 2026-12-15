@@ -34,6 +34,16 @@ describe('signed out', () => {
     await unmount();
   });
 
+  it('says why a sign-in did not finish, once, and takes the reason out of the address (#119)', async () => {
+    const { el, unmount } = await open('/?signin=expired', null);
+    expect(el.querySelector('.signin__problem')?.textContent).toContain('took longer than idk waits');
+    expect(location.search).toBe('');
+    await unmount();
+    const again = await open('/?signin=anything-else', null);
+    expect(again.el.querySelector('.signin__problem')).toBeNull();
+    await again.unmount();
+  });
+
   it('drops everything it held when the session ends mid-visit', async () => {
     const { el, unmount, fake } = await open('/knowledge');
     expect(visibleText(el)).toContain('starred');
