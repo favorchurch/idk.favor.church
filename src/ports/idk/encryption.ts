@@ -1,6 +1,6 @@
 /**
  * Application-level encryption of private fields and attachment bytes (privacy audit,
- * docs/architecture/idk-privacy-audit.md, option B). The service seals every private column
+ * internal design notes, option B). The service seals every private column
  * through this port (`src/service/idk/sealing.ts`, migration 0013); the database holds ciphertext
  * only. The environment key comes from `IDK_DATA_KEYS`, never from the database.
  *

@@ -101,6 +101,6 @@ Design decisions are in [`DESIGN.md`](../DESIGN.md), product intent in
 (`knowledge-gaps.md`), stewardship and stamping (`stewardship.md`), personalization, privacy and
 retention (`personalization.md`), what was pruned (`pruning.md`), and the reviews (`critique.md`).
 What Sol and Opus need is in
-[`internal design notes`](../internal design notes).
+[`idk/handovers/2026-12-10-idk-road-to-gold-handover.md` (private)](private-ledger).
 
 This is a design artifact. It is not the start of the production frontend unless Opus decides it is.

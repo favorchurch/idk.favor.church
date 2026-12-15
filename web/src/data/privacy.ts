@@ -1,6 +1,6 @@
 // What idk tells a person about their privacy in Ask, in one place, so every screen says the same
 // thing. Founder decision 2026-12-10. Each line must stay true for both protection modes: check
-// docs/architecture/idk-privacy-audit.md before changing a word, and never claim more than is true.
+// internal design notes before changing a word, and never claim more than is true.
 import type { AccessLogEntry } from './types';
 
 /** Anthropic's API keeps inputs and outputs up to 30 days (privacy page, updated 2026-07-01). */
