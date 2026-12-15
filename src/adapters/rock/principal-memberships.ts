@@ -9,7 +9,6 @@ const RockCampus = z.object({ Id: z.number().int().positive(), Guid: z.string().
 const Role = z.object({ Id: z.number().int().positive(), Guid: z.string(), GroupTypeId: z.number().int().positive() });
 const Member = z.object({ GroupId: z.number().int().positive(), GroupRoleId: z.number().int().positive(), GroupMemberStatus: z.union([z.number(), z.string()]), IsArchived: z.boolean().optional() });
 const any = (field: string, ids: readonly number[]) => ids.map((id) => `${field} eq ${String(id)}`).join(' or ');
-const guidBatches = <T>(items: T[]) => Array.from({ length: Math.ceil(items.length / 20) }, (_, i) => items.slice(i * 20, i * 20 + 20));
 
 /** Resolves only named principals and active memberships, with bounded Rock queries. */
 export function createRockPrincipalMemberships(
@@ -45,11 +44,11 @@ export function createRockPrincipalMemberships(
         campusIds.set(campus, match.Id);
       }
     }
-    const groups = (await Promise.all(guidBatches(security).map((batch) => get('Groups', {
+    const groups = (await Promise.all(idBatches(security).map((batch) => get('Groups', {
       $filter: batch.map((p) => `Guid eq guid'${p.guid}'`).join(' or '),
       $select: 'Id,Guid,GroupTypeId,IsActive,IsSecurityRole,IsArchived,CampusId', $top: '101',
     }, Group)))).flat();
-    const roleRows = (await Promise.all(guidBatches(roles).map((batch) => get('GroupTypeRoles', {
+    const roleRows = (await Promise.all(idBatches(roles).map((batch) => get('GroupTypeRoles', {
       $filter: batch.map((p) => `Guid eq guid'${p.guid}'`).join(' or '),
       $select: 'Id,Guid,GroupTypeId', $top: '101',
     }, Role)))).flat();
@@ -102,7 +101,7 @@ export function createRockRoleLabels(options: RockReaderOptions) {
     const names = new Map<string, string>();
     await Promise.all((['SecurityRole', 'GroupRole'] as const).map(async (kind) => {
       const rows = tierRows.filter((g) => g.principalKind === kind);
-      const labels = (await Promise.all(guidBatches([...new Set(rows.map((g) => g.principalGuid))]).map((ids) =>
+      const labels = (await Promise.all(idBatches([...new Set(rows.map((g) => g.principalGuid))]).map((ids) =>
         get(kind === 'SecurityRole' ? 'Groups' : 'GroupTypeRoles', {
           $filter: ids.map((id) => `Guid eq guid'${id}'`).join(' or '), $select: 'Guid,Name', $top: '21',
         }, Label)))).flat();

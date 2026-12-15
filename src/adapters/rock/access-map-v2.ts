@@ -88,8 +88,9 @@ export function createRockAccessMapV2(options: RockReaderOptions & {
         const rows = await load();
         cache = { at: now(), rows };
         return rows;
-      } catch {
-        options.log('Rock access map unavailable; grantable capabilities denied.');
+      } catch (error) {
+        // Rock errors name the path and status only, never a key or a value.
+        options.log(`Rock access map unavailable; grantable capabilities denied. ${error instanceof Error ? error.message : 'Unknown error.'}`);
         return [];
       }
     },

@@ -42,6 +42,8 @@ export interface DecisionOptions {
   readonly now: () => number;
   /** How long one person's decision is reused. Default and maximum 60 seconds; 0 decides every time. */
   readonly ttlMs?: number;
+  /** Told why a decision was `unavailable`: no key, no person, no value. */
+  readonly log?: (message: string) => void;
 }
 
 export interface Decisions {
@@ -137,7 +139,9 @@ export function createDecisions(options: DecisionOptions): Decisions {
           cache.set(rockPersonId, { at: now, decision });
         }
         return { kind: 'decided', ...decision };
-      } catch {
+      } catch (error) {
+        // Only Rock's reader errors (path and status, nothing else) are safe to repeat in full.
+        options.log?.(`Access decision unavailable: ${error instanceof Error ? (error.name === 'RockAccessError' ? error.message : error.name) : 'unknown error'}`);
         return { kind: 'unavailable' };
       }
     },
