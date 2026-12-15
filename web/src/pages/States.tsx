@@ -11,7 +11,7 @@ import { actions } from '../store/store';
 const SIGN_IN_PROBLEMS = {
   expired: 'That sign-in took longer than idk waits. Sign in again. If you just registered, you won’t need to do it twice.',
   refused:
-    'Rock couldn’t confirm who you are yet. If you just registered, your account may still be setting up. Try again in a few minutes, or ask the Tech team.',
+    'Rock doesn’t have you yet. idk finds you in Rock by your verified email, and it didn’t find a match. Ask the Tech team to add that email to your Rock record, then sign in again.',
 } as const;
 
 /** What the callback said about a sign-in that did not finish, read once and then removed from the address. */
