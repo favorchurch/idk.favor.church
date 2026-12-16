@@ -23,6 +23,11 @@ export interface ToolDefinition {
   /** Reaches people outside idk (a chat message). */
   readonly openWorld?: boolean;
   readonly input: z.ZodType<Record<string, unknown>>;
+  /**
+   * Other tools these arguments amount to. A bot limited to named tools needs those too, so a limit on
+   * a tool cannot be walked around through a field of another one.
+   */
+  readonly amountsTo?: (args: Record<string, unknown>) => readonly string[];
   readonly route: { readonly method: RouteMethod; readonly pattern: string };
   /** Path parameters, query and body for the route, from validated arguments. */
   request(args: Record<string, unknown>): {
@@ -110,6 +115,14 @@ export const TOOLS: readonly ToolDefinition[] = [
       note: z.string().max(600),
       sources: z.array(z.object({ sourceId: text(120), sourceVersion: text(120), evidenceId: text(200) }).strict()).max(50),
     }).strict(),
+    amountsTo: (args) => {
+      const settings = args['settings'] as { state?: unknown } | undefined;
+      return [
+        ...(args['change'] === 'rolled-back' ? ['knowledge_rollback'] : []),
+        ...(settings?.state === 'inactive' ? ['knowledge_deprecate'] : []),
+        ...(args['gapCaseId'] === undefined ? [] : ['questions_read']),
+      ];
+    },
     route: { method: 'POST', pattern: '/v1/steward/publish' },
     request: (args) => ({ params: {}, body: args }),
   },
@@ -321,9 +334,9 @@ export const TOOLS: readonly ToolDefinition[] = [
 
 export const TOOL_BY_NAME: ReadonlyMap<string, ToolDefinition> = new Map(TOOLS.map((tool) => [tool.name, tool]));
 
-/** The MCP `Tool` objects a grant may use. */
-export function describeTools(granted: ReadonlySet<string>): Record<string, unknown>[] {
-  return TOOLS.filter((tool) => tool.scopes.some((scope) => granted.has(scope))).map((tool) => {
+/** The MCP `Tool` objects a grant may use, within its bot's own tool list (null: no list). */
+export function describeTools(granted: ReadonlySet<string>, allowed: ReadonlySet<string> | null = null): Record<string, unknown>[] {
+  return TOOLS.filter((tool) => allowed === null || allowed.has(tool.name)).filter((tool) => tool.scopes.some((scope) => granted.has(scope))).map((tool) => {
     const schema = z.toJSONSchema(tool.input) as Record<string, unknown>;
     delete schema['$schema'];
     return {

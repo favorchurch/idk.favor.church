@@ -1,7 +1,8 @@
 # The Dots bridge: OAuth and MCP for Bananabot
 
 Status: **built and tested on synthetic data; not deployed; never connected to ChatGPT.** Off unless
-`IDK_MCP_CLIENT_IDS` and `IDK_MCP_REDIRECT_URIS` are both set. Founder decisions
+`IDK_MCP_CLIENT_IDS` and `IDK_MCP_REDIRECT_URIS` are both set, or `IDK_MCP_IDENTITIES` names another
+bot (see "More than one bot"). Founder decisions
 [#57](https://github.com/favorchurch/idk.favor.church/issues/57),
 [#58](https://github.com/favorchurch/idk.favor.church/issues/58),
 [#59](https://github.com/favorchurch/idk.favor.church/issues/59) and
@@ -103,6 +104,40 @@ refused (`invalid_client`), not ignored.
   in their prefix; the issuer and resource are the deployment's own origin; the minting key is per
   process. A preview token is refused by production even over a shared database (tested).
 
+## More than one bot
+
+Bananabot is the steward and keeps every tool. Another bot (the first is Banana Bot Duet, an editor of
+existing articles) gets its own **identity** in `IDK_MCP_IDENTITIES`:
+
+```json
+[{ "subject": "worker:duet", "name": "Banana Bot Duet", "clientId": "<public client id>",
+   "redirectUris": ["<its app's callback>"],
+   "tools": ["idk_health", "knowledge_search", "knowledge_read_article", "knowledge_read_revision",
+             "knowledge_publish", "sources_list"] }]
+```
+
+- **A client is one bot.** Subjects and client ids are unique, and Bananabot's subject cannot be
+  reused. The subject comes from the client, never from a request. Grants, tokens, minted credentials,
+  audit rows and the author of a published revision all name that bot.
+- **Addresses are per bot.** A client's redirect must be on its own identity's list, so one bot's client
+  cannot have a code sent to another's address.
+- **Tools are named, never implied.** `knowledge:publish` also covers rollback, retirement, sources,
+  endorsements and suggestions, so a scope alone is too wide. A limited bot lists and calls only its
+  named tools; any other is an unknown tool to it. Scopes offered at consent are those its tools need.
+  A client that asks for more is offered less, not refused.
+- **Publish cannot stand in for a tool it lacks.** With `knowledge_publish` but not the other tool,
+  `settings.state: "inactive"` (needs `knowledge_deprecate`), `change: "rolled-back"` (needs
+  `knowledge_rollback`) and `gapCaseId` (needs `questions_read`) answer `not_allowed` and are audited.
+- **The publisher's checks are the same for every bot**: revision read, sources, audience.
+- **Configuration is live.** Removing a client, or moving it to another subject, stops its tokens at
+  the next call. Removing a tool takes effect at once; so does adding one whose scope the link already
+  holds, with no new consent. Adding a tool that needs a new scope needs a new link.
+- **The `steward` kill switch stops every bot.** To stop one, revoke its link.
+- **These limits are the bridge's.** A worker holding its own key (`IDK_WORKER_*`) has scopes only.
+
+Readers still see "B3" as the author of anything a worker wrote (`src/service/idk/knowledge/read.ts`);
+the records name the bot.
+
 ## The MCP endpoint
 
 - **Transport.** Streamable HTTP, POST only, one JSON-RPC message per request, a JSON response, no
@@ -159,7 +194,7 @@ control plane's rules applies to the bridge without touching it.
 The minting key is an Ed25519 key generated in memory at process start
 (`src/service/idk/oauth/worker-minter.ts`). It is never stored, so there is no private key to put in a
 secret store, rotate or leak; a cold start retires it. Its verifier (own issuer
-`<origin>/oauth/bridge`, audience `idk-<environment>:steward`, the configured subject only) is
+`<origin>/oauth/bridge`, audience `idk-<environment>:steward`, the configured subjects only) is
 joined to the identity lane's verifier in `api/idk.ts`. The credential never leaves the process,
 and the client's OAuth token is never passed on to anything (no token passthrough).
 
@@ -184,6 +219,8 @@ grant cannot be un-revoked. Codes are capped at 2 minutes and access tokens at 1
 
 | Threat | Mitigation | Residual |
 |---|---|---|
+| One bot acting as, or beyond, another | Subject and tools come from the client's identity; unique clients and subjects; per-identity redirects; code, refresh and revoke all check the client | A limited bot can still change any article's text and its audience, within the publisher's source checks |
+| A callback shared by every user of an app (Claude's connectors, as ChatGPT's stable one) | Use a long random `clientId`, and approve only a connection you just started | Anyone who learns the client id could send an operator an approval link from their own account |
 | Consent phishing: someone else's ChatGPT connector, pointed at idk, sends Marco an approval link | Exact client and redirect allowlists. Use the **per-connector** callback (`.../connector/oauth/{callback_id}`) and client id (`.../oauth/{callback_id}/client.json`), not the stable shared ones, so only Bananabot's connector can receive a code. The page warns to approve only a connection you just started | If the shared stable redirect is configured, any ChatGPT connector could receive a code Marco approves |
 | Token theft from ChatGPT | 5-minute access tokens, rotating refresh tokens, reuse revokes the family, revocation endpoint, operator revoke, kill switch | A stolen refresh token used before the real client refreshes works once, then the family dies at the next refresh |
 | Prompt injection from retrieved content (articles, questions, sources) | Descriptions and instructions say content is data; writes are conditional on the revision read; ChatGPT confirms writes unless Custom Rules allow them | A model can still be persuaded; the control plane's guardrails (provenance, rollback, minimal disclosure, audit) are the backstop |
@@ -213,8 +250,8 @@ grant cannot be un-revoked. Codes are capped at 2 minutes and access tokens at 1
 
 ## Configuration (names only)
 
-`IDK_MCP_CLIENT_IDS`, `IDK_MCP_REDIRECT_URIS` (both required to turn it on), `IDK_STEWARD_SUBJECT`
-(the linked subject), optional `IDK_MCP_ACCESS_TOKEN_SECONDS`, `IDK_MCP_REFRESH_TOKEN_SECONDS`,
+`IDK_MCP_CLIENT_IDS`, `IDK_MCP_REDIRECT_URIS` (set together, for Bananabot), `IDK_STEWARD_SUBJECT`
+(Bananabot's subject), `IDK_MCP_IDENTITIES` (other bots), optional `IDK_MCP_ACCESS_TOKEN_SECONDS`, `IDK_MCP_REFRESH_TOKEN_SECONDS`,
 `IDK_MCP_ALLOWED_ORIGINS`. No secret is needed: there is no client secret and no stored key.
 `IDK_WORKER_*` is not needed for the bridge (it is for a worker holding its own key). None is set
 anywhere.
@@ -233,4 +270,4 @@ anywhere.
 | Wiring | `src/service/idk/oauth/index.ts`; one block in `api/idk.ts`, one line in `compose.ts` |
 | MCP endpoint | `src/service/idk/mcp/server.ts` |
 | Tools | `src/service/idk/mcp/tools.ts` |
-| Tests | `tests/idk-oauth.test.ts`, `tests/idk-mcp.test.ts`, `tests/idk-oauth-support.ts` |
+| Tests | `tests/idk-oauth.test.ts`, `tests/idk-mcp.test.ts`, `tests/idk-mcp-identities.test.ts`, `tests/idk-oauth-support.ts` |

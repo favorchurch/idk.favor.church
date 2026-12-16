@@ -13,8 +13,8 @@ export { dotsBridgeConfigFromEnv, DotsBridgeConfigError, type DotsBridgeConfig }
 export { eitherWorkerVerifier } from './worker-minter.js';
 
 /**
- * The Dots bridge: an OAuth 2.1 authorization server and an MCP endpoint, so Bananabot's dot can
- * use the control plane without holding a key (docs/architecture/idk-dots-bridge.md).
+ * The Dots bridge: an OAuth 2.1 authorization server and an MCP endpoint, so Bananabot's dot, and any
+ * other bot given its own identity, can use the control plane without holding a key (docs/architecture/idk-dots-bridge.md).
  *
  * Built in two steps because of who owns what: the composition root makes the bridge (its
  * in-memory signing key, whose verifier joins the identity lane's worker verifier), and the
@@ -28,7 +28,8 @@ export interface DotsBridge {
 }
 
 export function createDotsBridge(config: DotsBridgeConfig, now: () => number, fetchMetadata?: MetadataFetch): DotsBridge {
-  const minter = createWorkerMinter({ environment: config.environment, issuer: config.issuer, subject: config.subject, now });
+  const minter = createWorkerMinter({ environment: config.environment, issuer: config.issuer,
+    subjects: config.identities.map((identity) => identity.subject), now });
   return { config, minter, ...(fetchMetadata === undefined ? {} : { fetchMetadata }) };
 }
 

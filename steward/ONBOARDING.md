@@ -112,9 +112,31 @@ the link was revoked or its refresh token expired: repeat step 4.
 - **Everything, now:** engage the `steward` kill switch. Tokens stop working at once; links come back
   when it is disengaged.
 - **One link:** `GET /v1/admin/mcp/grants`, then `POST /v1/admin/mcp/grants/<id>/revoke` (operator).
-- **Turn the bridge off:** unset `IDK_MCP_CLIENT_IDS` and `IDK_MCP_REDIRECT_URIS` and redeploy.
+- **Turn the bridge off:** unset `IDK_MCP_CLIENT_IDS`, `IDK_MCP_REDIRECT_URIS` and `IDK_MCP_IDENTITIES`,
+  and redeploy.
+
+## Another bot
+
+A bot other than Bananabot never shares its link. It gets its own worker subject, client and tool list,
+so its work is recorded as its own. The design and its limits:
+[idk-dots-bridge.md](../docs/architecture/idk-dots-bridge.md), "More than one bot".
+
+1. **Choose its tools** (the founder). To find and edit articles: `idk_health`, `knowledge_search`,
+   `knowledge_read_article`, `knowledge_read_revision`, `knowledge_publish`, `sources_list`.
+   `knowledge_publish` can also create an article and change its audience.
+2. **Get its callback address** from the app it runs in, and make a client id. Where the app shares
+   one callback between all its users, make the id long and random.
+3. **Set `IDK_MCP_IDENTITIES`** on the preview project (engineering), then redeploy. It holds no secret.
+   An invalid value turns the whole bridge off, Bananabot's link included, and the function log says why.
+4. **Connect** from the bot's app: server `https://<idk preview origin>/mcp`, OAuth, that client id, no
+   client secret. An operator signs in to idk, checks that the page names **this bot** and only its
+   tools, keeps **offline_access** ticked, and approves.
+5. **Verify** with `idk_health`, then `knowledge_search`.
 
 ## Not tested yet
+
+- **Any app but ChatGPT, and no real app at all.** Whether Claude's connectors accept a client id with no
+  secret, and ask for `offline_access`, is untested. Without it a link lasts one access token.
 
 - A real connection from ChatGPT. Which MCP revision it speaks, and whether its client document
   allows public-client token exchange (`none`), which is all idk accepts.
