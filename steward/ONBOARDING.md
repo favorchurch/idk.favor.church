@@ -121,9 +121,10 @@ A bot other than Bananabot never shares its link. It gets its own worker subject
 so its work is recorded as its own. The design and its limits:
 [idk-dots-bridge.md](../docs/architecture/idk-dots-bridge.md), "More than one bot".
 
-1. **Choose its tools** (the founder). To find and edit articles: `idk_health`, `knowledge_search`,
-   `knowledge_read_article`, `knowledge_read_revision`, `knowledge_publish`, `sources_list`.
-   `knowledge_publish` can also create an article and change its audience.
+1. **Choose its tools** (the founder). The full set for article work is in the design page's
+   example. For a narrower bot, leave tools out: without `knowledge_rollback` or `knowledge_deprecate` it
+   cannot do either through `knowledge_publish`, but `knowledge_publish` always allows creating an
+   article and changing its audience.
 2. **Get its callback address** from the app it runs in, and make a client id. Where the app shares
    one callback between all its users, make the id long and random.
 3. **Set `IDK_MCP_IDENTITIES`** on the preview project (engineering), then redeploy. It holds no secret.

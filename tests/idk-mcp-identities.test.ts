@@ -1,12 +1,13 @@
 // More than one bot on the bridge: each client acts only as its own worker subject, within its own
 // tool list, and one bot's link, tokens and addresses are useless to another. Synthetic data; no network.
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dotsBridgeConfigFromEnv, DotsBridgeConfigError, identityOfClient, identityScopes } from '../src/service/idk/oauth/config.js';
 import { PostgresKnowledgePublisher } from '../src/service/idk/knowledge/publisher.js';
 import { TOOLS } from '../src/service/idk/mcp/tools.js';
 import { OPEN_ARTICLE, OPEN_REVISION } from './idk-steward-support.js';
 import {
-  ALL_SCOPES, authorizeUrl, BOT, bridgeConfig, CIMD_CLIENT, createBridgeWorld, EDITOR, EDITOR_CLIENT, EDITOR_REDIRECT, EDITOR_TOOLS,
+  ALL_SCOPES, ARTICLE_TOOLS, authorizeUrl, BOT, bridgeConfig, CIMD_CLIENT, createBridgeWorld, EDITOR, EDITOR_CLIENT, EDITOR_REDIRECT, EDITOR_TOOLS,
   engageKillSwitch, form, link, mcp, OPERATOR_ROCK_ID, ORIGIN, pkce, REDIRECT, requestIdOf, resetBridge, sessionCookie, STATIC_CLIENT,
   type Bridge,
 } from './idk-oauth-support.js';
@@ -118,6 +119,63 @@ describe('a limited bot', () => {
     const steward = await link(w);
     await call(steward.tokens.access_token, 'knowledge_publish', revision({ settings: { ...open, state: 'inactive' } }));
     expect(w.publisher.calls).toHaveLength(1);
+  });
+});
+
+describe('a bot with every article tool', () => {
+  it('creates, edits, changes audience, rolls back, retires, restores and changes sources, all as itself', async () => {
+    const [steward, editor] = bridgeConfig().identities;
+    if (steward === undefined || editor === undefined) throw new Error('fixture');
+    const handler = w.build('preview', ORIGIN, {
+      config: { identities: [steward, { ...editor, tools: new Set(ARTICLE_TOOLS) }] },
+      publisher: new PostgresKnowledgePublisher({ db: w.db, now: () => (w.clock.ms += 1000), linkHosts: [] }),
+    });
+    const { tokens } = await linkEditor();
+    const run = async (name: string, args: Record<string, unknown>) => {
+      const done = toolResult((await call(tokens.access_token, name, args, handler)).body);
+      expect(done, `${name} ${JSON.stringify(done)}`).toMatchObject({ isError: false });
+      return done.structuredContent ?? {};
+    };
+    const source = (version: string, expectedVersion: string | null) => ({ sourceId: 'synthetic-sop', expectedVersion, version,
+      enabled: true, audienceKeys: ['signed-in', 'leaders', 'staff', 'admins'], campusKeys: [], coversCentral: true, connectorKey: 'synthetic' });
+    await run('sources_update', source('1', null));
+    const articleId = randomUUID();
+    const write = (baseRevisionId: unknown, extra: Record<string, unknown>) => ({ articleId, baseRevisionId, title: 'Synthetic new guide',
+      summary: 'Synthetic.', blocks: [{ t: 'answer', text: 'Synthetic: here is how.[^1]' }], change: 'updated', note: 'synthetic',
+      sources: [{ sourceId: 'synthetic-sop', sourceVersion: '1', evidenceId: 'evidence-1' }], ...extra });
+    const settings = { ...open, state: 'active' };
+    const state = async () => (await w.db.admin<{ state: string; audiences: string[] }>(
+      'SELECT state, audiences FROM idk.articles WHERE id = $1', [articleId]))[0];
+
+    const created = await run('knowledge_publish', write(null, { change: 'published', create: { slug: 'synthetic-new-guide' }, settings }));
+    const narrowed = await run('knowledge_publish', write(created['revisionId'], { settings: { ...settings, audiences: ['staff'] } }));
+    expect((await state())?.audiences).not.toContain('signed-in');
+    const back = await run('knowledge_rollback', { articleId, expectedRevisionId: narrowed['revisionId'], reason: 'synthetic' });
+    expect((await state())?.audiences).toContain('signed-in');
+    await run('knowledge_review', { articleId, revisionId: back['revisionId'] });
+    await run('knowledge_deprecate', { articleId, expectedRevisionId: back['revisionId'], reason: 'synthetic' });
+    expect((await state())?.state).toBe('inactive');
+    const restored = await run('knowledge_publish', write(back['revisionId'], { settings }));
+    expect((await state())?.state).toBe('active');
+    await run('knowledge_publish', write(restored['revisionId'], { settings: { ...settings, state: 'inactive' } }));
+    expect((await state())?.state).toBe('inactive');
+    await run('knowledge_age_articles', {});
+    await run('sources_update', source('2', '1'));
+
+    const actors = await w.db.admin<{ actor_id: string }>(`SELECT DISTINCT actor_id FROM idk.audit_log WHERE actor_kind = 'worker'`);
+    expect(actors).toEqual([{ actor_id: EDITOR }]);
+    // People's questions stay closed to it, by tool and by the publish field.
+    for (const name of ['questions_waiting', 'questions_list', 'questions_read', 'questions_set_outcome', 'chat_queue_message']) {
+      expect((await call(tokens.access_token, name, {}, handler)).body.error, name).toMatchObject({ message: 'Unknown tool' });
+    }
+  });
+
+  it('is offered no question scope at consent', () => {
+    const config = bridgeConfig();
+    const editor = config.identities[1];
+    if (editor === undefined) throw new Error('fixture');
+    expect([...identityScopes({ ...editor, tools: new Set(ARTICLE_TOOLS) })].sort())
+      .toEqual(['health:read', 'knowledge:publish', 'knowledge:read']);
   });
 });
 

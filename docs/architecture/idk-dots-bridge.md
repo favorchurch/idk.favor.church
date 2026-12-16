@@ -106,15 +106,22 @@ refused (`invalid_client`), not ignored.
 
 ## More than one bot
 
-Bananabot is the steward and keeps every tool. Another bot (the first is Banana Bot Duet, an editor of
-existing articles) gets its own **identity** in `IDK_MCP_IDENTITIES`:
+Bananabot is the steward and keeps every tool. Another bot gets its own **identity** in
+`IDK_MCP_IDENTITIES`. The first is Banana Bot Duet. It has Bananabot's access to articles (founder,
+2026-12-17: the same access, because article changes can be reverted) under its own name:
 
 ```json
 [{ "subject": "worker:duet", "name": "Banana Bot Duet", "clientId": "<public client id>",
    "redirectUris": ["<its app's callback>"],
    "tools": ["idk_health", "knowledge_search", "knowledge_read_article", "knowledge_read_revision",
-             "knowledge_publish", "sources_list"] }]
+             "knowledge_publish", "knowledge_rollback", "knowledge_deprecate", "knowledge_review",
+             "knowledge_age_articles", "sources_list", "sources_update"] }]
 ```
+
+Left out for Duet: people's questions, chat messages, reader signals and B3's activity, which are not
+article work (closing a question deletes what the person sent, for good). Also endorsements and the
+private suggestions queue: the control plane keeps those to the steward's own subject and answers any
+other worker `403`, so listing them would not help.
 
 - **A client is one bot.** Subjects and client ids are unique, and Bananabot's subject cannot be
   reused. The subject comes from the client, never from a request. Grants, tokens, minted credentials,
@@ -219,7 +226,7 @@ grant cannot be un-revoked. Codes are capped at 2 minutes and access tokens at 1
 
 | Threat | Mitigation | Residual |
 |---|---|---|
-| One bot acting as, or beyond, another | Subject and tools come from the client's identity; unique clients and subjects; per-identity redirects; code, refresh and revoke all check the client | A limited bot can still change any article's text and its audience, within the publisher's source checks |
+| One bot acting as, or beyond, another | Subject and tools come from the client's identity; unique clients and subjects; per-identity redirects; code, refresh and revoke all check the client | A bot with the article tools can change or retire any article and change sources. Each change is audited under its name and can be reverted |
 | A callback shared by every user of an app (Claude's connectors, as ChatGPT's stable one) | Use a long random `clientId`, and approve only a connection you just started | Anyone who learns the client id could send an operator an approval link from their own account |
 | Consent phishing: someone else's ChatGPT connector, pointed at idk, sends Marco an approval link | Exact client and redirect allowlists. Use the **per-connector** callback (`.../connector/oauth/{callback_id}`) and client id (`.../oauth/{callback_id}/client.json`), not the stable shared ones, so only Bananabot's connector can receive a code. The page warns to approve only a connection you just started | If the shared stable redirect is configured, any ChatGPT connector could receive a code Marco approves |
 | Token theft from ChatGPT | 5-minute access tokens, rotating refresh tokens, reuse revokes the family, revocation endpoint, operator revoke, kill switch | A stolen refresh token used before the real client refreshes works once, then the family dies at the next refresh |

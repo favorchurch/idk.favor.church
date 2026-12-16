@@ -28,6 +28,9 @@ export const EDITOR_CLIENT = 'synthetic-editor-client';
 export const EDITOR_REDIRECT = 'https://editor.example.test/api/mcp/auth_callback';
 export const EDITOR_TOOLS = ['idk_health', 'knowledge_search', 'knowledge_read_article', 'knowledge_read_revision',
   'knowledge_publish', 'sources_list'];
+/** Every article tool a bot other than the steward can use: Banana Bot Duet's list. */
+export const ARTICLE_TOOLS = [...EDITOR_TOOLS, 'knowledge_rollback', 'knowledge_deprecate', 'knowledge_review',
+  'knowledge_age_articles', 'sources_update'];
 export const OPERATOR_ROCK_ID = '9001';
 export const READER_ROCK_ID = '9002';
 const OPERATOR_GROUP = 501;
