@@ -1,15 +1,15 @@
 import type { PersonContext, RequestAuthenticator } from '../../../ports/idk/request-context.js';
 import { jsonResponse, type RouteDefinition, type RouteHandler } from '../../router.js';
 import type { ClientDirectory } from './clients.js';
-import { BRIDGE_SCOPES, OFFLINE_ACCESS, type DotsBridgeConfig } from './config.js';
+import { BRIDGE_SCOPES, identityOfClient, identityScopes, OFFLINE_ACCESS, type DotsBridgeConfig } from './config.js';
 import { consentPage, messagePage } from './pages.js';
 import type { BridgeStore, IssuedTokens, TokenError } from './store.js';
 import { CODE_CHALLENGE } from './tokens.js';
 
 /**
  * A minimal OAuth 2.1 authorization server for one purpose: an operator (a person holding
- * `operate`) links an allowlisted client to Bananabot's worker subject with an explicit scope list.
- * The operator's own identity is never delegated; tokens act only as the worker subject.
+ * `operate`) links an allowlisted client to its own bot's worker subject with an explicit scope list.
+ * The operator's own identity is never delegated; tokens act only as that worker subject.
  *
  * Standards it follows, and the parts it leaves out on purpose, are in
  * docs/architecture/idk-dots-bridge.md: authorization code with PKCE S256 only, exact redirect
@@ -90,7 +90,7 @@ export function createAuthorizationServerRoutes(deps: AuthorizationServerDepende
     // Not offline_access: refresh tokens are not a resource requirement (MCP authorization, "Refresh Tokens").
     scopes_supported: [...BRIDGE_SCOPES],
     bearer_methods_supported: ['header'],
-    resource_name: 'idk for Bananabot',
+    resource_name: 'idk',
   };
 
   /** Shows the consent page to an operator, sends anyone signed out to sign in, refuses everyone else. */
@@ -106,7 +106,9 @@ export function createAuthorizationServerRoutes(deps: AuthorizationServerDepende
     if (!person.capabilities.has('operate')) {
       return messagePage(403, 'This account cannot approve links', 'Only an idk operator can approve this.');
     }
-    return consentPage({ requestId, pending, config, operatorName: person.displayName });
+    const identity = identityOfClient(config, pending.clientId);
+    if (identity === undefined) return messagePage(400, 'This link request is not valid', 'The client is not allowed here.');
+    return consentPage({ requestId, pending, config, identity, operatorName: person.displayName });
   }
 
   const authorizeGet: RouteHandler = async (request) => {
@@ -119,7 +121,8 @@ export function createAuthorizationServerRoutes(deps: AuthorizationServerDepende
     const redirectUri = params.get('redirect_uri') ?? '';
     // Never redirect to an unchecked address (OAuth 2.1 section 4.1.2.1): show the error here.
     const client = await clients.check(clientId, redirectUri);
-    if (client === null) {
+    const identity = identityOfClient(config, clientId);
+    if (client === null || identity === undefined) {
       return messagePage(400, 'This link request is not valid', 'The client or its return address is not allowed here.');
     }
     const state = params.get('state') ?? null;
@@ -134,9 +137,12 @@ export function createAuthorizationServerRoutes(deps: AuthorizationServerDepende
     if (resource !== undefined && resource !== config.resource) return fail('invalid_target', 'Unknown resource');
     const requested = parseScope(params.get('scope'));
     if (requested !== null && requested.some((s) => !GRANTABLE.has(s))) return fail('invalid_scope', 'Unknown scope');
-    const scopes = requested ?? [...BRIDGE_SCOPES];
+    // A client may ask for everything the metadata lists. It is offered only what its bot may hold, and
+    // the token response says what was granted (OAuth 2.1 section 3.2.3).
+    const allowed = new Set<string>([...identityScopes(identity), OFFLINE_ACCESS]);
+    const scopes = (requested ?? [...BRIDGE_SCOPES]).filter((s) => allowed.has(s));
     if (!scopes.some((s) => s !== OFFLINE_ACCESS)) return fail('invalid_scope', 'No tool scope requested');
-    if (await store.switchedOff()) return fail('temporarily_unavailable', 'Bananabot is switched off');
+    if (await store.switchedOff()) return fail('temporarily_unavailable', 'Stewardship is switched off');
     let requestId: string;
     try {
       requestId = await store.createRequest({ clientId, clientName: client.clientName, redirectUri, state, scopes,
@@ -162,15 +168,18 @@ export function createAuthorizationServerRoutes(deps: AuthorizationServerDepende
     }
     const pending = await store.readRequest(requestId);
     if (pending === null) return messagePage(400, 'This link request has expired', 'Start connecting again from the dot.');
+    const identity = identityOfClient(config, pending.clientId);
+    if (identity === undefined) return messagePage(400, 'This link request is not valid', 'The client is not allowed here.');
     let approved: string[] | null = null;
     if (decision === 'approve') {
-      // The operator can only narrow what was asked for.
-      approved = [...new Set(form.getAll('scope'))].filter((s) => pending.scopes.includes(s) && GRANTABLE.has(s));
+      // The operator can only narrow what was asked for, which is already within the bot's own limit.
+      const allowed = new Set<string>([...identityScopes(identity), OFFLINE_ACCESS]);
+      approved = [...new Set(form.getAll('scope'))].filter((s) => pending.scopes.includes(s) && allowed.has(s));
       if (!approved.some((s) => s !== OFFLINE_ACCESS)) {
-        return consentPage({ requestId, pending, config, operatorName: person.displayName,
+        return consentPage({ requestId, pending, config, identity, operatorName: person.displayName,
           error: 'Choose at least one tool scope, or deny.' });
       }
-      if (await store.switchedOff()) return messagePage(503, 'Bananabot is switched off', 'Nothing was linked.');
+      if (await store.switchedOff()) return messagePage(503, 'Stewardship is switched off', 'Nothing was linked.');
     }
     const decided = await store.decide(person.principal.id, requestId, approved).catch(() => null);
     if (decided === null) return messagePage(400, 'This link request has expired', 'Start connecting again from the dot.');

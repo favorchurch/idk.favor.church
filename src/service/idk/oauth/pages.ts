@@ -1,4 +1,5 @@
-import { BRIDGE_SCOPES, OFFLINE_ACCESS, type DotsBridgeConfig } from './config.js';
+import { TOOLS } from '../mcp/tools.js';
+import { BRIDGE_SCOPES, OFFLINE_ACCESS, type BridgeIdentity, type DotsBridgeConfig } from './config.js';
 import type { PendingRequest } from './store.js';
 
 /**
@@ -20,6 +21,14 @@ const SCOPE_WORDS: Record<string, string> = {
   'health:read': 'Check idk\'s health and kill switches',
   [OFFLINE_ACCESS]: 'Stay linked without asking again (refresh tokens)',
 };
+
+/** What a scope means for this bot. A limited bot's line names its own tools, not everything the scope covers. */
+function scopeWords(identity: BridgeIdentity, scope: string): string {
+  const { tools } = identity;
+  if (tools === null || scope === OFFLINE_ACCESS) return SCOPE_WORDS[scope] ?? scope;
+  return TOOLS.filter((tool) => tools.has(tool.name) && (tool.scopes as readonly string[]).includes(scope))
+    .map((tool) => tool.title).join(', ');
+}
 
 function shell(status: number, title: string, body: string): Response {
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -49,19 +58,21 @@ export function consentPage(input: {
   readonly requestId: string;
   readonly pending: PendingRequest;
   readonly config: DotsBridgeConfig;
+  readonly identity: BridgeIdentity;
   readonly operatorName: string;
   readonly error?: string;
 }): Response {
-  const { pending, config } = input;
+  const { pending, config, identity } = input;
+  const name = escape(identity.name);
   const requested = new Set(pending.scopes);
   const options = [...BRIDGE_SCOPES, OFFLINE_ACCESS].filter((scope) => requested.has(scope)).map((scope) =>
     `<label><input type="checkbox" name="scope" value="${escape(scope)}" checked> <strong>${escape(scope)}</strong>: ` +
-    `${escape(SCOPE_WORDS[scope] ?? scope)}</label>`).join('');
+    `${escape(scopeWords(identity, scope))}</label>`).join('');
   const destination = new URL(pending.redirectUri).host;
-  const body = `<h1>Link ${escape(pending.clientName)} to Bananabot?</h1>
-<p>Hey, ${escape(input.operatorName)}! Approving lets this connection use idk's tools <strong>as Bananabot</strong>
-(${escape(config.subject)}), never as you.</p>
-<p class="warn">Only approve this if you started connecting Bananabot's dot just now. If you did not, choose <strong>Deny</strong>.</p>
+  const body = `<h1>Link ${escape(pending.clientName)} to ${name}?</h1>
+<p>Hey, ${escape(input.operatorName)}! Approving lets this connection use idk's tools <strong>as ${name}</strong>
+(${escape(identity.subject)}), never as you.</p>
+<p class="warn">Only approve this if you started connecting ${name} just now. If you did not, choose <strong>Deny</strong>.</p>
 <dl><dt>Client</dt><dd>${escape(pending.clientId)}</dd>
 <dt>Sends you back to</dt><dd>${escape(destination)}</dd>
 <dt>Environment</dt><dd>${escape(config.environment)}</dd>
@@ -69,10 +80,11 @@ export function consentPage(input: {
 ${input.error === undefined ? '' : `<p class="error">${escape(input.error)}</p>`}
 <form method="post" action="/oauth/authorize">
 <input type="hidden" name="request_id" value="${escape(input.requestId)}">
-<fieldset><legend>What Bananabot may do (untick anything it should not)</legend>${options}</fieldset>
+<fieldset><legend>What ${name} may do (untick anything it should not)</legend>${options}</fieldset>
 <p><button type="submit" name="decision" value="approve">Approve</button>
 <button type="submit" name="decision" value="deny">Deny</button></p>
 </form>
-<p>You can undo this any time: engage the <strong>steward</strong> kill switch, or revoke the link from idk.</p>`;
-  return shell(input.error === undefined ? 200 : 400, 'Link Bananabot', body);
+<p>You can undo this any time: engage the <strong>steward</strong> kill switch (it stops every bot), or revoke
+this link from idk.</p>`;
+  return shell(input.error === undefined ? 200 : 400, `Link ${identity.name}`, body);
 }
