@@ -166,3 +166,7 @@ export function workerScopesFrom(claim: unknown): ReadonlySet<WorkerScope> {
 
 /** The kill switch that, engaged, refuses every Bananabot credential. */
 export const STEWARD_KILL_SWITCH = 'steward';
+
+/** One bot's own off switch, by its worker subject: `worker:duet` is `bot-duet`. No row means on. */
+export const botSwitch = (subject: string): string =>
+  `bot-${subject.replace(/^worker:/, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')}`;

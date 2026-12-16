@@ -1,5 +1,5 @@
-// The Dots bridge's authorization server: metadata, consent by an operator, code + PKCE, refresh
-// rotation and reuse detection, revocation, the kill switch and environment binding.
+// The Dots bridge's authorization server: metadata, consent by an operator, code + PKCE, links
+// that last until turned off, revocation, the kill switch and environment binding.
 // Synthetic people, clients and hosts; keys per run; no network.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dotsBridgeConfigFromEnv, DotsBridgeConfigError } from '../src/service/idk/oauth/config.js';
@@ -219,24 +219,19 @@ describe('tokens over time', () => {
     expect(expired.headers.get('www-authenticate')).toContain('error="invalid_token"');
   });
 
-  it('rotates refresh tokens, and a reused refresh token revokes the whole family', async () => {
+  it('stays linked until turned off: the same refresh token works again, at once, and years later', async () => {
     const linked = await link(w);
-    const first = await json<{ access_token: string; refresh_token: string }>(await w.handler(form('/oauth/token', {
-      grant_type: 'refresh_token', refresh_token: linked.tokens.refresh_token ?? '', client_id: CIMD_CLIENT })));
-    expect(first.refresh_token).not.toBe(linked.tokens.refresh_token);
-    expect((await w.handler(health(first.access_token))).status).toBe(200);
-    // The spent refresh token comes back: someone else holds it.
-    const reused = await w.handler(form('/oauth/token', { grant_type: 'refresh_token',
+    const refresh = () => w.handler(form('/oauth/token', { grant_type: 'refresh_token',
       refresh_token: linked.tokens.refresh_token ?? '', client_id: CIMD_CLIENT }));
-    expect(await json(reused)).toEqual({ error: 'invalid_grant' });
-    expect((await w.handler(health(first.access_token))).status).toBe(401);
-    const next = await w.handler(form('/oauth/token', { grant_type: 'refresh_token', refresh_token: first.refresh_token,
-      client_id: CIMD_CLIENT }));
-    expect(await json(next)).toEqual({ error: 'invalid_grant' });
-    const [grant] = await w.db.admin<{ revoked_reason: string }>('SELECT revoked_reason FROM idk.oauth_grants');
-    expect(grant?.revoked_reason).toBe('refresh-reused');
-    const audit = await w.db.admin('SELECT 1 FROM idk.audit_log WHERE action = $1', ['oauth.refresh.reuse']);
-    expect(audit).toHaveLength(1);
+    const together = await Promise.all([refresh(), refresh()]);
+    for (const response of together) {
+      const issued = await json<{ access_token: string; refresh_token: string }>(response);
+      expect(issued.refresh_token).toBe(linked.tokens.refresh_token);
+      expect((await w.handler(health(issued.access_token))).status).toBe(200);
+    }
+    w.clock.ms += 5 * 365 * 86_400_000;
+    const later = await json<{ access_token: string }>(await refresh());
+    expect((await w.handler(health(later.access_token))).status).toBe(200);
   });
 
   it('refuses a refresh token presented by another client', async () => {

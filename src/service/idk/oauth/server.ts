@@ -2,7 +2,7 @@ import type { PersonContext, RequestAuthenticator } from '../../../ports/idk/req
 import { jsonResponse, type RouteDefinition, type RouteHandler } from '../../router.js';
 import type { ClientDirectory } from './clients.js';
 import { BRIDGE_SCOPES, identityOfClient, identityScopes, OFFLINE_ACCESS, type DotsBridgeConfig } from './config.js';
-import { consentPage, messagePage } from './pages.js';
+import { botsPage, consentPage, messagePage } from './pages.js';
 import type { BridgeStore, IssuedTokens, TokenError } from './store.js';
 import { CODE_CHALLENGE } from './tokens.js';
 
@@ -13,8 +13,8 @@ import { CODE_CHALLENGE } from './tokens.js';
  *
  * Standards it follows, and the parts it leaves out on purpose, are in
  * docs/architecture/idk-dots-bridge.md: authorization code with PKCE S256 only, exact redirect
- * URIs, RFC 9207 `iss` on every redirect, RFC 8707 `resource`, rotating refresh tokens with reuse
- * detection, RFC 7009 revocation, RFC 8414 and RFC 9728 metadata. No implicit grant, no password
+ * URIs, RFC 9207 `iss` on every redirect, RFC 8707 `resource`, refresh tokens that last
+ * until the bot is turned off, RFC 7009 revocation, RFC 8414 and RFC 9728 metadata. No implicit grant, no password
  * grant, no client credentials, no dynamic registration.
  */
 export interface AuthorizationServerDependencies {
@@ -142,7 +142,7 @@ export function createAuthorizationServerRoutes(deps: AuthorizationServerDepende
     const allowed = new Set<string>([...identityScopes(identity), OFFLINE_ACCESS]);
     const scopes = (requested ?? [...BRIDGE_SCOPES]).filter((s) => allowed.has(s));
     if (!scopes.some((s) => s !== OFFLINE_ACCESS)) return fail('invalid_scope', 'No tool scope requested');
-    if (await store.switchedOff()) return fail('temporarily_unavailable', 'Stewardship is switched off');
+    if (await store.switchedOff(identity.subject)) return fail('temporarily_unavailable', `${identity.name} is switched off`);
     let requestId: string;
     try {
       requestId = await store.createRequest({ clientId, clientName: client.clientName, redirectUri, state, scopes,
@@ -179,7 +179,7 @@ export function createAuthorizationServerRoutes(deps: AuthorizationServerDepende
         return consentPage({ requestId, pending, config, identity, operatorName: person.displayName,
           error: 'Choose at least one tool scope, or deny.' });
       }
-      if (await store.switchedOff()) return messagePage(503, 'Stewardship is switched off', 'Nothing was linked.');
+      if (await store.switchedOff(identity.subject)) return messagePage(503, `${identity.name} is switched off`, 'Nothing was linked.');
     }
     const decided = await store.decide(person.principal.id, requestId, approved).catch(() => null);
     if (decided === null) return messagePage(400, 'This link request has expired', 'Start connecting again from the dot.');
@@ -215,7 +215,9 @@ export function createAuthorizationServerRoutes(deps: AuthorizationServerDepende
     if (clientId instanceof Response) return clientId;
     const resource = form.get('resource') ?? null;
     if (resource !== null && resource !== config.resource) return tokenError('invalid_target');
-    if (await store.switchedOff()) return tokenError('temporarily_unavailable', 503);
+    const identity = identityOfClient(config, clientId);
+    if (identity === undefined) return tokenError('invalid_client', 401);
+    if (await store.switchedOff(identity.subject)) return tokenError('temporarily_unavailable', 503);
     let outcome: IssuedTokens | TokenError;
     switch (form.get('grant_type')) {
       case 'authorization_code':
@@ -245,6 +247,39 @@ export function createAuthorizationServerRoutes(deps: AuthorizationServerDepende
     return jsonResponse(200, {}, NO_STORE);
   };
 
+  /** The on and off switch for each bot. Operators only. */
+  const botsGet: RouteHandler = async (request) => {
+    const person = await operator(request);
+    if (person === null && new URL(request.url).searchParams.get('after_sign_in') !== '1') {
+      return redirect(`${issuer}/auth/sign-in?return=${encodeURIComponent('/oauth/bots?after_sign_in=1')}`);
+    }
+    if (person === null || !person.capabilities.has('operate')) {
+      return messagePage(403, 'This account cannot manage bots', 'Only an idk operator can turn bots on or off.');
+    }
+    return botsPage(await store.listBots(person.principal.id), config.environment, await store.stewardStopped());
+  };
+
+  const botsPost: RouteHandler = async (request) => {
+    if (request.headers.get('origin') !== issuer) return messagePage(403, 'Refused', 'This form must come from idk itself.');
+    const person = await operator(request);
+    if (person === null || !person.capabilities.has('operate')) {
+      return messagePage(403, 'This account cannot manage bots', 'Only an idk operator can turn bots on or off.');
+    }
+    const form = await readForm(request);
+    const subject = form?.get('bot');
+    const turn = form?.get('turn');
+    if (!config.identities.some((identity) => identity.subject === subject) || typeof subject !== 'string' ||
+        (turn !== 'on' && turn !== 'off')) {
+      return messagePage(400, 'Nothing was changed', 'Choose a bot, then turn it on or off.');
+    }
+    try {
+      await store.setBot(person.principal.id, subject, turn === 'on');
+    } catch {
+      return messagePage(503, 'Nothing was changed', 'The switch could not be saved. Try again, or revoke the link.');
+    }
+    return new Response(null, { status: 303, headers: { location: `${issuer}/oauth/bots`, 'cache-control': 'no-store' } });
+  };
+
   const wrap = (handler: RouteHandler): RouteHandler => async (request, params) => {
     try {
       return await handler(request, params);
@@ -259,6 +294,7 @@ export function createAuthorizationServerRoutes(deps: AuthorizationServerDepende
     { pattern: '/.well-known/oauth-protected-resource', methods: { GET: metadata(protectedResourceMetadata) } },
     { pattern: '/.well-known/oauth-protected-resource/mcp', methods: { GET: metadata(protectedResourceMetadata) } },
     { pattern: '/oauth/authorize', methods: { GET: wrap(authorizeGet), POST: wrap(authorizePost) } },
+    { pattern: '/oauth/bots', methods: { GET: wrap(botsGet), POST: wrap(botsPost) } },
     { pattern: '/oauth/token', methods: { POST: wrap(token) } },
     { pattern: '/oauth/revoke', methods: { POST: wrap(revoke) } },
   ];

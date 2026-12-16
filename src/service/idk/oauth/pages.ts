@@ -1,6 +1,6 @@
 import { TOOLS } from '../mcp/tools.js';
 import { BRIDGE_SCOPES, OFFLINE_ACCESS, type BridgeIdentity, type DotsBridgeConfig } from './config.js';
-import type { PendingRequest } from './store.js';
+import type { BotState, PendingRequest } from './store.js';
 
 /**
  * The operator's consent page and plain message pages. Server-rendered, no script, every value
@@ -19,7 +19,7 @@ const SCOPE_WORDS: Record<string, string> = {
   'signals:read': 'Read helpfulness counts, anonymous notes, and flags (never who)',
   'activity:write': 'Show "B3 is working on this" on an article',
   'health:read': 'Check idk\'s health and kill switches',
-  [OFFLINE_ACCESS]: 'Stay linked without asking again (refresh tokens)',
+  [OFFLINE_ACCESS]: 'Stay connected until you turn it off',
 };
 
 /** What a scope means for this bot. A limited bot's line names its own tools, not everything the scope covers. */
@@ -54,6 +54,18 @@ export function messagePage(status: number, title: string, detail: string): Resp
   return shell(status, title, `<h1>${escape(title)}</h1><p>${escape(detail)}</p>`);
 }
 
+/** One row and one button per bot. */
+export function botsPage(bots: readonly BotState[], environment: string, allStopped: boolean): Response {
+  const rows = bots.map((bot) => `<form method="post" action="/oauth/bots"><fieldset><legend>${escape(bot.name)}</legend>
+<p><strong>${bot.on ? 'On' : 'Off'}</strong>, ${bot.linked ? 'connected' : 'not connected yet'} (${escape(bot.subject)})</p>
+<input type="hidden" name="bot" value="${escape(bot.subject)}">
+<button type="submit" name="turn" value="${bot.on ? 'off' : 'on'}">Turn ${bot.on ? 'off' : 'on'}</button></fieldset></form>`).join('');
+  return shell(200, 'Bots', `<h1>Bots on idk (${escape(environment)})</h1>
+<p>A bot that is on stays connected until you turn it off. Turning it on again needs no new approval.</p>
+${allStopped ? '<p class="warn">Every bot is stopped right now by the <strong>steward</strong> kill switch, whatever this page says.</p>' : ''}
+${rows}`);
+}
+
 export function consentPage(input: {
   readonly requestId: string;
   readonly pending: PendingRequest;
@@ -84,7 +96,6 @@ ${input.error === undefined ? '' : `<p class="error">${escape(input.error)}</p>`
 <p><button type="submit" name="decision" value="approve">Approve</button>
 <button type="submit" name="decision" value="deny">Deny</button></p>
 </form>
-<p>You can undo this any time: engage the <strong>steward</strong> kill switch (it stops every bot), or revoke
-this link from idk.</p>`;
+<p>It stays connected until you turn ${name} off at <a href="/oauth/bots">idk's bots page</a>.</p>`;
   return shell(input.error === undefined ? 200 : 400, `Link ${identity.name}`, body);
 }

@@ -44,8 +44,6 @@ export interface DotsBridgeConfig {
   readonly allowedOrigins: readonly string[];
   /** Seconds an access token lives: 60 to 600. */
   readonly accessTokenSeconds: number;
-  /** Seconds a refresh token lives, renewed on every rotation: one hour to 90 days. */
-  readonly refreshTokenSeconds: number;
 }
 
 /** Scopes an operator may grant: Bananabot's worker scopes, less `jobs:run`, which nothing uses. */
@@ -177,7 +175,5 @@ export function dotsBridgeConfigFromEnv(env: EnvSource, environment: GrantEnviro
     identities,
     allowedOrigins: list(env['IDK_MCP_ALLOWED_ORIGINS']).map((o) => new URL(o).origin),
     accessTokenSeconds: seconds(env['IDK_MCP_ACCESS_TOKEN_SECONDS'], 300, 60, 600, 'IDK_MCP_ACCESS_TOKEN_SECONDS'),
-    refreshTokenSeconds: seconds(env['IDK_MCP_REFRESH_TOKEN_SECONDS'], 30 * 86_400, 3600, 90 * 86_400,
-      'IDK_MCP_REFRESH_TOKEN_SECONDS'),
   };
 }

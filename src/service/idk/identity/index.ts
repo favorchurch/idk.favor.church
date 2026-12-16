@@ -4,6 +4,7 @@ import {
   describeRole,
   orderedCapabilities,
   personIdFor,
+  botSwitch,
   STEWARD_KILL_SWITCH,
 } from '../../../domain/idk/authorization.js';
 import type { PersonAccessDirectory } from '../../../ports/idk/steward-runtime.js';
@@ -179,9 +180,10 @@ export function createIdentity(deps: IdentityDependencies): Identity {
         const verified = await deps.workerTokens.verify(token);
         if (verified === null) return null;
         const reader = { role: 'worker', id: verified.subject } as const;
-        // Engaged, or unreadable, both stop Bananabot.
-        const stopped = await deps.grants.killSwitchEngaged(STEWARD_KILL_SWITCH, reader).catch(() => true);
-        if (stopped) return null;
+        // The switch for every bot, then this bot's own. Engaged, or unreadable, both stop it.
+        for (const name of [STEWARD_KILL_SWITCH, botSwitch(verified.subject)]) {
+          if (await deps.grants.killSwitchEngaged(name, reader).catch(() => true)) return null;
+        }
         return { kind: 'worker', principal: { kind: 'worker', id: verified.subject }, scopes: verified.scopes };
       } catch {
         return null;
