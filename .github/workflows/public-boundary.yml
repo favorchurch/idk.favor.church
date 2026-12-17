@@ -2,12 +2,13 @@ name: Public boundary
 
 # Everything printed here is public. Print counts only, and upload nothing.
 #
-# `pull_request_target` runs this file and the checker from `main`, so a pull request cannot change
-# the rules it is judged by. Its commits are only ever read as data. Never check them out or run them.
+# The checker always comes from `main`, so a pull request cannot change the rules it is judged by.
+# This file comes from the pull request itself, so a code owner must approve any change to it.
+# A pull request's commits are only ever read as data here. Never check them out or run them.
 # The push run is a safety net for branches with no pull request. It reports after the fact.
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, synchronize, edited]
   push:
     branches-ignore: [main]
