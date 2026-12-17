@@ -161,7 +161,7 @@ export function createMcpRoutes(deps: McpDependencies): RouteDefinition[] {
       await store.auditToolCall(access, tool.name, { refused: 'not_allowed', needs: beyond }).catch(() => undefined);
       return result(id, mode, toolResult({ error: 'not_allowed', detail: beyond.map((other) => `These arguments need ${other}.`) }, true));
     }
-    if (await store.switchedOff()) {
+    if (await store.switchedOff(access.subject)) {
       await store.auditToolCall(access, tool.name, { refused: 'switched_off' }).catch(() => undefined);
       return result(id, mode, toolResult({ error: 'switched_off' }, true));
     }

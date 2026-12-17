@@ -62,7 +62,7 @@ export function bridgeConfig(environment: GrantEnvironment = 'preview', origin =
       { subject: BOT, name: 'Bananabot', clientIds: [CIMD_CLIENT, STATIC_CLIENT], redirectUris: [REDIRECT, OTHER_REDIRECT], tools: null },
       { subject: EDITOR, name: 'Synthetic Editor', clientIds: [EDITOR_CLIENT], redirectUris: [EDITOR_REDIRECT], tools: new Set(EDITOR_TOOLS) },
     ], allowedOrigins: [], accessTokenSeconds: 300,
-    refreshTokenSeconds: 30 * 86_400, ...overrides,
+    ...overrides,
   };
 }
 

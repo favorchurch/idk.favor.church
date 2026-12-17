@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { STEWARD_KILL_SWITCH } from '../../../domain/idk/authorization.js';
+import { botSwitch, STEWARD_KILL_SWITCH } from '../../../domain/idk/authorization.js';
 import type { ActorScope, Database, Queryable } from '../../../ports/idk/database.js';
 import type { DotsBridgeConfig } from './config.js';
 import { identityOfClient, OFFLINE_ACCESS } from './config.js';
@@ -12,6 +12,8 @@ import { credentialFits, digest, newCredential, pkceMatches } from './tokens.js'
  */
 export const REQUEST_SECONDS = 600;
 export const CODE_SECONDS = 60;
+/** A link lasts until it is turned off or revoked. The column is NOT NULL, so this stands for never. */
+const NEVER = '9999-12-31T00:00:00.000Z';
 
 export interface PendingRequest {
   readonly clientId: string;
@@ -34,6 +36,13 @@ export interface VerifiedAccess {
   readonly subject: string;
   readonly scopes: readonly string[];
   readonly resource: string;
+}
+
+export interface BotState {
+  readonly subject: string;
+  readonly name: string;
+  readonly on: boolean;
+  readonly linked: boolean;
 }
 
 export type TokenError = 'invalid_grant' | 'invalid_scope' | 'invalid_target' | 'temporarily_unavailable';
@@ -74,17 +83,23 @@ export class BridgeStore {
     return identityOfClient(this.#config, clientId)?.subject;
   }
 
-  /** Engaged or unreadable: both stop the bridge. */
-  async switchedOff(): Promise<boolean> {
+  /** The switch for every bot, or this bot's own. Engaged or unreadable: both stop it. */
+  async switchedOff(subject: string): Promise<boolean> {
     try {
       return await this.#db.transaction(this.#lookup, async (tx) => {
-        const found = await tx.query<{ engaged: boolean }>('SELECT engaged FROM idk.kill_switches WHERE name = $1',
-          [STEWARD_KILL_SWITCH]);
-        return found.rows[0]?.engaged === true;
+        const found = await tx.query<{ engaged: boolean }>('SELECT engaged FROM idk.kill_switches WHERE name = ANY ($1::text[])',
+          [[STEWARD_KILL_SWITCH, botSwitch(subject)]]);
+        return found.rows.some((row) => row.engaged);
       });
     } catch {
       return true;
     }
+  }
+
+  /** Whether the switch for every bot is engaged, for the operator's page. */
+  async stewardStopped(): Promise<boolean> {
+    return this.#db.transaction(this.#lookup, async (tx) => (await tx.query<{ engaged: boolean }>(
+      'SELECT engaged FROM idk.kill_switches WHERE name = $1', [STEWARD_KILL_SWITCH])).rows[0]?.engaged === true);
   }
 
   /** Records a validated authorization request; returns its single-use id. */
@@ -199,9 +214,10 @@ export class BridgeStore {
   }
 
   /**
-   * Refresh token grant with rotation (OAuth 2.1 section 4.3.1, and section 4.14 of the OAuth
-   * security BCP): each refresh token works once. A spent one presented again means two parties
-   * hold it, so the whole grant (every token) is revoked.
+   * Refresh token grant. A link stays on until an operator turns it off (founder, 2026-12-17), so the
+   * refresh token neither expires nor rotates: a client that refreshes twice at once, or loses an
+   * answer, keeps its link. This gives up the reuse detection OAuth 2.1 section 4.3.1 asks for with a
+   * public client; the bot's own switch and revocation are what end a link.
    */
   async refresh(input: { clientId: string; refreshToken: unknown; scope: readonly string[] | null; resource: string | null }):
     Promise<IssuedTokens | TokenError> {
@@ -210,30 +226,22 @@ export class BridgeStore {
     if (subject === undefined) return 'invalid_grant';
     const token = input.refreshToken;
     const now = this.#now();
-    const outcome = await this.#db.transaction(this.#as(subject), async (tx): Promise<IssuedTokens | TokenError | 'reused'> => {
-      const found = await tx.query<{ grant_id: string; scopes: string[]; expires_at: string | Date; rotated_at: unknown;
-        revoked_at: unknown }>(
-        `SELECT grant_id, scopes, expires_at, rotated_at, revoked_at FROM idk.oauth_tokens
-         WHERE token_hash = $1 AND environment = $2 AND kind = 'refresh' FOR UPDATE`, [digest(token), this.#config.environment]);
+    return this.#db.transaction(this.#as(subject), async (tx): Promise<IssuedTokens | TokenError> => {
+      const found = await tx.query<{ grant_id: string; scopes: string[]; rotated_at: unknown; revoked_at: unknown }>(
+        `SELECT grant_id, scopes, rotated_at, revoked_at FROM idk.oauth_tokens
+         WHERE token_hash = $1 AND environment = $2 AND kind = 'refresh'`, [digest(token), this.#config.environment]);
       const row = found.rows[0];
       if (row === undefined) return 'invalid_grant';
       const grant = await this.#grant(tx, row.grant_id);
       if (grant === null || grant.client_id !== input.clientId) return 'invalid_grant';
-      if (row.rotated_at !== null) {
-        await this.#revokeGrant(tx, grant.id, 'refresh-reused', now);
-        await auditWorker(tx, subject, iso(now), 'oauth.refresh.reuse', grant.id, {});
-        return 'reused';
-      }
-      if (row.revoked_at !== null || past(row.expires_at, now)) return 'invalid_grant';
+      if (row.rotated_at !== null || row.revoked_at !== null) return 'invalid_grant';
       if (input.resource !== null && input.resource !== grant.resource) return 'invalid_target';
       const scopes = input.scope ?? row.scopes;
       if (scopes.length === 0 || scopes.some((s) => !row.scopes.includes(s))) return 'invalid_scope';
-      await tx.query('UPDATE idk.oauth_tokens SET rotated_at = $2::timestamptz WHERE token_hash = $1', [digest(token), iso(now)]);
-      const issued = await this.#issue(tx, grant, scopes, now);
+      const issued = await this.#issue(tx, grant, scopes, now, token);
       await auditWorker(tx, subject, iso(now), 'oauth.token.refresh', grant.id, {});
       return issued;
     });
-    return outcome === 'reused' ? 'invalid_grant' : outcome;
   }
 
   /**
@@ -322,6 +330,29 @@ export class BridgeStore {
     });
   }
 
+  /** Every configured bot: whether it is on, and whether anything is linked to it. */
+  async listBots(operatorId: string): Promise<BotState[]> {
+    return this.#db.transaction(this.#as(operatorId), async (tx) => {
+      const off = await tx.query<{ name: string }>('SELECT name FROM idk.kill_switches WHERE engaged');
+      const live = await tx.query<{ client_id: string; subject: string }>(
+        'SELECT client_id, subject FROM idk.oauth_grants WHERE environment = $1 AND revoked_at IS NULL', [this.#config.environment]);
+      const names = new Set(off.rows.map((row) => row.name));
+      return this.#config.identities.map(({ subject, name, clientIds }) => ({ subject, name, on: !names.has(botSwitch(subject)),
+        linked: live.rows.some((row) => row.subject === subject && clientIds.includes(row.client_id)) }));
+    });
+  }
+
+  /** Turns one bot on or off, as the operator. Its link is kept, so turning it on again needs no new approval. */
+  async setBot(operatorId: string, subject: string, on: boolean): Promise<void> {
+    const now = iso(this.#now());
+    await this.#db.transaction(this.#as(operatorId), async (tx) => {
+      await tx.query(`INSERT INTO idk.kill_switches (name, engaged, reason, set_by, set_at) VALUES ($1, $2, '', $3, $4::timestamptz)
+        ON CONFLICT (name) DO UPDATE SET engaged = excluded.engaged, reason = '', set_by = excluded.set_by, set_at = excluded.set_at`,
+      [botSwitch(subject), !on, operatorId, now]);
+      await auditOperator(tx, operatorId, now, on ? 'admin.bot.on' : 'admin.bot.off', subject, {});
+    });
+  }
+
   async #grant(tx: Queryable, id: string): Promise<GrantRow | null> {
     const found = await tx.query<GrantRow>(
       `SELECT id, client_id, subject, scopes, resource, revoked_at FROM idk.oauth_grants
@@ -338,20 +369,20 @@ export class BridgeStore {
       'UPDATE idk.oauth_tokens SET revoked_at = $2::timestamptz WHERE grant_id = $1 AND revoked_at IS NULL', [grantId, iso(now)]);
   }
 
-  async #issue(tx: Queryable, grant: GrantRow, scopes: readonly string[], now: number): Promise<IssuedTokens> {
+  async #issue(tx: Queryable, grant: GrantRow, scopes: readonly string[], now: number, current?: string): Promise<IssuedTokens> {
     const access = newCredential('access', this.#config.environment);
     const accessScopes = scopes.filter((s) => s !== OFFLINE_ACCESS);
-    const insert = (token: string, kind: 'access' | 'refresh', tokenScopes: readonly string[], seconds: number) => tx.query(
+    const insert = (token: string, kind: 'access' | 'refresh', tokenScopes: readonly string[], expiresAt: string) => tx.query(
       `INSERT INTO idk.oauth_tokens (token_hash, grant_id, environment, kind, scopes, issued_at, expires_at)
        VALUES ($1, $2, $3, $4, $5::text[], $6::timestamptz, $7::timestamptz)`,
-      [digest(token), grant.id, this.#config.environment, kind, [...tokenScopes], iso(now), iso(now + seconds * 1000)]);
-    await insert(access, 'access', accessScopes, this.#config.accessTokenSeconds);
-    let refreshToken: string | null = null;
+      [digest(token), grant.id, this.#config.environment, kind, [...tokenScopes], iso(now), expiresAt]);
+    await insert(access, 'access', accessScopes, iso(now + this.#config.accessTokenSeconds * 1000));
+    let refreshToken: string | null = current ?? null;
     // Refresh tokens only when the operator granted offline access (the ChatGPT help centre's
     // documented way to ask for them).
-    if (scopes.includes(OFFLINE_ACCESS)) {
+    if (refreshToken === null && scopes.includes(OFFLINE_ACCESS)) {
       refreshToken = newCredential('refresh', this.#config.environment);
-      await insert(refreshToken, 'refresh', scopes, this.#config.refreshTokenSeconds);
+      await insert(refreshToken, 'refresh', scopes, NEVER);
     }
     return { accessToken: access, expiresIn: this.#config.accessTokenSeconds, refreshToken, scopes };
   }
