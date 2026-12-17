@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** The entrypoint starts the service when it is loaded, so each case loads a fresh copy. */
 async function loadEntrypoint(): Promise<{ fetch: (request: Request) => Promise<Response> }> {
@@ -10,6 +10,11 @@ async function loadEntrypoint(): Promise<{ fetch: (request: Request) => Promise<
 const get = (path: string) => new Request(`https://service.example.test${path}`);
 
 describe('the Vercel entrypoint', () => {
+  // These cases pretend to be deployed. On a real CI runner the service would rightly refuse.
+  beforeEach(() => {
+    vi.stubEnv('CI', '');
+    vi.stubEnv('GITHUB_ACTIONS', '');
+  });
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.restoreAllMocks();

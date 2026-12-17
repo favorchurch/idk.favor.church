@@ -1,0 +1,17 @@
+# A code owner must approve any change to what may be public and how that is enforced.
+/.github/ @mbtiongson1 @marco-favor @rico-favor
+/.githooks/ @mbtiongson1 @marco-favor @rico-favor
+/.claude/ @mbtiongson1 @marco-favor @rico-favor
+/.gitleaks.toml @mbtiongson1 @marco-favor @rico-favor
+/scripts/check-public.mjs @mbtiongson1 @marco-favor @rico-favor
+/scripts/check-destination.sh @mbtiongson1 @marco-favor @rico-favor
+/tests/check-public.test.ts @mbtiongson1 @marco-favor @rico-favor
+
+# And to the places where written material, rather than code, would end up.
+*.md @mbtiongson1 @marco-favor @rico-favor
+*.html @mbtiongson1 @marco-favor @rico-favor
+/examples/ @mbtiongson1 @marco-favor @rico-favor
+/web/public/ @mbtiongson1 @marco-favor @rico-favor
+/web/src/dev/seed/ @mbtiongson1 @marco-favor @rico-favor
+/prototype/public/ @mbtiongson1 @marco-favor @rico-favor
+/prototype/src/data/ @mbtiongson1 @marco-favor @rico-favor
