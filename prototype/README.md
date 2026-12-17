@@ -94,13 +94,6 @@ State lives in the browser's local storage under `idk-prototype-v4`. "Reset samp
 
 ## Reading the code
 
-Design decisions are in [`DESIGN.md`](../DESIGN.md), product intent in
-[`PRODUCT.md`](../PRODUCT.md), and the rest in [`docs/design/`](../docs/design/): B3
-(`b3-integration.md`), Knowledge and Explore (`knowledge.md`), the article components
-(`article-components.md`), safe rendering (`content-rendering.md`), sending a question to B3
-(`knowledge-gaps.md`), stewardship and stamping (`stewardship.md`), personalization, privacy and
-retention (`personalization.md`), what was pruned (`pruning.md`), and the reviews (`critique.md`).
-What Sol and Opus need is in
-[`idk/handovers/2026-12-10-idk-road-to-gold-handover.md` (private)](private-ledger).
+Design decisions are in [`DESIGN.md`](../DESIGN.md).
 
-This is a design artifact. It is not the start of the production frontend unless Opus decides it is.
+This is a design artifact, not the production frontend. All its people and articles are made up.

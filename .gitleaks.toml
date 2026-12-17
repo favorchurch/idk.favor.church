@@ -4,5 +4,5 @@ minVersion = "v8.30.1"
 useDefault = true
 
 # No allowlists. If a published identifier is ever flagged, add an exception
-# that matches BOTH the precise source path and the exact captured value, as
-# an internal Rock repository does. Never exempt a whole directory.
+# that matches BOTH the precise source path and the exact captured value.
+# Never exempt a whole directory.

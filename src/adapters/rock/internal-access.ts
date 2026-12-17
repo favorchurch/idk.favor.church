@@ -8,13 +8,11 @@ import type { InternalRockAccess } from '../../ports/sign-in.js';
  * Rock grants View on a page by walking an authority chain: the page's own
  * rules in order, then its parent's, and finally the site's. The first rule
  * that matches the person decides; a page with no matching rule defers to the
- * next authority. For internal Rock that chain is Internal Homepage (Page 12),
- * then the Rock RMS site (Site 1). Read on rock-preview 2026-12-02: Page 12
- * allows 27 groups and has no deny, so anyone else falls through to Site 1,
- * which allows its own groups and then denies all users.
+ * next authority. For internal Rock that chain is the internal homepage, then
+ * the site.
  *
  * This reads those rules from Rock rather than copying them, so a change made
- * in Rock (an internal Rock repository owns them) applies here too. Group membership is read
+ * in Rock applies here too. Group membership is read
  * on every check. Fails closed: a chain that matches nothing denies, and an
  * unreadable Rock answer throws.
  */

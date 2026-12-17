@@ -1,0 +1,66 @@
+name: Public boundary
+
+# Everything printed here is public. Print counts only, and upload nothing.
+#
+# `pull_request_target` runs this file and the checker from `main`, so a pull request cannot change
+# the rules it is judged by. Its commits are only ever read as data. Never check them out or run them.
+# The push run is a safety net for branches with no pull request. It reports after the fact.
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, edited]
+  push:
+    branches-ignore: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: boundary-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: ${{ github.event_name == 'push' && 'Branch scan' || 'Public boundary' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check that everything here may be public
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          HEAD_REF: ${{ github.event.pull_request.number && format('refs/pull/{0}/head', github.event.pull_request.number) || github.ref }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: |
+          set -euo pipefail
+          git init -q .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth="$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          fetch() { git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" fetch -q --no-tags origin "$1"; }
+          fetch "+refs/heads/main:refs/remotes/origin/main"
+          git checkout -q --detach refs/remotes/origin/main
+          fetch "$HEAD_REF"
+          if [[ "$(git rev-parse FETCH_HEAD)" != "$HEAD_SHA" ]]; then
+            echo "The branch moved. A newer run will check it."
+            exit 1
+          fi
+          if ! git merge-base refs/remotes/origin/main "$HEAD_SHA" > /dev/null; then
+            echo "This branch shares no history with main."
+            exit 1
+          fi
+
+          version="8.30.1"
+          checksum="551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+          curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${version}/gitleaks_${version}_linux_x64.tar.gz" -o "$RUNNER_TEMP/gitleaks.tar.gz"
+          echo "${checksum}  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum -c - > /dev/null
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
+
+          status=0
+          node scripts/check-public.mjs --tree "$HEAD_SHA" --range "refs/remotes/origin/main..$HEAD_SHA" \
+            --text-env PR_TITLE,PR_BODY,PR_BRANCH || status=1
+          "$RUNNER_TEMP/gitleaks" git . --config .gitleaks.toml --log-opts="refs/remotes/origin/main..$HEAD_SHA" \
+            --redact --no-banner --ignore-gitleaks-allow --exit-code 1 || status=1
+          exit $status
