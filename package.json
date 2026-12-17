@@ -2,7 +2,7 @@
   "name": "idk.favor.church",
   "version": "0.0.0",
   "private": true,
-  "description": "Intelligence layer for Favor's request SOPs. Staff-only.",
+  "description": "The idk.favor.church website.",
   "license": "UNLICENSED",
   "type": "module",
   "engines": {
@@ -15,7 +15,8 @@
     "lint": "eslint .",
     "test": "vitest run",
     "check:boundaries": "node scripts/check-boundaries.mjs",
-    "check": "pnpm run typecheck && pnpm run lint && pnpm run check:boundaries && pnpm run test && pnpm run build",
+    "check:public": "node scripts/check-public.mjs",
+    "check": "pnpm run check:public && pnpm run typecheck && pnpm run lint && pnpm run check:boundaries && pnpm run test && pnpm run build",
     "db:migrate": "node scripts/db-migrate.mjs"
   },
   "devDependencies": {

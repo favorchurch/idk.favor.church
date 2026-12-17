@@ -1,18 +1,22 @@
 #!/bin/sh
-# Prevent direct pushes to the main branch.
-# Run 'git config core.hooksPath .githooks' to enable repository hooks.
-# The server-side ruleset is the real control; this is a fast local reminder.
-
-protected_branch="main"
-
-while read local_ref local_sha remote_ref remote_sha; do
-    if [ "$remote_ref" = "refs/heads/$protected_branch" ]; then
-        echo "=================================================================="
-        echo "BLOCKED: direct push to '$protected_branch' is not permitted."
-        echo "All changes go through a feature branch and a squash-merged pull request."
-        echo "=================================================================="
-        exit 1
-    fi
+# Enable once with: git config core.hooksPath .githooks
+# The server-side rules are the real control. This catches a mistake before it becomes public.
+zero=0000000000000000000000000000000000000000
+status=0
+git fetch --quiet origin main 2>/dev/null
+while read -r local_ref local_sha remote_ref remote_sha; do
+  if [ "$remote_ref" = "refs/heads/main" ]; then
+    echo "BLOCKED: nobody pushes to main. Open a pull request." >&2
+    status=1
+  fi
+  [ "$local_sha" = "$zero" ] && continue
+  base="$(git merge-base "$local_sha" refs/remotes/origin/main 2>/dev/null)"
+  if [ -z "$base" ]; then
+    echo "BLOCKED: $local_ref shares no history with main. Clone again." >&2
+    status=1
+    continue
+  fi
+  node scripts/check-public.mjs --range "$base..$local_sha" || status=1
 done
-
-exit 0
+[ $status -eq 0 ] || echo "BLOCKED: this repository is public. See the boundary in AGENTS.md." >&2
+exit $status
