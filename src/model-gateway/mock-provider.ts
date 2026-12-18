@@ -31,20 +31,28 @@ export function streamPieces(text: string, size: number): string[] {
  */
 export class MockModelProvider implements ModelProvider {
   readonly kind = 'mock' as const;
+  /** Every request, for tests to inspect. Empty when built with `record: false`. */
   readonly calls: ModelRequest[] = [];
 
   constructor(
     private readonly scripted: Readonly<Record<string, string>> = {},
     private readonly streaming: MockStreamSettings = {},
+    // A deployed mock (preview, or live answers off) keeps no record: requests carry what people
+    // wrote, and a warm instance would otherwise hold all of it, unsealed, for as long as it lives.
+    private readonly options: { readonly record?: boolean } = {},
   ) {}
 
+  #remember(request: ModelRequest): void {
+    if (this.options.record !== false) this.calls.push(request);
+  }
+
   complete(request: ModelRequest): Promise<ModelResult> {
-    this.calls.push(request);
+    this.#remember(request);
     return Promise.resolve(this.#result(request));
   }
 
   async stream(request: ModelRequest, options: ModelStreamOptions): Promise<ModelResult> {
-    this.calls.push(request);
+    this.#remember(request);
     const result = this.#result(request);
     const pieces = streamPieces(result.text, this.streaming.chunkSize ?? 24);
     for (const [index, piece] of pieces.entries()) {

@@ -363,3 +363,16 @@ describe('rate-limit hits', () => {
     expect(records[0]).toMatchObject({ outcome: 'failed', failure: 'rate_limited' });
   });
 });
+
+describe('the mock provider’s record of requests', () => {
+  it('keeps requests for tests by default, and none when built not to record', async () => {
+    const request = { purpose: 'synthetic.purpose', model: 'mock', system: 'Synthetic system.', input: [{ role: 'staff' as const, text: 'A synthetic question.' }], maxOutputTokens: 10, thinking: 'off' as const };
+    const recording = new MockModelProvider();
+    await recording.complete(request);
+    expect(recording.calls).toHaveLength(1);
+    const quiet = new MockModelProvider({}, {}, { record: false });
+    await quiet.complete(request);
+    await quiet.stream(request, { onDelta: () => Promise.resolve() });
+    expect(quiet.calls).toHaveLength(0);
+  });
+});

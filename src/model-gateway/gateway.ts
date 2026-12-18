@@ -214,7 +214,7 @@ export function createModelGateway(options: ModelGatewayOptions): ModelGateway {
   // and reads the ledger again; at most one unrecorded call per instance escapes the count.
   let ledgerWriteFailed = false;
   if (access.mode === 'mock') {
-    provider = options.mockProvider ?? new MockModelProvider();
+    provider = options.mockProvider ?? new MockModelProvider({}, {}, { record: false });
     if (provider.kind !== 'mock') {
       throw new ModelAccessError('A live provider was supplied where only a mock is permitted.');
     }
