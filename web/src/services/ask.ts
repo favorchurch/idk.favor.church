@@ -199,13 +199,22 @@ async function stream(convId: string, turn: { pending: string; youPending?: stri
     // The service answered and refused a new turn before naming its reply: it kept nothing of it.
     // What the person wrote stays on screen, with why, and trying again sends it again.
     unsent = !stopped && turn.youPending !== undefined && turn.replyId === null && error instanceof ApiError;
-    const why = unsent && error instanceof ApiError ? notSent(error) : '';
+    // Device protection: the service may hold the person's message with no words yet, and this tab
+    // is the only place they are. Stopped or cut off before the service named it, the turn stays as
+    // not sent: what they wrote stays here, and trying again sends it with the same key, so the
+    // service names it and it is sealed. Reading the service's copy now would blank it for good.
+    const unnamedHere = turn.youPending !== undefined && turn.replyId === null &&
+      getState().conversations.find((c) => c.id === convId)?.protection === 'device';
+    const why = unsent && error instanceof ApiError ? notSent(error)
+      : unnamedHere && !unsent ? 'That may not have reached idk. Try it again to send it.' : '';
+    if (unnamedHere) unsent = true;
     patchMessage(convId, id, (m) => ({
       ...m,
-      ...(why ? { text: why, failureCode: (error as ApiError).code } : {}),
+      ...(why ? { text: why } : {}),
+      ...(why && error instanceof ApiError ? { failureCode: error.code } : {}),
       streaming: false,
-      failed: !stopped,
-      stopped,
+      failed: !stopped || unnamedHere,
+      stopped: stopped && !unnamedHere,
       steps: m.steps?.filter((s) => s.status !== 'running'),
     }));
   } finally {

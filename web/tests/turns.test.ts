@@ -106,6 +106,36 @@ describe('a streamed reply', () => {
     expect(after.some((m) => m.failed)).toBe(false);
   });
 
+  it('keeps the person’s words when a device-protected turn is stopped before the service names it', async () => {
+    const { fake } = await bootAs('staff');
+    const id = await startConversation('Synthetic words only this tab can read');
+    actions.patchConversation(id, (c) => ({ ...c, protection: 'device', deviceKeyId: 'key-synthetic' }));
+    const reads: string[] = [];
+    const keys: string[] = [];
+    setFetch(async (input, init) => {
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (method === 'POST' && /\/turns$/.test(input)) {
+        keys.push((JSON.parse(String(init?.body)) as { clientKey: string }).clientKey);
+        // The service has the request but answers nothing before the person stops.
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new DOMException('stopped', 'AbortError')));
+        });
+      }
+      if (method === 'GET' && input.endsWith(`/v1/conversations/${id}`)) reads.push(input);
+      return fake.fetch(input, init);
+    });
+    const running = runTurn(id, 'Synthetic words only this tab can read');
+    await until(() => keys.length === 1);
+    await stopTurn(id);
+    await running;
+    const [you, reply] = conv(id).messages.slice(-2);
+    expect(you).toMatchObject({ from: 'you', text: 'Synthetic words only this tab can read' });
+    expect(reply).toMatchObject({ from: 'idk', failed: true });
+    expect(reply?.stopped).toBeFalsy();
+    // Nothing was read back over what this tab holds.
+    expect(reads).toEqual([]);
+  });
+
   it('sends a message that may not have arrived again with the same key, so the service never takes it twice', async () => {
     const { fake } = await bootAs('staff');
     let drop = true;
