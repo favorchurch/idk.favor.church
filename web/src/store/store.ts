@@ -203,8 +203,21 @@ export function localDate(ms: number): string {
 const uid = (p: string) =>
   `${p}-${typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : Math.random().toString(36).slice(2, 10)}`;
 
+/**
+ * Counts sign-outs in this tab. A read that started before one must not write what it opened into
+ * the signed-out page: it checks the count it started with before it does.
+ */
+let session = 0;
+const whenSignedOut = new Set<() => void>();
+/** Runs `fn` at every sign-out, to stop work still under way (a reply being streamed). */
+export function onSignedOut(fn: () => void): void {
+  whenSignedOut.add(fn);
+}
+
 /** Drops everything about the person. On sign-out, and on any 401. */
 export function signedOut() {
+  session += 1;
+  for (const fn of whenSignedOut) fn();
   forgetPeople();
   forgetDeleted();
   device.forget();
@@ -835,10 +848,13 @@ export function openableNow(s: Pick<State, 'locked' | 'conversations'>, id: stri
 export function loadConversation(id: string, force = false): Promise<void> {
   if (!force && state.loaded[id] && !openableNow(state, id)) return Promise.resolve();
   return once(`conversation:${id}`, async () => {
+    const started = session;
     try {
       const sent = await api.conversation(id);
       // Device protection: opened here with this tab's key, or kept locked.
       const { conversation: opened, locked } = await device.openConversation(sent);
+      // Signed out while this read was on its way: nothing it opened stays in the page.
+      if (started !== session) return;
       // Deleted here while this read was on its way: it stays deleted.
       if (deleted.has(id)) return;
       const had = state.conversations.find((x) => x.id === id);
@@ -887,8 +903,11 @@ export function loadEscalations(): Promise<void> {
 }
 
 export async function refreshConversations() {
+  const started = session;
   const r = await api.conversations(state.viewerId);
-  setConversations(await openTitles(r.conversations));
+  const titled = await openTitles(r.conversations);
+  if (started !== session) return;
+  setConversations(titled);
 }
 
 /** Device-protected titles, opened with the keys this tab holds. The rest are as the service sent them. */
