@@ -378,7 +378,14 @@ export function fromItem(item: ConversationItem, had?: Conversation): Conversati
   return { ...rest, artifact: had?.artifact ?? rest.artifact ?? null, messages: had?.messages ?? [], busy: had?.busy ?? false };
 }
 
+/**
+ * Conversations this tab deleted. A list or a conversation read that was already on its way when
+ * the delete finished still carries one, and must not put it back on the page.
+ */
+const deleted = new Set<string>();
+
 export function setConversations(items: ConversationItem[]) {
+  items = items.filter((i) => !deleted.has(i.id));
   update((s) => {
     const byId = new Map(s.conversations.map((c) => [c.id, c]));
     return {
@@ -620,12 +627,14 @@ export const actions = {
    */
   async deleteConversation(_who: string, id: string) {
     const r = await api.deleteConversation(id);
+    deleted.add(id);
     update((s) => ({ ...s, conversations: s.conversations.filter((c) => c.id !== id) }));
     return r;
   },
   async deleteAllConversations(_who: string) {
     for (const c of [...state.conversations]) {
       await api.deleteConversation(c.id);
+      deleted.add(c.id);
       update((s) => ({ ...s, conversations: s.conversations.filter((x) => x.id !== c.id) }));
     }
   },
@@ -761,6 +770,8 @@ export function loadConversation(id: string, force = false): Promise<void> {
       const sent = await api.conversation(id);
       // Device protection: opened here with this tab's key, or kept locked.
       const { conversation: opened, locked } = await device.openConversation(sent);
+      // Deleted here while this read was on its way: it stays deleted.
+      if (deleted.has(id)) return;
       const had = state.conversations.find((x) => x.id === id);
       // A turn running in this tab owns the messages until it ends.
       if (had?.busy) return;
