@@ -542,6 +542,7 @@ const ACTION_WORDS: Record<string, string> = {
  */
 export function ArticlePage({ slug }: { slug: string }) {
   const ready = useStore((s) => Boolean(s.full[slug]) && !s.missing[slug]);
+  const current = useStore((s) => s.aliasOf[slug]);
   const missing = useStore((s) => Boolean(s.missing[slug]));
   // A 404 marks the article missing ("idk that page"). Any other failure is the service not
   // answering this time, which says so and can be tried again.
@@ -555,6 +556,11 @@ export function ArticlePage({ slug }: { slug: string }) {
       live = false;
     };
   }, [slug, attempt]);
+  // An old address (the article was renamed): the article is held under its current slug, so the
+  // page moves there, keeping any section the link pointed at.
+  useEffect(() => {
+    if (current) navigate(`/${current}${location.search}${location.hash}`, { replace: true });
+  }, [current]);
   if (missing) return <NotFound />;
   if (failed) return <NotLoaded onRetry={() => setAttempt((n) => n + 1)} />;
   if (!ready) return <div className="loading" aria-busy="true" />;

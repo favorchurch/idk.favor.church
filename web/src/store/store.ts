@@ -38,6 +38,8 @@ export interface State {
   missing: Record<string, boolean>;
   /** Opaque article id to slug. */
   slugOf: Record<string, string>;
+  /** An old slug the service answered with an article's current one: old slug to current slug. */
+  aliasOf: Record<string, string>;
   changes: ChangeEntry[];
   flags: Flag[];
   contributions: Contribution[];
@@ -118,6 +120,7 @@ function blank(phase: Phase): State {
     full: {},
     missing: {},
     slugOf: {},
+    aliasOf: {},
     changes: [],
     flags: [],
     contributions: [],
@@ -825,8 +828,11 @@ export function loadArticle(slug: string, force = false): Promise<void> {
       const a = await api.article(slug);
       update((s) => {
         const next = knownArticle(s, a);
-        // The address was an old slug: remember it points at the canonical one.
-        return a.canonicalSlug && a.canonicalSlug !== slug ? { ...next, missing: { ...next.missing, [slug]: false } } : next;
+        // The address was an old slug: remember it points at the current one, so the page can move
+        // to that address. The article itself is held under the current slug only.
+        return a.canonicalSlug && a.canonicalSlug !== slug
+          ? { ...next, missing: { ...next.missing, [slug]: false }, aliasOf: { ...next.aliasOf, [slug]: a.canonicalSlug } }
+          : next;
       });
     } catch (error) {
       if (error instanceof ApiError && error.notFound) update((s) => ({ ...s, missing: { ...s.missing, [slug]: true } }));

@@ -283,6 +283,66 @@ describe('an article that does not load', () => {
   });
 });
 
+describe('an old address for a renamed article', () => {
+  // The service answers an old slug with the article and its current slug.
+  async function openOld(path: string) {
+    const { setFetch } = await import('../src/api/http');
+    const got = useFake('staff', 0.02);
+    setFetch(async (input, init) => got.fake.fetch(input.replace(/\/articles\/basecamp-intro($|\?)/, '/articles/basecamp-101$1'), init));
+    update((s) => ({ ...s, phase: 'booting' }));
+    await act(async () => navigate(path));
+    const view = await render(<App />);
+    await until(() => getState().phase !== 'booting');
+    await settle(10);
+    return view;
+  }
+
+  it('moves to the current address and shows the article, keeping the section', async () => {
+    const { el, unmount } = await openOld('/basecamp-intro#first-steps');
+    expect(location.pathname).toBe('/basecamp-101');
+    expect(location.hash).toBe('#first-steps');
+    expect(el.querySelector('h1')?.textContent).toMatch(/Basecamp 101/);
+    expect(el.querySelector('.loading')).toBeNull();
+    await unmount();
+  });
+
+  it('opens the editor at the current address', async () => {
+    const { el, unmount } = await openOld('/basecamp-intro/edit');
+    expect(location.pathname).toBe('/basecamp-101/edit');
+    expect(el.querySelector('.loading')).toBeNull();
+    await unmount();
+  });
+});
+
+describe('an editor whose article does not load', () => {
+  it('says the service did not answer and opens on try again', async () => {
+    const { setFetch } = await import('../src/api/http');
+    const got = useFake('staff', 0.02);
+    let down = true;
+    setFetch(async (input, init) => {
+      if (down && /\/v1\/knowledge\/articles\/email-merge-fields$/.test(input)) {
+        return new Response(JSON.stringify({ error: 'unavailable' }), { status: 503, headers: { 'content-type': 'application/json' } });
+      }
+      return got.fake.fetch(input, init);
+    });
+    // Not read in full yet, so the editor has to read it.
+    update((s) => ({ ...s, phase: 'booting', full: { ...s.full, 'email-merge-fields': false } }));
+    await act(async () => navigate('/email-merge-fields/edit'));
+    const { el, unmount } = await render(<App />);
+    await until(() => getState().phase !== 'booting');
+    await settle(8);
+    expect(el.querySelector('h1')?.textContent).toMatch(/couldn’t open that page/);
+    down = false;
+    const again = [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => /try again/.test(b.textContent ?? ''));
+    expect(again).toBeDefined();
+    await act(async () => again?.click());
+    await settle(8);
+    expect(el.querySelector('h1')?.textContent ?? '').not.toMatch(/couldn’t open that page/);
+    expect(el.querySelector('.loading')).toBeNull();
+    await unmount();
+  });
+});
+
 describe('saying what was missing or wrong', () => {
   it('says thanks only once B3 has the note, and keeps the words when it was refused', async () => {
     const { el, unmount, fake, calls } = await open('/connect-basecamp');
