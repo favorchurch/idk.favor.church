@@ -175,9 +175,16 @@ export const TOOLS: readonly ToolDefinition[] = [
   },
   {
     name: 'knowledge_review_suggestion', title: 'Decide on a suggestion',
-    description: 'Publish a suggestion, or send the proposer a private rejection or follow-up.',
+    description: 'Publish a suggestion, or send the proposer a private rejection or follow-up. A rejection or follow-up ' +
+      'needs a `note` for the proposer; publishing takes none.',
     scopes: ['knowledge:publish'], readOnly: false,
-    input: z.object({ id: uuid, action: z.enum(['publish', 'reject', 'follow-up']), note: text(600).optional() }).strict(),
+    // The route takes a note with a rejection or follow-up, and none with publish. Said here too, so a
+    // wrong call is refused with that reason instead of reaching the route.
+    input: z.object({ id: uuid, action: z.enum(['publish', 'reject', 'follow-up']), note: text(600).optional() }).strict()
+      .superRefine((args, ctx) => {
+        if (args.action === 'publish' && args.note !== undefined) ctx.addIssue({ code: 'custom', path: ['note'], message: 'Publishing takes no note.' });
+        if (args.action !== 'publish' && args.note === undefined) ctx.addIssue({ code: 'custom', path: ['note'], message: 'A rejection or follow-up needs a note for the proposer.' });
+      }),
     route: { method: 'POST', pattern: '/v1/steward/suggestions/:id' },
     request: (args) => ({ params: { id: String(args['id']) }, body: pick(args, 'id') }),
   },
