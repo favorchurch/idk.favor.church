@@ -20,8 +20,8 @@ export const IDK_SIGN_IN_COOKIE = '__Host-idk_signin';
 const MAX_SESSION_SECONDS = 8 * 60 * 60;
 /**
  * How long a started sign-in waits for its callback. A first sign-in can include verifying an email
- * and registering with Rock, which took a real person nearly eleven minutes on preview (#119), so
- * ten minutes was too short. The state is still single-use and bound to the browser that started it.
+ * and registering with Rock, which can take longer than ten minutes. The state is still single-use
+ * and bound to the browser that started it.
  */
 export const SIGN_IN_SECONDS = 30 * 60;
 /** Why a sign-in did not finish, as the sign-in page is told. Nothing about the person or the request. */
