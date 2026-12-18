@@ -209,6 +209,31 @@ describe('the publisher', () => {
     expect(await count('SELECT count(*)::int AS n FROM idk.revisions')).toBe(before);
   });
 
+  it('keeps a picture’s own audience after it is placed in an article, so widening the article cannot widen the picture', async () => {
+    const picture = { t: 'figure', asset: 'synthetic-staff-picture', alt: 'A staff picture' };
+    await h.publish(A.staff, [paragraph('Payroll closes on the twentieth.'), picture], { title: 'Payroll dates' });
+    const widened = await h.publisher.publish({
+      actor: steward, articleId: A.staff, baseRevisionId: await h.current(A.staff), title: 'Payroll dates', summary: '',
+      blocks: [paragraph('Payroll closes on the twentieth.'), picture], change: 'updated', note: '', sources: [],
+      settings: { audiences: ['signed-in', 'leaders', 'staff'], campuses: ['MNL', 'BNE', 'SEL'], kind: 'policy', state: 'active' },
+    });
+    expect(widened).toMatchObject({ ok: false, reason: 'invalid' });
+    // Without the picture, the same change goes through.
+    const withoutPicture = await h.publisher.publish({
+      actor: steward, articleId: A.staff, baseRevisionId: await h.current(A.staff), title: 'Payroll dates', summary: '',
+      blocks: [paragraph('Payroll closes on the twentieth.')], change: 'updated', note: '', sources: [],
+      settings: { audiences: ['signed-in', 'leaders', 'staff'], campuses: ['MNL', 'BNE', 'SEL'], kind: 'policy', state: 'active' },
+    });
+    expect(withoutPicture).toMatchObject({ ok: true });
+    // Back to staff only, as the later tests expect.
+    const restored = await h.publisher.publish({
+      actor: steward, articleId: A.staff, baseRevisionId: await h.current(A.staff), title: 'Payroll dates', summary: '',
+      blocks: [paragraph('Payroll closes on the twentieth.'), picture], change: 'updated', note: '', sources: [],
+      settings: { audiences: ['staff'], campuses: ['MNL', 'BNE', 'SEL'], kind: 'policy', state: 'active' },
+    });
+    expect(restored).toMatchObject({ ok: true });
+  });
+
   it('will not republish a source to readers it may not reach, and refuses unknown sources', async () => {
     const outcome = await h.publisher.publish({
       actor: steward, articleId: A.guide, baseRevisionId: await h.current(A.guide), title: 'How requests work', summary: '',
