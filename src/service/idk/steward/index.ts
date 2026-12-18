@@ -6,6 +6,7 @@ import type { RequestAuthenticator } from '../../../ports/idk/request-context.js
 import type { ArticleRetirer, PersonAccessDirectory, StewardChatChannel } from '../../../ports/idk/steward-runtime.js';
 import type { RouteDefinition } from '../../router.js';
 import type { Sealer } from '../sealing.js';
+import type { SavedAnswerGate } from '../ask/knowledge.js';
 import { b3ActivityRoutes } from '../activity/feed.js';
 import { adminGapRoutes } from '../gaps/admin.js';
 import { FOLLOW_UP_KIND, followUpHandler } from '../gaps/follow-up.js';
@@ -48,6 +49,8 @@ export interface StewardDependencies {
   readonly handlers?: Readonly<Record<string, JobHandler>>;
   /** Seals what a person sends and opens it for Bananabot and the operator. Required. */
   readonly sealer: Sealer;
+  /** Whether a saved knowledge answer is still readable, so a withheld one is never sent with a question. */
+  readonly savedAnswers?: SavedAnswerGate;
   /** Scheduled batches other lanes own (`attachments.purge`, `data.rewrap`), run by the same cron route. */
   readonly batches?: Readonly<Record<string, Batch>>;
 }
@@ -61,7 +64,10 @@ export function createSteward(deps: StewardDependencies) {
   const clock = deps.clock ?? Date.now;
   const queue = new JobQueue({ clock });
   const runnerScope: ActorScope = { role: 'worker', actorId: deps.config.runnerActor, audiences: [] };
-  const intake = new GapIntake({ db: deps.db, queue, clock, config: deps.config, sealer: deps.sealer });
+  const intake = new GapIntake({
+    db: deps.db, queue, clock, config: deps.config, sealer: deps.sealer,
+    ...(deps.savedAnswers === undefined ? {} : { savedAnswers: deps.savedAnswers }),
+  });
   const plane = new StewardControlPlane({
     db: deps.db, queue, publisher: deps.publisher, clock, config: deps.config, objects: deps.objects, scanner: deps.scanner,
     sealer: deps.sealer,

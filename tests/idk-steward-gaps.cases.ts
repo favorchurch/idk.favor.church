@@ -2,7 +2,7 @@ import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { FOLLOW_UP_TEXT } from '../src/service/idk/gaps/follow-up.js';
 import {
   ANA, ANA_CONVERSATION, ANA_FILE_EXPIRED, ANA_FILE_TICKED, ANA_FILE_UNTICKED, ANA_PRIVATE, ANA_QUESTION, BEN,
-  BEN_CONVERSATION, BEN_FILE, CRON_SECRET, OPEN_ARTICLE, ORIGIN, STAFF_ARTICLE,
+  BEN_CONVERSATION, BEN_FILE, CRON_SECRET, OPEN_ARTICLE, OPEN_REVISION, ORIGIN, STAFF_ARTICLE,
   asPerson, asWorker, json, sendSummary, sharedWorld, reset, configure, type World,
 } from './idk-steward-support.js';
 import { openedMessages, openedPayload, sealedConversation, sealedMessage } from './idk-sealing-support.js';
@@ -68,6 +68,27 @@ describe('questions sent to Bananabot', () => {
       expect(row.payload?.messages.map((m) => m.text)).toContain(ANA_PRIVATE);
       expect(row.payload?.messages.some((m) => m.text === 'Sent to B3.')).toBe(false);
       expect(row.payload?.files).toEqual([]);
+    });
+
+    it('leaves out a saved answer from articles the person can no longer read, as the screen withholds it', async () => {
+      const answer = 'Synthetic: the roster is in the article Ana can no longer read.';
+      const id = '00000000-0000-4000-8000-0000000000d1';
+      await sealedMessage(w.db, w.sealer, { owner: ANA, conversation: ANA_CONVERSATION, id, role: 'assistant', body: answer,
+        sentAt: new Date(w.now.ms - 1_000).toISOString(), provenance: 'knowledge' });
+      await w.db.admin(`INSERT INTO idk.saved_reply_dependencies (owner_id, conversation_id, message_id, article_id, revision_id)
+        VALUES ($1, $2, $3, $4, $5)`, [ANA, ANA_CONVERSATION, id, OPEN_ARTICLE, OPEN_REVISION]);
+      const choice = { shared: 'conversation', attachmentIds: [] };
+      const texts = async () => (await json<{ payload: { messages: { text: string }[] } }>(await preview(ANA, choice)))
+        .payload.messages.map((m) => m.text);
+
+      // No gate: fail closed.
+      expect(await texts()).not.toContain(answer);
+      configure(w, { savedAnswers: { readable: () => Promise.resolve(false) } });
+      const withheld = await texts();
+      expect(withheld).not.toContain(answer);
+      expect(withheld).toContain(ANA_QUESTION);
+      configure(w, { savedAnswers: { readable: () => Promise.resolve(true) } });
+      expect(await texts()).toContain(answer);
     });
 
     it('refuses a send whose digest is not what is rebuilt now, and writes nothing', async () => {

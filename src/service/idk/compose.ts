@@ -164,6 +164,7 @@ export function createIdkApplication(deps: IdkApplicationDependencies): IdkAppli
     cronSecret: deps.cronSecret,
     clock: now,
     sealer,
+    savedAnswers,
     batches: {
       // The 30-day purge: shreds each file's key first, then deletes the object (ADR 0018).
       'attachments.purge': async () => ({ ...(await purgeExpiredAttachments(deps.db, objects ?? UNBOUND_OBJECTS, now())) }),

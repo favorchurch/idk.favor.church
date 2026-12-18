@@ -5,7 +5,8 @@ import {
 } from '../../../domain/idk/steward.js';
 import type { Database, Queryable } from '../../../ports/idk/database.js';
 import type { PersonContext } from '../../../ports/idk/request-context.js';
-import { MESSAGE_COLUMNS, selectMessages } from '../ask/conversations.js';
+import { MESSAGE_COLUMNS, savedAnswerReadable, selectMessages } from '../ask/conversations.js';
+import type { SavedAnswerGate } from '../ask/knowledge.js';
 import type { JobQueue } from '../jobs/queue.js';
 import { at as sealedAt, unlessWithheld, type Sealer } from '../sealing.js';
 import type { StewardConfig } from '../steward/config.js';
@@ -105,6 +106,11 @@ export interface GapIntakeOptions {
   readonly clock: () => number;
   readonly config: Pick<StewardConfig, 'gapSendsPerDay' | 'gapMaxPayloadBytes'>;
   readonly sealer: Sealer;
+  /**
+   * Whether a saved knowledge answer may still be read by its person. A knowledge answer that fails
+   * it, or any knowledge answer when this is absent, is left out of what is sent.
+   */
+  readonly savedAnswers?: SavedAnswerGate;
 }
 
 const at = (ms: number) => new Date(ms).toISOString();
@@ -392,9 +398,16 @@ export class GapIntake {
         `SELECT ${MESSAGE_COLUMNS} FROM idk.messages
          WHERE owner_id = $1 AND conversation_id = $2 AND status IN ('complete', 'stopped')
          ORDER BY sent_at, id`, [owner, conversationId]);
-      messages = rows
-        .filter((row) => row.body !== '' && row.detail.gap === undefined && row.detail.followUp === undefined)
-        .map((row) => ({ from: row.role === 'person' ? 'you' as const : 'idk' as const, text: row.body }));
+      // An answer written from articles the person can no longer read is left out, as it is
+      // withheld on screen: nothing derived from it goes to Bananabot.
+      const gate = this.options;
+      const kept: typeof rows = [];
+      for (const row of rows) {
+        if (row.body === '' || row.detail.gap !== undefined || row.detail.followUp !== undefined) continue;
+        if (row.role !== 'person' && !(await savedAnswerReadable(tx, gate, person, row))) continue;
+        kept.push(row);
+      }
+      messages = kept.map((row) => ({ from: row.role === 'person' ? 'you' as const : 'idk' as const, text: row.body }));
       if (!messages.some((m) => m.from === 'you')) fail(400, 'nothing_to_send');
       const chars = messages.reduce((sum, m) => sum + m.text.length, 0);
       if (messages.length > CONVERSATION_MAX_MESSAGES || chars > CONVERSATION_MAX_CHARS) {
