@@ -185,6 +185,9 @@ export class AdminGaps {
       if (kase === undefined) return fail(404, 'not_found');
       if (!kase.kept) return fail(409, 'not_kept', ['This question was taken back or closed. There is nothing to answer.']);
       const now = clock();
+      // One count at a time per operator: answers to different cases lock different rows, so two at
+      // once could each see room under the daily limit and both go in.
+      await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended('idk.gap-answer:' || $1, 0))`, [person.principal.id]);
       const recent = await tx.query<{ n: number | string }>(
         'SELECT count(*) AS n FROM idk.gap_answers WHERE contributor_id = $1 AND created_at > $2::timestamptz',
         [person.principal.id, new Date(now - 24 * 3_600_000).toISOString()]);
