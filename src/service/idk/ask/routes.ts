@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { uploadLimitBytes } from '../../../domain/idk/attachments.js';
 import { billingPeriodContaining } from '../../../model-gateway/spend-guard.js';
-import type { Capability, PersonContext } from '../../../ports/idk/request-context.js';
+import { IdentityUnavailableError, type Capability, type PersonContext } from '../../../ports/idk/request-context.js';
 import { jsonResponse, type RouteDefinition, type RouteHandler, type RouteParams } from '../../router.js';
 import { AttachmentService } from '../attachments/index.js';
 import { ConnectionService, safeReturnPath } from './connections.js';
@@ -119,7 +119,8 @@ export function createAskRoutes(deps: AskDependencies, options: AskRouteOptions 
       let who: PersonContext | null;
       try {
         who = await deps.authenticate.person(request);
-      } catch {
+      } catch (error) {
+        if (error instanceof IdentityUnavailableError) return jsonResponse(503, { error: 'unavailable' });
         who = null;
       }
       if (who === null) return jsonResponse(401, { error: 'signed_out' });

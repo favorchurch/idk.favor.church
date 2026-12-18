@@ -34,8 +34,21 @@ export interface WorkerContext {
 }
 
 /**
+ * Thrown by `person` when who is calling cannot be decided right now: the session store or the
+ * access decision is down. It is not a sign-out, so a route answers 503 and the client keeps the
+ * person signed in and tries again.
+ */
+export class IdentityUnavailableError extends Error {
+  override readonly name: string = 'IdentityUnavailableError';
+  constructor() {
+    super('Who is calling cannot be decided right now.');
+  }
+}
+
+/**
  * Decides who is calling, from the request, against current grants. Returns null for anyone not
- * verified now: signed out, expired, revoked, unknown, or an outage. Never throws to the caller.
+ * verified now: signed out, expired, revoked or unknown. `person` throws IdentityUnavailableError
+ * when the answer is not known because something it depends on is down, and nothing else.
  * Person sessions and worker credentials are separate paths; neither accepts the other.
  */
 export interface RequestAuthenticator {

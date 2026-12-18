@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { PersonContext, RequestAuthenticator } from '../../../ports/idk/request-context.js';
+import { IdentityUnavailableError, type PersonContext, type RequestAuthenticator } from '../../../ports/idk/request-context.js';
 import { jsonResponse, type RouteDefinition, type RouteHandler } from '../../router.js';
 import type { ClientDirectory } from './clients.js';
 import { BRIDGE_SCOPES, identityOfClient, identityScopes, OFFLINE_ACCESS, type DotsBridgeConfig } from './config.js';
@@ -93,7 +93,15 @@ export function createAuthorizationServerRoutes(deps: AuthorizationServerDepende
     return redirect(url.href);
   };
 
-  const operator = async (request: Request): Promise<PersonContext | null> => auth.person(request);
+  // An outage here reads as no operator, as before: the page asks them to sign in and try again.
+  const operator = async (request: Request): Promise<PersonContext | null> => {
+    try {
+      return await auth.person(request);
+    } catch (error) {
+      if (error instanceof IdentityUnavailableError) return null;
+      throw error;
+    }
+  };
 
   const authorizationServerMetadata = {
     issuer,

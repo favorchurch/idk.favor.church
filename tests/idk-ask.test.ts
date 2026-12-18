@@ -4,6 +4,7 @@ import type { PgliteDatabase } from '../src/adapters/postgres/pglite-database.js
 import { DRAFT_PURPOSE, SCOPE_PURPOSE } from '../src/service/ask-rock/prompts.js';
 import { ANSWER_PURPOSE, IDK_DECLINE_TEXT, IDK_HELLO_TEXT, UNKNOWN_TEXT } from '../src/service/idk/ask/prompts.js';
 import { at } from '../src/service/idk/sealing.js';
+import { IdentityUnavailableError } from '../src/ports/idk/request-context.js';
 import { sealedMessage } from './idk-sealing-support.js';
 import {
   clientKey,
@@ -69,6 +70,20 @@ describe('conversations are durable and belong to one person', () => {
     const rows = await h.db.transaction({ role: 'app', actorId: 'person:synthetic-ben', audiences: ['signed-in'] },
       (tx) => tx.query('SELECT id FROM idk.messages'));
     expect(rows.rowCount).toBe(0);
+  });
+
+  it('answers 503, not signed out, while who is calling cannot be decided', async () => {
+    const deps = h.deps as { authenticate: Harness['deps']['authenticate'] };
+    const original = deps.authenticate;
+    deps.authenticate = { ...original, person: () => Promise.reject(new IdentityUnavailableError()) };
+    try {
+      const during = await h.call('ana', 'GET', '/v1/conversations');
+      expect(during.status).toBe(503);
+      expect(await json(during)).toEqual({ error: 'unavailable' });
+    } finally {
+      deps.authenticate = original;
+    }
+    expect((await h.call('ana', 'GET', '/v1/conversations')).status).toBe(200);
   });
 
   it('stops reading a JSON body once it passes the limit, without holding the rest', async () => {

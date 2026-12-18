@@ -1,6 +1,6 @@
 // Small, strict HTTP helpers for the knowledge routes. No framework.
 import type { ActorScope } from '../../../ports/idk/database.js';
-import type { PersonContext, RequestAuthenticator } from '../../../ports/idk/request-context.js';
+import { IdentityUnavailableError, type PersonContext, type RequestAuthenticator } from '../../../ports/idk/request-context.js';
 import { jsonResponse } from '../../router.js';
 
 export const notFound = (): Response => jsonResponse(404, { error: 'not_found' });
@@ -82,7 +82,8 @@ export function personRoute(auth: RequestAuthenticator, handler: PersonHandler) 
     let person: PersonContext | null;
     try {
       person = await auth.person(request);
-    } catch {
+    } catch (error) {
+      if (error instanceof IdentityUnavailableError) return jsonResponse(503, { error: 'unavailable' });
       person = null;
     }
     if (person === null) return signedOut();
