@@ -508,16 +508,19 @@ export const actions = {
    * "Useful" or "not useful", on the version the person is reading. Their own answer, which they
    * can change or take back. B3 is given counts, never who. "Not useful" may carry a note.
    */
-  rateArticle(_who: string, slug: string, value: 'useful' | 'not' | null, note?: string): Promise<boolean> {
+  rateArticle(_who: string, slug: string, value: 'useful' | 'not' | null, note?: string, shown?: number): Promise<boolean> {
     const article = state.articles[slug];
     if (!article) return Promise.resolve(false);
+    // The answer is about the version on the reader's screen. If B3 has published a newer one
+    // since, the service says so and the answer is not counted against a version they never saw.
+    const version = shown ?? article.version;
     return optimistic(
       (s) =>
         mine(s, (p) => {
           const { [slug]: _old, ...rest } = p.useful;
-          return { ...p, useful: value ? { ...rest, [slug]: { value, version: article.version, at: today() } } : rest };
+          return { ...p, useful: value ? { ...rest, [slug]: { value, version, at: today() } } : rest };
         }),
-      () => api.helpfulness(articleIdOf(state, slug), { version: article.version, value, ...(note ? { note } : {}) }),
+      () => api.helpfulness(articleIdOf(state, slug), { version, value, ...(note ? { note } : {}) }),
     );
   },
   /** Where the reader is. Not sent at all while they have history paused. */
@@ -648,8 +651,8 @@ export const actions = {
   // ----- Shared knowledge -----
 
   /** A reader's note that something is wrong. It is the "not useful" answer with a note (idk-api.md). */
-  flag(slug: string, by: string, note: string): Promise<boolean> {
-    return actions.rateArticle(by, slug, 'not', note);
+  flag(slug: string, by: string, note: string, shown?: number): Promise<boolean> {
+    return actions.rateArticle(by, slug, 'not', note, shown);
   },
   /**
    * A section owner decides something B3 would not. The decision names the revision they had on

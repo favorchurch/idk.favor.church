@@ -275,6 +275,31 @@ describe('saying what was missing or wrong', () => {
   });
 });
 
+describe('saying whether an article was useful', () => {
+  it('answers about the version on screen, and waits while a newer one is held back', async () => {
+    const { el, unmount, calls } = await open('/connect-basecamp');
+    const shown = getState().articles['connect-basecamp']!.version;
+    // B3 publishes a newer version while the page is open. The page keeps the one being read.
+    await act(async () =>
+      update((s) => ({ ...s, articles: { ...s.articles, 'connect-basecamp': { ...s.articles['connect-basecamp']!, version: shown + 1 } } })),
+    );
+    await settle(2);
+    const buttons = () => [...el.querySelectorAll<HTMLButtonElement>('.useful button')];
+    expect(buttons().some((b) => /This is useful/.test(b.textContent ?? ''))).toBe(false);
+    expect(el.querySelector('.useful')?.textContent).toMatch(/newer version/);
+    expect(calls.some((c) => c.path.includes('/helpfulness'))).toBe(false);
+    // Opening the new version brings the question back, and the answer is about that version.
+    await act(async () => buttons().find((b) => /open the new version/.test(b.textContent ?? ''))!.click());
+    await settle(2);
+    await act(async () => buttons().find((b) => /This is useful/.test(b.textContent ?? ''))!.click());
+    await settle(3);
+    const sent = calls.filter((c) => c.path.includes('/helpfulness'));
+    expect(sent).toHaveLength(1);
+    expect((sent[0]!.body as { version: number }).version).toBe(shown + 1);
+    await unmount();
+  });
+});
+
 describe('an owner deciding what B3 raised', () => {
   it('says why a decision was refused, and sends it once while it is on its way', async () => {
     const { el, unmount, fake, calls } = await open('/knowledge/needs-a-person/esc-1', 'owner');
