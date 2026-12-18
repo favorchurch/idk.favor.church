@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { uploadLimitBytes } from '../../../domain/idk/attachments.js';
 import { billingPeriodContaining } from '../../../model-gateway/spend-guard.js';
 import type { Capability, PersonContext } from '../../../ports/idk/request-context.js';
 import { jsonResponse, type RouteDefinition, type RouteHandler, type RouteParams } from '../../router.js';
@@ -334,8 +335,10 @@ export function createAskRoutes(deps: AskDependencies, options: AskRouteOptions 
       methods: {
         PUT: person('ask', async (request, params, who) => {
           const declared = Number(request.headers.get('content-length') ?? '0');
-          if (declared > 10 * 1024 * 1024) return jsonResponse(413, { error: 'too_large' });
-          const bytes = new Uint8Array(await request.arrayBuffer());
+          if (declared > uploadLimitBytes) return jsonResponse(413, { error: 'too_large' });
+          // Read no more than the limit, whatever the header said: a body with no length is cut off too.
+          const bytes = await readAtMost(request, uploadLimitBytes);
+          if (bytes === null) return jsonResponse(413, { error: 'too_large' });
           const result = await files.upload(who, id(params, 'id'), bytes);
           if (result.ok) return jsonResponse(200, { status: 'ready' });
           return jsonResponse(result.error === 'not_found' ? 404 : result.error === 'expired' ? 410 : 422, { error: result.error });
@@ -390,4 +393,29 @@ export function createAskRoutes(deps: AskDependencies, options: AskRouteOptions 
       },
     },
   ];
+}
+
+/** The request body, or null as soon as it passes `max` bytes. Never holds more than `max` + one chunk. */
+export async function readAtMost(request: Request, max: number): Promise<Uint8Array | null> {
+  if (request.body === null) return new Uint8Array(0);
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > max) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
 }
