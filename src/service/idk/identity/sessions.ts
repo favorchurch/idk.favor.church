@@ -4,7 +4,7 @@ import { personIdFor } from '../../../domain/idk/authorization.js';
 import type { GrantEnvironment } from '../../../ports/idk/identity.js';
 import type { PeopleNames } from '../../../ports/idk/people.js';
 import type { SignInProvider } from '../../../ports/sign-in.js';
-import type { StateStore } from '../../../ports/state-store.js';
+import { StateStoreUnavailableError, type StateStore } from '../../../ports/state-store.js';
 import type { WebPolicy } from './web-policy.js';
 
 /**
@@ -55,7 +55,7 @@ export interface SessionOptions {
 }
 
 export interface PersonSessions {
-  /** The live session on this request, for this environment, or null. Never throws. */
+  /** The live session on this request, for this environment, or null. Throws only StateStoreUnavailableError. */
   read(request: Request): Promise<SessionRecord | null>;
   signIn(request: Request): Promise<Response>;
   callback(request: Request): Promise<Response>;
@@ -118,7 +118,10 @@ export function createPersonSessions(options: SessionOptions): PersonSessions {
         // A session from another environment never works here, whatever store it was found in.
         if (parsed.data.environment !== options.environment || parsed.data.expiresAt <= options.now()) return null;
         return parsed.data;
-      } catch {
+      } catch (error) {
+        // An outage is not "signed out": the caller answers it as unavailable, so a blip in the
+        // store never sends everyone round a sign-in that would fail too.
+        if (error instanceof StateStoreUnavailableError) throw error;
         return null;
       }
     },
