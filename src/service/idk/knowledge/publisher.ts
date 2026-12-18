@@ -122,8 +122,8 @@ export async function checkPublishable(tx: Queryable, input: {
        AND (article_id = $2 OR ($3::boolean AND article_id IS NULL))${input.inheritUnboundAssets ? ' FOR UPDATE' : ''}`,
       [ids, input.articleId, input.inheritUnboundAssets === true]);
     for (const row of rows.rows) {
-      if (row.article_id === null && row.audiences.length > 0 &&
-        !input.scope.audiences.every((tier) => row.audiences.includes(tier))) continue;
+      // An asset's own audience holds wherever it is placed: an article widened later cannot widen it.
+      if (row.audiences.length > 0 && !input.scope.audiences.every((tier) => row.audiences.includes(tier))) continue;
       (row.kind === 'image' ? images : files).add(row.id);
     }
   }
