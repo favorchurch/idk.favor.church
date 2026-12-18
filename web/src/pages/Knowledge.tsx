@@ -418,10 +418,30 @@ export function MyKnowledgePage() {
  * The one question at the end of an article. Two answers, one tap, and B3 gets the count. "Not
  * useful" opens the way to say why, which is the same note a reader could always send.
  */
-function Useful({ article }: { article: Article }) {
+function Useful({ article, newer }: { article: Article; newer?: () => void }) {
   const viewer = useViewer();
   const said = useStore((s) => usefulOf(s, viewer.id, article));
-  const rate = (value: 'useful' | 'not') => void actions.rateArticle(viewer.id, article.slug, said === value ? null : value);
+  const rate = (value: 'useful' | 'not') =>
+    void actions.rateArticle(viewer.id, article.slug, said === value ? null : value, undefined, article.version);
+  // B3 published a newer version while this one was open. An answer now would be about text the
+  // reader has not seen, so the question waits until they open the new version.
+  if (newer) {
+    return (
+      <section className="useful" id="useful" aria-labelledby="useful-q" tabIndex={-1}>
+        <h2 className="useful__q" id="useful-q">
+          was this useful?
+        </h2>
+        <p className="useful__said" role="status">
+          B3 has published a newer version of this article. Open it to say whether it’s useful.
+        </p>
+        <div className="useful__acts">
+          <button className="btn btn--line" onClick={newer}>
+            open the new version
+          </button>
+        </div>
+      </section>
+    );
+  }
   return (
     <section className="useful" id="useful" aria-labelledby="useful-q" tabIndex={-1}>
       <h2 className="useful__q" id="useful-q">
@@ -440,12 +460,12 @@ function Useful({ article }: { article: Article }) {
         {said === 'not' && 'Thanks. That tells B3 to look at this article again.'}
         {!said && 'One tap. B3 sees how many people said each, not who.'}
       </p>
-      {said === 'not' && <Flagging slug={article.slug} />}
+      {said === 'not' && <Flagging slug={article.slug} version={article.version} />}
     </section>
   );
 }
 
-function Flagging({ slug }: { slug: string }) {
+function Flagging({ slug, version }: { slug: string; version: number }) {
   const viewer = useViewer();
   const [mode, setMode] = useState<'ask' | 'form' | 'sent'>('ask');
   const [note, setNote] = useState('');
@@ -469,7 +489,7 @@ function Flagging({ slug }: { slug: string }) {
           setSending(true);
           setTrouble('');
           // "Thanks" only once B3 has the note. A refused note keeps its words, to send again.
-          void actions.flag(slug, viewer.id, note.trim()).then((took) => {
+          void actions.flag(slug, viewer.id, note.trim(), version).then((took) => {
             setSending(false);
             if (took) setMode('sent');
             else setTrouble('Your note didn’t reach B3. Nothing was lost here, so you can send it again.');
@@ -759,7 +779,7 @@ function ArticleView({ slug }: { slug: string }) {
               share={(id) => sectionLink(location.origin, slug, id)}
             />
           </div>
-          <Useful article={article} />
+          <Useful article={article} newer={newer ? showNewer : undefined} />
         </div>
         {sections.length > 1 && (
           <nav className="toc" aria-label="On this page" id="toc">
