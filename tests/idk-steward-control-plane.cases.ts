@@ -330,6 +330,22 @@ describe('the control plane', () => {
       details: { owner: 'synthetic-team', republish: 'paraphrase' }, ...overrides });
     const put = (body: unknown) => w.handler(asWorker('PUT', '/v1/steward/sources/synthetic-handbook', body));
 
+    it('takes the source\'s lock before it reads it, so two first registrations cannot both pass', async () => {
+      const seen: string[] = [];
+      const original = w.db.transaction.bind(w.db);
+      w.db.transaction = ((scope, work) => original(scope, (tx) => work({
+        query: (text: string, values?: readonly unknown[]) => { seen.push(text); return tx.query(text, values); },
+      } as typeof tx))) as typeof w.db.transaction;
+      try {
+        expect((await put(source())).status).toBe(201);
+      } finally {
+        w.db.transaction = original;
+      }
+      const lock = seen.findIndex((t) => t.includes('pg_advisory_xact_lock') && t.includes('idk.source:'));
+      expect(lock).toBeGreaterThanOrEqual(0);
+      expect(lock).toBeLessThan(seen.findIndex((t) => t.includes('FROM idk.source_registry')));
+    });
+
     it('lets B3 register and change a source against the version it read, and audits each change', async () => {
       expect((await put(source())).status).toBe(201);
       expect((await put(source())).status).toBe(409);
@@ -369,6 +385,10 @@ describe('the control plane', () => {
       expect(JSON.stringify(await json(first))).not.toContain('assets/');
       expect((await upload()).status).toBe(200);
       expect((await upload({ bytesBase64: Buffer.from('other bytes').toString('base64') })).status).toBe(409);
+      // The same bytes for another audience, kind or type is a different upload, not a retry.
+      expect((await upload({ audience: 'staff' })).status).toBe(409);
+      expect((await upload({ mediaType: 'image/jpeg' })).status).toBe(409);
+      expect((await upload({ kind: 'file', mediaType: 'application/pdf' })).status).toBe(409);
       expect(await w.db.admin('SELECT id, state, created_by_kind FROM idk.assets')).toEqual([
         { id: 'synthetic-roster-screenshot', state: 'approved', created_by_kind: 'worker' }]);
       verdict = 'rejected';

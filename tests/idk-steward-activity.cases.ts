@@ -26,6 +26,24 @@ describe('B3 activity', () => {
       expect(await w.db.admin('SELECT count(*)::int AS n FROM idk.activity_events')).toEqual([{ n: 1 }]);
     });
 
+    it('takes the article\'s lock before it reads the event or the watermark, even on its first event', async () => {
+      // PGlite has one connection, so two events cannot race here: check that the lock comes first.
+      const seen: string[] = [];
+      const original = w.db.transaction.bind(w.db);
+      w.db.transaction = ((scope, work) => original(scope, (tx) => work({
+        query: (text: string, values?: readonly unknown[]) => { seen.push(text); return tx.query(text, values); },
+      } as typeof tx))) as typeof w.db.transaction;
+      try {
+        expect((await emit(event())).status).toBe(201);
+      } finally {
+        w.db.transaction = original;
+      }
+      const lock = seen.findIndex((t) => t.includes('pg_advisory_xact_lock') && t.includes('idk.activity:'));
+      expect(lock).toBeGreaterThanOrEqual(0);
+      expect(lock).toBeLessThan(seen.findIndex((t) => t.includes('FROM idk.activity_events')));
+      expect(lock).toBeLessThan(seen.findIndex((t) => t.includes('FROM idk.activity_watermarks')));
+    });
+
     it('refuses an older sequence or issue time than the article has seen', async () => {
       const first = event({ sequence: 10 });
       expect((await emit(first)).status).toBe(201);
