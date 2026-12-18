@@ -2,7 +2,7 @@
 // and a star the service refuses does not stay on screen.
 import { describe, expect, it } from 'vitest';
 import { setFetch } from '../src/api/http';
-import { actions, getState, isLocked, loadArticle, loadConversation, personalOf } from '../src/store/store';
+import { actions, getState, isLocked, loadArticle, loadConversation, personalOf, signedOut } from '../src/store/store';
 import { bootAs } from './helpers';
 
 describe('the person’s own records', () => {
@@ -135,5 +135,29 @@ describe('device protection turned off in this tab', () => {
     expect(getState().locked[id]).toBe(true);
     expect(getState().loaded[id]).toBe(false);
     expect(JSON.stringify(getState())).not.toContain('Synthetic words opened here');
+  });
+});
+
+describe('a sign-out while a conversation is being read', () => {
+  it('keeps what the read opened out of the signed-out page', async () => {
+    const { fake } = await bootAs('staff');
+    const id = getState().conversations[0]?.id;
+    if (!id) throw new Error('no synthetic conversation');
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((done) => (release = done));
+    setFetch(async (input, init) => {
+      if ((init?.method ?? 'GET').toUpperCase() === 'GET' && input.endsWith(`/v1/conversations/${id}`)) {
+        const answer = await fake.fetch(input, init);
+        await held;
+        return answer;
+      }
+      return fake.fetch(input, init);
+    });
+    const reading = loadConversation(id, true).catch(() => undefined);
+    await new Promise((r) => setTimeout(r, 10));
+    signedOut();
+    release();
+    await reading;
+    expect(getState().conversations).toEqual([]);
   });
 });

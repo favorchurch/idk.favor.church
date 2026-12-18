@@ -8,7 +8,7 @@ import * as api from '../api/client';
 import { ApiError } from '../api/http';
 import type { TurnEvent } from '../api/types';
 import type { Artifact, Attachment, Conversation, Message, RequestKind, RequestOffer } from '../data/types';
-import { actions, devicePreferred, getState, loadConversation, loadPrivacy, pastKeep, uid } from '../store/store';
+import { actions, devicePreferred, getState, loadConversation, loadPrivacy, onSignedOut, pastKeep, uid } from '../store/store';
 import { kindOfStep, publish, stop } from './activity';
 import { serverIdOf } from './attachments';
 import * as device from './device';
@@ -85,6 +85,14 @@ interface Running {
   stopped: boolean;
 }
 const running = new Map<string, Running>();
+// A sign-out stops every reply still being read here, so nothing of it reaches the signed-out page.
+onSignedOut(() => {
+  for (const token of running.values()) {
+    token.stopped = true;
+    token.controller.abort();
+  }
+  running.clear();
+});
 
 const touch = (c: Conversation): Conversation => ({ ...c, updatedAt: new Date().toISOString() });
 
@@ -225,6 +233,8 @@ async function stream(convId: string, turn: { pending: string; youPending?: stri
     stop(contextOf(convId));
     actions.patchConversation(convId, (c) => ({ ...c, busy: false }));
   }
+  // Signed out, or the conversation deleted, while it ran: nothing to seal or read back.
+  if (!getState().conversations.some((c) => c.id === convId)) return;
   // Nothing reached the service, so there is nothing to read back: reading now would blank what they wrote.
   if (unsent) return;
   if (stillWriting) {
