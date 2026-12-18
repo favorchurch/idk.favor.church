@@ -25,25 +25,43 @@ function setArtifact(id: string, fn: (a: Artifact) => Artifact | null) {
 const said = (error: unknown, fallback: string) =>
   error instanceof ApiError && error.detail.length ? error.detail.join(' ') : fallback;
 
+/** Edits waiting for the one before them, per conversation, so each is sent with the revision it follows. */
+const edits = new Map<string, Promise<void>>();
+
 /** The requester typed this, so it becomes requester-stated. The service bumps the revision. */
-export async function editField(id: string, key: string, value: string) {
+export function editField(id: string, key: string, value: string): Promise<void> {
   const a = artifactOf(id);
-  if (!a || locked(a)) return;
+  if (!a || locked(a)) return Promise.resolve();
   setArtifact(id, (x) => ({
     ...x,
     fields: x.fields.map((f) => (f.key === key ? { ...f, value, provenance: value ? 'requester-stated' : null } : f)),
   }));
-  try {
-    const next = await api.editRequest(id, a.revision, { [key]: value });
-    setArtifact(id, (x) => (locked(x) ? x : next));
-  } catch (error) {
-    setArtifact(id, () => a);
-    if (!(error instanceof ApiError && error.signedOut)) {
-      setArtifact(id, (x) => ({ ...x, problem: { message: said(error, 'That change did not save. Try it again.'), action: 'none' } }));
-    }
-  }
+  const queued = (edits.get(id) ?? Promise.resolve()).then(() => save(id, key, value, a));
+  edits.set(id, queued);
+  void queued.finally(() => {
+    if (edits.get(id) === queued) edits.delete(id);
+  });
+  return queued;
 }
 
+async function save(id: string, key: string, value: string, before: Artifact) {
+  // The revision now on screen: an edit or a reply that landed meanwhile has moved it on.
+  const current = artifactOf(id) ?? before;
+  if (locked(current)) return;
+  try {
+    const next = await api.editRequest(id, current.revision, { [key]: value });
+    setArtifact(id, (x) => (locked(x) ? x : next));
+  } catch (error) {
+    if (error instanceof ApiError && error.signedOut) {
+      setArtifact(id, () => before);
+      return;
+    }
+    // Read the request as the service holds it, so the next edit is sent with the right revision.
+    const fresh = await api.conversation(id).then((c) => c.artifact).catch(() => null);
+    setArtifact(id, () => fresh ?? before);
+    setArtifact(id, (x) => ({ ...x, problem: { message: said(error, 'That change did not save. Try it again.'), action: 'none' } }));
+  }
+}
 
 /**
  * Asks the service what would be filed, for the revision on screen. Returns its answer, which the
