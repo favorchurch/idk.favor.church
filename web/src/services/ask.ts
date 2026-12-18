@@ -170,6 +170,7 @@ async function stream(convId: string, turn: { pending: string; youPending?: stri
   const token: Running = { replyId: turn.replyId, controller: new AbortController(), stopped: false };
   running.set(convId, token);
   let ended = false;
+  let unsent = false;
   try {
     await open((e) => {
       if (e.event === 'message') token.replyId = e.data.replyId;
@@ -184,8 +185,13 @@ async function stream(convId: string, turn: { pending: string; youPending?: stri
     const stopped = token.stopped;
     const id = turn.replyId ?? turn.pending;
     if (error instanceof ApiError && error.signedOut) return;
+    // The service answered and refused a new turn before naming its reply: it kept nothing of it.
+    // What the person wrote stays on screen, with why, and trying again sends it again.
+    unsent = !stopped && turn.youPending !== undefined && turn.replyId === null && error instanceof ApiError;
+    const why = unsent && error instanceof ApiError ? notSent(error) : '';
     patchMessage(convId, id, (m) => ({
       ...m,
+      ...(why ? { text: why, failureCode: (error as ApiError).code } : {}),
       streaming: false,
       failed: !stopped,
       stopped,
@@ -196,6 +202,8 @@ async function stream(convId: string, turn: { pending: string; youPending?: stri
     stop(contextOf(convId));
     actions.patchConversation(convId, (c) => ({ ...c, busy: false }));
   }
+  // Nothing reached the service, so there is nothing to read back: reading now would blank what they wrote.
+  if (unsent) return;
   // Device protection: the service kept nothing of this turn it can read. Seal it here and hand it back.
   // If that fails, what this tab holds stays on screen: reading the service's copy now would blank it.
   if (!(await sealTurn(convId, turn))) return;
@@ -204,6 +212,15 @@ async function stream(convId: string, turn: { pending: string; youPending?: stri
 }
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Why a new message did not send, in the service's own words where it gave some. */
+function notSent(error: ApiError): string {
+  const detail = error.detail.join(' ').trim();
+  return `That did not send. ${detail || 'Try it again.'}`;
+}
+
+/** A reply this tab made for a message the service refused: it never got a reply id of its own. */
+const isUnsent = (m: Message) => m.from === 'idk' && m.failed === true && m.id.startsWith('reply-');
 
 /**
  * Seals messages of a device-protected conversation and hands them to the service, trying a few
@@ -308,6 +325,14 @@ export async function retry(id: string) {
   if (!conv || conv.busy) return;
   const reply = replyToRetry(conv);
   if (!reply) return;
+  if (isUnsent(reply)) {
+    // The service never took this message: send it again as a new one, in place of the two kept here.
+    const asked = conv.messages.slice(0, conv.messages.indexOf(reply)).findLast((m) => m.from === 'you');
+    if (!asked) return;
+    actions.patchConversation(id, (c) => ({ ...c, messages: c.messages.filter((m) => m.id !== reply.id && m.id !== asked.id) }));
+    await runTurn(id, asked.text, asked.attachments ?? []);
+    return;
+  }
   // Device protection: the service has neither the question nor the history, so they go again from here.
   const at = conv.messages.indexOf(reply);
   const asked = conv.messages.slice(0, at).findLast((m) => m.from === 'you');
