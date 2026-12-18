@@ -20,7 +20,7 @@ import { PASSKEY_TROUBLE, PRIVACY } from '../data/privacy';
 import { DeviceError, unlock } from '../services/device';
 import { Confirm } from '../components/ui';
 import { person } from '../data/people';
-import { NotFound } from './States';
+import { NotFound, NotLoaded } from './States';
 
 export function HomePage() {
   const viewer = useViewer();
@@ -552,14 +552,24 @@ export function ConversationPage({ id }: { id: string }) {
   // Someone else's conversation answers like one that does not exist: the service says 404 for both.
   const loaded = useStore((s) => Boolean(s.loaded[id]) && s.conversations.some((c) => c.id === id));
   const [missing, setMissing] = useState(false);
+  // A 404 is "idk that page". Any other failure is the service not answering this time, which says
+  // so and can be tried again, rather than a page that waits for good.
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
-    loadConversation(id).catch((error: unknown) => live && error instanceof ApiError && error.notFound && setMissing(true));
+    setFailed(false);
+    loadConversation(id).catch((error: unknown) => {
+      if (!live) return;
+      if (error instanceof ApiError && error.notFound) setMissing(true);
+      else if (!(error instanceof ApiError && error.signedOut)) setFailed(true);
+    });
     return () => {
       live = false;
     };
-  }, [id]);
+  }, [id, attempt]);
   if (missing) return <NotFound />;
+  if (!loaded && failed) return <NotLoaded onRetry={() => setAttempt((n) => n + 1)} />;
   if (!loaded) return <div className="loading" aria-busy="true" />;
   return <ConversationView id={id} />;
 }

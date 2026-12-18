@@ -184,6 +184,51 @@ describe('filing a request', () => {
   });
 });
 
+describe('failures that are said, not swallowed', () => {
+  const failing = async (calls: { method: string; path: string; body?: unknown }[], fake: { fetch: (i: string, init?: RequestInit) => Promise<Response> },
+    when: (path: string, method: string) => boolean) => {
+    const { setFetch } = await import('../src/api/http');
+    const state = { on: true };
+    setFetch(async (input, init) => {
+      const method = (init?.method ?? 'GET').toUpperCase();
+      calls.push({ method, path: input, body: init?.body });
+      if (state.on && when(input, method)) {
+        return new Response(JSON.stringify({ error: 'unavailable' }), { status: 503, headers: { 'content-type': 'application/json' } });
+      }
+      return fake.fetch(input, init);
+    });
+    return state;
+  };
+
+  it('offers to try a conversation again when it could not be read, instead of waiting for good', async () => {
+    const { el, unmount, fake, calls } = await open('/');
+    const state = await failing(calls, fake, (path, method) => method === 'GET' && path.startsWith('/v1/conversations/c-projector'));
+    update((s) => ({ ...s, loaded: { ...s.loaded, 'c-projector': false } }));
+    await act(async () => navigate('/ask/c-projector'));
+    await settle(4);
+    expect(el.textContent).toMatch(/couldn’t open that page/);
+    state.on = false;
+    const again = [...el.querySelectorAll('button')].find((b) => /try again/.test(b.textContent ?? ''))!;
+    await act(async () => again.click());
+    await settle(4);
+    expect(el.textContent).not.toMatch(/couldn’t open that page/);
+    expect(el.textContent).toContain('portable projector');
+    await unmount();
+  });
+
+  it('says a question was not taken back when the service refused', async () => {
+    const { el, unmount, fake, calls } = await open('/ask/c-projector');
+    await failing(calls, fake, (path, method) => method === 'POST' && path.endsWith('/withdraw'));
+    const takeBack = [...el.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'take it back')!;
+    await act(async () => takeBack.click());
+    const yes = [...document.querySelectorAll('[role="alertdialog"] button, dialog button')].find((b) => b.textContent?.trim() === 'take it back') as HTMLButtonElement;
+    await act(async () => yes.click());
+    await settle(4);
+    expect(el.textContent).toMatch(/wasn’t taken back/);
+    await unmount();
+  });
+});
+
 describe('search', () => {
   it('asks idk only once the search has answered and found nothing, and only once', async () => {
     const { el, unmount, calls } = await open('/');
