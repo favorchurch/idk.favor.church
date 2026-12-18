@@ -25,6 +25,7 @@ import { createStoredCredentialGateway } from '../src/model-gateway/stored-crede
 import { ModelSettings } from '../src/service/idk/model/settings.js';
 import { Sealer } from '../src/service/idk/sealing.js';
 import { createIdkApplication } from '../src/service/idk/compose.js';
+import { cronSecretFromEnv } from '../src/service/idk/jobs/cron-route.js';
 import { createTemplateCatalog, filingTargetsFromEnv, TemplateCatalogError } from '../src/service/idk/ask/template-catalog.js';
 import { NATIVE_ASK_SETTINGS, nativeAskDepartures } from '../src/service/idk/ask/native-settings.js';
 import { createWorkerTokenVerifier, type WorkerTokenVerifier } from '../src/service/idk/identity/worker-credentials.js';
@@ -252,7 +253,7 @@ export function createIdkFromEnv(
     linkHosts: list(env['IDK_LINK_HOSTS']),
     templates,
     steward: stewardConfigFromEnv(env),
-    cronSecret: env['IDK_CRON_SECRET']?.trim() || undefined,
+    cronSecret: cronSecretFromEnv(env),
     now,
     ...(dots === undefined ? {} : { dotsBridge: dots }),
   });

@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { backoffMs, canonicalJson, carriesSharedText, sharedDescription } from '../src/domain/idk/steward.js';
 import type { ActorScope } from '../src/ports/idk/database.js';
-import { cronRoutes, cronSecretMatches } from '../src/service/idk/jobs/cron-route.js';
+import { cronRoutes, cronSecretFromEnv, cronSecretMatches } from '../src/service/idk/jobs/cron-route.js';
 import { JobQueue } from '../src/service/idk/jobs/queue.js';
 import { JobRunner, PermanentJobError } from '../src/service/idk/jobs/runner.js';
 import { createService } from '../src/service/router.js';
@@ -88,6 +88,34 @@ describe('the job queue and cron', () => {
       expect(states).toEqual([{ dedupe_key: 'broken', state: 'dead' }, { dedupe_key: 'ok', state: 'done' }, { dedupe_key: 'retry', state: 'queued' }]);
     });
 
+    it('never marks done work failed because its record could not be written, and keeps going', async () => {
+      await enqueue('first', 'synthetic.record');
+      await enqueue('second', 'synthetic.record');
+      const worked: unknown[] = [];
+      // A queue whose first completion write fails, as a dropped connection would.
+      let failOnce = true;
+      class Flaky extends JobQueue {
+        override complete(...args: Parameters<JobQueue['complete']>) {
+          if (failOnce) {
+            failOnce = false;
+            return Promise.reject(new Error('synthetic connection lost'));
+          }
+          return super.complete(...args);
+        }
+      }
+      const flaky = new Flaky({ clock: () => now.ms, leaseMs: 60_000, backoffBaseMs: 1000 });
+      const jobs = new JobRunner({ db, queue: flaky, scope: runner }).register('synthetic.record', async (job) => {
+        worked.push(job.payload['n']);
+      });
+      const summary = await jobs.runBatch('synthetic.record', 10);
+      expect(summary).toMatchObject({ leased: 2, done: 1, retried: 0, dead: 0, unrecorded: 1 });
+      expect(worked).toHaveLength(2);
+      const states = await db.admin<{ state: string; last_error: string | null }>(
+        `SELECT state, last_error FROM idk.jobs WHERE kind = 'synthetic.record' ORDER BY state`);
+      // One done; the other still running under its lease, not failed, so it runs again when the lease ends.
+      expect(states.map((row) => row.state).sort()).toEqual(['done', 'running']);
+    });
+
     it('lets a person enqueue and cancel only jobs that carry their own identity', async () => {
       const ana: ActorScope = { role: 'app', actorId: ANA, audiences: ['signed-in'] };
       await expect(db.transaction(ana, (tx) => queue.enqueue(tx, { kind: 'steward.gap', dedupeKey: 'x', payload: { caseId: 'k' },
@@ -130,6 +158,15 @@ describe('the job queue and cron', () => {
       const response = await open(new Request(`${ORIGIN}/internal/jobs/run?kind=x`, { method: 'POST', headers: { authorization: 'Bearer ' } }));
       expect(response.status).toBe(503);
       expect(cronSecretMatches('short', 'short')).toBe(false);
+    });
+
+    it('takes the secret Vercel Cron sends, CRON_SECRET, and falls back to IDK_CRON_SECRET', () => {
+      const vercel = 'v'.repeat(40);
+      const ours = 'i'.repeat(40);
+      expect(cronSecretFromEnv({ CRON_SECRET: vercel, IDK_CRON_SECRET: ours })).toBe(vercel);
+      expect(cronSecretFromEnv({ CRON_SECRET: ` ${vercel} ` })).toBe(vercel);
+      expect(cronSecretFromEnv({ CRON_SECRET: '  ', IDK_CRON_SECRET: ours })).toBe(ours);
+      expect(cronSecretFromEnv({})).toBeUndefined();
     });
   });
 
