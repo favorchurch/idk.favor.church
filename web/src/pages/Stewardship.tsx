@@ -17,7 +17,7 @@ import { ArticleBody, diffLines, fromText, plainLines, toText } from '../compone
 import { ago, Byline, Confirm, fmtDate, Icon, Stripe, Title } from '../components/ui';
 import { contributionsOf, escalationFor, escalationsFor, readable, VISIBILITY_LABEL } from '../store/access';
 import { setCorner } from '../store/layout';
-import { actions, getState, loadArticle, loadEscalations, setPersonal, useStore, useViewer } from '../store/store';
+import { actions, getState, loadArticle, loadEscalations, setPersonal, update, useStore, useViewer } from '../store/store';
 import { NotAllowed, NotFound, NotLoaded } from './States';
 
 const STATUS: Record<Contribution['status'], { word: string; tone: 'plain' | 'good' | 'warn' | 'bad' }> = {
@@ -205,17 +205,26 @@ function Editor({ slug }: { slug: string }) {
       } else {
         await contribute({ ...text, articleId: article.id, baseRevisionId: opened, ...(moved ? { audiences, campuses } : {}) }, viewer.id);
       }
+    } catch (failure) {
+      setError(shownFailure(failure, 'The change did not save. Try again.'));
+      setSending(false);
+      return;
+    }
+    // The change saved. Reading it back is a separate step: if that read fails, the change is still
+    // saved, so the writer is not told to try again (which would send it twice, or meet a 409 for a
+    // revision that is no longer current).
+    try {
       if (direct) await loadArticle(slug, true);
       else {
         const [mine, settings] = await Promise.all([myKnowledge(viewer.id), preferences()]);
         setPersonal(mine, settings);
       }
-      navigate(direct ? `/${slug}` : '/knowledge/yours');
-    } catch (failure) {
-      setError(shownFailure(failure, 'The change did not save. Try again.'));
-    } finally {
-      setSending(false);
+    } catch {
+      // The article page reads the article again when it opens, rather than show the old version.
+      if (direct) update((s) => ({ ...s, full: { ...s.full, [slug]: false } }));
     }
+    setSending(false);
+    navigate(direct ? `/${slug}` : '/knowledge/yours');
   }
 
   return (

@@ -343,6 +343,42 @@ describe('an editor whose article does not load', () => {
   });
 });
 
+describe('a suggestion that saved, read back while the service is down', () => {
+  it('goes to Your writing instead of saying it did not save', async () => {
+    const { setFetch } = await import('../src/api/http');
+    const got = useFake('writer', 0.02);
+    let sent = 0;
+    setFetch(async (input, init) => {
+      if (/\/v1\/knowledge\/contributions$/.test(input) && init?.method === 'POST') {
+        sent += 1;
+        return got.fake.fetch(input, init);
+      } else if (sent > 0 && /\/v1\/me\/knowledge$/.test(input)) {
+        return new Response(JSON.stringify({ error: 'unavailable' }), { status: 503, headers: { 'content-type': 'application/json' } });
+      }
+      return got.fake.fetch(input, init);
+    });
+    update((s) => ({ ...s, phase: 'booting' }));
+    await act(async () => navigate('/first-week/edit'));
+    const { el, unmount } = await render(<App />);
+    await until(() => getState().phase !== 'booting');
+    await settle(8);
+    const title = el.querySelector<HTMLInputElement>('#e-title');
+    expect(title).not.toBeNull();
+    await act(async () => {
+      if (!title) return;
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+      set?.call(title, `${title.value} (clearer)`);
+      title.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => el.querySelector<HTMLFormElement>('form.form')?.requestSubmit());
+    await settle(10);
+    expect(sent).toBe(1);
+    expect(visibleText(el)).not.toMatch(/did not save/);
+    expect(location.pathname).toBe('/knowledge/yours');
+    await unmount();
+  });
+});
+
 describe('saying what was missing or wrong', () => {
   it('says thanks only once B3 has the note, and keeps the words when it was refused', async () => {
     const { el, unmount, fake, calls } = await open('/connect-basecamp');
