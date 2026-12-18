@@ -275,6 +275,8 @@ export class StewardControlPlane {
       const sets = ['status = $2', 'resolution = $3', 'updated_at = $4::timestamptz'];
       const values: unknown[] = [kase.receipt_id, status, resolution, now];
       if (outcome !== undefined) { values.push(outcome.slice(0, 600)); sets.push(`outcome = $${values.length}`); }
+      // Picked up again: an article it was written into earlier is no longer its answer.
+      if (update.status === 'researching') sets.push('article_id = NULL');
       if (expectedBy !== undefined) { values.push(expectedBy); sets.push(`expected_by = $${values.length}::timestamptz`); }
       const receipt = await tx.query<{ owner_id: string }>(
         `UPDATE idk.gap_receipts SET ${sets.join(', ')} WHERE id = $1 AND status <> 'withdrawn' RETURNING owner_id`, values);
@@ -317,13 +319,12 @@ export class StewardControlPlane {
           expected_by = NULL, updated_at = $6::timestamptz
         WHERE id = $1`, [caseId, status, input.resolution, input.triage ?? null, purge, now]);
       const outcome = (input.outcome ?? DEFAULT_OUTCOME[input.resolution]).slice(0, 600);
-      // The worker may set the article link but not read it back (0005 grants it named columns).
-      const receipt = await tx.query<{ owner_id: string }>(articleId === null
-        ? `UPDATE idk.gap_receipts SET status = $2, resolution = $3, outcome = $4, expected_by = NULL, updated_at = $5::timestamptz
-           WHERE id = $1 AND status <> 'withdrawn' RETURNING owner_id`
-        : `UPDATE idk.gap_receipts SET status = $2, resolution = $3, outcome = $4, expected_by = NULL, updated_at = $5::timestamptz,
-             article_id = $6 WHERE id = $1 AND status <> 'withdrawn' RETURNING owner_id`,
-      [kase.receipt_id, status, input.resolution, outcome, now, ...(articleId === null ? [] : [articleId])]);
+      // The worker may set the article link but not read it back (0005 grants it named columns). It is
+      // set every time, so an outcome without an article never keeps one from an earlier outcome.
+      const receipt = await tx.query<{ owner_id: string }>(
+        `UPDATE idk.gap_receipts SET status = $2, resolution = $3, outcome = $4, expected_by = NULL, updated_at = $5::timestamptz,
+           article_id = $6 WHERE id = $1 AND status <> 'withdrawn' RETURNING owner_id`,
+      [kase.receipt_id, status, input.resolution, outcome, now, articleId]);
       if (receipt.rows[0] === undefined) return fail(409, 'case_closed');
       await audit(tx, worker, now, 'gap.resolve', 'gap_case', caseId,
         { resolution: input.resolution, triage: input.triage ?? null, articleId, deleted: purge });
