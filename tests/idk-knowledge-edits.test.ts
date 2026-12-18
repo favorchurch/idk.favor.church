@@ -30,6 +30,10 @@ it('creates a variant and publishes and rolls back directly inside scoped Edit',
     const denied = await publishInTx(tx, { ...update, settings: { ...settings, campuses: ['MNL', 'BNE'] } }, Date.now(), []);
     expect(denied).toMatchObject({ ok: false, reason: 'forbidden' });
   });
+  // Retiring is B3's: an editor is told so, instead of the write failing on the database's own rule.
+  const retired = await db.transaction(txn, (tx) => publishInTx(tx, { ...update, settings: { ...settings, state: 'inactive' } }, Date.now(), []));
+  expect(retired).toMatchObject({ ok: false, reason: 'forbidden' });
+  expect(await db.admin('SELECT state FROM idk.articles WHERE id = $1', [variant])).toEqual([{ state: 'active' }]);
   const moved = await db.transaction(txn, (tx) => publishInTx(tx, {
     ...update, settings: { ...settings, state: 'outdated', authorship: 'human' }, title: 'A direct edit',
   }, Date.now(), []));

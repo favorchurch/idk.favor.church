@@ -182,6 +182,11 @@ export async function publishInTx(tx: Queryable, input: CoreInput, now: number, 
     const declared = parseView(linked?.view_scope);
     if (declared === null || !withinView(declared, settings)) return refuse('forbidden', 'Keep the answer within the asker’s View.');
   }
+  // A person cannot see an inactive article, so the database refuses their write that makes one:
+  // said here instead of failing. Retiring an article is B3's (deprecate).
+  if (input.actor.kind === 'person' && settings.state === 'inactive') {
+    return refuse('forbidden', 'Only B3 can retire an article. Ask B3 to retire it, or mark it as out of date.');
+  }
   if (input.actor.kind === 'person' && (input.access === undefined || !edits(input.access, locked, settings) ||
       settings.state === 'proposed' || (settings.agentVersion !== undefined && input.rollbackOf === undefined))) {
     return refuse('forbidden', 'You do not have Edit for this change.');
