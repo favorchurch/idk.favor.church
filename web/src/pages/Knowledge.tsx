@@ -32,7 +32,7 @@ import {
 } from '../store/access';
 import { setCorner } from '../store/layout';
 import { actions, loadArticle, personalOf, useStore, useViewer } from '../store/store';
-import { NotFound } from './States';
+import { NotFound, NotLoaded } from './States';
 
 function SuggestionRow({ s }: { s: Suggestion }) {
   const viewer = useViewer();
@@ -523,15 +523,20 @@ const ACTION_WORDS: Record<string, string> = {
 export function ArticlePage({ slug }: { slug: string }) {
   const ready = useStore((s) => Boolean(s.full[slug]) && !s.missing[slug]);
   const missing = useStore((s) => Boolean(s.missing[slug]));
+  // A 404 marks the article missing ("idk that page"). Any other failure is the service not
+  // answering this time, which says so and can be tried again.
   const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
+    setFailed(false);
     loadArticle(slug).catch(() => live && setFailed(true));
     return () => {
       live = false;
     };
-  }, [slug]);
-  if (missing || failed) return <NotFound />;
+  }, [slug, attempt]);
+  if (missing) return <NotFound />;
+  if (failed) return <NotLoaded onRetry={() => setAttempt((n) => n + 1)} />;
   if (!ready) return <div className="loading" aria-busy="true" />;
   return <ArticleView slug={slug} />;
 }

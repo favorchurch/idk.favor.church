@@ -66,6 +66,25 @@ export function Unavailable() {
 }
 
 /**
+ * A page that exists as far as idk knows, but did not load this time: the service did not answer.
+ * Unlike "idk that page", it says so, and offers to try again in place.
+ */
+export function NotLoaded({ onRetry }: { onRetry: () => void }) {
+  useEffect(() => setCorner({ context: 'lost', slot: null, inset: 0, pose: 'confused' }), []);
+  return (
+    <div className="page__in idk">
+      <Title className="title--xl">idk couldn’t open that page</Title>
+      <p className="lede">The service did not answer this time. Try again in a moment.</p>
+      <div className="acts">
+        <button className="btn btn--ink" onClick={onRetry}>
+          try again
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
  * Signed in, but Rock does not hold the person as active, so idk has nothing for them. Their name,
  * and anything else about them, is not shown: only what to do next.
  */
