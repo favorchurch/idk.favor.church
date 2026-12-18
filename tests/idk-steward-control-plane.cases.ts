@@ -249,12 +249,28 @@ describe('the control plane', () => {
       const body = { key: 'same', recipient: { kind: 'asker', caseId }, text: 'Synthetic update.' };
       expect((await message(body)).status).toBe(201);
       expect((await message(body)).status).toBe(200);
+      // The same key for other words or another recipient is a mistake, not a retry.
+      const reused = await message({ ...body, text: 'Synthetic: a different update.' });
+      expect(reused.status).toBe(409);
+      expect(await json(reused)).toMatchObject({ error: 'key_reused' });
+      expect((await message({ ...body, recipient: { kind: 'space', space: 'synthetic-tech' } })).status).toBe(409);
       expect((await message({ ...body, key: 'two' })).status).toBe(201);
       expect((await message({ ...body, key: 'three' })).status).toBe(429);
       await w.handler(asPerson(ANA, 'POST', `/v1/me/gaps/${receipt.id}/withdraw`));
       await cron('steward.outbox');
       expect(await w.db.admin('SELECT state FROM idk.steward_outbox')).toEqual([{ state: 'cancelled' }, { state: 'cancelled' }]);
       expect((await message({ ...body, key: 'four' })).status).toBe(409);
+    });
+
+    it('still knows a retry once the message is delivered and its words are forgotten', async () => {
+      const { chat } = recorder();
+      configure(w, { deliveryEnabled: true, chat });
+      const body = { key: 'done', recipient: { kind: 'space', space: 'synthetic-tech' }, text: 'Synthetic: B3 needs a source owner.' };
+      expect((await message(body)).status).toBe(201);
+      await cron('steward.outbox');
+      expect(await w.db.admin(`SELECT state, payload ? 'text' AS kept FROM idk.steward_outbox`)).toEqual([{ state: 'delivered', kept: false }]);
+      expect(await json(await message(body))).toMatchObject({ state: 'delivered', created: false });
+      expect((await message({ ...body, text: 'Synthetic: something else.' })).status).toBe(409);
     });
 
     it('marks an ambiguous delivery uncertain and never sends a second one by guessing', async () => {

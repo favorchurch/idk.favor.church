@@ -378,11 +378,20 @@ export class StewardControlPlane {
       // One queueing at a time: two calls with the same key would otherwise both miss and the second
       // fail on the key, and calls with different keys could all pass the daily count together.
       await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended('idk.steward-chat-queue', 0))`);
-      const existing = await tx.query<{ state: string; record_id: string }>(
-        'SELECT state, record_id FROM idk.steward_outbox WHERE idempotency_key = $1', [key]);
-      const before = existing.rows[0];
-      if (before !== undefined) return { id: before.record_id, state: before.state, created: false };
       const caseId = input.recipient.caseId ?? null;
+      const recipient: StoredRecipient = input.recipient.kind === 'asker'
+        ? { kind: 'asker', caseId: input.recipient.caseId } : { kind: 'space', space: input.recipient.space };
+      // A retry is the same message to the same place. Once a message is done its words are kept only
+      // as a digest, so the comparison uses the digest then.
+      const existing = await tx.query<{ state: string; record_id: string; same: boolean }>(
+        `SELECT state, record_id, (payload->'recipient' = $2::jsonb AND gap_case_id IS NOT DISTINCT FROM $3::uuid
+           AND coalesce(payload->>'text' = $4, payload->>'textDigest' = encode(sha256(convert_to($4, 'UTF8')), 'hex'), false)) AS same
+         FROM idk.steward_outbox WHERE idempotency_key = $1`, [key, JSON.stringify(recipient), caseId, input.text]);
+      const before = existing.rows[0];
+      if (before !== undefined) {
+        if (!before.same) return fail(409, 'key_reused', ['That key was used for a different message.']);
+        return { id: before.record_id, state: before.state, created: false };
+      }
       if (caseId !== null) {
         const found = await tx.query<CaseRow & { payload_enc: Uint8Array | null; asker_id: string | null }>(
           `SELECT c.id, c.receipt_id, c.status, c.resolution, c.payload_enc, r.owner_id AS asker_id, c.cleared_at
@@ -404,8 +413,6 @@ export class StewardControlPlane {
         [at(now - 24 * 3_600_000), CHAT_KIND]);
       if (Number(recent.rows[0]?.n ?? 0) >= config.chatMessagesPerDay) fail(429, 'too_many');
       const id = randomUUID();
-      const recipient: StoredRecipient = input.recipient.kind === 'asker'
-        ? { kind: 'asker', caseId: input.recipient.caseId } : { kind: 'space', space: input.recipient.space };
       await tx.query(`INSERT INTO idk.steward_outbox (idempotency_key, kind, record_id, next_attempt_at, payload, gap_case_id, created_at)
         VALUES ($1, $2, $3, $4::timestamptz, $5::jsonb, $6, $4::timestamptz)`,
       [key, CHAT_KIND, id, at(now), JSON.stringify({ text: input.text, recipient }), caseId]);
