@@ -70,7 +70,7 @@ type Conversation = z.infer<typeof ConversationSchema>;
 const FilingSchema = z.discriminatedUnion('state', [
   z.object({ state: z.literal('none') }).strict(),
   z.object({ state: z.literal('submitting'), idempotencyKey: z.string(), since: z.string().optional() }).strict(),
-  z.object({ state: z.literal('unknown'), idempotencyKey: z.string() }).strict(),
+  z.object({ state: z.literal('unknown'), idempotencyKey: z.string(), since: z.string().optional() }).strict(),
   z
     .object({
       state: z.literal('submitted'),
@@ -615,6 +615,10 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
         // Still unclear. The page keeps offering "Check status".
         return jsonResponse(200, { artifact: await artifactFor(stored, viewer) });
       }
+      // A record the request system has not shown yet may still be on its way: an `unknown` filing
+      // is reopened only once it is older than any filing call can run.
+      const settledLong = filing.state !== 'unknown' || filing.since === undefined || now() - Date.parse(filing.since) > STUCK_SUBMITTING_MS;
+      if (receipt === null && !settledLong) return jsonResponse(200, { artifact: await artifactFor(stored, viewer) });
       const next: StoredDraft =
         receipt === null ? { ...stored, filing: { state: 'none' } } : { ...stored, filing: { state: 'submitted', idempotencyKey, receipt } };
       const write: { key: string; value: string | null; ttlSeconds?: number }[] = [
@@ -679,13 +683,20 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
       const receipt = await filer.file({ idempotencyKey, draft: confirmed, title, viewer });
       next = { ...submitting, filing: { state: 'submitted', idempotencyKey, receipt } };
     } catch {
-      next = { ...submitting, filing: { state: 'unknown', idempotencyKey } };
+      next = { ...submitting, filing: { state: 'unknown', idempotencyKey, since: new Date(now()).toISOString() } };
     }
     // Recorded only over the `submitting` draft this request wrote. If a status check settled an
     // abandoned filing meanwhile, its answer stands and is shown.
-    if (!(await saveIfUnchanged(draftKey(draftId), submittingRaw, next))) {
-      const latest = (await ownedDraft(draftId, viewer)) ?? next;
-      return jsonResponse(200, { artifact: await artifactFor(latest, viewer) });
+    try {
+      if (!(await saveIfUnchanged(draftKey(draftId), submittingRaw, next))) {
+        const latest = (await ownedDraft(draftId, viewer)) ?? next;
+        return jsonResponse(200, { artifact: await artifactFor(latest, viewer) });
+      }
+    } catch (error) {
+      if (!(error instanceof StateStoreUnavailableError)) throw error;
+      // The filing call has already run. The answer says what it came to (filed, or unclear), never
+      // "file it in Basecamp yourself", which would make a second request. The draft stays
+      // `submitting` in the store, and a status check settles it once that is safe.
     }
     return jsonResponse(200, { artifact: await artifactFor(next, viewer) });
   }
