@@ -413,6 +413,26 @@ export function setConversations(items: ConversationItem[]) {
  * Runs an optimistic change, and puts the cache back if the service refuses it. Resolves true when
  * the service took it, false when it was put back, so a caller that says "sent" can wait for it.
  */
+/**
+ * Which change last touched each field of the person's own state, and how many changes are still
+ * on their way. A refused change can put a field back only if no later change touched it; a later
+ * change was built on top of the refused one, so the safe answer then is to read the person's
+ * records again once nothing is on its way.
+ */
+const lastTouch = new Map<keyof Personal, number>();
+let touches = 0;
+let pending = 0;
+let reread = false;
+
+async function rereadPersonal(viewer: string) {
+  try {
+    const [mk, prefs] = await Promise.all([api.myKnowledge(viewer), api.preferences()]);
+    if (state.viewerId === viewer && pending === 0) setPersonal(mk, prefs);
+  } catch {
+    // The page keeps what it shows. The next visit reads the records fresh.
+  }
+}
+
 async function optimistic(apply: (s: State) => State, call: () => Promise<unknown>): Promise<boolean> {
   const viewer = state.viewerId;
   const before = personalOf(state, viewer);
@@ -420,21 +440,33 @@ async function optimistic(apply: (s: State) => State, call: () => Promise<unknow
   const after = personalOf(state, viewer);
   // The fields of the person's state this change touched, and nothing else.
   const touched = (Object.keys(after) as (keyof Personal)[]).filter((key) => after[key] !== before[key]);
+  const mark = ++touches;
+  for (const key of touched) lastTouch.set(key, mark);
+  pending += 1;
   try {
     await call();
+    return true;
   } catch (error) {
-    // Only the parts this change touched go back; later changes from elsewhere stay.
+    if (error instanceof ApiError && error.signedOut) return false;
+    // Only the parts this change touched go back, and only where nothing changed them since.
+    const mine = touched.filter((key) => lastTouch.get(key) === mark);
+    if (mine.length < touched.length) reread = true;
     update((s) => {
       if (s.viewerId !== viewer) return s;
       const now = personalOf(s, viewer);
       const restored = { ...now };
-      for (const key of touched) (restored as Record<string, unknown>)[key] = before[key];
+      for (const key of mine) (restored as Record<string, unknown>)[key] = before[key];
       return { ...s, personal: { ...s.personal, [viewer]: restored } };
     });
-    if (!(error instanceof ApiError && error.signedOut)) console.warn('idk: the service did not take that change', error);
+    console.warn('idk: the service did not take that change', error);
     return false;
+  } finally {
+    pending -= 1;
+    if (pending === 0 && reread) {
+      reread = false;
+      void rereadPersonal(viewer);
+    }
   }
-  return true;
 }
 
 function mine(s: State, fn: (p: Personal) => Personal): State {
