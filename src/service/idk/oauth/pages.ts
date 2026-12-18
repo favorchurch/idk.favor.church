@@ -44,8 +44,12 @@ button{font:inherit;padding:.5rem 1.25rem;margin-right:.75rem}</style></head><bo
     headers: {
       'content-type': 'text/html; charset=utf-8',
       'cache-control': 'no-store',
-      'referrer-policy': 'no-referrer',
+      // Same-origin, not no-referrer: under no-referrer a browser sends `Origin: null` on the
+      // consent form's POST, and the origin check would refuse every approval.
+      'referrer-policy': 'same-origin',
       'x-frame-options': 'DENY',
+      // No one may frame the consent page, Rock included, whatever the deployment's embed origins.
+      'content-security-policy': "frame-ancestors 'none'",
     },
   });
 }
