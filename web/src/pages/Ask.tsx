@@ -12,7 +12,7 @@ import { OwnAIButton } from '../components/OwnAI';
 import { OutOfUsage, UsageMeter } from '../components/Usage';
 import { useUsage } from '../services/usage';
 import { ago, BasecampMark, Dots, Icon, Prose, Stripe } from '../components/ui';
-import { contextOf, REQUEST_OPENER, retry, runTurn, startConversation, STARTERS, stopTurn, takeOffer } from '../services/ask';
+import { contextOf, PrivacyUnknownError, REQUEST_OPENER, retry, runTurn, startConversation, STARTERS, stopTurn, takeOffer } from '../services/ask';
 import { conversationsOf, readable, stampState } from '../store/access';
 import { setCorner, setSearching } from '../store/layout';
 import { actions, devicePreferred, isLocked, loadConversation, refreshConversations, shownTitle, useStore, useViewer } from '../store/store';
@@ -78,9 +78,9 @@ export function HomePage() {
         void runTurn(cid, message, files);
       },
       // The passkey did not open: nothing was started, and it never falls back to standard quietly.
-      () => {
+      (error: unknown) => {
         setText(message);
-        setTrouble(PRIVACY.notSent);
+        setTrouble(error instanceof PrivacyUnknownError ? PRIVACY.unknown : PRIVACY.notSent);
       },
     );
   }

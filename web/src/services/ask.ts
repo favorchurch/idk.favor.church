@@ -8,7 +8,7 @@ import * as api from '../api/client';
 import { ApiError } from '../api/http';
 import type { TurnEvent } from '../api/types';
 import type { Artifact, Attachment, Conversation, Message, RequestKind, RequestOffer } from '../data/types';
-import { actions, devicePreferred, getState, loadConversation, pastKeep, uid } from '../store/store';
+import { actions, devicePreferred, getState, loadConversation, loadPrivacy, pastKeep, uid } from '../store/store';
 import { kindOfStep, publish, stop } from './activity';
 import { serverIdOf } from './attachments';
 import * as device from './device';
@@ -49,11 +49,22 @@ export function shorten(text: string, max: number): string {
  * nothing said yet (a file added first), the service titles it from the first message instead.
  */
 export async function startConversation(text: string, files: Pick<Attachment, 'name'>[] = []): Promise<string> {
+  // Whether this must be device-protected is unknown after a failed read: read again, and start
+  // nothing rather than guess "standard".
+  if (getState().privacyUnknown) await loadPrivacy();
+  if (getState().privacyUnknown) throw new PrivacyUnknownError();
   const conv = devicePreferred(getState())
     ? await api.startDeviceConversation(await deviceKeyForNew())
     : await api.startConversation(shorten(text || files[0]?.name || '', 64));
   actions.putConversation({ ...conv, messages: conv.messages ?? [], busy: false });
   return conv.id;
+}
+
+/** Starting refused: whether the conversation must be device-protected could not be read. */
+export class PrivacyUnknownError extends Error {
+  constructor() {
+    super('privacy_unknown');
+  }
 }
 
 /**

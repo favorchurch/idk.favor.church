@@ -33,6 +33,7 @@ export const PRIVACY = {
   noFiles: 'Files can’t be added to a conversation locked to your devices.',
   unsaved:
     'Part of this conversation isn’t saved yet: idk couldn’t store the copy this browser locked. Keep this tab open. It tries again with your next message.',
+  unknown: 'Nothing was sent. idk couldn’t check your privacy settings, so it didn’t start a conversation. Try again in a moment.',
   notSent: 'Nothing was sent. idk couldn’t use your passkey. Try again, or turn device protection off under your privacy if the passkey is lost.',
 } as const;
 

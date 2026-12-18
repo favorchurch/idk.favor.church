@@ -98,6 +98,10 @@ export function Search() {
     void startConversation(query).then((id) => {
       navigate(`/ask/${id}`);
       void runTurn(id, query);
+    }, () => {
+      // Nothing was started (a passkey that did not open, or privacy that could not be read): the
+      // search stays, and asking can be tried again.
+      asking.current = false;
     });
   }
 
