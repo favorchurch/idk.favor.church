@@ -12,6 +12,8 @@ import { credentialFits, digest, newCredential, pkceMatches } from './tokens.js'
  */
 export const REQUEST_SECONDS = 600;
 export const CODE_SECONDS = 60;
+/** How long after a refresh token is spent a second use counts as the same client racing itself. */
+export const REFRESH_RACE_SECONDS = 10;
 
 export interface PendingRequest {
   readonly clientId: string;
@@ -117,7 +119,7 @@ export class BridgeStore {
 
   /**
    * An operator's decision, made once. Approving creates the grant (superseding any live grant
-   * for the same client and subject) and a two-minute code. Returns null when the request is
+   * for the same client and subject) and a one-minute code. Returns null when the request is
    * unknown, expired or already decided.
    */
   async decide(operatorId: string, id: string, approved: readonly string[] | null):
@@ -178,6 +180,9 @@ export class BridgeStore {
          WHERE code_hash = $1 AND environment = $2 FOR UPDATE`, [digest(code), this.#config.environment]);
       const row = found.rows[0];
       if (row === undefined || row.client_id !== input.clientId) return 'invalid_grant';
+      // Only someone holding the verifier counts as reusing the code. A spent code on its own can
+      // sit in browser history (it travels in the redirect query), and must not end a live link.
+      if (row.used_at !== null && !pkceMatches(input.verifier, row.code_challenge)) return 'invalid_grant';
       if (row.used_at !== null) {
         await this.#revokeGrant(tx, row.grant_id, 'code-reused', now);
         await auditWorker(tx, subject, iso(now), 'oauth.code.reuse', row.grant_id, {});
@@ -211,7 +216,7 @@ export class BridgeStore {
     const token = input.refreshToken;
     const now = this.#now();
     const outcome = await this.#db.transaction(this.#as(subject), async (tx): Promise<IssuedTokens | TokenError | 'reused'> => {
-      const found = await tx.query<{ grant_id: string; scopes: string[]; expires_at: string | Date; rotated_at: unknown;
+      const found = await tx.query<{ grant_id: string; scopes: string[]; expires_at: string | Date; rotated_at: string | Date | null;
         revoked_at: unknown }>(
         `SELECT grant_id, scopes, expires_at, rotated_at, revoked_at FROM idk.oauth_tokens
          WHERE token_hash = $1 AND environment = $2 AND kind = 'refresh' FOR UPDATE`, [digest(token), this.#config.environment]);
@@ -219,6 +224,11 @@ export class BridgeStore {
       if (row === undefined) return 'invalid_grant';
       const grant = await this.#grant(tx, row.grant_id);
       if (grant === null || grant.client_id !== input.clientId) return 'invalid_grant';
+      // The same client refreshing twice at once (two of its workers) presents one token twice within
+      // moments. That second request is refused but does not end the link the first one just renewed.
+      if (row.rotated_at !== null && !past(row.rotated_at, now - REFRESH_RACE_SECONDS * 1000)) {
+        return 'invalid_grant';
+      }
       if (row.rotated_at !== null) {
         await this.#revokeGrant(tx, grant.id, 'refresh-reused', now);
         await auditWorker(tx, subject, iso(now), 'oauth.refresh.reuse', grant.id, {});
