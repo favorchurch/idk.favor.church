@@ -134,7 +134,9 @@ export function createIdkFromEnv(
   const worker = env['IDK_DATABASE_WORKER_URL']?.trim();
   // The scheduled maintenance login (retention purge, key rotation). Absent: those batches fail and say so.
   const system = env['IDK_DATABASE_SYSTEM_URL']?.trim();
-  const db = new PgDatabase({ urls: { app: appUrl, ...(worker ? { worker } : {}), ...(system ? { system } : {}) }, ca: SUPABASE_ROOT_CA_2021 });
+  const db = new PgDatabase({
+    urls: { app: appUrl, ...(worker ? { worker } : {}), ...(system ? { system } : {}) }, ca: SUPABASE_ROOT_CA_2021, onConnectionLost: log,
+  });
   const now = Date.now;
   // Sessions and pending sign-ins: sealed with this environment's key, reached only by exact key hash.
   const sessions = new PostgresSessionStore({ db, cipher, environment: grantEnvironment, now });
