@@ -268,6 +268,19 @@ describe('the control plane', () => {
       expect(calls).toBe(1);
       expect(await w.db.admin('SELECT state FROM idk.steward_outbox')).toEqual([{ state: 'uncertain' }]);
     });
+
+    it('does not send again a message whose earlier delivery stopped before its result was recorded', async () => {
+      const { sent, chat } = recorder();
+      configure(w, { deliveryEnabled: true, chat });
+      await message({ key: 'k', recipient: { kind: 'space', space: 'synthetic-tech' }, text: 'Synthetic.' });
+      // A drain claimed it and was stopped mid-send: the claim is still on the row when it comes due again.
+      await w.db.admin(`UPDATE idk.steward_outbox SET attempt = 1, pending_reason = 'delivering', next_attempt_at = $1::timestamptz`,
+        [new Date(w.now.ms - 1000).toISOString()]);
+      const run = await json<{ result: { delivered: number; uncertain: number } }>(await cron('steward.outbox'));
+      expect(run.result).toMatchObject({ delivered: 0, uncertain: 1 });
+      expect(sent).toHaveLength(0);
+      expect(await w.db.admin('SELECT state FROM idk.steward_outbox')).toEqual([{ state: 'uncertain' }]);
+    });
   });
 
   describe('the kill switch', () => {

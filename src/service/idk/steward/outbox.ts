@@ -71,15 +71,22 @@ export class StewardOutbox {
         return [];
       }
       const now = clock();
-      const due = await tx.query<Item & { case_status: string | null }>(
-        `SELECT o.idempotency_key, o.attempt, o.payload, o.gap_case_id, o.created_at, c.status AS case_status
+      const due = await tx.query<Item & { case_status: string | null; pending_reason: string | null }>(
+        `SELECT o.idempotency_key, o.attempt, o.payload, o.gap_case_id, o.created_at, o.pending_reason, c.status AS case_status
          FROM idk.steward_outbox o LEFT JOIN idk.gap_cases c ON c.id = o.gap_case_id
          WHERE o.state = 'pending' AND o.kind = $3 AND o.next_attempt_at <= $1::timestamptz
          ORDER BY o.next_attempt_at, o.idempotency_key LIMIT $2 FOR UPDATE OF o SKIP LOCKED`,
         [at(now), Math.max(1, Math.min(50, limit)), CHAT_KIND]);
       const ready: Item[] = [];
       for (const item of due.rows) {
-        if (item.case_status === 'withdrawn') {
+        if (item.pending_reason === 'delivering') {
+          // An earlier drain claimed this and stopped before it recorded the result: the message
+          // may have been posted. Like any ambiguous delivery, it is not sent again by guessing.
+          await tx.query(`UPDATE idk.steward_outbox SET state = 'uncertain', pending_reason = 'uncertain',
+            last_error = 'The delivery stopped before its result was recorded.', payload = ${FORGET_TEXT}
+            WHERE idempotency_key = $1`, [item.idempotency_key]);
+          counts.uncertain += 1;
+        } else if (item.case_status === 'withdrawn') {
           await tx.query(`UPDATE idk.steward_outbox SET state = 'cancelled', pending_reason = 'the question was taken back',
             payload = ${FORGET_TEXT} WHERE idempotency_key = $1`, [item.idempotency_key]);
           counts.cancelled += 1;
