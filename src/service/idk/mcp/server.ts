@@ -1,5 +1,6 @@
 import type { WorkerScope } from '../../../domain/idk/authorization.js';
 import { jsonResponse, type RouteDefinition, type RouteHandler } from '../../router.js';
+import { readAtMost } from '../ask/routes.js';
 import { bearerToken } from '../identity/worker-credentials.js';
 import type { BridgeIdentity, DotsBridgeConfig } from '../oauth/config.js';
 import { BRIDGE_SCOPES, identityOfClient } from '../oauth/config.js';
@@ -217,11 +218,12 @@ export function createMcpRoutes(deps: McpDependencies): RouteDefinition[] {
     if (Number(request.headers.get('content-length') ?? '0') > MAX_BODY_BYTES) {
       return rpcError(413, null, RPC.invalidRequest, 'Request too large');
     }
-    const text = await request.text();
-    if (Buffer.byteLength(text, 'utf8') > MAX_BODY_BYTES) return rpcError(413, null, RPC.invalidRequest, 'Request too large');
+    // A chunked body declares no length, so the cap is applied while reading, not after.
+    const bytes = await readAtMost(request, MAX_BODY_BYTES);
+    if (bytes === null) return rpcError(413, null, RPC.invalidRequest, 'Request too large');
     let message: unknown;
     try {
-      message = JSON.parse(text);
+      message = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
     } catch {
       return rpcError(400, null, RPC.parse, 'Parse error');
     }

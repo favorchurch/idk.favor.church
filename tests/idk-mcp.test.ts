@@ -181,6 +181,20 @@ describe('the MCP endpoint', () => {
     expect(unknownTool.error?.code).toBe(-32602);
     const huge = await w.handler(mcp(tokens.access_token, 'tools/call', { name: 'knowledge_search', arguments: { q: 'x'.repeat(400_000) } }));
     expect(huge.status).toBe(413);
+    // A chunked body says nothing of its length: it is cut off as it passes the cap, not read in full.
+    let sent = 0;
+    const chunk = new TextEncoder().encode('x'.repeat(64 * 1024));
+    const endless = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (sent >= 20 * 1024 * 1024) return controller.close();
+        sent += chunk.byteLength;
+        controller.enqueue(chunk);
+      },
+    });
+    const streamed = await w.handler(new Request(`${ORIGIN}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json',
+      authorization: `Bearer ${tokens.access_token}` }, body: endless, duplex: 'half' } as RequestInit));
+    expect(streamed.status).toBe(413);
+    expect(sent).toBeLessThan(2 * 1024 * 1024);
     const batch = await w.handler(new Request(`${ORIGIN}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json',
       authorization: `Bearer ${tokens.access_token}` }, body: '[{"jsonrpc":"2.0","id":1,"method":"ping"}]' }));
     expect((await rpc(batch)).error?.code).toBe(-32600);
