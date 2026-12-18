@@ -3,6 +3,7 @@ import { act } from 'react';
 import { describe, expect, it } from 'vitest';
 import { App } from '../src/app/App';
 import { navigate } from '../src/app/router';
+import { setSearching } from '../src/store/layout';
 import { getState, update } from '../src/store/store';
 import { render, settle, until, useFake } from './helpers';
 
@@ -179,6 +180,33 @@ describe('filing a request', () => {
     await until(() => getState().conversations.find((c) => c.id === 'c-email')!.artifact!.state === 'submitted', 5000);
     await settle(2);
     expect(el.querySelector('.receipt')?.textContent).toContain('Reference SYNTHETIC-0042');
+    await unmount();
+  });
+});
+
+describe('search', () => {
+  it('asks idk only once the search has answered and found nothing, and only once', async () => {
+    const { el, unmount, calls } = await open('/');
+    await act(async () => setSearching(true));
+    const input = document.querySelector<HTMLInputElement>('dialog input')!;
+    const asked = () => calls.filter((c) => c.method === 'POST' && c.path === '/v1/conversations').length;
+    const typeAndEnter = async (value: string) => {
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, value);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+    };
+    // Enter before the results arrive does nothing.
+    await typeAndEnter('zzq synthetic nothing matches');
+    await settle(1);
+    expect(asked()).toBe(0);
+    // Once the search found nothing, Enter asks idk, once.
+    await until(() => (document.querySelector('.find__none')?.textContent ?? '').includes('Nothing of yours'));
+    await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+    await settle(4);
+    expect(asked()).toBe(1);
+    void el;
     await unmount();
   });
 });
