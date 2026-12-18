@@ -264,3 +264,27 @@ describe('deleting every conversation', () => {
     await unmount();
   });
 });
+
+describe('deleting one conversation from the sidebar', () => {
+  it('says so under the conversation when the service did not delete it, and keeps it listed', async () => {
+    const { el, unmount, fake } = await open('/');
+    const before = getState().conversations.length;
+    const row = el.querySelector<HTMLLIElement>('li.conv');
+    expect(row).not.toBeNull();
+    const { setFetch } = await import('../src/api/http');
+    setFetch(async (input, init) =>
+      (init?.method ?? 'GET').toUpperCase() === 'DELETE' && input.includes('/conversations/')
+        ? new Response('{}', { status: 503, headers: { 'content-type': 'application/json' } })
+        : fake.fetch(input, init),
+    );
+    await act(async () => row!.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!.click());
+    const remove = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent === 'Delete')!;
+    await act(async () => remove.click());
+    const yes = [...document.querySelectorAll<HTMLButtonElement>('dialog button')].find((b) => b.textContent === 'delete it')!;
+    await act(async () => yes.click());
+    await settle(4);
+    expect(row!.querySelector('[role="alert"]')?.textContent).toContain('couldn’t delete it');
+    expect(getState().conversations).toHaveLength(before);
+    await unmount();
+  });
+});
