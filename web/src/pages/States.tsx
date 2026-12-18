@@ -10,7 +10,8 @@ import { actions } from '../store/store';
  */
 const SIGN_IN_PROBLEMS = {
   expired: 'That sign-in took longer than idk waits. Sign in again. If you just registered, you won’t need to do it twice.',
-  refused:
+  refused: 'That sign-in didn’t finish. Sign in again. If it keeps happening, ask the Tech team.',
+  'not-in-rock':
     'Rock doesn’t have you yet. idk finds you in Rock by your verified email, and it didn’t find a match. Ask the Tech team to add that email to your Rock record, then sign in again.',
 } as const;
 

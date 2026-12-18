@@ -25,7 +25,7 @@ const MAX_SESSION_SECONDS = 8 * 60 * 60;
  */
 export const SIGN_IN_SECONDS = 30 * 60;
 /** Why a sign-in did not finish, as the sign-in page is told. Nothing about the person or the request. */
-export type SignInProblem = 'expired' | 'refused';
+export type SignInProblem = 'expired' | 'refused' | 'not-in-rock';
 const SESSION_ID = /^[A-Za-z0-9_-]{43}$/;
 
 const SessionRecord = z.object({
@@ -165,8 +165,9 @@ export function createPersonSessions(options: SessionOptions): PersonSessions {
       }
       const result = await options.signIn.exchange({ code, codeVerifier: pending.verifier, redirectUri })
         .catch(() => ({ ok: false as const }));
-      // Includes a token with no Rock person on it yet, as for someone who has only just registered.
-      if (!result.ok) return failed('refused');
+      // Only a token with no Rock person on it (as for someone Rock cannot match yet) is told to fix
+      // their Rock record. Every other failure gets the general message.
+      if (!result.ok) return failed('reason' in result && result.reason === 'missing-rock-person' ? 'not-in-rock' : 'refused');
 
       const now = options.now();
       const expiresAt = Math.min(result.identity.expiresAt.getTime(), now + MAX_SESSION_SECONDS * 1000);
