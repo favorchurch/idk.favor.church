@@ -270,6 +270,19 @@ describe('tokens over time', () => {
     expect(again.status).toBe(200);
   });
 
+  it('a second approved link for the same client and bot supersedes the first, and ends its tokens', async () => {
+    const first = await link(w);
+    const second = await link(w);
+    expect((await w.handler(health(first.tokens.access_token))).status).toBe(401);
+    const refreshed = await w.handler(form('/oauth/token', { grant_type: 'refresh_token',
+      refresh_token: first.tokens.refresh_token ?? '', client_id: CIMD_CLIENT }));
+    expect(await json(refreshed)).toEqual({ error: 'invalid_grant' });
+    expect((await w.handler(health(second.tokens.access_token))).status).toBe(200);
+    const grants = await w.db.admin<{ revoked_reason: string | null }>(
+      'SELECT revoked_reason FROM idk.oauth_grants ORDER BY approved_at, revoked_reason NULLS LAST');
+    expect(grants.map((g) => g.revoked_reason).sort()).toEqual([null, 'superseded'].sort());
+  });
+
   it('refuses a refresh token presented by another client', async () => {
     const linked = await link(w);
     const refused = await w.handler(form('/oauth/token', { grant_type: 'refresh_token',

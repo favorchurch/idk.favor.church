@@ -239,6 +239,20 @@ describe('bots stay apart', () => {
     }
   });
 
+  it('loses a tool at once when its configured tool list shrinks, though its token still holds the scope', async () => {
+    const { tokens } = await linkEditor();
+    const [steward, editor] = bridgeConfig().identities;
+    if (steward === undefined || editor === undefined) throw new Error('fixture');
+    const fewer = w.build('preview', ORIGIN, { config: { identities: [steward, { ...editor, tools: new Set(['idk_health']) }] } });
+    const listed = await (await fewer(mcp(tokens.access_token, 'tools/list'))).json() as { result: { tools: { name: string }[] } };
+    expect(listed.result.tools.map((t) => t.name)).toEqual(['idk_health']);
+    const refused = await call(tokens.access_token, 'knowledge_search', { query: 'synthetic' }, fewer);
+    expect(refused.body.error).toMatchObject({ code: -32602, message: 'Unknown tool' });
+    expect((await call(tokens.access_token, 'idk_health', {}, fewer)).status).toBe(200);
+    expect(await w.db.admin(`SELECT 1 FROM idk.audit_log WHERE action = 'mcp.tool.call' AND target_id = 'knowledge_search'`))
+      .toHaveLength(0);
+  });
+
   it('a link stops working when its client is removed or moved to another bot', async () => {
     const { tokens } = await linkEditor();
     const [steward, editor] = bridgeConfig().identities;
