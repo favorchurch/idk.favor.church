@@ -163,11 +163,15 @@ async function openConversation(sealer: Sealer, ownerId: string, row: StoredConv
  * `share`, and deleting it passes `update`, so a delete and a write in flight at the same moment
  * run one after the other: the write either lands before the delete looks, or finds the
  * conversation gone.
+ *
+ * A write that will also update the conversation's own row (its title or `updated_at`) passes
+ * `write`. Two transactions that each hold a share lock and then update the row wait on each other
+ * until Postgres aborts one; `write` makes the second wait at the start instead.
  */
 export async function ownedConversation(tx: Queryable, sealer: Sealer, ownerId: string, id: string,
-  lock?: 'share' | 'update'): Promise<ConversationRow | null> {
+  lock?: 'share' | 'write' | 'update'): Promise<ConversationRow | null> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
-  const locking = lock === 'update' ? ' FOR UPDATE' : lock === 'share' ? ' FOR SHARE' : '';
+  const locking = lock === undefined ? '' : { share: ' FOR SHARE', write: ' FOR NO KEY UPDATE', update: ' FOR UPDATE' }[lock];
   const rows = await tx.query<StoredConversation>(
     `SELECT ${CONVERSATION_COLUMNS} FROM idk.conversations WHERE owner_id = $1 AND id = $2 AND deleted_at IS NULL${locking}`,
     [ownerId, id]);

@@ -53,8 +53,9 @@ export async function storeSealed(deps: AskDependencies, person: PersonContext, 
   if (title === null || messages.some((m) => m.bytes === null)) return { kind: 'invalid' };
   const owner = person.principal.id;
   return deps.db.transaction(scopeOf(person), async (tx) => {
-    // Share-locked, like every other writer, so a delete of the conversation waits for this or wins.
-    const conversation = await ownedConversation(tx, deps.sealer, owner, conversationId, 'share');
+    // Locked so a delete of the conversation waits for this or wins; for writing, since the title
+    // update below changes the conversation's own row.
+    const conversation = await ownedConversation(tx, deps.sealer, owner, conversationId, 'write');
     if (conversation === null) return { kind: 'not_found' as const };
     if (conversation.protection !== 'device') return { kind: 'not_device' as const };
     const refused: string[] = [];

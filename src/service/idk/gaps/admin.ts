@@ -178,9 +178,11 @@ export class AdminGaps {
   async answer(person: PersonContext, caseId: string, input: { body: string; links: readonly string[] }) {
     const { db, clock, config, sealer } = this.options;
     return db.transaction(operatorScope(person), async (tx) => {
+      // Locked for writing, not shared: the answer updates this row below, and two answers each
+      // holding a share lock would wait on each other until Postgres aborted one.
       const found = await tx.query<{ kept: boolean; view_scope: unknown }>(
         `SELECT cleared_at IS NULL AND (payload IS NOT NULL OR payload_enc IS NOT NULL) AS kept, view_scope FROM idk.gap_cases
-         WHERE id = $1 FOR SHARE`, [caseId]);
+         WHERE id = $1 FOR NO KEY UPDATE`, [caseId]);
       const kase = found.rows[0];
       if (kase === undefined) return fail(404, 'not_found');
       if (!kase.kept) return fail(409, 'not_kept', ['This question was taken back or closed. There is nothing to answer.']);
