@@ -55,6 +55,8 @@ const STORAGE_UNAVAILABLE =
   "Ask Rock can't reach its storage right now. Try again in a minute. You can still file your request in Basecamp the usual way.";
 /** Earlier turns sent to the model, newest last. Older ones are dropped, never summarised. */
 const HISTORY_TURNS = 12;
+const SENT_NOTE =
+  'The request drafted earlier in this conversation has already been sent and can no longer change. Say so plainly, and if the staff member wants something new or different, tell them to start a new request.';
 
 const BASE = '/v1/ask-rock';
 
@@ -367,10 +369,15 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
 
         // Read with its exact value: a template switch later requires the draft unchanged since this
         // read, the one the model saw.
-        const existingRead = conversation.draftId === null ? null : await ownedDraftRaw(conversation.draftId, viewer);
+        const drafted = conversation.draftId === null ? null : await ownedDraftRaw(conversation.draftId, viewer);
+        // A draft that was already sent is never reworked (see below). The model is told so instead of
+        // being shown it as the current draft, which would have it describe changes that are never saved.
+        const sent = drafted !== null && drafted.stored.filing.state !== 'none';
+        const existingRead = sent ? null : drafted;
         const existing = existingRead?.stored ?? null;
-        const draftContext: ModelInputPart[] =
-          existing === null
+        const draftContext: ModelInputPart[] = sent
+          ? [{ role: 'untrusted-record', text: SENT_NOTE }]
+          : existing === null
             ? []
             : [
                 {
@@ -398,12 +405,16 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
         reply = answer.reply;
 
         const template = answer.templateId === null ? null : (templates.find((t) => t.id === answer.templateId) ?? null);
-        if (template !== null) {
+        // Nothing is drafted over a sent request, and no second draft is started from it: one built
+        // from the same conversation could file the same request twice.
+        if (template !== null && !sent) {
           draftUpdate = { template, answer, existingId: existing?.draft.draftId ?? null, existingRaw: existingRead?.raw ?? null };
         }
       }
 
       conversation.messages.push({ role: 'staff', text: turn.message }, { role: 'ask-rock', text: reply });
+      // Only the last turns are ever read back, so only those are kept.
+      conversation.messages = conversation.messages.slice(-HISTORY_TURNS * 2);
 
       // The turn's whole outcome is written in one conditional change at the end: the draft, the
       // conversation, and the record a retry of this turn replays. Only if this run still holds the
