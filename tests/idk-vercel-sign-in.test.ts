@@ -91,6 +91,7 @@ describe('Sign in with Vercel', () => {
     });
     expect(sent).toHaveLength(1);
     expect(sent[0]?.url).toBe(VERCEL_TOKEN_URL);
+    expect(sent[0]?.init.redirect).toBe('error');
     const form = new URLSearchParams(String(sent[0]?.init.body));
     expect(Object.fromEntries(form)).toEqual({
       grant_type: 'authorization_code',

@@ -64,6 +64,14 @@ function recordOf(todo: TodoJson, dedupeKey: string): FiledRecord | null {
   return { reference: String(todo.id), url: todo.app_url, filedAt: todo.created_at };
 }
 
+function sameOrigin(url: string, base: string): boolean {
+  try {
+    return new URL(url).origin === new URL(base).origin;
+  } catch {
+    return false;
+  }
+}
+
 function nextLink(headers: Readonly<Record<string, string>>): string | null {
   const link = Object.entries(headers).find(([name]) => name.toLowerCase() === 'link')?.[1];
   const match = link === undefined ? null : /<([^>]+)>\s*;\s*rel="next"/.exec(link);
@@ -174,6 +182,8 @@ export class BasecampFilingProvider implements FilingProvider {
           return record === null ? { kind: 'unknown' } : { kind: 'found', ...record };
         }
         url = nextLink(page.headers);
+        // The person's token goes with every page, so a next page is followed only on Basecamp itself.
+        if (url !== null && !sameOrigin(url, this.#base)) return { kind: 'unknown' };
       }
     }
     return { kind: 'absent' };
