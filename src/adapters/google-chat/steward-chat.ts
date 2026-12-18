@@ -54,6 +54,8 @@ export function googleChatStewardSpaces({ transport, webhooks }: GoogleChatSpace
       if (response.status >= 400 && response.status < 500 && response.status !== 429) {
         throw new RejectedDeliveryError(`The chat space refused the message (${response.status}).`);
       }
+      // A server error can come after the post was accepted, so it is not known to be unsent.
+      if (response.status >= 500) throw new AmbiguousDeliveryError(`The chat space answered ${response.status}; the message may have been posted.`);
       if (!response.ok) throw new Error(`The chat space did not take the message (${response.status}).`);
       const body = await response.json().catch(() => ({})) as { name?: unknown };
       return { deliveryRef: typeof body.name === 'string' ? body.name : idempotencyKey };

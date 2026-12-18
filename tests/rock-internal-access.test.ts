@@ -120,6 +120,19 @@ const access = (fixture: Fixture, now = () => 0) => {
   };
 };
 
+describe('the Rock key', () => {
+  it('is never sent on to a redirect', async () => {
+    const seen: RequestInit[] = [];
+    const access = createRockInternalAccess({
+      apiUrl: 'https://rock.example.test/api', apiKey: KEY, now: () => 0,
+      transport: (_url, init) => { seen.push(init); return Promise.resolve(new Response('[]', { status: 200 })); },
+    });
+    await access.canSeeInternalRock('7001').catch(() => undefined);
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every((init) => init.redirect === 'error')).toBe(true);
+  });
+});
+
 describe('asking Rock whether someone can see internal Rock', () => {
   const members: Fixture['members'] = {
     '7001': [{ GroupId: HOMEPAGE_GROUP, GroupMemberStatus: 1 }],
