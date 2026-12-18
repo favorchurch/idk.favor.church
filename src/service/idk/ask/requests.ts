@@ -68,7 +68,7 @@ export class RequestService {
     const owner = person.principal.id;
     const templates = await this.#templates();
     return this.deps.db.transaction(scopeOf(person), async (tx) => {
-      if ((await ownedConversation(tx, this.deps.sealer, owner, conversationId)) === null) return problem(404, 'not_found');
+      if ((await ownedConversation(tx, this.deps.sealer, owner, conversationId, 'share')) === null) return problem(404, 'not_found');
       const draft = await currentDraft(tx, this.deps.sealer, owner, conversationId, true);
       if (draft === null) return problem(404, 'not_found');
       if (draft.state === 'submitting' || draft.state === 'submitted' || (await this.#liveAttempt(tx, draft.id)) !== null) {
@@ -112,7 +112,7 @@ export class RequestService {
     const owner = person.principal.id;
     const templates = await this.#templates();
     return this.deps.db.transaction(scopeOf(person), async (tx) => {
-      if ((await ownedConversation(tx, this.deps.sealer, owner, conversationId)) === null) return problem(404, 'not_found');
+      if ((await ownedConversation(tx, this.deps.sealer, owner, conversationId, 'share')) === null) return problem(404, 'not_found');
       let draft = await currentDraft(tx, this.deps.sealer, owner, conversationId, true);
       if (draft === null) return problem(404, 'not_found');
       const current = async () => artifactFor(tx, this.deps, owner, conversationId, this.now());
@@ -167,7 +167,7 @@ export class RequestService {
     };
     const prepared: Prepared = await this.deps.db.transaction(scopeOf(person), async (tx) => {
       const answer = (outcome: RequestOutcome) => ({ kind: 'answer' as const, outcome });
-      if ((await ownedConversation(tx, this.deps.sealer, owner, conversationId)) === null) return answer(problem(404, 'not_found'));
+      if ((await ownedConversation(tx, this.deps.sealer, owner, conversationId, 'share')) === null) return answer(problem(404, 'not_found'));
       const draft = await currentDraft(tx, this.deps.sealer, owner, conversationId, true);
       if (draft === null) return answer(problem(404, 'not_found'));
       const current = async () => artifactFor(tx, this.deps, owner, conversationId, this.now());
