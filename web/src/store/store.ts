@@ -392,13 +392,23 @@ export function setConversations(items: ConversationItem[]) {
 
 /** Runs an optimistic change, and puts the cache back if the service refuses it. */
 async function optimistic(apply: (s: State) => State, call: () => Promise<unknown>) {
-  const before = state;
+  const viewer = state.viewerId;
+  const before = personalOf(state, viewer);
   update(apply);
+  const after = personalOf(state, viewer);
+  // The fields of the person's state this change touched, and nothing else.
+  const touched = (Object.keys(after) as (keyof Personal)[]).filter((key) => after[key] !== before[key]);
   try {
     await call();
   } catch (error) {
     // Only the parts this change touched go back; later changes from elsewhere stay.
-    update((s) => ({ ...s, personal: before.personal }));
+    update((s) => {
+      if (s.viewerId !== viewer) return s;
+      const now = personalOf(s, viewer);
+      const restored = { ...now };
+      for (const key of touched) (restored as Record<string, unknown>)[key] = before[key];
+      return { ...s, personal: { ...s.personal, [viewer]: restored } };
+    });
     if (!(error instanceof ApiError && error.signedOut)) console.warn('idk: the service did not take that change', error);
   }
 }
