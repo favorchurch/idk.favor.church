@@ -206,6 +206,7 @@ const uid = (p: string) =>
 /** Drops everything about the person. On sign-out, and on any 401. */
 export function signedOut() {
   forgetPeople();
+  forgetDeleted();
   device.forget();
   commit({ ...blank('signed-out'), b3: state.b3, sidebar: state.sidebar });
 }
@@ -383,6 +384,11 @@ export function fromItem(item: ConversationItem, had?: Conversation): Conversati
  * the delete finished still carries one, and must not put it back on the page.
  */
 const deleted = new Set<string>();
+
+/** A fresh page or a new person: nothing read from here on is from before a delete in this tab. */
+export function forgetDeleted() {
+  deleted.clear();
+}
 
 export function setConversations(items: ConversationItem[]) {
   items = items.filter((i) => !deleted.has(i.id));
