@@ -46,13 +46,20 @@ export function YouPage() {
 
   async function turnOff() {
     setPasskey({ busy: true, trouble: '' });
+    // A key is forgotten in this tab only once the service has turned it off. One still on is
+    // kept, so its conversations stay readable here, and the page says it did not turn off.
+    let failed = false;
     for (const k of privacy?.deviceKeys.filter((k) => !k.disabled) ?? []) {
-      await api.disableDeviceKey(k.id).catch(() => {});
-      forget(k.id);
+      try {
+        await api.disableDeviceKey(k.id);
+        forget(k.id);
+      } catch {
+        failed = true;
+      }
     }
     await loadPrivacy();
     await refreshConversations().catch(() => {});
-    setPasskey({ busy: false, trouble: '' });
+    setPasskey({ busy: false, trouble: failed ? PASSKEY_TROUBLE.not_turned_off! : '' });
   }
   const conversations = conversationsOf(state, viewer);
   const filed = conversations.filter((c) => c.artifact?.state === 'submitted').length;
