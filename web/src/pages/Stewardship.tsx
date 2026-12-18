@@ -18,7 +18,7 @@ import { ago, Byline, Confirm, fmtDate, Icon, Stripe, Title } from '../component
 import { contributionsOf, escalationFor, escalationsFor, readable, VISIBILITY_LABEL } from '../store/access';
 import { setCorner } from '../store/layout';
 import { actions, getState, loadArticle, loadEscalations, setPersonal, useStore, useViewer } from '../store/store';
-import { NotAllowed, NotFound } from './States';
+import { NotAllowed, NotFound, NotLoaded } from './States';
 
 const STATUS: Record<Contribution['status'], { word: string; tone: 'plain' | 'good' | 'warn' | 'bad' }> = {
   draft: { word: 'Draft', tone: 'plain' },
@@ -132,10 +132,25 @@ const sameOptions = (a: readonly string[], b: readonly string[]) => a.length ===
 
 export function EditorPage({ slug }: { slug?: string }) {
   const ready = useStore((s) => !slug || Boolean(s.full[slug]) || Boolean(s.missing[slug]));
+  const current = useStore((s) => (slug ? s.aliasOf[slug] : undefined));
+  // A 404 is "idk that page". Any other failure is the service not answering this time, which
+  // says so and can be tried again, as the article page does.
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    if (slug) void loadArticle(slug).catch(() => {});
-  }, [slug]);
-  if (!ready) return <div className="loading" aria-busy="true" />;
+    let live = true;
+    setFailed(false);
+    if (slug) loadArticle(slug).catch(() => live && setFailed(true));
+    return () => {
+      live = false;
+    };
+  }, [slug, attempt]);
+  // An old address: edit the article under its current slug.
+  useEffect(() => {
+    if (current) navigate(`/${current}/edit${location.search}`, { replace: true });
+  }, [current]);
+  if (failed) return <NotLoaded onRetry={() => setAttempt((n) => n + 1)} />;
+  if (!ready || current) return <div className="loading" aria-busy="true" />;
   return slug ? <Editor key={slug} slug={slug} /> : <NotFound />;
 }
 
