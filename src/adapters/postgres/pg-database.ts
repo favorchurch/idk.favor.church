@@ -11,6 +11,8 @@ export interface PgDatabaseOptions {
   readonly maxPerRole?: number;
   /** PEM of the CA the server certificate must chain to. Verification is always full. */
   readonly ca?: string;
+  /** Told when a connection drops on its own. Gets a fixed sentence, never the error or the address. */
+  readonly onConnectionLost?: (message: string) => void;
 }
 
 /** Drops `sslmode` and friends from a URL so the explicit, verifying TLS settings below win. */
@@ -22,11 +24,17 @@ export function withoutSslParameters(url: string): string {
 
 export class PgDatabase implements Database {
   readonly #pools = new Map<ActorScope['role'], pg.Pool>();
+  readonly #lost: (error: Error) => void;
 
   constructor(options: PgDatabaseOptions) {
+    const told = options.onConnectionLost ?? (() => undefined);
+    // A connection the server or the pooler closes raises 'error' on the pool (idle) or the client
+    // (checked out). Unheard, that event ends the process and every request on it. The pool drops
+    // the closed connection by itself; a request using it fails on its own query.
+    this.#lost = () => told('A database connection closed unexpectedly.');
     for (const [role, url] of Object.entries(options.urls) as [ActorScope['role'], string | undefined][]) {
       if (url === undefined || url === '') continue;
-      this.#pools.set(role, new pg.Pool({
+      const pool = new pg.Pool({
         connectionString: options.ca === undefined ? url : withoutSslParameters(url),
         ...(options.ca === undefined ? {} : { ssl: { ca: options.ca, rejectUnauthorized: true } }),
         max: options.maxPerRole ?? 3,
@@ -34,7 +42,9 @@ export class PgDatabase implements Database {
         connectionTimeoutMillis: 5_000,
         statement_timeout: 15_000,
         application_name: `idk-${role}`,
-      }));
+      });
+      pool.on('error', this.#lost);
+      this.#pools.set(role, pool);
     }
   }
 
@@ -42,6 +52,8 @@ export class PgDatabase implements Database {
     const pool = this.#pools.get(scope.role);
     if (pool === undefined) throw new Error(`No database connection is configured for the ${scope.role} role.`);
     const client = await pool.connect();
+    client.on('error', this.#lost);
+    let broken: Error | undefined;
     const tx: Queryable = {
       async query(text, params) {
         const result = await client.query({ text, values: params === undefined ? [] : [...params] });
@@ -55,10 +67,14 @@ export class PgDatabase implements Database {
       await client.query('COMMIT');
       return value;
     } catch (error) {
-      await client.query('ROLLBACK').catch(() => undefined);
+      // A connection that cannot even roll back is not given to the next transaction.
+      await client.query('ROLLBACK').catch((failure: unknown) => {
+        broken = failure instanceof Error ? failure : new Error('The rollback failed.');
+      });
       throw error;
     } finally {
-      client.release();
+      client.removeListener('error', this.#lost);
+      client.release(broken);
     }
   }
 
