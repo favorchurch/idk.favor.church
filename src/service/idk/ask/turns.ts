@@ -276,7 +276,7 @@ export class TurnEngine {
     const sentAt = new Date(this.now());
     const nowIso = sentAt.toISOString();
     return this.deps.db.transaction(scopeOf(person), async (tx) => {
-      const conversation = await ownedConversation(tx, this.deps.sealer, owner, conversationId);
+      const conversation = await ownedConversation(tx, this.deps.sealer, owner, conversationId, 'share');
       if (conversation === null) return { kind: 'error' as const, status: 404, error: 'not_found' };
       const again = await tx.query<{ id: string }>(
         `SELECT id FROM idk.messages WHERE owner_id = $1 AND conversation_id = $2 AND client_key = $3`, [owner, conversationId, body.clientKey]);
@@ -354,7 +354,7 @@ export class TurnEngine {
   async retry(person: PersonContext, conversationId: string, replyId: string, body?: RetryBody): Promise<StartOutcome> {
     const owner = person.principal.id;
     return this.deps.db.transaction(scopeOf(person), async (tx) => {
-      const conversation = await ownedConversation(tx, this.deps.sealer, owner, conversationId);
+      const conversation = await ownedConversation(tx, this.deps.sealer, owner, conversationId, 'share');
       if (conversation === null || !/^[0-9a-f-]{36}$/i.test(replyId)) return { kind: 'error' as const, status: 404, error: 'not_found' };
       const device = conversation.protection === 'device';
       if (device !== (body !== undefined)) return { kind: 'error' as const, status: 400, error: 'invalid_request' };

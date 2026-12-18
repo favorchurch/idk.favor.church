@@ -346,7 +346,7 @@ export class GapIntake {
     const now = this.options.clock();
     // A deleted conversation kept only as an anchor for receipts or files takes no new question.
     const conversation = await tx.query<{ protection: string }>(
-      'SELECT protection FROM idk.conversations WHERE owner_id = $1 AND id = $2 AND deleted_at IS NULL', [owner, conversationId]);
+      'SELECT protection FROM idk.conversations WHERE owner_id = $1 AND id = $2 AND deleted_at IS NULL FOR SHARE', [owner, conversationId]);
     if (conversation.rows.length === 0) fail(404, 'not_found');
     const device = conversation.rows[0]?.protection === 'device';
     // Only a device-protected conversation's own browser supplies its messages; a standard one never does.

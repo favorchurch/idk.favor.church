@@ -158,10 +158,18 @@ async function openConversation(sealer: Sealer, ownerId: string, row: StoredConv
 }
 
 /** The person's own live conversation. One whose title cannot be opened is withheld: not found. */
-export async function ownedConversation(tx: Queryable, sealer: Sealer, ownerId: string, id: string): Promise<ConversationRow | null> {
+/**
+ * The owner's live conversation, opened, or null. A write that adds to the conversation passes
+ * `share`, and deleting it passes `update`, so a delete and a write in flight at the same moment
+ * run one after the other: the write either lands before the delete looks, or finds the
+ * conversation gone.
+ */
+export async function ownedConversation(tx: Queryable, sealer: Sealer, ownerId: string, id: string,
+  lock?: 'share' | 'update'): Promise<ConversationRow | null> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+  const locking = lock === 'update' ? ' FOR UPDATE' : lock === 'share' ? ' FOR SHARE' : '';
   const rows = await tx.query<StoredConversation>(
-    `SELECT ${CONVERSATION_COLUMNS} FROM idk.conversations WHERE owner_id = $1 AND id = $2 AND deleted_at IS NULL`,
+    `SELECT ${CONVERSATION_COLUMNS} FROM idk.conversations WHERE owner_id = $1 AND id = $2 AND deleted_at IS NULL${locking}`,
     [ownerId, id]);
   const row = rows.rows[0];
   return row === undefined ? null : openConversation(sealer, ownerId, row);
@@ -381,7 +389,7 @@ export async function deleteConversation(deps: AskDependencies, person: PersonCo
   const owner = person.principal.id;
   const deletedAt = new Date(now).toISOString();
   const result = await deps.db.transaction(scope, async (tx) => {
-    const conversation = await ownedConversation(tx, deps.sealer, owner, id);
+    const conversation = await ownedConversation(tx, deps.sealer, owner, id, 'update');
     if (conversation === null) return { kind: 'not_found' as const };
     const unresolved = await tx.query(
       `SELECT 1 FROM idk.filing_attempts f JOIN idk.request_drafts d ON d.id = f.draft_id

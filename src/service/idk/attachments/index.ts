@@ -160,7 +160,8 @@ export class AttachmentService {
     const createdAt = new Date(this.now()).toISOString();
     return this.db.transaction(this.#scope(person), async (tx) => {
       const conversation = await tx.query<{ protection: string }>(
-        `SELECT protection FROM idk.conversations WHERE owner_id = $1 AND id = $2 AND deleted_at IS NULL`,
+        // Shared lock: a delete of this conversation in flight waits, or this finds it gone.
+        `SELECT protection FROM idk.conversations WHERE owner_id = $1 AND id = $2 AND deleted_at IS NULL FOR SHARE`,
         [person.principal.id, input.conversationId]);
       if (conversation.rows.length === 0) return { ok: false as const, error: 'not_found' as const };
       // A file would be sealed by the server, so a device-protected conversation takes none (0018).
