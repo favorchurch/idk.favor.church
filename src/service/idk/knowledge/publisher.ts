@@ -105,6 +105,12 @@ export async function checkPublishable(tx: Queryable, input: {
       break;
     }
   }
+  // A citation points at a source by its place in the list. The same source and evidence twice is
+  // stored once, which would move every later citation onto the wrong source.
+  const pairs = new Set(input.sources.map((s) => JSON.stringify([s.sourceId, s.evidenceId])));
+  if (problems.length === 0 && pairs.size < input.sources.length) {
+    problems.push('Each source may be listed once. Cite the same entry again instead of repeating it.');
+  }
   const sourceIds = [...new Set(input.sources.map((s) => s.sourceId))];
   if (sourceIds.length > 0 && problems.length === 0) {
     const rows = await tx.query<{ id: string; enabled: boolean; audience_keys: string[]; campus_keys: string[] }>(
