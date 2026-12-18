@@ -375,6 +375,9 @@ export class StewardControlPlane {
     return this.#write(worker, async (tx) => {
       const now = clock();
       const key = `chat:${input.key}`;
+      // One queueing at a time: two calls with the same key would otherwise both miss and the second
+      // fail on the key, and calls with different keys could all pass the daily count together.
+      await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended('idk.steward-chat-queue', 0))`);
       const existing = await tx.query<{ state: string; record_id: string }>(
         'SELECT state, record_id FROM idk.steward_outbox WHERE idempotency_key = $1', [key]);
       const before = existing.rows[0];
