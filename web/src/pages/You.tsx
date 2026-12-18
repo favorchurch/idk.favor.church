@@ -36,12 +36,15 @@ export function YouPage() {
     setPasskey({ busy: true, trouble: '' });
     try {
       await enable();
-      await loadPrivacy();
-      await refreshConversations();
-      setPasskey({ busy: false, trouble: '' });
     } catch (error) {
       setPasskey({ busy: false, trouble: PASSKEY_TROUBLE[error instanceof DeviceError ? error.code : 'refused'] ?? PASSKEY_TROUBLE.refused! });
+      return;
     }
+    // Protection is on from here. A failed re-read is not the passkey failing: saying "nothing
+    // changed" would lead the person to register a second passkey.
+    await loadPrivacy().catch(() => {});
+    await refreshConversations().catch(() => {});
+    setPasskey({ busy: false, trouble: '' });
   }
 
   async function turnOff() {

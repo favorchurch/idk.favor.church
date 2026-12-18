@@ -658,8 +658,10 @@ export const actions = {
     if (had.protection === 'device' && (state.locked[id] || !device.keyFor(had.deviceKeyId))) return;
     update((s) => ({ ...s, conversations: s.conversations.map((c) => (c.id === id ? { ...c, title: name } : c)) }));
     const save = had.protection === 'device' ? device.sealAndStore(had, [], name) : api.renameConversation(id, name);
+    // A refused rename goes back only if nothing renamed the conversation since: a later rename
+    // that the service took stays.
     void save.catch(() =>
-      update((s) => ({ ...s, conversations: s.conversations.map((c) => (c.id === id ? { ...c, title: had.title } : c)) })),
+      update((s) => ({ ...s, conversations: s.conversations.map((c) => (c.id === id && c.title === name ? { ...c, title: had.title } : c)) })),
     );
   },
   /**
