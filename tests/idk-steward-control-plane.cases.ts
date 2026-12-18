@@ -154,6 +154,19 @@ describe('the control plane', () => {
       expect((await myGaps())[0]).toMatchObject({ status: 'closed', retention: { kept: false } });
     });
 
+    it('refuses to close and delete when the deployment keeps submissions, and keeps the question', async () => {
+      configure(w, { keepSubmissions: true });
+      const { caseId } = await sendSummary(w);
+      const refused = await outcome(caseId, { resolution: 'closed', triage: 'neither' });
+      expect(refused.status).toBe(409);
+      expect(await json(refused)).toMatchObject({ error: 'purge_disabled' });
+      const kept = await caseRow(caseId);
+      expect(kept).toMatchObject({ status: 'received', resolution: null, cleared_at: null });
+      expect(kept?.payload).not.toBeNull();
+      expect(await json(await outcome(caseId, { resolution: 'insufficient-evidence' }))).toMatchObject({ kept: true });
+      expect(await caseRow(caseId)).toMatchObject({ status: 'closed', resolution: 'insufficient-evidence', cleared_at: null });
+    });
+
     it('lets B3 say when it expects to come back, and shows the asker', async () => {
       const { caseId } = await sendSummary(w);
       const when = new Date(w.now.ms + 3 * 86_400_000).toISOString();

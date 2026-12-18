@@ -38,7 +38,7 @@ export interface ControlPlaneOptions {
   readonly queue: JobQueue;
   readonly publisher: KnowledgePublisher & Partial<ArticleRetirer> & { publishContribution?(worker: WorkerContext['principal'], id: string): Promise<PublishOutcome> };
   readonly clock: () => number;
-  readonly config: Pick<StewardConfig, 'chatMessagesPerDay' | 'followUpsPerQuestion' | 'chatSpaces'> & { readonly stewardSubject?: string };
+  readonly config: Pick<StewardConfig, 'chatMessagesPerDay' | 'followUpsPerQuestion' | 'chatSpaces' | 'keepSubmissions'> & { readonly stewardSubject?: string };
   /** Asset storage. Absent until a private store and a scanner are bound: uploads are refused. */
   readonly objects?: ObjectStore | undefined;
   readonly scanner?: UploadScanner | undefined;
@@ -273,11 +273,15 @@ export class StewardControlPlane {
 
   /**
    * What came of it. `resolved` needs an active article with a published version; `closed`
-   * deletes what was shared at once; `insufficient-evidence` keeps it. Nothing is said to the
+   * deletes what was shared at once, unless the deployment keeps submissions, when it is refused;
+   * `insufficient-evidence` keeps it. Nothing is said to the
    * asker beyond their receipt unless Bananabot also posts a follow-up.
    */
   async resolve(worker: WorkerContext, caseId: string, input: Resolution) {
-    const { clock } = this.options;
+    const { clock, config } = this.options;
+    if (config.keepSubmissions === true && resolutionPurges(input.resolution)) {
+      fail(409, 'purge_disabled', ['This deployment keeps what people sent. Use insufficient-evidence instead of closed.']);
+    }
     return this.#write(worker, async (tx) => {
       const kase = await lockCase(tx, caseId);
       const now = at(clock());

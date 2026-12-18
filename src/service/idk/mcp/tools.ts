@@ -265,7 +265,7 @@ export const TOOLS: readonly ToolDefinition[] = [
     name: 'questions_set_outcome',
     title: 'Set a question\'s outcome',
     description: '`resolved` needs `articleId` of a published, active article; `insufficient-evidence` keeps the question; ' +
-      '`closed` deletes what the person sent, now.',
+      '`closed` deletes what the person sent, now, unless this deployment keeps submissions (409 `purge_disabled`).',
     scopes: ['gaps:write'], readOnly: false, destructive: true,
     input: z.object({
       caseId: uuid,
