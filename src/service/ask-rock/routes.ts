@@ -112,6 +112,10 @@ const DraftAnswerSchema = z.object({
     .default([]),
 });
 
+/** A sent request whose template has since been retired: it was sent, and nothing more is needed. */
+const SENT_BUT_TEMPLATE_GONE =
+  'This request was already sent. Its form has since been retired, so idk can’t show it here any more. Nothing more needs sending.';
+
 const BLOCKER_MESSAGES: Record<SubmissionBlocker, string> = {
   'draft-invalid': 'This request cannot be read. Start a new one.',
   'acting-person-is-not-requester': 'Only the person who started this request can file it.',
@@ -200,6 +204,9 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
         return jsonResponse(503, { error: 'storage_unavailable', message: STORAGE_UNAVAILABLE });
       }
       if (error instanceof TemplateGone) {
+        // A request already sent must never be answered with "file this one by hand": that would
+        // make a second request. Its own template having gone changes nothing about what was sent.
+        if (error.sent) return jsonResponse(409, { error: 'refused', message: SENT_BUT_TEMPLATE_GONE });
         return jsonResponse(422, { error: 'refused', message: BLOCKER_MESSAGES['template-source-changed'] });
       }
       throw error;
@@ -211,12 +218,16 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
   }
 
   /** Thrown when a stored draft names a template the catalog no longer has. Answered as 422, not 500. */
-  class TemplateGone extends Error {}
+  class TemplateGone extends Error {
+    constructor(readonly sent: boolean) {
+      super('The template is no longer in the catalog.');
+    }
+  }
 
   async function artifactFor(stored: StoredDraft, viewer: AskRockViewer): Promise<AskRockArtifact> {
     const template = await templateById(stored.draft.template.id);
     if (template === null) {
-      throw new TemplateGone();
+      throw new TemplateGone(stored.filing.state !== 'none');
     }
     const view = presentDraft(stored.draft, template, {
       actingRockPersonId: viewer.rockPersonId,
