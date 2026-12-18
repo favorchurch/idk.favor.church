@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import {
   draftContentFingerprint,
@@ -95,8 +96,9 @@ type StoredDraft = z.infer<typeof StoredDraftSchema>;
 
 const TurnRecordSchema = z.union([
   // `token` names the run holding the claim; only that run may complete or release it.
-  z.object({ state: z.literal('running'), token: z.string().optional() }).strict(),
-  z.object({ state: z.literal('done'), events: z.array(AskRockTurnEventSchema) }).strict(),
+  // `request` is a digest of what the turn was sent (absent in records written before it existed).
+  z.object({ state: z.literal('running'), token: z.string().optional(), request: z.string().optional() }).strict(),
+  z.object({ state: z.literal('done'), events: z.array(AskRockTurnEventSchema), request: z.string().optional() }).strict(),
 ]);
 
 const ScopeAnswerSchema = z.object({ kind: z.enum(['in_scope', 'adjacent', 'other_team', 'unrelated']) });
@@ -298,7 +300,7 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
   async function runTurn(
     viewer: AskRockViewer,
     turn: z.infer<typeof AskRockTurnRequestSchema>,
-    claim: { key: string; raw: string },
+    claim: { key: string; raw: string; request: string },
   ): Promise<AskRockTurnEvent[]> {
     const gateway = deps.gateway;
     const events: AskRockTurnEvent[] = [];
@@ -465,7 +467,7 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
         }
         change.write.push(
           { key: conversationKey(conversationId), value: JSON.stringify(saved), ttlSeconds: RETENTION_SECONDS },
-          { key: claim.key, value: JSON.stringify({ state: 'done', events: outcome }), ttlSeconds: TURN_SECONDS },
+          { key: claim.key, value: JSON.stringify({ state: 'done', events: outcome, request: claim.request }), ttlSeconds: TURN_SECONDS },
         );
         if (await store.applyIfUnchanged(change)) return outcome;
         // Lost. Another run of this same turn took over its claim; or another turn answered in this
@@ -564,11 +566,24 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
       return jsonResponse(400, { error: 'invalid_request', message: 'That message could not be read.' });
     }
     const key = turnKey(viewer.rockPersonId, parsed.data.clientTurnId);
-    const claimRaw = JSON.stringify({ state: 'running', token: newId() });
+    const requestDigest = createHash('sha256')
+      .update(JSON.stringify([parsed.data.conversationId, parsed.data.message]))
+      .digest('base64url');
+    const claimRaw = JSON.stringify({ state: 'running', token: newId(), request: requestDigest });
     const claimed = await store.setIfAbsent(key, claimRaw, { ttlSeconds: RUNNING_TURN_SECONDS });
     if (!claimed) {
       // A retry of a turn the service already received is answered once: with what that turn said.
       const previous = await load(key, TurnRecordSchema);
+      if (previous?.request !== undefined && previous.request !== requestDigest) {
+        // The same turn id with a different message is not a retry: replaying the other answer, or
+        // telling it to wait, would pass that answer off as this message's.
+        return streamOf([
+          {
+            event: 'turn.failed',
+            data: { code: 'turn_id_reused', message: 'That message could not be matched to its reply. Send it again.', retryable: false },
+          },
+        ]);
+      }
       if (previous?.state === 'done') return streamOf(previous.events);
       return streamOf([
         {
@@ -588,7 +603,7 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
         .catch(() => false);
     let events: AskRockTurnEvent[];
     try {
-      events = await runTurn(viewer, parsed.data, { key, raw: claimRaw });
+      events = await runTurn(viewer, parsed.data, { key, raw: claimRaw, request: requestDigest });
     } catch (error) {
       // Never leave the turn claimed as running: a retry would be refused until the claim lapses.
       await settle(null);
@@ -598,7 +613,7 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
     if (last?.event === 'turn.failed') {
       // A retryable failure has nothing to replay: the same clientTurnId may try again. A final one is
       // answered the same way to every retry. A completed turn recorded itself with its outcome.
-      await settle(last.data.retryable ? null : JSON.stringify({ state: 'done', events }));
+      await settle(last.data.retryable ? null : JSON.stringify({ state: 'done', events, request: requestDigest }));
     }
     return streamOf(events);
   }
