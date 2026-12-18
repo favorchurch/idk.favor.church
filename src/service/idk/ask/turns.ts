@@ -295,6 +295,15 @@ export function sseResponse(run: (emit: Emit) => Promise<void>): Response {
  * Every message is sealed (migration 0013). Ciphertext cannot be appended to, so a streaming reply
  * is held here as it grows and the whole reply is sealed again and rewritten at every flush.
  */
+/**
+ * One turn starts at a time in a conversation. The conversation is only share-locked, so that
+ * other writers can go on, and share locks do not exclude each other: without this, two tabs could
+ * both find nothing streaming and both start a model call.
+ */
+async function lockTurns(tx: Queryable, owner: string, conversationId: string): Promise<void> {
+  await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended('idk.turn:' || $1 || ':' || $2, 0))`, [owner, conversationId]);
+}
+
 export class TurnEngine {
   /** Turns running in this instance, so a stop that lands here aborts the model call at once. */
   readonly #running = new Map<string, AbortController>();
@@ -310,6 +319,7 @@ export class TurnEngine {
     return this.deps.db.transaction(scopeOf(person), async (tx) => {
       const conversation = await ownedConversation(tx, this.deps.sealer, owner, conversationId, 'share');
       if (conversation === null) return { kind: 'error' as const, status: 404, error: 'not_found' };
+      await lockTurns(tx, owner, conversationId);
       const again = await tx.query<{ id: string }>(
         `SELECT id FROM idk.messages WHERE owner_id = $1 AND conversation_id = $2 AND client_key = $3`, [owner, conversationId, body.clientKey]);
       const sent = again.rows[0];
@@ -362,7 +372,8 @@ export class TurnEngine {
          VALUES ($1, $2, $3, 'person', $4, $5, 'complete', $6, $7, $8, $5)`,
         [owner, conversationId, personMessageId, sealed.body, nowIso, body.clientKey, sealed.detail, this.deps.sealer.keyId]);
       if (body.attachmentIds.length > 0) {
-        await tx.query(`UPDATE idk.attachments SET message_id = $2 WHERE id = ANY($1::uuid[])`, [body.attachmentIds, personMessageId]);
+        await tx.query(`UPDATE idk.attachments SET message_id = $2 WHERE id = ANY($1::uuid[]) AND message_id IS NULL`,
+          [body.attachmentIds, personMessageId]);
       }
       const fence = await this.#openReply(tx, owner, conversationId, replyId, personMessageId, new Date(sentAt.getTime() + 1), {});
       const title = conversation.title === '' || conversation.title === NEW_TITLE ? body.text.replace(/\s+/g, ' ').slice(0, 80) : conversation.title;
@@ -388,6 +399,7 @@ export class TurnEngine {
     return this.deps.db.transaction(scopeOf(person), async (tx) => {
       const conversation = await ownedConversation(tx, this.deps.sealer, owner, conversationId, 'share');
       if (conversation === null || !/^[0-9a-f-]{36}$/i.test(replyId)) return { kind: 'error' as const, status: 404, error: 'not_found' };
+      await lockTurns(tx, owner, conversationId);
       const device = conversation.protection === 'device';
       if (device !== (body !== undefined)) return { kind: 'error' as const, status: 400, error: 'invalid_request' };
       const found = await selectMessages(tx, this.deps.sealer, owner,

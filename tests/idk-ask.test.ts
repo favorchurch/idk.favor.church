@@ -123,6 +123,25 @@ describe('conversations are durable and belong to one person', () => {
     expect((await json(await h.call('ana', 'GET', '/v1/conversations?q=report'))).conversations).toEqual([]);
   });
 
+  it('starts one turn at a time per conversation: the lock comes before the checks', async () => {
+    // PGlite has one connection, so two tabs cannot race here: check that the lock comes first.
+    const id = await newConversation(h);
+    const seen: string[] = [];
+    const original = h.db.transaction.bind(h.db);
+    h.db.transaction = ((scope, work) => original(scope, (tx) => work({
+      query: (text: string, values?: readonly unknown[]) => { seen.push(text); return tx.query(text, values); },
+    } as typeof tx))) as typeof h.db.transaction;
+    try {
+      await turn(h, id, 'How do I book a room?');
+    } finally {
+      h.db.transaction = original;
+    }
+    const lock = seen.findIndex((t) => t.includes('pg_advisory_xact_lock') && t.includes('idk.turn:'));
+    expect(lock).toBeGreaterThanOrEqual(0);
+    expect(lock).toBeLessThan(seen.findIndex((t) => t.includes('client_key = $3')));
+    expect(lock).toBeLessThan(seen.findIndex((t) => t.includes("status = 'streaming'")));
+  });
+
   it('treats the same clientKey as one message, and never runs the turn twice', async () => {
     h = await harness();
     const id = await newConversation(h);
