@@ -396,8 +396,11 @@ export function setConversations(items: ConversationItem[]) {
 
 // ----- Writes: to the service, then the cache follows -----
 
-/** Runs an optimistic change, and puts the cache back if the service refuses it. */
-async function optimistic(apply: (s: State) => State, call: () => Promise<unknown>) {
+/**
+ * Runs an optimistic change, and puts the cache back if the service refuses it. Resolves true when
+ * the service took it, false when it was put back, so a caller that says "sent" can wait for it.
+ */
+async function optimistic(apply: (s: State) => State, call: () => Promise<unknown>): Promise<boolean> {
   const viewer = state.viewerId;
   const before = personalOf(state, viewer);
   update(apply);
@@ -416,7 +419,9 @@ async function optimistic(apply: (s: State) => State, call: () => Promise<unknow
       return { ...s, personal: { ...s.personal, [viewer]: restored } };
     });
     if (!(error instanceof ApiError && error.signedOut)) console.warn('idk: the service did not take that change', error);
+    return false;
   }
+  return true;
 }
 
 function mine(s: State, fn: (p: Personal) => Personal): State {
@@ -490,10 +495,10 @@ export const actions = {
    * "Useful" or "not useful", on the version the person is reading. Their own answer, which they
    * can change or take back. B3 is given counts, never who. "Not useful" may carry a note.
    */
-  rateArticle(_who: string, slug: string, value: 'useful' | 'not' | null, note?: string) {
+  rateArticle(_who: string, slug: string, value: 'useful' | 'not' | null, note?: string): Promise<boolean> {
     const article = state.articles[slug];
-    if (!article) return;
-    void optimistic(
+    if (!article) return Promise.resolve(false);
+    return optimistic(
       (s) =>
         mine(s, (p) => {
           const { [slug]: _old, ...rest } = p.useful;
@@ -628,8 +633,8 @@ export const actions = {
   // ----- Shared knowledge -----
 
   /** A reader's note that something is wrong. It is the "not useful" answer with a note (idk-api.md). */
-  flag(slug: string, by: string, note: string) {
-    actions.rateArticle(by, slug, 'not', note);
+  flag(slug: string, by: string, note: string): Promise<boolean> {
+    return actions.rateArticle(by, slug, 'not', note);
   },
   /**
    * A section owner decides something B3 would not. The decision names the revision they had on
