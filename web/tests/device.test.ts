@@ -220,6 +220,9 @@ describe('device protection with a passkey PRF', () => {
         { id: 'b', from: 'idk' as const, text: 'sealed already', sealed: 'AQ==' },
         { id: 'c', from: 'idk' as const, text: 'still streaming', streaming: true },
         { id: 'd', from: 'idk' as const, text: 'Sent to B3.', gap: 'r' },
+        // A send the service refused before naming it: kept on screen, never handed back.
+        { id: 'you-1', from: 'you' as const, text: 'did not send' },
+        { id: 'reply-1', from: 'idk' as const, text: 'That did not send.', failed: true },
       ],
     };
     expect(unsealedIds(conversation)).toEqual(['a']);
