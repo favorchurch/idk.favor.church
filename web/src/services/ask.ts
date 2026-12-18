@@ -280,7 +280,14 @@ async function sealTurn(convId: string, turn: { replyId: string | null }): Promi
  * Sends what the person said, and streams idk's reply. Files past their 30 days are not sent,
  * even from a tab that was open when they passed them.
  */
-export async function runTurn(id: string, text: string, files: Attachment[] = []) {
+/**
+ * The key each message in this tab was sent with, by the message's id here. A message that did not
+ * send because the connection dropped may still have reached the service; sending it again with the
+ * same key gets the turn the service already has, never a second one.
+ */
+const sentKeys = new Map<string, string>();
+
+export async function runTurn(id: string, text: string, files: Attachment[] = [], clientKey = uid('turn')) {
   actions.sweepFiles();
   const conv = getState().conversations.find((c) => c.id === id);
   if (!conv || conv.busy) return;
@@ -290,6 +297,7 @@ export async function runTurn(id: string, text: string, files: Attachment[] = []
   // The model gets the conversation so far from this tab, which is the only place it can be read.
   const context = protectedHere ? device.contextOf(conv.messages, text) : undefined;
   const youPending = uid('you');
+  sentKeys.set(youPending, clientKey);
   const pending = uid('reply');
   const turn = { pending, youPending, replyId: null as string | null };
   actions.patchConversation(id, (c) =>
@@ -304,7 +312,7 @@ export async function runTurn(id: string, text: string, files: Attachment[] = []
     }),
   );
   await stream(id, turn, (onEvent, signal) =>
-    api.turn(id, { clientKey: uid('turn'), text, attachmentIds: sent.map((a) => serverIdOf(a.id)), ...(context ? { context } : {}) }, onEvent, signal),
+    api.turn(id, { clientKey, text, attachmentIds: sent.map((a) => serverIdOf(a.id)), ...(context ? { context } : {}) }, onEvent, signal),
   );
 }
 
@@ -341,7 +349,10 @@ export async function retry(id: string) {
     const asked = conv.messages.slice(0, conv.messages.indexOf(reply)).findLast((m) => m.from === 'you');
     if (!asked) return;
     actions.patchConversation(id, (c) => ({ ...c, messages: c.messages.filter((m) => m.id !== reply.id && m.id !== asked.id) }));
-    await runTurn(id, asked.text, asked.attachments ?? []);
+    // The same key as before: if the first try did reach the service, this gets that turn back.
+    const key = sentKeys.get(asked.id);
+    sentKeys.delete(asked.id);
+    await runTurn(id, asked.text, asked.attachments ?? [], key);
     return;
   }
   // Device protection: the service has neither the question nor the history, so they go again from here.
