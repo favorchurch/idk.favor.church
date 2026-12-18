@@ -136,6 +136,39 @@ describe('a streamed reply', () => {
     expect(reads).toEqual([]);
   });
 
+  it('reads a resent reply back until it settles when the first send is still being answered', async () => {
+    const { fake } = await bootAs('staff');
+    const id = await startConversation('Synthetic question asked twice');
+    const youId = '11111111-1111-4111-8111-111111111111';
+    const replyId = '22222222-2222-4222-8222-222222222222';
+    let reads = 0;
+    setFetch(async (input, init) => {
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (method === 'POST' && /\/turns$/.test(input)) {
+        const frames = [
+          `event: message\ndata: ${JSON.stringify({ messageId: youId, replyId })}\n\n`,
+          `event: delta\ndata: ${JSON.stringify({ replyId, text: 'Synthetic half' })}\n\n`,
+          `event: done\ndata: ${JSON.stringify({ replyId, status: 'streaming', replay: true })}\n\n`,
+        ].join('');
+        return new Response(frames, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+      }
+      if (method === 'GET' && input.endsWith(`/v1/conversations/${id}`)) {
+        reads += 1;
+        const body = (await (await fake.fetch(input, init)).json()) as { conversation: { messages: unknown[] } };
+        body.conversation.messages.push({ id: youId, from: 'you', text: 'Synthetic question asked twice' },
+          reads === 1 ? { id: replyId, from: 'idk', text: 'Synthetic half', streaming: true }
+            : { id: replyId, from: 'idk', text: 'Synthetic half, then the rest.' });
+        return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return fake.fetch(input, init);
+    });
+    await runTurn(id, 'Synthetic question asked twice');
+    expect(reads).toBe(2);
+    const reply = conv(id).messages.find((m) => m.id === replyId);
+    expect(reply).toMatchObject({ text: 'Synthetic half, then the rest.' });
+    expect(reply?.streaming).toBeFalsy();
+  }, 15_000);
+
   it('sends a message that may not have arrived again with the same key, so the service never takes it twice', async () => {
     const { fake } = await bootAs('staff');
     let drop = true;
