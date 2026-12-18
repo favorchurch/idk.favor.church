@@ -21,6 +21,26 @@ describe('the operator’s view of questions sent to B3', () => {
     return row?.id ?? '';
   };
 
+  it('pages through every question: cases sent at the same instant stay together, and one that will not open ends nothing',
+    async () => {
+      const ids = [];
+      for (const text of ['one', 'two', 'three', 'four']) ids.push((await sendSummary(w, `Synthetic summary ${text}.`)).caseId);
+      const [a, b, c, d] = ids;
+      const instant = new Date(w.now.ms).toISOString();
+      // The two newest were sent at the same instant; the newest one's sealed payload is swapped and will not open.
+      await w.db.admin('UPDATE idk.gap_cases SET created_at = $1::timestamptz WHERE id = ANY ($2::uuid[])', [instant, [c, d]]);
+      await w.db.admin(`UPDATE idk.gap_cases SET payload_enc = (SELECT payload_enc FROM idk.gap_cases WHERE id = $2) WHERE id = $1`,
+        [d, a]);
+      type Page = { gaps: { id: string }[]; next: string | null };
+      const first = await json<Page>(await asMarco('GET', '/v1/admin/gaps?limit=1'));
+      expect(first.gaps.map((g) => g.id)).toEqual([c]);
+      expect(first.next).toBe(instant);
+      const second = await json<Page>(await asMarco('GET', `/v1/admin/gaps?limit=1&before=${encodeURIComponent(first.next ?? '')}`));
+      expect(second.gaps.map((g) => g.id)).toEqual([b]);
+      const third = await json<Page>(await asMarco('GET', `/v1/admin/gaps?limit=1&before=${encodeURIComponent(second.next ?? '')}`));
+      expect(third.gaps.map((g) => g.id)).toEqual([a]);
+    });
+
   it('does not exist for anyone without the operate capability', async () => {
     const { caseId } = await sendSummary(w);
     for (const person of [ANA, BEN]) {

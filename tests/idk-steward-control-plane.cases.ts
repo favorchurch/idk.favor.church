@@ -94,6 +94,20 @@ describe('the control plane', () => {
       expect(await w.db.admin('SELECT * FROM idk.jobs')).toEqual([]);
     });
 
+    it('never ends a page between cases changed at the same instant, so paging misses none', async () => {
+      const ids = [];
+      for (const text of ['one', 'two', 'three']) ids.push((await sendSummary(w, `Synthetic summary ${text}.`)).caseId);
+      const instant = new Date(w.now.ms).toISOString();
+      await w.db.admin('UPDATE idk.gap_cases SET updated_at = $1::timestamptz', [instant]);
+      const page = await json<{ cases: { id: string }[]; next: string | null }>(
+        await w.handler(asWorker('GET', '/v1/steward/gaps?limit=1')));
+      expect(page.cases.map((c) => c.id).sort()).toEqual([...ids].sort());
+      expect(page.next).toBe(instant);
+      const rest = await json<{ cases: unknown[]; next: string | null }>(
+        await w.handler(asWorker('GET', `/v1/steward/gaps?limit=1&updatedAfter=${encodeURIComponent(page.next ?? '')}`)));
+      expect(rest).toEqual({ cases: [], next: null });
+    });
+
     it('lists cases without their content, filtered and paged by last change', async () => {
       const first = await sendSummary(w, 'Synthetic summary one.');
       const second = await sendSummary(w, 'Synthetic summary two.');
