@@ -45,6 +45,7 @@ export const PASSKEY_TROUBLE: Record<string, string> = {
   refused: 'idk couldn’t check that passkey. Nothing changed.',
   no_key: 'There’s no passkey turned on for idk.',
   unopenable: 'That passkey doesn’t open this conversation.',
+  not_turned_off: 'idk couldn’t turn device protection off just now, so it stays on. Try again in a moment.',
 };
 
 const day = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
