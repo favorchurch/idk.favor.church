@@ -156,6 +156,12 @@ export function form(path: string, values: Record<string, string | string[]>, he
   });
 }
 
+/** The session cookie plus the link-request cookie the authorize page set, as the same browser sends both back. */
+export const withRequestCookie = (page: Response, cookie: string): string => {
+  const bound = page.headers.getSetCookie().find((c) => c.startsWith('__Host-idk_oauthreq='))?.split(';')[0];
+  return bound === undefined ? cookie : cookie === '' ? bound : `${cookie}; ${bound}`;
+};
+
 export const requestIdOf = (html: string): string => /name="request_id" value="([^"]+)"/.exec(html)?.[1] ?? '';
 
 export interface Linked {
@@ -178,7 +184,7 @@ export async function link(w: Bridge, options: { scope?: string; approve?: strin
   const requestId = requestIdOf(await page.text());
   const approve = options.approve ?? (options.scope ?? ALL_SCOPES).split(' ');
   const decided = await w.handler(form('/oauth/authorize', { request_id: requestId, decision: 'approve', scope: approve },
-    { cookie, origin: ORIGIN }));
+    { cookie: withRequestCookie(page, cookie), origin: ORIGIN }));
   const location = new URL(decided.headers.get('location') ?? 'https://invalid.example.test/');
   const code = location.searchParams.get('code') ?? '';
   const exchanged = await w.handler(form('/oauth/token', {
