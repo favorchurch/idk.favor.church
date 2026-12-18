@@ -54,6 +54,8 @@ const STUCK_SUBMITTING_MS = 15 * 60 * 1000;
 const RUNNING_TURN_SECONDS = 5 * 60;
 const STORAGE_UNAVAILABLE =
   "Ask Rock can't reach its storage right now. Try again in a minute. You can still file your request in Basecamp the usual way.";
+const SIGN_IN_UNAVAILABLE =
+  "Ask Rock can't check your sign-in right now. Try again in a minute. You can still file your request in Basecamp the usual way.";
 /** Earlier turns sent to the model, newest last. Older ones are dropped, never summarised. */
 const HISTORY_TURNS = 12;
 const SENT_NOTE =
@@ -128,6 +130,15 @@ const BLOCKER_MESSAGES: Record<SubmissionBlocker, string> = {
   'confirmation-stale': 'This request changed after you reviewed it. Review it again.',
 };
 
+/** A stored record that is not JSON reads as no record: a damaged value is never a crash. */
+function storedJson(raw: string): unknown {
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch {
+    return null;
+  }
+}
+
 /** Parse a model's JSON answer, tolerating a fenced block. Returns null when it is not the expected shape. */
 function parseModelJson<T>(text: string, schema: z.ZodType<T>): T | null {
   const trimmed = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
@@ -179,7 +190,7 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
   async function load<T>(key: string, schema: z.ZodType<T>): Promise<T | null> {
     const raw = await store.get(key);
     if (raw === null) return null;
-    const parsed = schema.safeParse(JSON.parse(raw));
+    const parsed = schema.safeParse(storedJson(raw));
     return parsed.success ? parsed.data : null;
   }
 
@@ -194,7 +205,17 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
     request: Request,
     then: (viewer: AskRockViewer) => Promise<Response>,
   ): Promise<Response> {
-    const caller = await deps.identify(request);
+    let caller: Awaited<ReturnType<typeof deps.identify>>;
+    try {
+      caller = await deps.identify(request);
+    } catch (error) {
+      // Who is asking could not be checked (storage, or Rock, not answering): said as an outage,
+      // with this route's own headers, never as a crash the page cannot read.
+      if (error instanceof StateStoreUnavailableError) {
+        return jsonResponse(503, { error: 'storage_unavailable', message: STORAGE_UNAVAILABLE });
+      }
+      return jsonResponse(503, { error: 'unavailable', message: SIGN_IN_UNAVAILABLE });
+    }
     if (caller.kind === 'anonymous') return jsonResponse(401, { error: 'not_signed_in' });
     if (caller.kind === 'no_internal_access') return jsonResponse(403, { error: 'no_internal_access' });
     try {
@@ -273,7 +294,7 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
   async function ownedDraftRaw(draftId: string, viewer: AskRockViewer): Promise<{ stored: StoredDraft; raw: string } | null> {
     const raw = await store.get(draftKey(draftId));
     if (raw === null) return null;
-    const parsed = StoredDraftSchema.safeParse(JSON.parse(raw));
+    const parsed = StoredDraftSchema.safeParse(storedJson(raw));
     return parsed.success && parsed.data.owner === viewer.rockPersonId ? { stored: parsed.data, raw } : null;
   }
 
@@ -330,7 +351,7 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
     if (turn.conversationId !== null) {
       conversationId = turn.conversationId;
       conversationRaw = await store.get(conversationKey(conversationId));
-      const parsed = conversationRaw === null ? null : ConversationSchema.safeParse(JSON.parse(conversationRaw));
+      const parsed = conversationRaw === null ? null : ConversationSchema.safeParse(storedJson(conversationRaw));
       if (parsed === null || !parsed.success || parsed.data.owner !== viewer.rockPersonId) {
         return failed('conversation_not_found', 'That conversation has ended. Start a new request.', false);
       }
@@ -773,7 +794,7 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
     // A template switch starts a new draft and the conversation follows it. The old draft is no
     // longer this conversation's request, and filing it as well would send two from one conversation.
     const conversationRaw = await store.get(conversationKey(stored.conversationId));
-    const conversation = conversationRaw === null ? null : ConversationSchema.safeParse(JSON.parse(conversationRaw));
+    const conversation = conversationRaw === null ? null : ConversationSchema.safeParse(storedJson(conversationRaw));
     if (!conversation?.success || conversation.data.draftId !== draftId) {
       return answer(jsonResponse(409, { error: 'refused', message: 'This request was replaced by a newer one in the same conversation. Look at that one, then send it.' }));
     }

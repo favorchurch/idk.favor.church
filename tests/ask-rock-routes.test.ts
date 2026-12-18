@@ -47,6 +47,7 @@ function harness(
     verified?: boolean;
     store?: StateStore;
     now?: () => number;
+    identify?: () => Promise<AskRockCaller>;
   } = {},
 ): Harness {
   let caller: AskRockCaller = ALEX;
@@ -68,7 +69,7 @@ function harness(
     environment: 'test',
     allowedOrigin: ORIGIN,
     store: options.store ?? new InMemoryStateStore(),
-    identify: () => Promise.resolve(caller),
+    identify: options.identify ?? (() => Promise.resolve(caller)),
     templates: catalog,
     gateway,
     model: 'synthetic-model',
@@ -1010,5 +1011,29 @@ describe('fencing and recovery', () => {
     t += 5 * 60 * 1000;
     const retried = await events(await turn(h, 'Another request', 'turn-down'));
     expect(retried.at(-1)?.event).toBe('turn.completed');
+  });
+});
+
+describe('an outage while checking who is asking, and a damaged record', () => {
+  it('answers 503 with the page’s headers when storage or Rock cannot check the sign-in', async () => {
+    for (const [failure, code] of [
+      [new StateStoreUnavailableError('synthetic outage'), 'storage_unavailable'],
+      [new Error('synthetic Rock timeout'), 'unavailable'],
+    ] as const) {
+      const h = harness({ identify: () => Promise.reject(failure) });
+      const response = await h.call('/readiness');
+      expect(response.status).toBe(503);
+      expect(response.headers.get('access-control-allow-origin')).toBe(ORIGIN);
+      const body = await response.json() as { error: string; message: string };
+      expect(body.error).toBe(code);
+      expect(body.message).not.toContain('synthetic');
+    }
+  });
+
+  it('reads a stored record that is not JSON as no record, never as a crash', async () => {
+    const store = new InMemoryStateStore();
+    await store.set('ask-rock:draft:synthetic-damaged', '{not json');
+    const h = harness({ store });
+    expect((await h.call('/drafts/synthetic-damaged')).status).toBe(404);
   });
 });
