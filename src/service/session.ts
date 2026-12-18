@@ -88,6 +88,14 @@ export function createSessions(options: SessionOptions): Sessions {
     }
   }
 
+  const parseJson = (raw: string): unknown => {
+    try {
+      return JSON.parse(raw) as unknown;
+    } catch {
+      return null;
+    }
+  };
+
   async function login(request: Request): Promise<Response> {
     const state = token(24);
     const verifier = token(32);
@@ -111,21 +119,23 @@ export function createSessions(options: SessionOptions): Sessions {
       return jsonResponse(400, { error: 'sign_in_failed' }, { 'set-cookie': clearSignInCookie });
     }
     const raw = await options.store.get(pendingKey(state));
-    // One use only: a replayed callback finds nothing.
-    await options.store.delete(pendingKey(state));
-    const pending = raw === null ? null : PendingSchema.safeParse(JSON.parse(raw));
+    // One use only, taken atomically: of two callbacks racing on the same state, only one gets it.
+    const taken =
+      raw !== null &&
+      (await options.store.applyIfUnchanged({ expect: [{ key: pendingKey(state), value: raw }], write: [{ key: pendingKey(state), value: null }] }));
+    const pending = taken ? PendingSchema.safeParse(parseJson(raw)) : null;
     if (pending === null || !pending.success) {
-      return jsonResponse(400, { error: 'sign_in_failed' });
+      return jsonResponse(400, { error: 'sign_in_failed' }, { 'set-cookie': clearSignInCookie });
     }
     const result = await options.signIn.exchange({ code, codeVerifier: pending.data.verifier, redirectUri });
     if (!result.ok) {
-      return jsonResponse(401, { error: 'sign_in_failed' });
+      return jsonResponse(401, { error: 'sign_in_failed' }, { 'set-cookie': clearSignInCookie });
     }
     const id = token(32);
     const expiresAt = Math.min(result.identity.expiresAt.getTime(), now() + MAX_SESSION_SECONDS * 1000);
     const seconds = Math.floor((expiresAt - now()) / 1000);
     if (seconds <= 0) {
-      return jsonResponse(401, { error: 'sign_in_failed' });
+      return jsonResponse(401, { error: 'sign_in_failed' }, { 'set-cookie': clearSignInCookie });
     }
     await options.store.set(
       sessionKey(id),
@@ -153,7 +163,8 @@ export function createSessions(options: SessionOptions): Sessions {
     if (id === null || !/^[A-Za-z0-9_-]{20,100}$/.test(id)) return { kind: 'anonymous' };
     const raw = await options.store.get(sessionKey(id));
     if (raw === null) return { kind: 'anonymous' };
-    const session = SessionSchema.safeParse(JSON.parse(raw));
+    // A record that is not JSON is treated like no record, never as a crash.
+    const session = SessionSchema.safeParse(parseJson(raw));
     if (!session.success || session.data.expiresAt <= now()) return { kind: 'anonymous' };
     if (!(await options.access.canSeeInternalRock(session.data.rockPersonId))) return { kind: 'no_internal_access' };
     return { kind: 'internal', viewer: { rockPersonId: session.data.rockPersonId, displayName: session.data.displayName } };
