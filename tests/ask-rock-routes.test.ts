@@ -767,6 +767,17 @@ describe('fencing and recovery', () => {
     expect(h.filer.calls).toBe(1);
   });
 
+  it('refuses a turn id sent again with a different message, rather than replaying the other answer', async () => {
+    const h = harness();
+    const first = await events(await turn(h, 'The team page shows last week'));
+    expect(first.at(-1)?.event).toBe('turn.completed');
+    // The same message is a retry, answered with what that turn said.
+    expect(await events(await turn(h, 'The team page shows last week'))).toEqual(first);
+    // Another message under the same id is not.
+    const other = await events(await turn(h, 'Something else entirely'));
+    expect(other).toEqual([{ event: 'turn.failed', data: expect.objectContaining({ code: 'turn_id_reused', retryable: false }) }]);
+  });
+
   it('lets a run that outlived its claim land nothing once a retry of the same turn took over', async () => {
     let t = Date.parse('2026-12-02T08:00:00Z');
     const store = new InMemoryStateStore(() => t);
