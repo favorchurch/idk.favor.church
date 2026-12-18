@@ -56,6 +56,7 @@ export function YouPage() {
       try {
         await api.disableDeviceKey(k.id);
         forget(k.id);
+        actions.lockKey(k.id);
       } catch {
         failed = true;
       }

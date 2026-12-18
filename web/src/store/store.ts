@@ -644,6 +644,23 @@ export const actions = {
       };
     });
   },
+  /**
+   * A passkey this tab no longer holds (protection turned off): its conversations lock here at once,
+   * and what was opened with it is dropped from memory, not only from the list.
+   */
+  lockKey(deviceKeyId: string) {
+    update((s) => {
+      const mine = s.conversations.filter((c) => c.protection === 'device' && c.deviceKeyId === deviceKeyId).map((c) => c.id);
+      if (mine.length === 0) return s;
+      const ids = new Set(mine);
+      return {
+        ...s,
+        conversations: s.conversations.map((c) => (ids.has(c.id) ? { ...c, title: '', messages: [] } : c)),
+        locked: { ...s.locked, ...Object.fromEntries(mine.map((id) => [id, true])) },
+        loaded: { ...s.loaded, ...Object.fromEntries(mine.map((id) => [id, false])) },
+      };
+    });
+  },
   setUnsealed(id: string, on: boolean) {
     update((s) => ({ ...s, unsealed: { ...s.unsealed, [id]: on } }));
   },
@@ -898,7 +915,7 @@ export const devicePreferred = (s: Pick<State, 'privacy'>) => Boolean(s.privacy?
 
 /** Whether this tab cannot open a conversation: device-protected, and its passkey is not unlocked here. */
 export const isLocked = (s: Pick<State, 'locked'>, c: Pick<Conversation, 'id' | 'protection' | 'deviceKeyId'>) =>
-  c.protection === 'device' && (s.locked[c.id] ?? !device.keyFor(c.deviceKeyId));
+  c.protection === 'device' && (!device.keyFor(c.deviceKeyId) || s.locked[c.id] === true);
 
 /** What a conversation is called in lists and headings, including one this tab cannot open. */
 export function shownTitle(c: Pick<Conversation, 'title' | 'protection'>, locked = false): string {
