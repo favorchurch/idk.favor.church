@@ -285,6 +285,38 @@ describe('the control plane', () => {
       expect(await w.db.admin('SELECT state FROM idk.steward_outbox')).toEqual([{ state: 'uncertain' }]);
     });
 
+    it('keeps a batch going when one message fails before it is sent, and tries that one again later', async () => {
+      const { sent, chat } = recorder();
+      configure(w, { deliveryEnabled: true, chat });
+      const { caseId } = await sendSummary(w);
+      await message({ key: 'a', recipient: { kind: 'asker', caseId }, text: 'Synthetic: first update.' });
+      await message({ key: 'b', recipient: { kind: 'space', space: 'synthetic-tech' }, text: 'Synthetic: second update.' });
+      // The asker's lookup fails once, before anything is sent.
+      let failOnce = true;
+      const original = w.db.transaction.bind(w.db);
+      w.db.transaction = ((scope, work) => original(scope, (tx) => work({
+        query: (text: string, values?: readonly unknown[]) => {
+          if (failOnce && text.includes('FROM idk.gap_cases c LEFT JOIN idk.gap_receipts')) {
+            failOnce = false;
+            return Promise.reject(new Error('synthetic database blip'));
+          }
+          return tx.query(text, values);
+        },
+      } as typeof tx))) as typeof w.db.transaction;
+      try {
+        await cron('steward.outbox');
+      } finally {
+        w.db.transaction = original;
+      }
+      expect(sent.map((m) => m.text)).toEqual(['Synthetic: second update.']);
+      expect(await w.db.admin(`SELECT idempotency_key AS k, state, pending_reason FROM idk.steward_outbox ORDER BY 1`)).toEqual([
+        { k: 'chat:a', state: 'pending', pending_reason: 'claimed' }, { k: 'chat:b', state: 'delivered', pending_reason: null }]);
+      // Once its claim runs out it is sent, not taken for a delivery that may have happened.
+      w.now.ms += 11 * 60_000;
+      await cron('steward.outbox');
+      expect(sent.map((m) => m.text)).toEqual(['Synthetic: second update.', 'Synthetic: first update.']);
+    });
+
     it('does not send again a message whose earlier delivery stopped before its result was recorded', async () => {
       const { sent, chat } = recorder();
       configure(w, { deliveryEnabled: true, chat });

@@ -102,7 +102,9 @@ export class StewardOutbox {
           [item.idempotency_key, deliveryEnabled ? 'no-destination' : 'delivery-disabled', at(now + HOLD_MS)]);
           counts.held += 1;
         } else {
-          await tx.query(`UPDATE idk.steward_outbox SET attempt = attempt + 1, pending_reason = 'delivering',
+          // Claimed, not yet sending: a drain that stops before it reaches this one leaves it to be
+          // tried again. It is marked delivering only just before it is sent.
+          await tx.query(`UPDATE idk.steward_outbox SET attempt = attempt + 1, pending_reason = 'claimed',
             next_attempt_at = $2::timestamptz WHERE idempotency_key = $1`, [item.idempotency_key, at(now + CLAIM_MS)]);
           ready.push({ ...item, attempt: item.attempt + 1 });
         }
@@ -111,32 +113,42 @@ export class StewardOutbox {
     });
 
     for (const item of claimed) {
-      const outcome = await this.#deliver(item);
-      await db.transaction(scope, async (tx) => {
-        const now = clock();
-        if (outcome.ok) {
-          await tx.query(`UPDATE idk.steward_outbox SET state = 'delivered', delivered_at = $2::timestamptz, receipt_ref = $3,
-            pending_reason = NULL, last_error = NULL, payload = ${FORGET_TEXT} WHERE idempotency_key = $1`,
-          [item.idempotency_key, at(now), outcome.ref]);
-          counts.delivered += 1;
-          return;
-        }
-        const dead = outcome.kind === 'rejected' || item.attempt >= (this.options.maxAttempts ?? 5);
-        const state = outcome.kind === 'cancelled' ? 'cancelled'
-          : outcome.kind === 'ambiguous' ? 'uncertain' : dead ? 'dead' : 'pending';
-        await tx.query(`UPDATE idk.steward_outbox SET state = $2, pending_reason = $3, last_error = $4,
-          next_attempt_at = $5::timestamptz,
-          payload = CASE WHEN $2 IN ('cancelled', 'dead', 'uncertain') THEN ${FORGET_TEXT} ELSE payload END
-          WHERE idempotency_key = $1`,
-        [item.idempotency_key, state, state === 'pending' ? 'retrying' : state, outcome.error.slice(0, 300),
-          at(now + backoffMs(item.attempt))]);
-        if (state === 'uncertain') counts.uncertain += 1;
-        else if (state === 'dead') counts.dead += 1;
-        else if (state === 'cancelled') counts.cancelled += 1;
-        else counts.retried += 1;
-      });
+      try {
+        await this.#settle(item, await this.#deliver(item), counts);
+      } catch {
+        // A read or a write here failed. The message stays claimed if it was not sent, and is tried
+        // again later; if it was being sent, it stays delivering and is not sent again by guessing.
+        // Either way the rest of the batch goes on.
+      }
     }
     return counts;
+  }
+
+  async #settle(item: Item, outcome: Outcome, counts: { delivered: number; uncertain: number; dead: number; cancelled: number; retried: number }) {
+    const { db, clock, scope } = this.options;
+    await db.transaction(scope, async (tx) => {
+      const now = clock();
+      if (outcome.ok) {
+        await tx.query(`UPDATE idk.steward_outbox SET state = 'delivered', delivered_at = $2::timestamptz, receipt_ref = $3,
+          pending_reason = NULL, last_error = NULL, payload = ${FORGET_TEXT} WHERE idempotency_key = $1`,
+        [item.idempotency_key, at(now), outcome.ref]);
+        counts.delivered += 1;
+        return;
+      }
+      const dead = outcome.kind === 'rejected' || item.attempt >= (this.options.maxAttempts ?? 5);
+      const state = outcome.kind === 'cancelled' ? 'cancelled'
+        : outcome.kind === 'ambiguous' ? 'uncertain' : dead ? 'dead' : 'pending';
+      await tx.query(`UPDATE idk.steward_outbox SET state = $2, pending_reason = $3, last_error = $4,
+        next_attempt_at = $5::timestamptz,
+        payload = CASE WHEN $2 IN ('cancelled', 'dead', 'uncertain') THEN ${FORGET_TEXT} ELSE payload END
+        WHERE idempotency_key = $1`,
+      [item.idempotency_key, state, state === 'pending' ? 'retrying' : state, outcome.error.slice(0, 300),
+        at(now + backoffMs(item.attempt))]);
+      if (state === 'uncertain') counts.uncertain += 1;
+      else if (state === 'dead') counts.dead += 1;
+      else if (state === 'cancelled') counts.cancelled += 1;
+      else counts.retried += 1;
+    });
   }
 
   /** Who the message goes to now. A question taken back since the claim cancels it. */
@@ -158,6 +170,11 @@ export class StewardOutbox {
     const recipient = await this.#recipient(item);
     if (recipient === 'cancelled') return { ok: false, kind: 'cancelled', error: 'the question was taken back' };
     if (recipient === null || this.options.chat === undefined) return { ok: false, kind: 'rejected', error: 'no recipient' };
+    // From here the message may reach the chat space. If this drain stops before the result is
+    // recorded, the next one finds it delivering and does not send it again.
+    await this.options.db.transaction(this.options.scope, async (tx) => {
+      await tx.query(`UPDATE idk.steward_outbox SET pending_reason = 'delivering' WHERE idempotency_key = $1`, [item.idempotency_key]);
+    });
     try {
       const sent = await this.options.chat.send({ idempotencyKey: item.idempotency_key, recipient, text: item.payload.text ?? '' });
       return { ok: true, ref: sent.deliveryRef };
