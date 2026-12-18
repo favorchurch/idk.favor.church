@@ -395,6 +395,20 @@ describe('submitting', () => {
     expect([...h.filer.filed.values()][0]).toMatchObject({ title: 'Team page shows last week', viewer: { rockPersonId: '9001' } });
   });
 
+  it('refuses to file a draft its conversation has moved on from, so one conversation never files two', async () => {
+    const store = new InMemoryStateStore();
+    const h = harness({ store });
+    const ready = await readyDraft(h);
+    // A template switch started a newer draft, and the conversation now points at it.
+    const stored = JSON.parse((await store.get(`ask-rock:draft:${ready.draftId}`)) ?? '{}') as { conversationId: string };
+    const key = `ask-rock:conversation:${stored.conversationId}`;
+    const conversation = JSON.parse((await store.get(key)) ?? '{}') as Record<string, unknown>;
+    await store.set(key, JSON.stringify({ ...conversation, draftId: 'synthetic-newer-draft' }));
+    const refused = await submit(h, ready);
+    expect(refused.status).toBe(409);
+    expect(h.filer.calls).toBe(0);
+  });
+
   it('files once when the same confirmation is sent twice', async () => {
     const h = harness();
     const ready = await readyDraft(h);
