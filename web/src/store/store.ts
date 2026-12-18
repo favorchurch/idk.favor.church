@@ -823,8 +823,17 @@ export function loadArticle(slug: string, force = false): Promise<void> {
 }
 
 /** Reads one conversation, with its messages. Someone else's answers like one that does not exist. */
+/**
+ * Read while locked, and its passkey has since been unlocked in this tab (on this conversation or
+ * another on the same key): worth reading again, rather than asking for the passkey a second time.
+ */
+export function openableNow(s: Pick<State, 'locked' | 'conversations'>, id: string): boolean {
+  const had = s.conversations.find((c) => c.id === id);
+  return s.locked[id] === true && had !== undefined && device.keyFor(had.deviceKeyId) !== undefined;
+}
+
 export function loadConversation(id: string, force = false): Promise<void> {
-  if (!force && state.loaded[id]) return Promise.resolve();
+  if (!force && state.loaded[id] && !openableNow(state, id)) return Promise.resolve();
   return once(`conversation:${id}`, async () => {
     try {
       const sent = await api.conversation(id);
