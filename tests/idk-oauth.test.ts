@@ -202,6 +202,14 @@ describe('the authorization code flow', () => {
     expect((await w.handler(health(linked.tokens.access_token))).status).toBe(401);
   });
 
+  it('a spent code without its verifier is refused and ends nothing', async () => {
+    const linked = await link(w);
+    const again = await w.handler(form('/oauth/token', { grant_type: 'authorization_code', code: linked.code, redirect_uri: REDIRECT,
+      code_verifier: 'not-the-verifier-not-the-verifier-not-the-verifier', client_id: CIMD_CLIENT }));
+    expect(await json(again)).toEqual({ error: 'invalid_grant' });
+    expect((await w.handler(health(linked.tokens.access_token))).status).toBe(200);
+  });
+
   it('refuses a client that tries to authenticate with a secret (public clients only)', async () => {
     const refused = await w.handler(form('/oauth/token', { grant_type: 'authorization_code', code: 'x', client_id: CIMD_CLIENT,
       client_secret: 'synthetic' }));
@@ -225,7 +233,8 @@ describe('tokens over time', () => {
       grant_type: 'refresh_token', refresh_token: linked.tokens.refresh_token ?? '', client_id: CIMD_CLIENT })));
     expect(first.refresh_token).not.toBe(linked.tokens.refresh_token);
     expect((await w.handler(health(first.access_token))).status).toBe(200);
-    // The spent refresh token comes back: someone else holds it.
+    // The spent refresh token comes back later: someone else holds it.
+    w.clock.ms += 11_000;
     const reused = await w.handler(form('/oauth/token', { grant_type: 'refresh_token',
       refresh_token: linked.tokens.refresh_token ?? '', client_id: CIMD_CLIENT }));
     expect(await json(reused)).toEqual({ error: 'invalid_grant' });
@@ -237,6 +246,23 @@ describe('tokens over time', () => {
     expect(grant?.revoked_reason).toBe('refresh-reused');
     const audit = await w.db.admin('SELECT 1 FROM idk.audit_log WHERE action = $1', ['oauth.refresh.reuse']);
     expect(audit).toHaveLength(1);
+  });
+
+  it('refuses a spent refresh token presented again within moments, without ending the link the first refresh renewed', async () => {
+    const linked = await link(w);
+    const first = await json<{ access_token: string; refresh_token: string }>(await w.handler(form('/oauth/token', {
+      grant_type: 'refresh_token', refresh_token: linked.tokens.refresh_token ?? '', client_id: CIMD_CLIENT })));
+    // A second worker of the same client refreshes with the same token a moment later.
+    w.clock.ms += 2_000;
+    const racing = await w.handler(form('/oauth/token', { grant_type: 'refresh_token',
+      refresh_token: linked.tokens.refresh_token ?? '', client_id: CIMD_CLIENT }));
+    expect(await json(racing)).toEqual({ error: 'invalid_grant' });
+    expect((await w.handler(health(first.access_token))).status).toBe(200);
+    const next = await json<{ refresh_token?: string }>(await w.handler(form('/oauth/token', { grant_type: 'refresh_token',
+      refresh_token: first.refresh_token, client_id: CIMD_CLIENT })));
+    expect(next.refresh_token).toMatch(/^idk_preview_rt_/);
+    const [grant] = await w.db.admin<{ revoked_at: unknown }>('SELECT revoked_at FROM idk.oauth_grants');
+    expect(grant?.revoked_at).toBeNull();
   });
 
   it('narrows only the access token on a refresh, so the link keeps working with its full scope', async () => {
