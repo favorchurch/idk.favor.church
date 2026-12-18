@@ -51,6 +51,11 @@ export interface State {
   requestStates: Record<string, Artifact['state']>;
   /** The person's passkeys for device protection, and who at Favor opened what. Null until read. */
   privacy: PrivacySettings | null;
+  /**
+   * The privacy read failed for a reason other than "not offered here". Whether new conversations
+   * must be device-protected is then unknown, and none is started until a read succeeds.
+   */
+  privacyUnknown: boolean;
   /** Device-protected conversations this tab cannot open: no unlocked passkey for them here. */
   locked: Record<string, boolean>;
   /** Device-protected conversations whose latest words this tab could not hand back sealed yet. */
@@ -122,6 +127,7 @@ function blank(phase: Phase): State {
     files: {},
     requestStates: {},
     privacy: null,
+    privacyUnknown: false,
     locked: {},
     unsealed: {},
     gaps: [],
@@ -805,10 +811,27 @@ export async function openTitles(items: ConversationItem[]): Promise<Conversatio
   return Promise.all(items.map(async (i) => (i.protection === 'device' ? { ...i, title: await device.openTitle(i) } : i)));
 }
 
-/** The person's passkeys and access log. Quietly empty where the service does not offer them. */
+/**
+ * Reads the person's passkeys and access log. A 404 means the service does not offer them: privacy
+ * is null and known. Any other failure leaves privacy unknown, never quietly "off", so a person
+ * with device protection never gets a standard conversation because one read failed.
+ */
+export async function readPrivacy(): Promise<{ privacy: PrivacySettings | null; known: boolean }> {
+  try {
+    return { privacy: await api.privacy(), known: true };
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return { privacy: null, known: true };
+    if (error instanceof ApiError && error.signedOut) throw error;
+    return { privacy: null, known: false };
+  }
+}
+
+/** The person's passkeys and access log. A failed read keeps what this tab already knew. */
 export async function loadPrivacy() {
-  const privacy = await api.privacy().catch(() => null);
-  update((s) => ({ ...s, privacy }));
+  const read = await readPrivacy();
+  update((s) => (read.known
+    ? { ...s, privacy: read.privacy, privacyUnknown: false }
+    : { ...s, privacyUnknown: s.privacy === null }));
 }
 
 /** Whether new conversations are device-protected: the person has a passkey turned on for it. */
