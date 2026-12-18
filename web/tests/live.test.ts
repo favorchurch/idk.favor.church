@@ -62,6 +62,36 @@ describe('the activity feed', () => {
     poll.stop();
   });
 
+  it('keeps to one read at a time when the tab is shown again while a read is out', async () => {
+    let open = 0;
+    let most = 0;
+    let release: () => void = () => undefined;
+    const poll = pollActivity({
+      fetch: async () => {
+        open += 1;
+        most = Math.max(most, open);
+        await new Promise<void>((done) => { release = done; });
+        open -= 1;
+        return { cursor: 'c', events: [] } satisfies ActivityResponse;
+      },
+      visible: () => true,
+      every: 5,
+    });
+    await later(10);
+    // The tab is hidden and shown again, twice, while the first read is still out.
+    document.dispatchEvent(new Event('visibilitychange'));
+    document.dispatchEvent(new Event('visibilitychange'));
+    await later(10);
+    expect(most).toBe(1);
+    for (let i = 0; i < 5; i++) {
+      release();
+      await later(15);
+    }
+    expect(most).toBe(1);
+    poll.stop();
+    release();
+  });
+
   it('stops for good on 401 and puts B3 back to idle', async () => {
     let asked = 0;
     let signedOut = 0;
