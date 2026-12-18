@@ -38,6 +38,11 @@ export interface FieldCipher {
   readonly environment: string;
   /** The key id new values are wrapped with. Rotation rewraps everything else to it. */
   readonly activeKeyId: string;
+  /**
+   * Every key id this cipher holds, the active one included. Rotation only touches rows naming one
+   * of these: on a database shared with another environment, that environment's rows are not ours.
+   */
+  readonly keyIds: readonly string[];
   /** Seal under a fresh data key wrapped by the active environment key. */
   seal(plaintext: Uint8Array, binding: FieldBinding): Promise<Envelope>;
   /** The plaintext, or an {@link EncryptionRefusedError}. Never a partial or unauthenticated result. */
