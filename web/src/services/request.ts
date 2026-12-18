@@ -84,6 +84,9 @@ export async function confirm(id: string): Promise<Confirmation | null> {
       setArtifact(id, (x) => ({ ...x, problem: { message: 'idk can’t file this kind of request from here yet. Copy it into Basecamp the usual way.', action: 'none' } }));
     } else if (error instanceof ApiError && error.status === 409) {
       setArtifact(id, (x) => ({ ...x, problem: { message: 'The request changed. Read it again before you file it.', action: 'none' } }));
+    } else if (!(error instanceof ApiError && error.signedOut)) {
+      // Anything else is said too, so the button never just stops with nothing on the page.
+      setArtifact(id, (x) => ({ ...x, problem: { message: said(error, 'idk couldn’t check this request just now. Nothing was filed, so you can try again.'), action: 'none' } }));
     }
     return null;
   }

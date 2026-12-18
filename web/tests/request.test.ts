@@ -1,6 +1,7 @@
 // Edits to the request beside a conversation.
 import { beforeEach, describe, expect, it } from 'vitest';
-import { editField } from '../src/services/request';
+import { setFetch } from '../src/api/http';
+import { confirm, editField } from '../src/services/request';
 import { getState, loadConversation } from '../src/store/store';
 import { bootAs } from './helpers';
 
@@ -22,5 +23,18 @@ describe('editing a request', () => {
     expect(after.problem ?? null).toBeNull();
     expect(after.fields.find((f) => f.key === first!.key)?.value).toBe('Synthetic first value');
     expect(after.fields.find((f) => f.key === second!.key)?.value).toBe('Synthetic second value');
+  });
+});
+
+describe('checking a request before it is filed', () => {
+  it('says why it could not be checked, so the button never just stops with nothing on the page', async () => {
+    const { fake } = await bootAs('staff');
+    await loadConversation('c-email', true);
+    expect(artifact()?.state).toBe('ready_for_review');
+    setFetch(async (input, init) => input.endsWith('/request/confirm')
+      ? new Response(JSON.stringify({ error: 'unavailable' }), { status: 503, headers: { 'content-type': 'application/json' } })
+      : fake.fetch(input, init));
+    expect(await confirm('c-email')).toBeNull();
+    expect(artifact()?.problem?.message).toMatch(/couldn’t check this request just now/);
   });
 });
