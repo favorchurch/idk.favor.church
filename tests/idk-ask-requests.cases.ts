@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { PgliteDatabase } from '../src/adapters/postgres/pglite-database.js';
 import { DRAFT_PURPOSE } from '../src/service/ask-rock/prompts.js';
 import { filingModeFromEnv } from '../src/service/idk/ask/config.js';
+import type { IdkAskTemplate } from '../src/service/idk/ask/dependencies.js';
 import { safeReturnPath } from '../src/service/idk/ask/connections.js';
 import {
   clientKey,
@@ -9,6 +10,7 @@ import {
   connect,
   fakeAuthorizer,
   harness as makeHarness,
+  issueTemplate,
   json,
   newConversation,
   readUntil,
@@ -19,6 +21,14 @@ import {
 let h: Harness;
 let db: PgliteDatabase;
 const harness = (options: Parameters<typeof makeHarness>[0] = {}) => makeHarness({ ...options, db });
+
+/** Waits for something another request is doing, a few milliseconds at a time. */
+async function until(test: () => boolean): Promise<void> {
+  for (let tries = 0; !test(); tries++) {
+    if (tries > 400) throw new Error('Timed out waiting.');
+    await new Promise((done) => setTimeout(done, 5));
+  }
+}
 
 const artifactOf = async (id: string) => (await json(await h.call('ana', 'GET', `/v1/conversations/${id}`))).conversation.artifact;
 const FIRST_SUBMISSION = 'synthetic-submission-one';
@@ -215,6 +225,46 @@ describe('filing', () => {
     expect(status.filing).toBe('filed');
     expect(status.artifact).toMatchObject({ state: 'submitted', receipt: { reference: 'https://requests.example.test/todos/9000' } });
     expect(h.filing.requests).toHaveLength(1);
+  });
+
+  it('looks for an uncertain filing where it was sent, after the request list changed', async () => {
+    h = await harness();
+    const { id, artifact } = await confirmedDraft(h);
+    h.filing.next = 'uncertain-after-create';
+    await submit(id, artifact);
+    // The template now files to another list. The request already sent is still in the first one.
+    const moved = { ...issueTemplate(), filingTarget: { account: '1000001', container: '2000002', list: '3000004' } };
+    (h.deps.templates as { list: () => Promise<IdkAskTemplate[]> }).list = () => Promise.resolve([moved]);
+    h.clock.t += 2 * 60 * 60 * 1000;
+    const status = await json(await h.call('ana', 'GET', `/v1/conversations/${id}/request/status`));
+    expect(status.filing).toBe('filed');
+    expect(h.filing.requests).toHaveLength(1);
+  });
+
+  it('a lookup that started before a retry does not mark the retry failed', async () => {
+    h = await harness();
+    const { id, artifact } = await confirmedDraft(h);
+    h.filing.next = 'uncertain-before-create';
+    await submit(id, artifact);
+    h.clock.t += 2 * 60 * 60 * 1000;
+    // One check starts and waits on its search.
+    let releaseFind!: () => void;
+    h.filing.heldFind = new Promise((done) => { releaseFind = done; });
+    const slowCheck = h.call('ana', 'GET', `/v1/conversations/${id}/request/status`);
+    await until(() => h.filing.heldFind === null);
+    // Another check settles it failed, and the person files again; that filing is on its way.
+    expect((await json(await h.call('ana', 'GET', `/v1/conversations/${id}/request/status`))).filing).toBe('failed');
+    let releaseFile!: () => void;
+    h.filing.heldFile = new Promise((done) => { releaseFile = done; });
+    const retry = submit(id, artifact, 'idempotency-key-0002');
+    await until(() => h.filing.requests.length === 2);
+    // The slow check finishes. It read the old attempt, so it changes nothing.
+    releaseFind();
+    await slowCheck;
+    expect((await submit(id, artifact, 'idempotency-key-0003')).status).toBe(409);
+    releaseFile();
+    expect((await json(await retry)).artifact.state).toBe('submitted');
+    expect(h.filing.requests).toHaveLength(2);
   });
 
   it('a definitive failure can be filed again with the same content', async () => {
