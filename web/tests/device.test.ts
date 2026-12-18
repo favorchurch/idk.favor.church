@@ -1,6 +1,7 @@
 // Device protection in the browser, against a fake authenticator: real WebCrypto, a software
 // passkey whose PRF is HMAC-SHA-256 over the salt with a secret of its own (as authenticators do
 // with hmac-secret), and a fake service. No network and no real passkey.
+import { openableNow } from '../src/store/store';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { setFetch } from '../src/api/http';
 import type { DeviceKey, Message } from '../src/data/types';
@@ -226,5 +227,20 @@ describe('device protection with a passkey PRF', () => {
       ],
     };
     expect(unsealedIds(conversation)).toEqual(['a']);
+  });
+});
+
+describe('a conversation read while its passkey was locked', () => {
+  it('is worth reading again once the passkey is unlocked in this tab, from any conversation', async () => {
+    const passkey = new FakeAuthenticator(bytes(32, 7));
+    const { service } = fakeService();
+    const conv = { id: 'c-2', protection: 'device' as const, deviceKeyId: 'not-yet' };
+    const before = { locked: { 'c-2': true }, conversations: [conv] } as unknown as Parameters<typeof openableNow>[0];
+    expect(openableNow(before, 'c-2')).toBe(false);
+    const deviceKey = await enable({ credentials: passkey.container, api: service });
+    const after = { locked: { 'c-2': true }, conversations: [{ ...conv, deviceKeyId: deviceKey.id }] } as unknown as Parameters<typeof openableNow>[0];
+    expect(openableNow(after, 'c-2')).toBe(true);
+    // Already open here: nothing to read again.
+    expect(openableNow({ ...after, locked: { 'c-2': false } }, 'c-2')).toBe(false);
   });
 });
