@@ -63,6 +63,25 @@ describe('the person’s own records', () => {
     expect(stars).not.toContain('basecamp-101');
   });
 
+  it('keep a later rename when an earlier one is refused', async () => {
+    const { fake } = await bootAs('staff');
+    const id = getState().conversations.find((c) => c.protection !== 'device')?.id;
+    if (!id) throw new Error('no synthetic conversation');
+    let first = true;
+    setFetch(async (input, init) => {
+      if ((init?.method ?? 'GET').toUpperCase() === 'PATCH' && input.endsWith(`/v1/conversations/${id}`) && first) {
+        first = false;
+        await new Promise((r) => setTimeout(r, 15));
+        return new Response(JSON.stringify({ error: 'unavailable' }), { status: 503 });
+      }
+      return fake.fetch(input, init);
+    });
+    actions.renameConversation('staff', id, 'Synthetic first name');
+    actions.renameConversation('staff', id, 'Synthetic second name');
+    await new Promise((r) => setTimeout(r, 40));
+    expect(getState().conversations.find((c) => c.id === id)?.title).toBe('Synthetic second name');
+  });
+
   it('are not recorded while reading history is paused', async () => {
     const { calls } = await bootAs('staff');
     actions.setHistoryPaused('staff', true);
