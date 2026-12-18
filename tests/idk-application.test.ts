@@ -59,6 +59,14 @@ describe('the composed idk application', () => {
     }
   });
 
+  it('gives every address to one lane: the router takes the first match, so a second one is never reached', () => {
+    const patterns = routes.map((r) => r.pattern);
+    expect(patterns.filter((p, i) => patterns.indexOf(p) !== i)).toEqual([]);
+    // The people's usage meter is the model lane's, open to anyone who may ask.
+    const usage = routes.find((r) => r.pattern === '/v1/usage');
+    expect(usage).toBeDefined();
+  });
+
   it('gives a signed-out visitor nothing on any route: no titles, no counts, no metadata', async () => {
     const service = createService({ environment: 'test', modelMode: 'mock', routes });
     const leaks: string[] = [];
