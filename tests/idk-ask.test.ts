@@ -8,6 +8,7 @@ import { IdentityUnavailableError } from '../src/ports/idk/request-context.js';
 import { sealedMessage } from './idk-sealing-support.js';
 import {
   clientKey,
+  connect,
   emptyDatabase,
   harness as makeHarness,
   sharedDatabase,
@@ -121,6 +122,22 @@ describe('conversations are durable and belong to one person', () => {
     expect(found.map((c: { id: string }) => c.id)).toEqual([first]);
     // A word only in a reply, not the title, finds nothing.
     expect((await json(await h.call('ana', 'GET', '/v1/conversations?q=report'))).conversations).toEqual([]);
+  });
+
+  it('connects Basecamp one callback at a time, so a first connect from two tabs leaves no token behind', async () => {
+    const seen: string[] = [];
+    const original = h.db.transaction.bind(h.db);
+    h.db.transaction = ((scope, work) => original(scope, (tx) => work({
+      query: (text: string, values?: readonly unknown[]) => { seen.push(text); return tx.query(text, values); },
+    } as typeof tx))) as typeof h.db.transaction;
+    try {
+      await connect(h);
+    } finally {
+      h.db.transaction = original;
+    }
+    const lock = seen.findIndex((t) => t.includes('pg_advisory_xact_lock') && t.includes('idk.basecamp-grant:'));
+    expect(lock).toBeGreaterThanOrEqual(0);
+    expect(lock).toBeLessThan(seen.findIndex((t) => t.includes('FROM idk.delegated_grants')));
   });
 
   it('starts one turn at a time per conversation: the lock comes before the checks', async () => {
