@@ -244,7 +244,7 @@ export function protectionView(row: Pick<ConversationRow, 'protection' | 'device
  * withheld.
  */
 export async function savedAnswerReadable(
-  tx: Queryable, deps: AskDependencies, person: PersonContext, message: MessageRow,
+  tx: Queryable, deps: Pick<AskDependencies, 'savedAnswers'>, person: PersonContext, message: MessageRow,
 ): Promise<boolean> {
   if (message.assistant_provenance !== 'knowledge') return true;
   if (deps.savedAnswers === undefined) return false;
