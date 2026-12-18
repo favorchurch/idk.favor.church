@@ -55,7 +55,16 @@ class BadBody extends Error {}
 async function readJson(request: Request, limit = JSON_LIMIT): Promise<unknown> {
   const type = request.headers.get('content-type') ?? '';
   if (!type.toLowerCase().startsWith('application/json')) throw new BadBody();
-  const text = await request.text();
+  // The limit counts characters. A character is at most three bytes of UTF-8 (four for a pair that
+  // counts as two), so reading stops at three bytes a character, before the whole body is held.
+  const bytes = await readAtMost(request, limit * 3);
+  if (bytes === null) throw new BadBody();
+  let text: string;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    throw new BadBody();
+  }
   if (text.length > limit) throw new BadBody();
   try {
     return JSON.parse(text);
