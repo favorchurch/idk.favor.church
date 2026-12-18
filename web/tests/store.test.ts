@@ -44,6 +44,25 @@ describe('the person’s own records', () => {
     expect(mine.useful['basecamp-101']).toBeUndefined();
   });
 
+  it('keep a later change to the same field when an earlier one is refused, by reading the records again', async () => {
+    const { fake, calls } = await bootAs('staff');
+    // The first star is refused slowly; the second, sent meanwhile on top of it, is saved.
+    setFetch(async (input, init) => {
+      calls.push({ method: (init?.method ?? 'GET').toUpperCase(), path: input, body: init?.body });
+      if (input.includes('/stars/') && (init?.method ?? 'GET').toUpperCase() === 'PUT' && calls.filter((c) => c.path.includes('/stars/')).length === 1) {
+        await new Promise((r) => setTimeout(r, 15));
+        return new Response(JSON.stringify({ error: 'failed' }), { status: 503 });
+      }
+      return fake.fetch(input, init);
+    });
+    actions.toggleStar('staff', 'basecamp-101');
+    actions.toggleStar('staff', 'connect-basecamp');
+    await new Promise((r) => setTimeout(r, 60));
+    const stars = personalOf(getState(), 'staff').stars;
+    expect(stars).toContain('connect-basecamp');
+    expect(stars).not.toContain('basecamp-101');
+  });
+
   it('are not recorded while reading history is paused', async () => {
     const { calls } = await bootAs('staff');
     actions.setHistoryPaused('staff', true);
