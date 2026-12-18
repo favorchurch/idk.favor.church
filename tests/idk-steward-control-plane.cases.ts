@@ -337,6 +337,24 @@ describe('the control plane', () => {
     });
   });
 
+  describe('returning a suggestion', () => {
+    it('audits the return with its action, and answers a retry of a decided one as already decided', async () => {
+      const id = '00000000-0000-4000-8000-0000000000d1';
+      await w.db.admin(`INSERT INTO idk.contributions (id, owner_id, article_id, revision_id, status, created_at, updated_at)
+        VALUES ($1, $2, $3, $4, 'checking', now(), now())`, [id, ANA, OPEN_ARTICLE, OPEN_REVISION]);
+      const back = (action: string) => w.handler(asWorker('POST', `/v1/steward/suggestions/${id}`,
+        { action, note: 'Synthetic: the source does not say this yet.' }));
+      expect(await json(await back('follow-up'))).toEqual({ id, status: 'returned' });
+      const again = await back('follow-up');
+      expect(again.status).toBe(409);
+      expect(await json(again)).toMatchObject({ error: 'already_decided' });
+      expect((await w.handler(asWorker('POST', '/v1/steward/suggestions/00000000-0000-4000-8000-0000000000d2',
+        { action: 'reject', note: 'Synthetic.' }))).status).toBe(404);
+      expect(await w.db.admin(`SELECT target_id, detail FROM idk.audit_log WHERE action = 'suggestion.return'`))
+        .toEqual([{ target_id: id, detail: { action: 'follow-up' } }]);
+    });
+  });
+
   describe('the source registry', () => {
     const source = (overrides: Record<string, unknown> = {}) => ({ expectedVersion: null, version: '1', enabled: true,
       audienceKeys: ['signed-in'], campusKeys: [], coversCentral: true, connectorKey: 'synthetic-documents',

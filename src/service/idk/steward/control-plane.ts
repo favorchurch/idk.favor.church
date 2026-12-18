@@ -537,13 +537,20 @@ export class StewardControlPlane {
     return publish.call(this.options.publisher, worker.principal, id);
   }
 
-  async returnSuggestion(worker: WorkerContext, id: string, outcome: string) {
+  async returnSuggestion(worker: WorkerContext, id: string, action: 'reject' | 'follow-up', outcome: string) {
     if (this.options.config.stewardSubject !== undefined && worker.principal.id !== this.options.config.stewardSubject) fail(403, 'forbidden');
     return this.#write(worker, async (tx) => {
+      const now = at(this.options.clock());
       const result = await tx.query(
         `UPDATE idk.contributions SET status = 'returned', outcome = $2, updated_at = $3::timestamptz
-         WHERE id = $1 AND status = 'checking' RETURNING id`, [id, outcome, new Date(this.options.clock()).toISOString()]);
-      if (result.rows.length === 0) fail(404, 'not_found');
+         WHERE id = $1 AND status = 'checking' RETURNING id`, [id, outcome, now]);
+      if (result.rows.length === 0) {
+        // A suggestion already decided is not a missing one: a retry learns it was done.
+        const found = await tx.query('SELECT 1 FROM idk.contributions WHERE id = $1', [id]);
+        return found.rows.length > 0 ? fail(409, 'already_decided') : fail(404, 'not_found');
+      }
+      // Every control-plane write leaves an audit row. The note is the proposer's to read, so it stays out.
+      await audit(tx, worker, now, 'suggestion.return', 'contribution', id, { action });
       return { id, status: 'returned' };
     });
   }
