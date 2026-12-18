@@ -185,27 +185,44 @@ export class AttachmentService {
     if (row.state !== 'pending') return { ok: false, error: 'already_uploaded' };
     if (attachmentExpired(row, this.now())) return { ok: false, error: 'expired' };
     if (bytes.byteLength !== Number(row.size_bytes) || bytes.byteLength > uploadLimitBytes) return { ok: false, error: 'size_mismatch' };
-    const clean = bytesMatchType(bytes, row.media_type) &&
-      (await this.scanner.scan({ bytes, declaredType: row.media_type })) === 'clean';
-    if (!clean) {
-      await this.db.transaction(this.#scope(person), (tx) => tx.query(
-        `UPDATE idk.attachments SET state = 'rejected' WHERE id = $1 AND owner_id = $2 AND state = 'pending'`, [id, person.principal.id]));
-      return { ok: false, error: 'rejected' };
+    // Claim the file before anything is stored: of two uploads at once (a browser retry), only one
+    // writes the object. Without this, the loser's clean-up removed the winner's bytes, or its later
+    // write replaced them under the winner's header, and the file read as ready but unreadable.
+    const claimed = await this.db.transaction(this.#scope(person), (tx) => tx.query(
+      `UPDATE idk.attachments SET state = 'quarantined'
+       WHERE id = $1 AND owner_id = $2 AND state = 'pending' AND delete_requested_at IS NULL AND expires_at > $3`,
+      [id, person.principal.id, new Date(this.now()).toISOString()]));
+    if (claimed.rowCount === 0) return { ok: false, error: 'already_uploaded' };
+    const release = () => this.db.transaction(this.#scope(person), (tx) => tx.query(
+      `UPDATE idk.attachments SET state = 'pending' WHERE id = $1 AND owner_id = $2 AND state = 'quarantined'`, [id, person.principal.id]));
+    try {
+      const clean = bytesMatchType(bytes, row.media_type) &&
+        (await this.scanner.scan({ bytes, declaredType: row.media_type })) === 'clean';
+      if (!clean) {
+        await this.db.transaction(this.#scope(person), (tx) => tx.query(
+          `UPDATE idk.attachments SET state = 'rejected' WHERE id = $1 AND owner_id = $2 AND state = 'quarantined'`, [id, person.principal.id]));
+        return { ok: false, error: 'rejected' };
+      }
+      // Only ciphertext leaves this process. The digest is of what is stored, not of the file.
+      const sealed = await this.sealer.bytes(bytes, at.attachmentBytes(person.principal.id, id));
+      await this.objects.put(row.object_key, sealed.body, 'application/octet-stream');
+      const sha256 = createHash('sha256').update(sealed.body).digest('hex');
+      const updated = await this.db.transaction(this.#scope(person), (tx) => tx.query(
+        `UPDATE idk.attachments SET state = 'ready', sha256 = $3, bytes_header = $5
+         WHERE id = $1 AND owner_id = $2 AND state = 'quarantined' AND delete_requested_at IS NULL AND expires_at > $4`,
+        [id, person.principal.id, sha256, new Date(this.now()).toISOString(), sealed.header]));
+      if (updated.rowCount === 0) {
+        // Removed or expired meanwhile: the bytes must not outlive the row's say-so. Only this upload
+        // wrote them, because only this upload holds the claim.
+        await this.objects.remove(row.object_key).catch(() => undefined);
+        return { ok: false, error: 'not_found' };
+      }
+      return { ok: true };
+    } catch (error) {
+      // A failure part way (scanner, sealer or object store) leaves the file free to upload again.
+      await release().catch(() => undefined);
+      throw error;
     }
-    // Only ciphertext leaves this process. The digest is of what is stored, not of the file.
-    const sealed = await this.sealer.bytes(bytes, at.attachmentBytes(person.principal.id, id));
-    await this.objects.put(row.object_key, sealed.body, 'application/octet-stream');
-    const sha256 = createHash('sha256').update(sealed.body).digest('hex');
-    const updated = await this.db.transaction(this.#scope(person), (tx) => tx.query(
-      `UPDATE idk.attachments SET state = 'ready', sha256 = $3, bytes_header = $5
-       WHERE id = $1 AND owner_id = $2 AND state = 'pending' AND delete_requested_at IS NULL AND expires_at > $4`,
-      [id, person.principal.id, sha256, new Date(this.now()).toISOString(), sealed.header]));
-    if (updated.rowCount === 0) {
-      // Removed or expired meanwhile: the bytes must not outlive the row's say-so.
-      await this.objects.remove(row.object_key).catch(() => undefined);
-      return { ok: false, error: 'not_found' };
-    }
-    return { ok: true };
   }
 
   /** The bytes, only while the file is the person's own, ready and inside its 30 days. */
