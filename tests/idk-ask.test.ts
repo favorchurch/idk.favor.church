@@ -12,6 +12,7 @@ import {
   sharedDatabase,
   json,
   newConversation,
+  ORIGIN,
   readSse,
   readUntil,
   turn,
@@ -68,6 +69,22 @@ describe('conversations are durable and belong to one person', () => {
     const rows = await h.db.transaction({ role: 'app', actorId: 'person:synthetic-ben', audiences: ['signed-in'] },
       (tx) => tx.query('SELECT id FROM idk.messages'));
     expect(rows.rowCount).toBe(0);
+  });
+
+  it('stops reading a JSON body once it passes the limit, without holding the rest', async () => {
+    let sent = 0;
+    const chunk = new TextEncoder().encode('x'.repeat(64 * 1024));
+    const endless = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (sent >= 20 * 1024 * 1024) return controller.close();
+        sent += chunk.byteLength;
+        controller.enqueue(chunk);
+      },
+    });
+    const response = await h.service(new Request(`${ORIGIN}/v1/conversations`, { method: 'POST',
+      headers: { 'content-type': 'application/json', origin: ORIGIN, 'x-synthetic-person': 'ana' }, body: endless, duplex: 'half' } as RequestInit));
+    expect(response.status).toBe(400);
+    expect(sent).toBeLessThan(2 * 1024 * 1024);
   });
 
   it('refuses unsafe requests from another origin', async () => {
