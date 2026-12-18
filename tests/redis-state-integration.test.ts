@@ -272,14 +272,15 @@ describe('Redis commands per step (the cost projection’s inputs)', () => {
     // Mock mode: no spend check. Live adds one ZRANGEBYSCORE and one GET (the arming marker) per model call.
     expect(steps['turn']).toBeLessThanOrEqual(7);
     expect(steps['draftRead']).toBeLessThanOrEqual(2);
-    // No lock: an edit is a read and one conditional write; a submission reads its conversation (so
-    // a draft the conversation moved on from is never filed), then claims and records the filing
-    // with two conditional writes.
-    expect(steps['edit']).toBeLessThanOrEqual(3);
+    // No lock: an edit reads its draft and its conversation and writes both in one conditional write
+    // (the conversation again, unchanged, so the two lapse together); a submission reads its
+    // conversation (so a draft the conversation moved on from is never filed), then claims and
+    // records the filing with two conditional writes.
+    expect(steps['edit']).toBeLessThanOrEqual(4);
     expect(steps['submit']).toBeLessThanOrEqual(5);
     // What the free plan's 500,000 commands a month are spent on, scripts counted as Upstash bills them.
     expect(billedSteps['turn']).toBeLessThanOrEqual(13);
-    expect(billedSteps['edit']).toBeLessThanOrEqual(5);
+    expect(billedSteps['edit']).toBeLessThanOrEqual(8);
     expect(billedSteps['submit']).toBeLessThanOrEqual(12);
   });
 });

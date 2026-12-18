@@ -1037,3 +1037,46 @@ describe('an outage while checking who is asking, and a damaged record', () => {
     expect((await h.call('/drafts/synthetic-damaged')).status).toBe(404);
   });
 });
+
+describe('a request and its conversation lapse together', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const clockedHarness = () => {
+    const clock = { t: Date.parse('2026-12-02T08:00:00Z') };
+    const store = new InMemoryStateStore(() => clock.t);
+    return { clock, h: harness({ store, now: () => clock.t }) };
+  };
+  const started = async (h: Harness, message: string, clientTurnId: string, conversationId: string | null = null) => {
+    const list = await events(await turn(h, message, clientTurnId, conversationId));
+    const first = list[0];
+    return { list, conversationId: first?.event === 'turn.started' ? first.data.conversationId : null };
+  };
+
+  it('keeps the conversation while its request is being edited, so sending it later still works', async () => {
+    const { clock, h } = clockedHarness();
+    const ready = await readyDraft(h);
+    clock.t += 20 * DAY;
+    const edited = AskRockDraftResponseSchema.parse(await (await edit(h, ready, 'link', 'https://site.example.test/team-2')).json()).artifact;
+    clock.t += 15 * DAY;
+    const sent = await submit(h, edited);
+    expect(sent.status).toBe(200);
+    expect(h.filer.filed.size).toBe(1);
+  });
+
+  it('ends a conversation whose request has lapsed, rather than starting a second request in it', async () => {
+    const { clock, h } = clockedHarness();
+    const { list, conversationId } = await started(h, 'The team page shows last week', 'turn-a');
+    const update = list.find((event) => event.event === 'artifact.updated');
+    if (update?.event !== 'artifact.updated') throw new Error('no artifact');
+    const ready = AskRockDraftResponseSchema.parse(
+      await (await edit(h, update.data.artifact, 'link', 'https://site.example.test/team')).json()).artifact;
+    expect((await submit(h, ready)).status).toBe(200);
+    // A sent request is never reworked, so turns keep the conversation alive but not the request.
+    clock.t += 29 * DAY;
+    await started(h, 'Any news?', 'turn-b', conversationId);
+    clock.t += 2 * DAY;
+    const { list: after } = await started(h, 'The team page shows last week again', 'turn-c', conversationId);
+    expect(after.at(-1)).toMatchObject({ event: 'turn.failed', data: { code: 'conversation_not_found' } });
+    expect(after.some((event) => event.event === 'artifact.updated')).toBe(false);
+    expect(h.filer.filed.size).toBe(1);
+  });
+});

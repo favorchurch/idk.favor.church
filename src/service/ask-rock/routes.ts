@@ -356,6 +356,11 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
         return failed('conversation_not_found', 'That conversation has ended. Start a new request.', false);
       }
       conversation = parsed.data;
+      // Its request is gone (it lapsed on its own clock, or can no longer be read): the conversation
+      // has ended with it. Starting another request here could send a second one from one conversation.
+      if (conversation.draftId !== null && (await ownedDraftRaw(conversation.draftId, viewer)) === null) {
+        return failed('conversation_not_found', 'That conversation has ended. Start a new request.', false);
+      }
     } else {
       conversationId = newId();
       conversation = { owner: viewer.rockPersonId, messages: [], draftId: null };
@@ -726,7 +731,18 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
       },
     };
     // Anything that changed the draft since it was read (a turn, a submission, another edit) wins.
-    if (!(await saveIfUnchanged(draftKey(draftId), found.raw, next))) {
+    // The conversation is kept as long as its request: written again, unchanged, with a fresh lapse,
+    // so sending the request later never finds its conversation gone.
+    const conversationRaw = await store.get(conversationKey(stored.conversationId));
+    const kept = conversationRaw === null ? [] : [{ key: conversationKey(stored.conversationId), value: conversationRaw }];
+    const change: ConditionalChange = {
+      expect: [{ key: draftKey(draftId), value: found.raw }, ...kept],
+      write: [
+        { key: draftKey(draftId), value: JSON.stringify(next), ttlSeconds: RETENTION_SECONDS },
+        ...kept.map((entry) => ({ ...entry, ttlSeconds: RETENTION_SECONDS })),
+      ],
+    };
+    if (!(await store.applyIfUnchanged(change))) {
       return jsonResponse(412, { error: 'stale', message: 'This request changed while you were editing.' });
     }
     return jsonResponse(200, { artifact: await artifactFor(next, viewer) });
