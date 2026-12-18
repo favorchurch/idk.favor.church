@@ -70,8 +70,8 @@ export function resetActivity() {
   seen.clear();
 }
 
-/** The last server sequence applied per article, so a repeated or older event is not replayed. */
-const seen = new Map<string, number>();
+/** Per article, the server sequence and kind last shown, so a repeated or older event is not replayed. */
+const seen = new Map<string, { sequence: number; kind: ActivityKind }>();
 
 export interface FeedEvent {
   articleId: string;
@@ -109,8 +109,11 @@ export function applyFeed(events: FeedEvent[], slugOf: (articleId: string) => st
     if (!before || e.sequence > before.sequence) latest.set(e.articleId, e);
   }
   for (const e of latest.values()) {
-    if (e.sequence <= (seen.get(e.articleId) ?? -1)) continue;
-    seen.set(e.articleId, e.sequence);
+    // The same event comes back on every poll while it lives: show it once. A later kind at the same
+    // instant (verifying, then published) is new; the service always returns an article's newest.
+    const last = seen.get(e.articleId);
+    if (last !== undefined && (e.sequence < last.sequence || (e.sequence === last.sequence && e.kind === last.kind))) continue;
+    seen.set(e.articleId, { sequence: e.sequence, kind: e.kind });
     const slug = e.slug ?? slugOf(e.articleId);
     if (!slug) continue;
     const ttl = e.expiresAt - now;

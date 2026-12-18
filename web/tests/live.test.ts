@@ -18,6 +18,10 @@ describe('the activity feed', () => {
     expect(applyFeed([{ articleId: 'art-1', sequence: 5, kind: 'verifying', expiresAt: now + 10_000 }], slugOf, now)).toBe(1);
     expect(applyFeed([{ articleId: 'art-1', sequence: 5, kind: 'verifying', expiresAt: now + 10_000 }], slugOf, now)).toBe(0);
     expect(applyFeed([{ articleId: 'art-1', sequence: 4, kind: 'published', expiresAt: now + 10_000 }], slugOf, now)).toBe(0);
+    // A new kind issued in the same instant is new: verifying, then published.
+    expect(applyFeed([{ articleId: 'art-1', sequence: 5, kind: 'published', expiresAt: now + 4_000 }], slugOf, now)).toBe(1);
+    expect(current('article:basecamp-101')?.kind).toBe('published');
+    expect(applyFeed([{ articleId: 'art-1', sequence: 5, kind: 'published', expiresAt: now + 4_000 }], slugOf, now)).toBe(0);
     expect(applyFeed([{ articleId: 'art-1', sequence: 6, kind: 'dancing' as never, expiresAt: now + 10_000 }], slugOf, now)).toBe(0);
     // Within one response only the newest per article counts.
     applyFeed(
