@@ -567,6 +567,8 @@ export class StewardControlPlane {
   async putSource(worker: WorkerContext, id: string, input: SourceInput) {
     const { clock } = this.options;
     return this.#write(worker, async (tx) => {
+      // FOR UPDATE locks nothing when the source is new, so two first registrations would both pass.
+      await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended('idk.source:' || $1, 0))`, [id]);
       const found = await tx.query<{ version: string }>('SELECT version FROM idk.source_registry WHERE id = $1 FOR UPDATE', [id]);
       const current = found.rows[0]?.version ?? null;
       if (current !== input.expectedVersion) return fail(409, 'stale', ['The source changed since it was read.']);
@@ -601,10 +603,17 @@ export class StewardControlPlane {
     const bytes = new Uint8Array(Buffer.from(input.bytesBase64, 'base64'));
     if (bytes.length === 0) fail(400, 'empty');
     const sha256 = createHash('sha256').update(bytes).digest('hex');
+    // A retry is the same upload only if everything it says matches. The same bytes for a different
+    // audience, kind or type is a different request, and is refused rather than answered as done.
     const existing = await this.#read(worker, async (tx) =>
-      (await tx.query<{ sha256: string; state: string }>('SELECT sha256, state FROM idk.assets WHERE id = $1', [input.id])).rows[0]);
+      (await tx.query<{ sha256: string; state: string; same: boolean }>(
+        `SELECT sha256, state, (kind = $2 AND media_type = $3
+            AND audiences @> coalesce($4::text[], idk.expand_audience($5::text), '{}')
+            AND audiences <@ coalesce($4::text[], idk.expand_audience($5::text), '{}')) AS same
+         FROM idk.assets WHERE id = $1`,
+        [input.id, input.kind, input.mediaType, input.audiences ?? null, input.audience ?? null])).rows[0]);
     if (existing !== undefined) {
-      if (existing.sha256 !== sha256) fail(409, 'asset_exists');
+      if (existing.sha256 !== sha256 || !existing.same) fail(409, 'asset_exists');
       return { id: input.id, state: existing.state, created: false };
     }
     await this.#write(worker, async () => undefined);
@@ -682,6 +691,9 @@ export class StewardControlPlane {
     }
     if (input.expiresAt <= now) fail(400, 'expired');
     return this.#write(worker, async (tx) => {
+      // One event per article at a time. Before an article's first event there is no watermark row
+      // for FOR UPDATE to lock, so two events could both pass and the older one land last.
+      await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended('idk.activity:' || $1, 0))`, [input.articleId]);
       const seen = await tx.query('SELECT 1 FROM idk.activity_events WHERE event_id = $1', [input.eventId]);
       if (seen.rows.length > 0) return { accepted: false, reason: 'duplicate' };
       const found = await tx.query<{ state: string; published_revision_id: string | null }>(
