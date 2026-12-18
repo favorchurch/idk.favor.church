@@ -17,7 +17,8 @@
     "check:boundaries": "node scripts/check-boundaries.mjs",
     "check:public": "node scripts/check-public.mjs",
     "check": "pnpm run check:public && pnpm run typecheck && pnpm run lint && pnpm run check:boundaries && pnpm run test && pnpm run build",
-    "db:migrate": "node scripts/db-migrate.mjs"
+    "db:migrate": "node scripts/db-migrate.mjs",
+    "smoke": "node scripts/smoke.mjs"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.3",
