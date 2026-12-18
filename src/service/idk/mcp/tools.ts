@@ -221,7 +221,7 @@ export const TOOLS: readonly ToolDefinition[] = [
     name: 'questions_list',
     title: 'List questions',
     description: 'Questions people chose to send, without their content, oldest change first. Page with `updatedAfter` set ' +
-      'to the `next` value returned.' + DATA,
+      'to the `next` value returned. A page can run past `limit` to keep cases changed at the same instant together.' + DATA,
     scopes: ['gaps:read'], readOnly: true,
     input: z.object({
       status: z.array(z.enum(gapStatuses)).max(6).optional(),

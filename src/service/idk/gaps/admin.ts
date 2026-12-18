@@ -124,6 +124,9 @@ async function audit(tx: Queryable, person: PersonContext, now: string, action: 
   [now, person.principal.id, action, targetId, JSON.stringify(detail)]);
 }
 
+/** At most this many more cases sent at the same instant as a full page's last one join that page. */
+const TIED_MAX = 1000;
+
 export class AdminGaps {
   constructor(private readonly options: AdminGapOptions) {}
 
@@ -133,18 +136,27 @@ export class AdminGaps {
 
   async list(person: PersonContext, filter: { status: GapStatus | null; before: string | null; limit: number }) {
     return this.options.db.transaction(operatorScope(person), async (tx) => {
-      const rows = await tx.query<StoredCase>(
+      const rows = (await tx.query<StoredCase>(
         `${CASE_SELECT} WHERE ($1::text IS NULL OR c.status = $1) AND ($2::timestamptz IS NULL OR c.created_at < $2::timestamptz)
-         ORDER BY c.created_at DESC, c.id LIMIT $3`, [filter.status, filter.before, filter.limit]);
-      await audit(tx, person, this.#now(), 'admin.gap.list', 'list', { status: filter.status, count: rows.rows.length });
+         ORDER BY c.created_at DESC, c.id LIMIT $3`, [filter.status, filter.before, filter.limit])).rows;
+      // A full page takes every case sent at the same instant as its last one, so `before` misses none.
+      const full = rows.length === filter.limit;
+      const last = rows.at(-1);
+      if (full && last !== undefined) {
+        rows.push(...(await tx.query<StoredCase>(
+          `${CASE_SELECT} WHERE ($1::text IS NULL OR c.status = $1) AND c.created_at = $2::timestamptz AND c.id > $3
+           ORDER BY c.id LIMIT ${TIED_MAX}`, [filter.status, last.created_at, last.id])).rows);
+      }
+      await audit(tx, person, this.#now(), 'admin.gap.list', 'list', { status: filter.status, count: rows.length });
       const opened: CaseRow[] = [];
-      for (const row of rows.rows) {
+      for (const row of rows) {
         const kase = await openCase(this.options.sealer, row);
         if (kase !== null) opened.push(kase);
       }
-      const gaps = opened.map(shown);
-      const last = gaps.at(-1);
-      return { gaps, next: gaps.length === filter.limit && last !== undefined ? last.sentAt : null };
+      // The next page follows the rows read, not the rows that opened: one that will not open is
+      // left out of this page without ending the list.
+      const end = rows.at(-1);
+      return { gaps: opened.map(shown), next: full && end !== undefined ? new Date(end.created_at).toISOString() : null };
     });
   }
 

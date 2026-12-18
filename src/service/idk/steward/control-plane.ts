@@ -33,6 +33,9 @@ import { CHAT_KIND, type StoredRecipient } from './outbox.js';
 
 export const KILL_SWITCH = 'steward';
 
+/** At most this many more cases changed at the same instant as a full page's last one join that page. */
+const TIED_MAX = 1000;
+
 export interface ControlPlaneOptions {
   readonly db: Database;
   readonly queue: JobQueue;
@@ -192,28 +195,39 @@ export class StewardControlPlane {
 
   // ------------------------------------------------------------------ questions
 
-  /** Cases, newest change last, without their content. Read one to see what was shared. */
+  /**
+   * Cases, newest change last, without their content. Read one to see what was shared. A full page
+   * never ends between cases changed at the same instant: it takes the rest of them too, so the
+   * next page, asked for with `updatedAfter` set to `next`, misses none.
+   */
   async listGaps(worker: WorkerContext, filter: GapFilter) {
     return this.#read(worker, async (tx) => {
-      const rows = await tx.query<{ id: string; status: GapStatus; resolution: GapResolution | null; triage: GapTriage | null;
+      type Row = { id: string; status: GapStatus; resolution: GapResolution | null; triage: GapTriage | null;
         cleared: boolean; created_at: string | Date; updated_at: string | Date; expected_by: string | Date | null;
-        answers: number | string }>(
+        answers: number | string };
+      const select = (where: string, limit: number, values: unknown[]) => tx.query<Row>(
         `SELECT c.id, c.status, c.resolution, c.triage, c.cleared_at IS NOT NULL AS cleared, c.created_at, c.updated_at,
            c.expected_by, (SELECT count(*) FROM idk.gap_answers a WHERE a.case_id = c.id) AS answers
          FROM idk.gap_cases c
          WHERE ($1::text[] IS NULL OR c.status = ANY ($1::text[]))
            AND ($2::text IS NULL OR c.resolution = $2)
-           AND ($3::timestamptz IS NULL OR c.updated_at > $3::timestamptz)
-           AND ($4::boolean IS NULL OR EXISTS (SELECT 1 FROM idk.gap_answers a WHERE a.case_id = c.id) = $4)
-         ORDER BY c.updated_at, c.id LIMIT $5`,
-        [filter.status === undefined ? null : [...filter.status], filter.resolution ?? null, filter.updatedAfter ?? null,
-          filter.hasAnswers ?? null, filter.limit]);
-      const cases = rows.rows.map((r) => ({
+           AND ($3::boolean IS NULL OR EXISTS (SELECT 1 FROM idk.gap_answers a WHERE a.case_id = c.id) = $3)
+           AND ${where}
+         ORDER BY c.updated_at, c.id LIMIT ${limit}`,
+        [filter.status === undefined ? null : [...filter.status], filter.resolution ?? null, filter.hasAnswers ?? null, ...values]);
+      const page = (await select('($4::timestamptz IS NULL OR c.updated_at > $4::timestamptz)', filter.limit,
+        [filter.updatedAfter ?? null])).rows;
+      const full = page.length === filter.limit;
+      const last = page.at(-1);
+      if (full && last !== undefined) {
+        const tied = await select('c.updated_at = $4::timestamptz AND c.id > $5', TIED_MAX, [last.updated_at, last.id]);
+        page.push(...tied.rows);
+      }
+      const cases = page.map((r) => ({
         id: r.id, status: r.status, resolution: r.resolution, triage: r.triage, kept: !r.cleared,
         createdAt: iso(r.created_at), updatedAt: iso(r.updated_at), expectedBy: iso(r.expected_by), answers: Number(r.answers),
       }));
-      const last = cases.at(-1);
-      return { cases, next: cases.length === filter.limit && last !== undefined ? last.updatedAt : null };
+      return { cases, next: full ? cases.at(-1)?.updatedAt ?? null : null };
     });
   }
 
