@@ -21,6 +21,8 @@ export interface BatchSummary {
   readonly dead: number;
   /** Lost the lease before finishing: another runner holds the job now. Nothing was written. */
   readonly stale: number;
+  /** Ran, but its outcome could not be written. The job runs again once its lease ends. */
+  readonly unrecorded: number;
 }
 
 /** One bounded batch of something scheduled. The internal cron route runs these by name. */
@@ -63,19 +65,32 @@ export class JobRunner {
     let retried = 0;
     let dead = 0;
     let stale = 0;
+    let unrecorded = 0;
     for (const lease of leases) {
+      let failure: unknown = null;
       try {
         await handler(lease);
-        const ok = await db.transaction(scope, (tx) => queue.complete(tx, lease));
-        if (ok) done += 1; else stale += 1;
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'failed';
-        const result = await db.transaction(scope, (tx) =>
-          queue.fail(tx, lease, message, { retryable: !(error instanceof PermanentJobError) }));
-        if (result === 'retry') retried += 1; else if (result === 'dead') dead += 1; else stale += 1;
+        failure = error;
+      }
+      // Recording the outcome is apart from the work: a job that did its work is never marked failed
+      // because the record of it could not be written, and one record that fails leaves the rest of the
+      // batch to run. A lease whose outcome was not written runs again when its lease ends.
+      try {
+        if (failure === null) {
+          const ok = await db.transaction(scope, (tx) => queue.complete(tx, lease));
+          if (ok) done += 1; else stale += 1;
+        } else {
+          const message = failure instanceof Error ? failure.message : 'failed';
+          const result = await db.transaction(scope, (tx) =>
+            queue.fail(tx, lease, message, { retryable: !(failure instanceof PermanentJobError) }));
+          if (result === 'retry') retried += 1; else if (result === 'dead') dead += 1; else stale += 1;
+        }
+      } catch {
+        unrecorded += 1;
       }
     }
-    return { kind, leased: leases.length, done, retried, dead, stale };
+    return { kind, leased: leases.length, done, retried, dead, stale, unrecorded };
   }
 
   /** The registered kinds as named batches, for the internal cron route. */
