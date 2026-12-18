@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import { uploadLimitBytes } from '../../../domain/idk/attachments.js';
-import { billingPeriodContaining } from '../../../model-gateway/spend-guard.js';
 import { IdentityUnavailableError, type Capability, type PersonContext } from '../../../ports/idk/request-context.js';
 import { jsonResponse, type RouteDefinition, type RouteHandler, type RouteParams } from '../../router.js';
 import { AttachmentService } from '../attachments/index.js';
@@ -24,7 +23,6 @@ import {
 } from './conversations.js';
 import type { AskDependencies } from './dependencies.js';
 import { acceptOffer, clientEnvelope, OfferBodySchema, SealedBodySchema, storeSealed } from './device.js';
-import { NATIVE_ASK_SETTINGS } from './native-settings.js';
 import { RenameBodySchema, renameConversation } from './rename.js';
 import { ConfirmBodySchema, EditBodySchema, RequestService, SubmitBodySchema, type RequestOutcome } from './requests.js';
 import { RetryBodySchema, sseResponse, TurnBodySchema, TurnEngine, type RetryBody } from './turns.js';
@@ -92,18 +90,13 @@ async function retryBody(request: Request): Promise<RetryBody | undefined> {
 
 const outcome = (result: RequestOutcome) => jsonResponse(result.status, result.body);
 
-export interface AskRouteOptions {
-  /** The model budget's reset day, for the operators' usage view. Default 23 (ADR 0019). */
-  readonly spendResetDay?: number;
-}
-
 /**
  * The Ask and requests routes of the idk API (docs/architecture/idk-api.md). Every route decides
  * who is calling before it reads anything: no session is `401 signed_out` and nothing else; another
  * person's conversation, draft or file is `404 not_found`, exactly like one that does not exist.
  * Unsafe methods must come from the service's own origin.
  */
-export function createAskRoutes(deps: AskDependencies, options: AskRouteOptions = {}): RouteDefinition[] {
+export function createAskRoutes(deps: AskDependencies): RouteDefinition[] {
   const now = deps.now ?? Date.now;
   const newId = deps.newId ?? (() => crypto.randomUUID());
   const turns = new TurnEngine(deps, now, newId);
@@ -374,31 +367,6 @@ export function createAskRoutes(deps: AskDependencies, options: AskRouteOptions 
         DELETE: person('ask', async (_request, params, who) => {
           const removed = await files.remove(who, id(params, 'id'));
           return removed ? jsonResponse(200, { removed: true }) : jsonResponse(404, { error: 'not_found' });
-        }),
-      },
-    },
-    {
-      pattern: '/v1/usage',
-      methods: {
-        GET: person('operate', async (_request, _params, who) => {
-          const period = billingPeriodContaining(new Date(now()), options.spendResetDay ?? NATIVE_ASK_SETTINGS.resetDay);
-          const key = period.start.toISOString().slice(0, 10);
-          const read = await deps.db.transaction(scopeOf(who), async (tx) => {
-            const spend = await tx.query<{ limit_micros: string; reserved_micros: string; settled_micros: string }>(
-              `SELECT limit_micros, reserved_micros, settled_micros FROM idk.spend_periods WHERE period_start = $1`, [key]);
-            const latch = await tx.query<{ engaged: boolean; reason: string }>(
-              `SELECT engaged, reason FROM idk.kill_switches WHERE name = 'model-calls'`);
-            return { spend: spend.rows[0] ?? null, latch: latch.rows[0] ?? null };
-          });
-          const usd = (micros: string | undefined) => Number(micros ?? 0) / 1_000_000;
-          return jsonResponse(200, {
-            periodStart: period.start.toISOString(),
-            periodEnd: period.end.toISOString(),
-            limitUsd: read.spend === null ? null : usd(read.spend.limit_micros),
-            settledUsd: usd(read.spend?.settled_micros),
-            reservedUsd: usd(read.spend?.reserved_micros),
-            modelCalls: read.latch === null ? 'not_armed' : read.latch.engaged ? 'latched' : 'armed',
-          });
         }),
       },
     },
