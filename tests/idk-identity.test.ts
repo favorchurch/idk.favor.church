@@ -260,8 +260,13 @@ describe('person sessions', () => {
     const noPerson = setup({ signIn: { ...fakeSignIn(PERSON), exchange: () => Promise.resolve({ ok: false as const, reason: 'missing-rock-person' as const }) } });
     const { callback } = await signIn(noPerson);
     expect(callback.status).toBe(302);
-    expect(callback.headers.get('location')).toBe(`${ORIGIN}/?signin=refused`);
+    expect(callback.headers.get('location')).toBe(`${ORIGIN}/?signin=not-in-rock`);
     expect(callback.headers.getSetCookie().some((c) => c.startsWith(`${IDK_SESSION_COOKIE}=`))).toBe(false);
+    // Any other failed exchange is not blamed on the person's Rock record.
+    const failedExchange = setup({ signIn: { ...fakeSignIn(PERSON), exchange: () => Promise.resolve({ ok: false as const, reason: 'exchange-failed' as const }) } });
+    expect((await signIn(failedExchange)).callback.headers.get('location')).toBe(`${ORIGIN}/?signin=refused`);
+    const thrown = setup({ signIn: { ...fakeSignIn(PERSON), exchange: () => Promise.reject(new Error('synthetic')) } });
+    expect((await signIn(thrown)).callback.headers.get('location')).toBe(`${ORIGIN}/?signin=refused`);
   });
 
   it('ends a session at its expiry', async () => {

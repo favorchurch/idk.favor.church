@@ -7,6 +7,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+import { acceptsApplied } from './migration-checksums.mjs';
 
 const dir = fileURLToPath(new URL('../db/migrations/', import.meta.url));
 const url = process.env.IDK_DATABASE_MIGRATOR_URL;
@@ -15,11 +16,6 @@ if (!url) {
   process.exit(2);
 }
 const dryRun = process.argv.includes('--dry-run');
-// Migrations whose text was shortened after they were applied, with the checksum of the earlier text.
-// Only for text with no effect on a current database. Everything else needs a new migration.
-const EARLIER_TEXT = new Map([
-  ['0011_capability_grants_proposed.sql', 'aa60f2c1cee8e6724845666f8d56836108322b7c9d5167739310635093f5d094'],
-]);
 // Verify the server fully against Supabase's pinned root CA (db/certs), never sslmode's defaults.
 const ca = readFileSync(fileURLToPath(new URL('../db/certs/supabase-prod-ca-2021.crt', import.meta.url)), 'utf8');
 const parsed = new URL(url);
@@ -34,7 +30,7 @@ try {
     const text = readFileSync(join(dir, name), 'utf8');
     const sha = createHash('sha256').update(text).digest('hex');
     if (applied.has(name)) {
-      if (applied.get(name) !== sha && applied.get(name) !== EARLIER_TEXT.get(name)) throw new Error(`${name} changed after it was applied. Write a new migration instead.`);
+      if (!acceptsApplied(name, applied.get(name), sha)) throw new Error(`${name} changed after it was applied. Write a new migration instead.`);
       continue;
     }
     console.log(`${dryRun ? 'would apply' : 'applying'} ${name}`);
