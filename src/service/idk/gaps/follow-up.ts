@@ -76,7 +76,10 @@ export function followUpHandler({ db, people, clock, sealer }: FollowUpOptions):
       const receipt = await tx.query<{ status: GapStatus; conversation_id: string; article_id: string | null; protection: string }>(
         `SELECT r.status, r.conversation_id, r.article_id, c.protection FROM idk.gap_receipts r
          JOIN idk.conversations c ON c.owner_id = r.owner_id AND c.id = r.conversation_id AND c.deleted_at IS NULL
-         WHERE r.id = $1 AND r.owner_id = $2 FOR UPDATE OF r`, [payload.receiptId, asker]);
+         WHERE r.id = $1 AND r.owner_id = $2 FOR UPDATE OF r, c`, [payload.receiptId, asker]);
+      // The conversation is locked too: a delete that is under way finishes first, and the join's
+      // `deleted_at IS NULL` is then checked again on the row it left. Locking only the receipt let a
+      // follow-up land in a conversation deleted a moment before, where nothing would ever clear it.
       const row = receipt.rows[0];
       // Taken back, or the conversation is gone: nothing is written.
       if (row === undefined || row.status === 'withdrawn') return;
