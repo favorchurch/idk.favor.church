@@ -108,6 +108,8 @@ export function createRockInternalAccess(options: RockInternalAccessOptions): In
       response = await options.transport(url.toString(), {
         method: 'GET',
         headers: { 'Authorization-Token': options.apiKey, accept: 'application/json' },
+        // Never follow a redirect: fetch would carry the custom key header to wherever it points.
+        redirect: 'error',
         signal: AbortSignal.timeout(10_000),
       });
     } catch {
