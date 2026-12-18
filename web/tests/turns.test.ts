@@ -105,4 +105,27 @@ describe('a streamed reply', () => {
     expect(after.filter((m) => m.from === 'you' && m.text === 'Where is the projector booking form?')).toHaveLength(1);
     expect(after.some((m) => m.failed)).toBe(false);
   });
+
+  it('sends a message that may not have arrived again with the same key, so the service never takes it twice', async () => {
+    const { fake } = await bootAs('staff');
+    let drop = true;
+    const keys: string[] = [];
+    setFetch(async (input, init) => {
+      if ((init?.method ?? 'GET').toUpperCase() === 'POST' && /\/turns$/.test(input)) {
+        keys.push((JSON.parse(String(init?.body)) as { clientKey: string }).clientKey);
+        if (drop) {
+          drop = false;
+          throw new TypeError('synthetic dropped connection');
+        }
+      }
+      return fake.fetch(input, init);
+    });
+    const id = await startConversation('Where is the projector booking form?');
+    await runTurn(id, 'Where is the projector booking form?');
+    expect(conv(id).messages.at(-1)).toMatchObject({ from: 'idk', failed: true });
+    await retry(id);
+    await until(() => !conv(id).busy && conv(id).messages.some((m) => m.from === 'idk' && !m.failed && m.text.length > 0));
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
+  });
 });
