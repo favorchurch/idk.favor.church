@@ -12,6 +12,11 @@ import { at, packEnvelope, unpackEnvelope, Withheld } from './sealing.js';
  * in one statement, or the row is left as it was and counted as failed. A failure means a value
  * whose key is no longer configured, or one that was tampered with or moved. Either needs a person:
  * an old key must not be retired while any row still names it (see the runbook).
+ *
+ * Only rows naming a key this environment holds are touched. Preview and production can share one
+ * database, and each environment's rows are the other's to move: trying them here would fail every
+ * time and, counted against the scan limit, starve the rows that are ours. Key ids must therefore
+ * differ between environments (`preview-2026a`, `production-2026a`).
  */
 
 type Row = Record<string, unknown>;
@@ -87,8 +92,17 @@ export interface RewrapSummary {
   readonly activeKeyId: string;
   readonly rewrapped: number;
   readonly failed: number;
-  /** Rows still naming another key after this batch, by table. Zero everywhere before a key is retired. */
+  /**
+   * Rows still naming an older key this cipher holds, by table. Zero everywhere before one of those
+   * keys is retired.
+   */
   readonly remaining: Readonly<Record<string, number>>;
+  /**
+   * Rows naming a key this cipher does not hold, by table. Left alone: on a database shared with
+   * another environment they are that environment's; otherwise a key was retired before its rows
+   * moved, and they no longer open.
+   */
+  readonly elsewhere: Readonly<Record<string, number>>;
 }
 
 const SYSTEM: ActorScope = { role: 'system', actorId: null, audiences: [] };
@@ -122,6 +136,7 @@ export async function rewrapBatch(
   const limit = options.limit ?? 200;
   const scanLimit = options.scanLimit ?? limit * 5;
   const active = cipher.activeKeyId;
+  const held = [...cipher.keyIds];
   let rewrapped = 0;
   let failed = 0;
   let scanned = 0;
@@ -135,9 +150,9 @@ export async function rewrapBatch(
         const rows = await tx.query<Row>(
           `SELECT ${[...spec.key.map((k) => `t.${k}`), ...(spec.extra === undefined ? [] : [spec.extra]), ...columns.map((c) => `t.${c}`)].join(', ')}
            FROM idk.${spec.table} t ${spec.join ?? ''}
-           WHERE t.key_id IS NOT NULL AND t.key_id <> $1
+           WHERE t.key_id <> $1 AND t.key_id = ANY($4::text[])
            ORDER BY ${spec.key.map((k) => `t.${k}`).join(', ')}
-           OFFSET $2 LIMIT $3 FOR UPDATE OF t SKIP LOCKED`, [active, failedHere, page]);
+           OFFSET $2 LIMIT $3 FOR UPDATE OF t SKIP LOCKED`, [active, failedHere, page, held]);
         let ok = 0;
         let bad = 0;
         for (const row of rows.rows) {
@@ -168,12 +183,16 @@ export async function rewrapBatch(
     }
   }
   const remaining: Record<string, number> = {};
+  const elsewhere: Record<string, number> = {};
   await db.transaction(SYSTEM, async (tx) => {
     for (const spec of SEALED_TABLES) {
-      const count = await tx.query<{ n: number | string }>(
-        `SELECT count(*) AS n FROM idk.${spec.table} WHERE key_id IS NOT NULL AND key_id <> $1`, [active]);
-      remaining[spec.table] = Number(count.rows[0]?.n ?? 0);
+      const count = await tx.query<{ ours: number | string; others: number | string }>(
+        `SELECT count(*) FILTER (WHERE key_id <> $1 AND key_id = ANY($2::text[])) AS ours,
+                count(*) FILTER (WHERE key_id <> ALL($2::text[])) AS others
+         FROM idk.${spec.table} WHERE key_id IS NOT NULL`, [active, held]);
+      remaining[spec.table] = Number(count.rows[0]?.ours ?? 0);
+      elsewhere[spec.table] = Number(count.rows[0]?.others ?? 0);
     }
   });
-  return { activeKeyId: active, rewrapped, failed, remaining };
+  return { activeKeyId: active, rewrapped, failed, remaining, elsewhere };
 }

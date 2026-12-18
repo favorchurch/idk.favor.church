@@ -78,6 +78,7 @@ export function keyringFromEnvironment(
 export class AesGcmEnvelopeCipher implements FieldCipher {
   readonly environment: string;
   readonly activeKeyId: string;
+  readonly keyIds: readonly string[];
   readonly keyring: EnvironmentKeyring;
 
   constructor(keyring: EnvironmentKeyring) {
@@ -91,6 +92,7 @@ export class AesGcmEnvelopeCipher implements FieldCipher {
     }
     this.environment = keyring.environment;
     this.activeKeyId = keyring.activeKeyId;
+    this.keyIds = [...keyring.keys.keys()];
     this.keyring = keyring;
   }
 
