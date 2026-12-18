@@ -396,6 +396,9 @@ export async function deleteConversation(deps: AskDependencies, person: PersonCo
       `UPDATE idk.attachments SET delete_requested_at = coalesce(delete_requested_at, $3)
        WHERE owner_id = $1 AND conversation_id = $2 AND cleanup_verified_at IS NULL RETURNING id, object_key`,
       [owner, id, deletedAt]);
+    // Every file's name goes now, also of files already purged at 30 days: only the bare rows stay.
+    await tx.query(`UPDATE idk.attachments SET name_enc = NULL WHERE owner_id = $1 AND conversation_id = $2 AND name_enc IS NOT NULL`,
+      [owner, id]);
     const kept = await tx.query<{ receipts: string; files: string }>(
       `SELECT (SELECT count(*) FROM idk.gap_receipts WHERE owner_id = $1 AND conversation_id = $2) AS receipts,
               (SELECT count(*) FROM idk.attachments WHERE owner_id = $1 AND conversation_id = $2) AS files`, [owner, id]);

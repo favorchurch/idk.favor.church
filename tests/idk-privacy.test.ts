@@ -405,6 +405,21 @@ describe('the traced read of a standard conversation', () => {
     expect((await json(await h.call('ben', 'GET', '/v1/me/privacy'))).accessLog).toEqual([]);
   });
 
+  it('shows no file name of a conversation its owner deleted', async () => {
+    const h = await makeHarness({ db });
+    const id = await anaConversation(h);
+    const bytes = new TextEncoder().encode('Synthetic file body.');
+    const reserved = await json(await h.call('ana', 'POST', '/v1/attachments',
+      { conversationId: id, name: 'synthetic-private-name.txt', type: 'text/plain', size: bytes.byteLength }));
+    expect((await h.call('ana', 'PUT', `/v1/attachments/${reserved.id as string}/content`, bytes)).status).toBe(200);
+    expect((await h.call('ana', 'DELETE', `/v1/conversations/${id}`)).status).toBe(200);
+    const response = await h.call('ben', 'POST', `/v1/admin/conversations/${encodeURIComponent(ANA)}/${id}/read`, { reason });
+    expect(response.status).toBe(200);
+    const { conversation } = await json(response);
+    expect(conversation).toMatchObject({ deleted: true, files: [], withheld: 0 });
+    expect(JSON.stringify(conversation)).not.toContain('synthetic-private-name');
+  });
+
   it('gives the operator role no row without a trace in the same transaction', async () => {
     const h = await makeHarness({ db });
     const id = await anaConversation(h);

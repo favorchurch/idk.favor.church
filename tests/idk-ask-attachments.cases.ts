@@ -138,5 +138,21 @@ describe('attachments', () => {
     const states = await h.db.admin<{ state: string }>('SELECT state FROM idk.attachments WHERE id = ANY($1::uuid[])', [[first, second]]);
     expect(states.map((s) => s.state)).toEqual(['purged', 'purged']);
   });
+
+  it('deletes a removed file’s name with its key; a file that only expired keeps its name', async () => {
+    h = await harness();
+    const id = await newConversation(h);
+    const removed = await upload(id);
+    const expired = await upload(id);
+    expect((await h.call('ana', 'DELETE', `/v1/attachments/${removed}`)).status).toBe(200);
+    expect(await purgeExpiredAttachments(h.db, h.objects, START + KEPT_FOR_MS)).toEqual({ verified: 1, retry: 0 });
+    const names = async () => Object.fromEntries((await h.db.admin<{ id: string; named: boolean }>(
+      'SELECT id, name_enc IS NOT NULL AS named FROM idk.attachments WHERE id = ANY($1::uuid[])', [[removed, expired]]))
+      .map((row) => [row.id, row.named]));
+    expect(await names()).toEqual({ [removed]: false, [expired]: true });
+    // Deleting the conversation takes the expired file's name too, though its bytes were already gone.
+    await h.call('ana', 'DELETE', `/v1/conversations/${id}`);
+    expect(await names()).toEqual({ [removed]: false, [expired]: false });
+  });
 });
 }

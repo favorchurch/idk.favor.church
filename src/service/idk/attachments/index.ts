@@ -264,6 +264,13 @@ export async function dropFromOpenDrafts(tx: Queryable, ids: readonly string[], 
 }
 
 /**
+ * A file the person removed (or whose conversation they deleted) loses its sealed name with its
+ * key. A file that only reached its 30 days keeps its name, so the person still sees which file
+ * expired.
+ */
+const FORGET_REMOVED_NAME = 'name_enc = CASE WHEN delete_requested_at IS NOT NULL THEN NULL ELSE name_enc END';
+
+/**
  * Destroy the file's key, then delete the object and every derivative, then record the verified
  * cleanup. The key goes first and at once: from here on no copy of the bytes can be opened.
  */
@@ -272,7 +279,8 @@ export async function finishRemoval(
   row: { readonly id: string; readonly object_key: string }, now: number,
 ): Promise<boolean> {
   const keys = await db.transaction(scope, async (tx) => {
-    await tx.query(`UPDATE idk.attachments SET bytes_header = NULL WHERE id = $1 AND bytes_header IS NOT NULL`, [row.id]);
+    await tx.query(`UPDATE idk.attachments SET bytes_header = NULL, ${FORGET_REMOVED_NAME}
+      WHERE id = $1 AND (bytes_header IS NOT NULL OR (delete_requested_at IS NOT NULL AND name_enc IS NOT NULL))`, [row.id]);
     const derived = await tx.query<{ object_key: string }>(
       `SELECT object_key FROM idk.attachment_objects WHERE attachment_id = $1`, [row.id]);
     return [row.object_key, ...derived.rows.map((entry) => entry.object_key)];
@@ -314,7 +322,8 @@ export async function purgeExpiredAttachments(
        ORDER BY expires_at LIMIT $2 FOR UPDATE SKIP LOCKED`, [dueAt, limit]);
     const expired = rows.rows.filter((row) => now >= time(row.expires_at)).map((row) => row.id);
     // Crypto-shredding: at 30 days the key goes in this transaction, before anything else is tried.
-    await tx.query(`UPDATE idk.attachments SET bytes_header = NULL WHERE id = ANY($1::uuid[]) AND bytes_header IS NOT NULL`,
+    await tx.query(`UPDATE idk.attachments SET bytes_header = NULL, ${FORGET_REMOVED_NAME}
+      WHERE id = ANY($1::uuid[]) AND (bytes_header IS NOT NULL OR (delete_requested_at IS NOT NULL AND name_enc IS NOT NULL))`,
       [rows.rows.map((row) => row.id)]);
     await dropFromOpenDrafts(tx, expired, 'expired');
     return rows.rows;
