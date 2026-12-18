@@ -22,6 +22,7 @@ export function YouPage() {
   const state = useStore((s) => s);
   const mine = personalOf(state, viewer.id);
   const [asking, setAsking] = useState<Asking>(null);
+  const [deleteTrouble, setDeleteTrouble] = useState('');
   const [passkey, setPasskey] = useState<{ busy: boolean; trouble: string }>({ busy: false, trouble: '' });
   const privacy = state.privacy;
   const protectedOn = devicePreferred(state);
@@ -229,6 +230,12 @@ export function YouPage() {
                   : `${conversations.length} ${conversations.length === 1 ? 'conversation' : 'conversations'}. Delete one from the sidebar, or all of them here.`}{' '}
                 <strong>Kept until you delete them.</strong> Deleting takes the messages, the request drafts, and the
                 files. A request you already filed stays in Basecamp.
+                {deleteTrouble && (
+                  <strong role="alert">
+                    {' '}
+                    {deleteTrouble}
+                  </strong>
+                )}
               </span>
             </div>
             <button className="btn btn--line btn--s" disabled={!conversations.length} onClick={() => setAsking('conversations')}>
@@ -428,7 +435,11 @@ export function YouPage() {
           no="keep them"
           onClose={() => setAsking(null)}
           onYes={() => {
-            void actions.deleteAllConversations(viewer.id).then(() => navigate('/you'));
+            setDeleteTrouble('');
+            void actions.deleteAllConversations(viewer.id).then(
+              () => navigate('/you'),
+              () => setDeleteTrouble('Some of them didn’t delete. Try again in a moment.'),
+            );
           }}
         >
           <p>

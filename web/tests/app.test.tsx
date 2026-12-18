@@ -210,3 +210,57 @@ describe('search', () => {
     await unmount();
   });
 });
+
+describe('an owner deciding what B3 raised', () => {
+  it('says why a decision was refused, and sends it once while it is on its way', async () => {
+    const { el, unmount, fake, calls } = await open('/knowledge/needs-a-person/esc-1', 'owner');
+    const { setFetch } = await import('../src/api/http');
+    let held: (() => void) | null = null;
+    setFetch(async (input, init) => {
+      calls.push({ method: (init?.method ?? 'GET').toUpperCase(), path: input, body: init?.body });
+      if (input.endsWith('/decide')) {
+        await new Promise<void>((done) => (held = done));
+        return new Response(JSON.stringify({ error: 'stale', detail: ['The article has moved on since you looked.'] }), {
+          status: 409,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return fake.fetch(input, init);
+    });
+    const keep = el.querySelector<HTMLInputElement>('input[name="choice"]:not(:checked)')!;
+    await act(async () => keep.click());
+    const form = el.querySelector<HTMLFormElement>('form.decide')!;
+    await act(async () => form.requestSubmit());
+    await act(async () => form.requestSubmit());
+    await until(() => held !== null);
+    expect(form.querySelector('button')?.disabled).toBe(true);
+    await act(async () => held!());
+    await settle(4);
+    expect(calls.filter((c) => c.path.endsWith('/decide'))).toHaveLength(1);
+    expect(el.querySelector('form.decide [role="alert"]')?.textContent).toBe('The article has moved on since you looked.');
+    expect(form.querySelector('button')?.disabled).toBe(false);
+    await unmount();
+  });
+});
+
+describe('deleting every conversation', () => {
+  it('says so when the service did not delete them, and keeps the ones it still has', async () => {
+    const { el, unmount, fake } = await open('/you');
+    const before = getState().conversations.length;
+    expect(before).toBeGreaterThan(0);
+    const { setFetch } = await import('../src/api/http');
+    setFetch(async (input, init) =>
+      (init?.method ?? 'GET').toUpperCase() === 'DELETE' && input.includes('/conversations/')
+        ? new Response('{}', { status: 503, headers: { 'content-type': 'application/json' } })
+        : fake.fetch(input, init),
+    );
+    const all = [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'delete all')!;
+    await act(async () => all.click());
+    const yes = [...document.querySelectorAll<HTMLButtonElement>('dialog button')].find((b) => b.textContent === 'delete all of them')!;
+    await act(async () => yes.click());
+    await settle(4);
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain('didn’t delete');
+    expect(getState().conversations).toHaveLength(before);
+    await unmount();
+  });
+});

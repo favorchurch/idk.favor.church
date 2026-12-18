@@ -313,7 +313,11 @@ function LockedView({ conv }: { conv: Conversation }) {
           no="keep it"
           onClose={() => setDeleting(false)}
           onYes={() => {
-            void actions.deleteConversation(viewer.id, conv.id).then(() => navigate('/'));
+            setTrouble('');
+            void actions.deleteConversation(viewer.id, conv.id).then(
+              () => navigate('/'),
+              () => setTrouble('idk couldn’t delete it just now. Try again in a moment.'),
+            );
           }}
         >
           <p>It goes for good. idk can’t open it, so nothing in it can be recovered first.</p>
