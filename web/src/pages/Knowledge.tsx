@@ -421,7 +421,7 @@ export function MyKnowledgePage() {
 function Useful({ article }: { article: Article }) {
   const viewer = useViewer();
   const said = useStore((s) => usefulOf(s, viewer.id, article));
-  const rate = (value: 'useful' | 'not') => actions.rateArticle(viewer.id, article.slug, said === value ? null : value);
+  const rate = (value: 'useful' | 'not') => void actions.rateArticle(viewer.id, article.slug, said === value ? null : value);
   return (
     <section className="useful" id="useful" aria-labelledby="useful-q" tabIndex={-1}>
       <h2 className="useful__q" id="useful-q">
@@ -449,6 +449,8 @@ function Flagging({ slug }: { slug: string }) {
   const viewer = useViewer();
   const [mode, setMode] = useState<'ask' | 'form' | 'sent'>('ask');
   const [note, setNote] = useState('');
+  const [sending, setSending] = useState(false);
+  const [trouble, setTrouble] = useState('');
 
   if (mode === 'sent') {
     return (
@@ -463,18 +465,26 @@ function Flagging({ slug }: { slug: string }) {
         className="feedback__form"
         onSubmit={(e) => {
           e.preventDefault();
-          actions.flag(slug, viewer.id, note.trim());
-          setMode('sent');
+          if (sending) return;
+          setSending(true);
+          setTrouble('');
+          // "Thanks" only once B3 has the note. A refused note keeps its words, to send again.
+          void actions.flag(slug, viewer.id, note.trim()).then((took) => {
+            setSending(false);
+            if (took) setMode('sent');
+            else setTrouble('Your note didn’t reach B3. Nothing was lost here, so you can send it again.');
+          });
         }}
       >
         <label htmlFor="wrong">What was missing or wrong?</label>
         <textarea id="wrong" rows={3} value={note} onChange={(e) => setNote(e.target.value)} required autoFocus />
+        {trouble && <p role="alert">{trouble}</p>}
         <p className="help">
           Your note goes to B3, which checks the sources and fixes the article or says why it stands. Other readers do not
           see your note, or your name.
         </p>
         <div className="acts">
-          <button className="btn btn--ink" disabled={!note.trim()}>
+          <button className="btn btn--ink" disabled={!note.trim() || sending}>
             send it
           </button>
           <button type="button" className="btn btn--ghost" onClick={() => setMode('ask')}>

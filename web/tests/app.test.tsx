@@ -211,6 +211,43 @@ describe('search', () => {
   });
 });
 
+describe('saying what was missing or wrong', () => {
+  it('says thanks only once B3 has the note, and keeps the words when it was refused', async () => {
+    const { el, unmount, fake, calls } = await open('/connect-basecamp');
+    const { setFetch } = await import('../src/api/http');
+    let refuse = false;
+    setFetch(async (input, init) => {
+      calls.push({ method: (init?.method ?? 'GET').toUpperCase(), path: input, body: init?.body });
+      if (refuse && input.includes('/helpfulness')) {
+        return new Response(JSON.stringify({ error: 'unavailable' }), { status: 503, headers: { 'content-type': 'application/json' } });
+      }
+      return fake.fetch(input, init);
+    });
+    const not = [...el.querySelectorAll<HTMLButtonElement>('.useful__acts button')].find((b) => /Not useful/.test(b.textContent ?? ''))!;
+    await act(async () => not.click());
+    await settle(3);
+    const open_ = [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => /say what was missing or wrong/.test(b.textContent ?? ''))!;
+    await act(async () => open_.click());
+    const box = el.querySelector<HTMLTextAreaElement>('textarea#wrong')!;
+    await act(async () => {
+      const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
+      set.call(box, 'The second step names the wrong menu.');
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    refuse = true;
+    await act(async () => el.querySelector<HTMLFormElement>('form.feedback__form')!.requestSubmit());
+    await settle(4);
+    expect(el.querySelector('.feedback__done')).toBeNull();
+    expect(el.querySelector('form.feedback__form [role="alert"]')?.textContent).toMatch(/didn’t reach B3/);
+    expect(el.querySelector<HTMLTextAreaElement>('textarea#wrong')?.value).toBe('The second step names the wrong menu.');
+    refuse = false;
+    await act(async () => el.querySelector<HTMLFormElement>('form.feedback__form')!.requestSubmit());
+    await settle(4);
+    expect(el.querySelector('.feedback__done')).not.toBeNull();
+    await unmount();
+  });
+});
+
 describe('an owner deciding what B3 raised', () => {
   it('says why a decision was refused, and sends it once while it is on its way', async () => {
     const { el, unmount, fake, calls } = await open('/knowledge/needs-a-person/esc-1', 'owner');
