@@ -296,6 +296,23 @@ describe('a turn', () => {
     expect(response.status).toBe(422);
   });
 
+  it('does not ask again about a field the requester has answered themselves', async () => {
+    const h = harness();
+    const first = await events(await turn(h, 'The team page shows last week'));
+    const started = first[0];
+    const conversationId = started?.event === 'turn.started' ? started.data.conversationId : '';
+    const update = first.find((e) => e.event === 'artifact.updated');
+    if (update?.event !== 'artifact.updated') throw new Error('no artifact');
+    // The person answers the open question by editing the field.
+    const ready = AskRockDraftResponseSchema.parse(await (await edit(h, update.data.artifact, 'link', 'https://site.example.test/team')).json()).artifact;
+    expect(ready.state).toBe('ready_for_review');
+    // The model's next answer still asks about it, as one written before the edit would.
+    const next = await events(await turn(h, 'One more detail', 'turn-2', conversationId));
+    const after = next.find((e) => e.event === 'artifact.updated');
+    if (after?.event !== 'artifact.updated') throw new Error('no artifact');
+    expect(after.data.artifact.state).toBe('ready_for_review');
+  });
+
   it('keeps a conversation on its new draft after the model switches template', async () => {
     const answers = [
       DRAFT_ANSWER,
