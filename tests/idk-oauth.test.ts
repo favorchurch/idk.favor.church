@@ -239,6 +239,37 @@ describe('tokens over time', () => {
     expect(audit).toHaveLength(1);
   });
 
+  it('narrows only the access token on a refresh, so the link keeps working with its full scope', async () => {
+    const linked = await link(w);
+    const granted = linked.tokens.scope.split(' ');
+    const narrowed = await json<{ access_token: string; refresh_token?: string; scope: string }>(await w.handler(form('/oauth/token', {
+      grant_type: 'refresh_token', refresh_token: linked.tokens.refresh_token ?? '', client_id: CIMD_CLIENT, scope: 'health:read' })));
+    expect(narrowed.scope).toBe('health:read');
+    expect(narrowed.refresh_token).toMatch(/^idk_preview_rt_/);
+    expect((await w.handler(health(narrowed.access_token))).status).toBe(200);
+    const [stored] = await w.db.admin<{ scopes: string[] }>(
+      `SELECT scopes FROM idk.oauth_tokens WHERE kind = 'refresh' AND rotated_at IS NULL AND revoked_at IS NULL`);
+    expect([...(stored?.scopes ?? [])].sort()).toEqual([...granted].sort());
+    // The next refresh, with no scope, gets the full grant back.
+    const full = await json<{ refresh_token?: string; scope: string }>(await w.handler(form('/oauth/token', {
+      grant_type: 'refresh_token', refresh_token: narrowed.refresh_token ?? '', client_id: CIMD_CLIENT })));
+    expect(full.scope.split(' ').sort()).toEqual([...granted].sort());
+    expect(full.refresh_token).toMatch(/^idk_preview_rt_/);
+    const [grant] = await w.db.admin<{ revoked_at: unknown }>('SELECT revoked_at FROM idk.oauth_grants');
+    expect(grant?.revoked_at).toBeNull();
+  });
+
+  it('refuses a refresh that asks for offline access and no tool scope, and spends nothing', async () => {
+    const linked = await link(w);
+    const refused = await w.handler(form('/oauth/token', {
+      grant_type: 'refresh_token', refresh_token: linked.tokens.refresh_token ?? '', client_id: CIMD_CLIENT, scope: 'offline_access' }));
+    expect(refused.status).toBe(400);
+    expect(await json(refused)).toMatchObject({ error: 'invalid_scope' });
+    const again = await w.handler(form('/oauth/token', {
+      grant_type: 'refresh_token', refresh_token: linked.tokens.refresh_token ?? '', client_id: CIMD_CLIENT }));
+    expect(again.status).toBe(200);
+  });
+
   it('refuses a refresh token presented by another client', async () => {
     const linked = await link(w);
     const refused = await w.handler(form('/oauth/token', { grant_type: 'refresh_token',

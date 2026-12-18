@@ -226,10 +226,12 @@ export class BridgeStore {
       }
       if (row.revoked_at !== null || past(row.expires_at, now)) return 'invalid_grant';
       if (input.resource !== null && input.resource !== grant.resource) return 'invalid_target';
+      // A narrower scope narrows the new access token only. The new refresh token keeps the scope
+      // of the one it replaces (RFC 6749 section 6), so narrowing never ends the link.
       const scopes = input.scope ?? row.scopes;
-      if (scopes.length === 0 || scopes.some((s) => !row.scopes.includes(s))) return 'invalid_scope';
+      if (!scopes.some((s) => s !== OFFLINE_ACCESS) || scopes.some((s) => !row.scopes.includes(s))) return 'invalid_scope';
       await tx.query('UPDATE idk.oauth_tokens SET rotated_at = $2::timestamptz WHERE token_hash = $1', [digest(token), iso(now)]);
-      const issued = await this.#issue(tx, grant, scopes, now);
+      const issued = await this.#issue(tx, grant, scopes, now, row.scopes);
       await auditWorker(tx, subject, iso(now), 'oauth.token.refresh', grant.id, {});
       return issued;
     });
@@ -338,7 +340,9 @@ export class BridgeStore {
       'UPDATE idk.oauth_tokens SET revoked_at = $2::timestamptz WHERE grant_id = $1 AND revoked_at IS NULL', [grantId, iso(now)]);
   }
 
-  async #issue(tx: Queryable, grant: GrantRow, scopes: readonly string[], now: number): Promise<IssuedTokens> {
+  /** `refreshScopes` is what a new refresh token carries: the requested scopes, unless a refresh keeps the original. */
+  async #issue(tx: Queryable, grant: GrantRow, scopes: readonly string[], now: number,
+    refreshScopes: readonly string[] = scopes): Promise<IssuedTokens> {
     const access = newCredential('access', this.#config.environment);
     const accessScopes = scopes.filter((s) => s !== OFFLINE_ACCESS);
     const insert = (token: string, kind: 'access' | 'refresh', tokenScopes: readonly string[], seconds: number) => tx.query(
@@ -349,9 +353,9 @@ export class BridgeStore {
     let refreshToken: string | null = null;
     // Refresh tokens only when the operator granted offline access (the ChatGPT help centre's
     // documented way to ask for them).
-    if (scopes.includes(OFFLINE_ACCESS)) {
+    if (refreshScopes.includes(OFFLINE_ACCESS)) {
       refreshToken = newCredential('refresh', this.#config.environment);
-      await insert(refreshToken, 'refresh', scopes, this.#config.refreshTokenSeconds);
+      await insert(refreshToken, 'refresh', refreshScopes, this.#config.refreshTokenSeconds);
     }
     return { accessToken: access, expiresIn: this.#config.accessTokenSeconds, refreshToken, scopes };
   }
