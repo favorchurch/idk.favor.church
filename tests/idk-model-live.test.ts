@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PostgresSpendLedger } from '../src/adapters/postgres/spend-ledger.js';
 import type { PgliteDatabase } from '../src/adapters/postgres/pglite-database.js';
-import { createStoredKeyProviderFactory } from '../src/model-gateway/claude-client.js';
+import { createStoredKeyProviderFactory, MODEL_CALL_TIMEOUT_MS } from '../src/model-gateway/claude-client.js';
 import { ModelAccessError, ModelSpendLimitError } from '../src/model-gateway/errors.js';
 import { createModelGateway, decideModelAccess, type LiveModelAccess } from '../src/model-gateway/gateway.js';
 import { createStoredCredentialGateway, type StoredCredentialSource } from '../src/model-gateway/stored-credential-gateway.js';
@@ -113,6 +113,9 @@ describe('nothing outside a live deployment can build the live provider', () => 
     expect(() => createStoredKeyProviderFactory(KEY)({ ...DEPLOYED, VERCEL_REGION: undefined }, real))
       .toThrow(/hosted Vercel Preview runtime/);
     expect(createStoredKeyProviderFactory(KEY)(DEPLOYED, real).kind).toBe('live');
+    // The stored-key client gives up before the function does, so its spend reservation settles.
+    const provider = createStoredKeyProviderFactory(KEY)(DEPLOYED, real) as unknown as { client: { timeout: number } };
+    expect(provider.client.timeout).toBe(MODEL_CALL_TIMEOUT_MS);
   });
 
   it('refuses to run beside any other credential, so there is exactly one source', () => {
