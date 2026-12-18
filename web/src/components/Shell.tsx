@@ -85,6 +85,7 @@ function ConversationItem({ c, current }: { c: Conversation; current: boolean })
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState(c.title);
   const [deleting, setDeleting] = useState(false);
+  const [trouble, setTrouble] = useState('');
   // The request as read with the conversation, or as the list named it before that.
   const requestState = useStore((s) => c.artifact?.state ?? s.requestStates[c.id]);
   const filed = requestState === 'submitted';
@@ -146,6 +147,11 @@ function ConversationItem({ c, current }: { c: Conversation; current: boolean })
           </Menu>
         </>
       )}
+      {trouble && (
+        <p className="quiet conv__trouble" role="alert">
+          {trouble}
+        </p>
+      )}
       {deleting && (
         <Confirm
           title="delete this conversation?"
@@ -153,7 +159,11 @@ function ConversationItem({ c, current }: { c: Conversation; current: boolean })
           no="keep it"
           onClose={() => setDeleting(false)}
           onYes={() => {
-            void actions.deleteConversation(viewer.id, c.id).then(() => current && navigate('/'));
+            setTrouble('');
+            void actions.deleteConversation(viewer.id, c.id).then(
+              () => current && navigate('/'),
+              () => setTrouble('idk couldn’t delete it just now. Try again in a moment.'),
+            );
           }}
         >
           <p>

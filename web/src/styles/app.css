@@ -267,6 +267,11 @@ main,
   font-weight: 700;
   color: var(--ink-2);
 }
+.conv__trouble {
+  margin: 0;
+  padding: var(--s1) 14px var(--s2);
+  font-size: 0.8125rem;
+}
 .conv:hover > a,
 .conv:focus-within > a {
   background: var(--hover);
