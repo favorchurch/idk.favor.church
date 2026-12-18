@@ -201,7 +201,9 @@ export function Composer({ value, onChange, onSend, onStop, hint, placeholder, b
   function send() {
     const message = value.trim();
     if (busy) return;
-    if (!message && !files.length) {
+    // Files go with words: the service takes no message without them, so a send of files alone
+    // would only be refused.
+    if (!message) {
       // An empty send is not an error. Put the cursor where the words go and say so.
       text.current?.focus();
       setNudge('Say what you need first.');

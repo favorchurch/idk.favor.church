@@ -88,7 +88,7 @@ export const OfferBodySchema = z.object({
   /** The template's name as the offer showed it. Not used: the template is looked up by id. */
   label: z.string().max(200).optional(),
   fields: z.record(z.string().max(80), z.string().max(8000)).default({}),
-  unknowns: z.array(z.object({ key: z.string().trim().min(1).max(80), question: z.string().trim().min(1).max(300) }).strict()).max(20).default([]),
+  unknowns: z.array(z.object({ key: z.string().trim().min(1).max(80), question: z.string().trim().min(1).max(600) }).strict()).max(20).default([]),
 }).strict();
 export type OfferBody = z.infer<typeof OfferBodySchema>;
 
