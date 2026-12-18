@@ -273,6 +273,32 @@ describe('the turn engine', () => {
     expect(messages[1].stopped).toBeUndefined();
   });
 
+  it('an attempt stopped on another instance writes nothing over the retry that replaced it', async () => {
+    h = await harness();
+    await seedArticle(h);
+    let attempts = 0;
+    h.model.script(ANSWER_PURPOSE, () => (++attempts === 1
+      ? 'First attempt: setup starts at seven, bring a lanyard.'
+      : 'Second attempt: setup starts at seven, bring a lanyard.'));
+    const id = await newConversation(h);
+    const releaseFirst = h.model.holdStreamAfter(1);
+    const first = await readUntil(await h.call('ana', 'POST', `/v1/conversations/${id}/turns`, { clientKey: clientKey(), text: 'When does Sunday setup start?' }),
+      (e) => e.event === 'delta');
+    const replyId = first.seen[0]?.data['replyId'] as string;
+    // Stopped by a request that reached another instance: the row says so, but nothing here was aborted.
+    await h.db.admin(`UPDATE idk.messages SET status = 'stopped', updated_at = updated_at + interval '1 millisecond' WHERE id = $1`, [replyId]);
+    const releaseSecond = h.model.holdStreamAfter(1);
+    const second = await readUntil(await h.call('ana', 'POST', `/v1/conversations/${id}/turns/${replyId}/retry`), (e) => e.event === 'delta');
+    // The first attempt wakes up while its retry is streaming into the same reply.
+    releaseFirst();
+    expect((await first.rest()).at(-1)).toMatchObject({ event: 'done', data: { status: 'stopped' } });
+    releaseSecond();
+    expect((await second.rest()).at(-1)).toMatchObject({ event: 'done', data: { status: 'complete' } });
+    const reply = (await conversationOf(id)).messages.find((m: { id: string }) => m.id === replyId);
+    expect(reply).toMatchObject({ text: 'Second attempt: setup starts at seven, bring a lanyard.' });
+    expect(reply.stopped).toBeUndefined();
+  });
+
   it('retrying a stopped opening writes the opening again and keeps the draft and its edits, without re-classifying', async () => {
     h = await harness();
     const id = await newConversation(h);
