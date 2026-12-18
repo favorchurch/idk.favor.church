@@ -211,6 +211,33 @@ describe('search', () => {
   });
 });
 
+describe('an article that does not load', () => {
+  it('says the service did not answer, not "idk that page", and opens it on try again', async () => {
+    const { setFetch } = await import('../src/api/http');
+    const got = useFake('staff', 0.02);
+    let down = true;
+    setFetch(async (input, init) => {
+      if (down && /\/v1\/knowledge\/articles\/connect-basecamp$/.test(input)) {
+        return new Response(JSON.stringify({ error: 'unavailable' }), { status: 503, headers: { 'content-type': 'application/json' } });
+      }
+      return got.fake.fetch(input, init);
+    });
+    update((s) => ({ ...s, phase: 'booting' }));
+    await act(async () => navigate('/connect-basecamp'));
+    const { el, unmount } = await render(<App />);
+    await until(() => getState().phase !== 'booting');
+    await settle(8);
+    expect(el.querySelector('h1')?.textContent).toMatch(/couldn’t open that page/);
+    expect(visibleText(el)).not.toMatch(/idk that page/);
+    down = false;
+    const again = [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => /try again/.test(b.textContent ?? ''))!;
+    await act(async () => again.click());
+    await settle(8);
+    expect(el.querySelector('h1')?.textContent).toMatch(/Basecamp/);
+    await unmount();
+  });
+});
+
 describe('saying what was missing or wrong', () => {
   it('says thanks only once B3 has the note, and keeps the words when it was refused', async () => {
     const { el, unmount, fake, calls } = await open('/connect-basecamp');
