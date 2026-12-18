@@ -151,8 +151,10 @@ export class BasecampFilingProvider implements FilingProvider {
 
   async find(input: { dedupeKey: string; target: FilingTarget; accessToken: string }): Promise<FilingLookup> {
     const maxPages = this.options.maxLookupPages ?? 20;
-    for (const completed of [false, true]) {
-      let url: string | null = `${this.#listUrl(input.target)}${completed ? '?completed=true' : ''}`;
+    // Active, completed, archived and trashed: someone in Basecamp may have archived or trashed the
+    // to-do since it was filed, and a search that missed it would let it be filed a second time.
+    for (const query of ['', '?completed=true', '?status=archived', '?status=trashed']) {
+      let url: string | null = `${this.#listUrl(input.target)}${query}`;
       let pages = 0;
       while (url !== null) {
         if (pages >= maxPages) return { kind: 'unknown' };
