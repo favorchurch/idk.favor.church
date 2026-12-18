@@ -272,6 +272,26 @@ describe('the publisher', () => {
     await h.db.admin(`UPDATE idk.kill_switches SET engaged = false WHERE name = 'knowledge-publish'`);
   });
 
+  it('checks the steward switch again in the transaction that writes, for every bot write', async () => {
+    // Engaged after the control plane's own check: the publisher still refuses, and nothing is written.
+    await h.db.admin(`INSERT INTO idk.kill_switches (name, engaged, reason, set_by, set_at) VALUES ('steward', true, 'synthetic', 'test', now())
+      ON CONFLICT (name) DO UPDATE SET engaged = true`);
+    const before = await count('SELECT count(*)::int AS n FROM idk.revisions');
+    const base = await h.current(A.guide);
+    const retire = h.publisher.deprecate;
+    if (retire === undefined) throw new Error('The publisher retires articles.');
+    const outcomes = [
+      await h.publisher.publish({ actor: steward, articleId: A.guide, baseRevisionId: base, title: 'X', summary: '',
+        blocks: [paragraph('x')], change: 'updated', note: '', sources: [] }),
+      await h.publisher.rollback({ actor: steward, articleId: A.guide, expectedRevisionId: base, reason: 'x' }),
+      await retire.call(h.publisher, { worker: steward, articleId: A.guide, expectedRevisionId: base, replacementId: null, reason: 'x' }),
+    ];
+    await h.db.admin(`UPDATE idk.kill_switches SET engaged = false WHERE name = 'steward'`);
+    for (const outcome of outcomes) expect(outcome).toMatchObject({ ok: false, reason: 'switched-off' });
+    expect(await count('SELECT count(*)::int AS n FROM idk.revisions')).toBe(before);
+    expect((await h.db.admin<{ state: string }>('SELECT state FROM idk.articles WHERE id = $1', [A.guide]))[0]?.state).toBe('active');
+  });
+
   it('rolls back as a new version carrying the earlier text and a reason; history keeps every version', async () => {
     const current = await h.current(A.email);
     const stale = await h.publisher.rollback({ actor: steward, articleId: A.email, expectedRevisionId: A.guide, reason: 'Wrong day.' });
