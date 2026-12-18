@@ -2,6 +2,7 @@
 // passkey whose PRF is HMAC-SHA-256 over the salt with a secret of its own (as authenticators do
 // with hmac-secret), and a fake service. No network and no real passkey.
 import { beforeEach, describe, expect, it } from 'vitest';
+import { setFetch } from '../src/api/http';
 import type { DeviceKey, Message } from '../src/data/types';
 import {
   contextOf,
@@ -14,6 +15,7 @@ import {
   openConversation,
   PRF_SALT,
   seal,
+  sealAndStore,
   toB64url,
   unlock,
   unsealedIds,
@@ -189,6 +191,25 @@ describe('device protection with a passkey PRF', () => {
     const text = 'z'.repeat(8000);
     const body = JSON.stringify({ clientKey: 'x'.repeat(120), text, attachmentIds: [], context: contextOf(messages, text) });
     expect(body.length).toBeLessThanOrEqual(64 * 1024);
+  });
+
+  it('hands a long backlog back in batches the service takes, the title with the first', async () => {
+    const { service } = fakeService();
+    const deviceKey = await enable({ credentials: new FakeAuthenticator(bytes(32, 42)).container, api: service });
+    const puts: { title?: string; messages?: unknown[] }[] = [];
+    setFetch(async (_input, init) => {
+      puts.push(JSON.parse(String(init?.body)) as { title?: string; messages?: unknown[] });
+      return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+    });
+    const messages = Array.from({ length: 10 }, (_, i) => ({ id: `m-${i}`, from: 'you' as const, text: `Synthetic ${i}` }));
+    const conversation = {
+      id: 'c-1', owner: 'person:synthetic-ana', startedAt: '', updatedAt: '', title: 'Synthetic', artifact: null, busy: false,
+      protection: 'device' as const, deviceKeyId: deviceKey.id, messages,
+    };
+    const sealed = await sealAndStore(conversation, messages.map((m) => m.id), 'Synthetic title');
+    expect(Object.keys(sealed)).toHaveLength(10);
+    expect(puts.map((p) => p.messages?.length ?? 0)).toEqual([8, 2]);
+    expect(puts.map((p) => p.title !== undefined)).toEqual([true, false]);
   });
 
   it('knows which settled messages still need a sealed copy handed back', () => {
