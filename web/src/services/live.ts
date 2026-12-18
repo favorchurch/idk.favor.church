@@ -36,11 +36,15 @@ export function pollActivity(opts: {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
   let controller: AbortController | undefined;
+  // One read at a time. Without it, a tab shown again while a read was out started a second loop,
+  // and each one after that another, every loop reading the feed and applying it again.
+  let inFlight = false;
 
   const tick = async () => {
     if (stopped) return;
     if (!visible()) return schedule();
     controller = new AbortController();
+    inFlight = true;
     try {
       const r = await fetchActivity(cursor, controller.signal);
       if (stopped) return;
@@ -54,6 +58,8 @@ export function pollActivity(opts: {
         return;
       }
       // A lost response is not a reason to show anything. B3 goes idle as events expire.
+    } finally {
+      inFlight = false;
     }
     schedule();
   };
@@ -61,7 +67,8 @@ export function pollActivity(opts: {
     if (!stopped) timer = setTimeout(() => void tick(), every);
   };
   const back = () => {
-    if (!stopped && visible()) {
+    // A read already out schedules the next one itself when it ends.
+    if (!stopped && visible() && !inFlight) {
       clearTimeout(timer);
       void tick();
     }
