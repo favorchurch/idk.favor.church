@@ -171,6 +171,12 @@ describe('the MCP endpoint', () => {
         arguments: args })));
       expect(called.result).toMatchObject({ isError: true, structuredContent: { error: 'invalid_arguments' } });
     }
+    // The note rule of a suggestion decision is checked here too, with the reason, not left to the route's 400.
+    const suggestion = '00000000-0000-4000-8000-000000000abc';
+    for (const args of [{ id: suggestion, action: 'publish', note: 'x' }, { id: suggestion, action: 'reject' }]) {
+      const called = await rpc(await w.handler(mcp(tokens.access_token, 'tools/call', { name: 'knowledge_review_suggestion', arguments: args })));
+      expect(called.result).toMatchObject({ isError: true, structuredContent: { error: 'invalid_arguments' } });
+    }
     const unknownTool = await rpc(await w.handler(mcp(tokens.access_token, 'tools/call', { name: 'drop_tables', arguments: {} })));
     expect(unknownTool.error?.code).toBe(-32602);
     const huge = await w.handler(mcp(tokens.access_token, 'tools/call', { name: 'knowledge_search', arguments: { q: 'x'.repeat(400_000) } }));
