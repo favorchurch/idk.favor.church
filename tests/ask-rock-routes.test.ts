@@ -463,6 +463,51 @@ describe('submitting', () => {
     expect(h.filer.calls).toBe(1);
   });
 
+  it('keeps a filing whose outcome is unclear unresolved until it is older than any filing call, so an edit cannot file twice', async () => {
+    let t = Date.parse('2026-12-02T08:00:00Z');
+    const h = harness({ now: () => t });
+    const ready = await readyDraft(h);
+    // The call dropped before the request system showed anything: a check straight away finds nothing yet.
+    h.filer.failNext = 'before-filing';
+    await submit(h, ready);
+    const soon = AskRockDraftResponseSchema.parse(await (await h.call(`/drafts/${ready.draftId}`)).json()).artifact;
+    expect(soon.problem?.action).toBe('check_status');
+    expect((await edit(h, soon, 'link', 'https://site.example.test/other')).status).toBe(409);
+    // Long after, nothing arrived: it may be sent again.
+    t += 16 * 60 * 1000;
+    const later = AskRockDraftResponseSchema.parse(await (await h.call(`/drafts/${ready.draftId}`)).json()).artifact;
+    expect(later.state).toBe('ready_for_review');
+    expect(h.filer.calls).toBe(1);
+  });
+
+  it('answers with the receipt when the request was filed but its record could not be saved, never "file it yourself"', async () => {
+    const t = Date.parse('2026-12-02T08:00:00Z');
+    const inner = new InMemoryStateStore(() => t);
+    let failSaves = false;
+    const store: StateStore = {
+      get: (key) => inner.get(key),
+      set: (key, value, options) => inner.set(key, value, options),
+      setIfAbsent: (key, value, options) => inner.setIfAbsent(key, value, options),
+      delete: (key) => inner.delete(key),
+      applyIfUnchanged: (change) => (failSaves ? Promise.reject(new StateStoreUnavailableError('synthetic outage')) : inner.applyIfUnchanged(change)),
+    };
+    const h = harness({ store });
+    const ready = await readyDraft(h);
+    // The claim is written, the filing runs, and then the store goes away.
+    const file = h.filer.file.bind(h.filer);
+    h.filer.file = async (input) => {
+      const receipt = await file(input);
+      failSaves = true;
+      return receipt;
+    };
+    const response = await submit(h, ready);
+    const text = await response.text();
+    expect(response.status).toBe(200);
+    expect(text).not.toMatch(/the usual way/);
+    expect(AskRockDraftResponseSchema.parse(JSON.parse(text)).artifact.state).toBe('submitted');
+    expect(h.filer.calls).toBe(1);
+  });
+
   it('never reopens a draft while its filing call is still running', async () => {
     const h = harness();
     const ready = await readyDraft(h);
@@ -559,10 +604,13 @@ describe('submitting', () => {
   });
 
   it('never lets a slow status check overwrite a draft that was settled, edited and filed meanwhile', async () => {
-    const h = harness();
+    let t = Date.parse('2026-12-02T08:00:00Z');
+    const h = harness({ now: () => t });
     const ready = await readyDraft(h);
     h.filer.failNext = 'before-filing';
     await submit(h, ready);
+    // Past the time any filing call can run, so a read may settle it.
+    t += 16 * 60 * 1000;
     // Read B asks the request system and is slow to hear back.
     const find = h.filer.find.bind(h.filer);
     let releaseB: () => void = () => undefined;
@@ -593,10 +641,12 @@ describe('submitting', () => {
   });
 
   it('lets the person try again when a read shows the dropped filing never arrived', async () => {
-    const h = harness();
+    let t = Date.parse('2026-12-02T08:00:00Z');
+    const h = harness({ now: () => t });
     const ready = await readyDraft(h);
     h.filer.failNext = 'before-filing';
     await submit(h, ready);
+    t += 16 * 60 * 1000;
     const read = AskRockDraftResponseSchema.parse(await (await h.call(`/drafts/${ready.draftId}`)).json()).artifact;
     expect(read.state).toBe('ready_for_review');
     const retried = AskRockDraftResponseSchema.parse(await (await submit(h, read)).json()).artifact;
