@@ -757,6 +757,13 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
       // Already sent once: answer with where it stands, and never file again.
       return answer(jsonResponse(200, { artifact: await artifactFor(stored, viewer) }));
     }
+    // A template switch starts a new draft and the conversation follows it. The old draft is no
+    // longer this conversation's request, and filing it as well would send two from one conversation.
+    const conversationRaw = await store.get(conversationKey(stored.conversationId));
+    const conversation = conversationRaw === null ? null : ConversationSchema.safeParse(JSON.parse(conversationRaw));
+    if (!conversation?.success || conversation.data.draftId !== draftId) {
+      return answer(jsonResponse(409, { error: 'refused', message: 'This request was replaced by a newer one in the same conversation. Look at that one, then send it.' }));
+    }
     const template = await templateById(stored.draft.template.id);
     if (template === null) {
       return answer(jsonResponse(422, { error: 'refused', message: BLOCKER_MESSAGES['template-source-changed'] }));
@@ -800,6 +807,8 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
       expect: [
         { key: draftKey(draftId), value: found.raw },
         { key: filingKey(idempotencyKey), value: null },
+        // The conversation still points at this draft: a switch that lands meanwhile wins, and this waits.
+        { key: conversationKey(stored.conversationId), value: conversationRaw },
       ],
       write: [
         { key: draftKey(draftId), value: submittingRaw, ttlSeconds: RETENTION_SECONDS },
