@@ -4,6 +4,7 @@ import {
   CLAUDE_API_BASE_URL,
   createClaudeClient,
   createClaudeProviderFactory,
+  MODEL_CALL_TIMEOUT_MS,
 } from '../src/model-gateway/claude-client.js';
 import { createModelGateway, decideModelAccess, ModelAccessError } from '../src/model-gateway/gateway.js';
 import type { LiveModelAccess } from '../src/model-gateway/gateway.js';
@@ -195,6 +196,12 @@ describe('a live call through the real SDK, over a fake transport', () => {
     });
     return { gateway, ledger };
   }
+
+  it('gives each call a timeout below the serverless function limit, not the SDK’s ten minutes', () => {
+    const client = createClaudeClient(previewApiKeyEnv, liveAccess(previewApiKeyEnv), { fetch: fakeTransport().fetch });
+    expect(client.timeout).toBe(MODEL_CALL_TIMEOUT_MS);
+    expect(MODEL_CALL_TIMEOUT_MS).toBeLessThan(300_000);
+  });
 
   it('sends one Messages request with the expected shape, using the workspace key', async () => {
     const { fetch, sent } = fakeTransport();

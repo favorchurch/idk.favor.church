@@ -158,6 +158,14 @@ function federationCredentials(
  * Constructing the client makes no network request; the first request (and,
  * for federation, the first token exchange) happens on the first call.
  */
+/**
+ * How long one model call may take before the SDK gives up. The SDK's own default is ten minutes,
+ * longer than a serverless function lives: a call the platform kills never settles its spend
+ * reservation, which then holds part of the month's budget until the period ends. Under the
+ * function limit, so the call fails here and the gateway settles it.
+ */
+export const MODEL_CALL_TIMEOUT_MS = 180_000;
+
 export function createClaudeClient(
   env: EnvSource,
   access: LiveModelAccess,
@@ -175,7 +183,7 @@ export function createClaudeClient(
   );
 
   const mode = parseCredentialMode(env);
-  const common = { baseURL: CLAUDE_API_BASE_URL, fetch: deps.fetch } as const;
+  const common = { baseURL: CLAUDE_API_BASE_URL, fetch: deps.fetch, timeout: MODEL_CALL_TIMEOUT_MS } as const;
   if (mode === 'federation') {
     return new Anthropic({ ...common, credentials: federationCredentials(env, deps) });
   }
@@ -252,6 +260,7 @@ export function createStoredKeyProviderFactory(
         openTelemetry: false,
         // The ledger has one reservation per HTTP attempt, not per SDK retry sequence.
         maxRetries: 0,
+        timeout: MODEL_CALL_TIMEOUT_MS,
         fetchOptions: { redirect: 'error' },
       }),
       { effort },
