@@ -120,6 +120,37 @@ describe('a limited bot', () => {
     await call(steward.tokens.access_token, 'knowledge_publish', revision({ settings: { ...open, state: 'inactive' } }));
     expect(w.publisher.calls).toHaveLength(1);
   });
+
+  it('can post in a space with chat_queue_message, but not write to an asker or name a question', async () => {
+    const [steward, editor] = bridgeConfig().identities;
+    if (steward === undefined || editor === undefined) throw new Error('fixture');
+    const handler = w.build('preview', ORIGIN, {
+      config: { identities: [steward, { ...editor, tools: new Set(['idk_health', 'chat_queue_message']) }] },
+    });
+    const original = w.handler;
+    w.handler = handler;
+    let token: string;
+    try {
+      token = (await linkEditor()).tokens.access_token;
+    } finally {
+      w.handler = original;
+    }
+    const caseId = randomUUID();
+    const send = async (recipient: Record<string, unknown>) =>
+      toolResult((await call(token, 'chat_queue_message', { key: randomUUID(), text: 'Synthetic note.', recipient }, handler)).body);
+    for (const [recipient, needs] of [
+      [{ kind: 'asker', caseId }, 'questions_post_follow_up'],
+      [{ kind: 'space', space: 'synthetic-tech', caseId }, 'questions_read'],
+    ] as const) {
+      const refused = await send(recipient);
+      expect(refused).toMatchObject({ isError: true, structuredContent: { error: 'not_allowed' } });
+      expect(JSON.stringify(refused.structuredContent)).toContain(needs);
+    }
+    const audit = await w.db.admin<{ detail: { refused?: string } }>(`SELECT detail FROM idk.audit_log WHERE action = 'mcp.tool.call'`);
+    expect(audit.map((a) => a.detail.refused)).toEqual(['not_allowed', 'not_allowed']);
+    const space = await send({ kind: 'space', space: 'synthetic-tech' });
+    expect(space.structuredContent?.['error']).not.toBe('not_allowed');
+  });
 });
 
 describe('a bot with every article tool', () => {

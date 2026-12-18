@@ -308,6 +308,13 @@ export const TOOLS: readonly ToolDefinition[] = [
         z.object({ kind: z.literal('space'), space: slug, caseId: uuid.optional() }).strict(),
       ]),
     }).strict(),
+    // Writing to an asker is a follow-up, and naming a question opens its shared text for the check
+    // below; a bot limited to posting in spaces gets neither through this tool.
+    amountsTo: (args) => {
+      const recipient = args['recipient'] as { kind?: unknown; caseId?: unknown } | undefined;
+      if (recipient?.kind === 'asker') return ['questions_post_follow_up'];
+      return recipient?.caseId === undefined ? [] : ['questions_read'];
+    },
     route: { method: 'POST', pattern: '/v1/steward/chat-messages' },
     request: (args) => ({ params: {}, body: args }),
   },
