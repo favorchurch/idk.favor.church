@@ -19,6 +19,7 @@ import {
   type IdentityDependencies,
 } from '../src/service/idk/identity/index.js';
 import { StateStoreUnavailableError } from '../src/ports/state-store.js';
+import { IdentityUnavailableError } from '../src/ports/idk/request-context.js';
 import { InMemoryStateStore } from '../src/testing/in-memory-state-store.js';
 
 // Everything here is invented: hosts, groups, people, subjects. Keys are generated per run.
@@ -502,7 +503,8 @@ describe('authorization: standing, Ask Rock’s rule, and explicit grants (idk #
     const { cookie } = await signIn(s);
     for (const source of [s.rock, s.standing, s.internal, s.grants]) {
       source.failing = true;
-      expect(await s.identity.authenticator.person(asPerson(cookie))).toBeNull();
+      // Not known is not signed out: routes answer 503 and the client keeps the person signed in.
+      await expect(s.identity.authenticator.person(asPerson(cookie))).rejects.toBeInstanceOf(IdentityUnavailableError);
       expect((await s.handler(asPerson(cookie))).status).toBe(503);
       source.failing = false;
     }
@@ -519,6 +521,7 @@ describe('authorization: standing, Ask Rock’s rule, and explicit grants (idk #
     const { cookie } = await signIn(s);
     const get = s.store.get.bind(s.store);
     s.store.get = () => Promise.reject(new StateStoreUnavailableError('synthetic outage'));
+    await expect(s.identity.authenticator.person(asPerson(cookie))).rejects.toBeInstanceOf(IdentityUnavailableError);
     const during = await s.handler(asPerson(cookie));
     expect(during.status).toBe(503);
     expect(await during.json()).toEqual({ error: 'unavailable' });
@@ -533,7 +536,7 @@ describe('authorization: standing, Ask Rock’s rule, and explicit grants (idk #
     expect(await s.identity.authenticator.person(asPerson(cookie))).not.toBeNull();
     clock.now += 61_000;
     s.standing.failing = true;
-    expect(await s.identity.authenticator.person(asPerson(cookie))).toBeNull();
+    await expect(s.identity.authenticator.person(asPerson(cookie))).rejects.toBeInstanceOf(IdentityUnavailableError);
     s.standing.failing = false;
     expect(await s.identity.authenticator.person(asPerson(cookie))).not.toBeNull();
   });

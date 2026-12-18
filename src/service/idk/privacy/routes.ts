@@ -1,5 +1,5 @@
 import type { z } from 'zod';
-import type { PersonContext } from '../../../ports/idk/request-context.js';
+import { IdentityUnavailableError, type PersonContext } from '../../../ports/idk/request-context.js';
 import { jsonResponse, type RouteDefinition, type RouteHandler, type RouteParams } from '../../router.js';
 import { scopeOf } from '../ask/conversations.js';
 import { readAtMost } from '../ask/routes.js';
@@ -48,7 +48,8 @@ export function createPrivacyRoutes(deps: AskDependencies, clock: { now: () => n
       let who: PersonContext | null;
       try {
         who = await deps.authenticate.person(request);
-      } catch {
+      } catch (error) {
+        if (error instanceof IdentityUnavailableError) return jsonResponse(503, { error: 'unavailable' });
         who = null;
       }
       if (who === null) return jsonResponse(401, { error: 'signed_out' });

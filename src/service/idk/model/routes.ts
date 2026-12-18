@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { RequestAuthenticator, PersonContext } from '../../../ports/idk/request-context.js';
+import { IdentityUnavailableError, type RequestAuthenticator, type PersonContext } from '../../../ports/idk/request-context.js';
 import { jsonResponse, type RouteDefinition, type RouteHandler } from '../../router.js';
 import { BodyError, readJson } from '../knowledge/http.js';
 import { ADMIN_KEY_PATTERN, API_KEY_PATTERN, type ModelSettings } from './settings.js';
@@ -46,7 +46,8 @@ export function createModelRoutes(options: ModelRoutesOptions): RouteDefinition[
       let who: PersonContext | null;
       try {
         who = await options.authenticate.person(request);
-      } catch {
+      } catch (error) {
+        if (error instanceof IdentityUnavailableError) return jsonResponse(503, { error: 'unavailable' }, NEVER);
         who = null;
       }
       if (who === null) return jsonResponse(401, { error: 'signed_out' }, NEVER);

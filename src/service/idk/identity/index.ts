@@ -14,9 +14,9 @@ import type {
   RockPersonStanding,
 } from '../../../ports/idk/identity.js';
 import type { PeopleNames } from '../../../ports/idk/people.js';
-import type { PersonContext, RequestAuthenticator, WorkerContext } from '../../../ports/idk/request-context.js';
+import { IdentityUnavailableError, type PersonContext, type RequestAuthenticator, type WorkerContext } from '../../../ports/idk/request-context.js';
 import type { InternalRockAccess, SignInProvider } from '../../../ports/sign-in.js';
-import type { StateStore } from '../../../ports/state-store.js';
+import { StateStoreUnavailableError, type StateStore } from '../../../ports/state-store.js';
 import { jsonResponse, type RouteDefinition, type RouteHandler } from '../../router.js';
 import { createDecisions, type AccessMapDecisionSource, type Decisions } from './decisions.js';
 import { createPersonSessions, type SessionRecord } from './sessions.js';
@@ -165,12 +165,16 @@ export function createIdentity(deps: IdentityDependencies): Identity {
 
   const authenticator: RequestAuthenticator = {
     async person(request) {
+      let resolution: Resolution;
       try {
-        const resolution = await resolve(request);
-        return resolution.kind === 'person' ? resolution.context : null;
-      } catch {
+        resolution = await resolve(request);
+      } catch (error) {
+        // A session store outage is not a sign-out. Anything else unexpected still reads as signed out.
+        if (error instanceof StateStoreUnavailableError) throw new IdentityUnavailableError();
         return null;
       }
+      if (resolution.kind === 'unavailable') throw new IdentityUnavailableError();
+      return resolution.kind === 'person' ? resolution.context : null;
     },
     async worker(request): Promise<WorkerContext | null> {
       try {

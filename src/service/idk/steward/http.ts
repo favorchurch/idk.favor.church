@@ -1,5 +1,5 @@
 import type { ActorScope } from '../../../ports/idk/database.js';
-import type { PersonContext, RequestAuthenticator, WorkerContext } from '../../../ports/idk/request-context.js';
+import { IdentityUnavailableError, type PersonContext, type RequestAuthenticator, type WorkerContext } from '../../../ports/idk/request-context.js';
 import { jsonResponse, type RouteHandler, type RouteParams } from '../../router.js';
 import { readAtMost } from '../ask/routes.js';
 
@@ -31,6 +31,7 @@ export async function readJson(request: Request, maxBytes: number): Promise<unkn
 }
 
 function respond(error: unknown): Response {
+  if (error instanceof IdentityUnavailableError) return jsonResponse(503, { error: 'unavailable' });
   if (error instanceof HttpError) {
     return jsonResponse(error.status, error.detail.length > 0 ? { error: error.code, detail: error.detail } : { error: error.code });
   }
