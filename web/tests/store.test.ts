@@ -2,7 +2,7 @@
 // and a star the service refuses does not stay on screen.
 import { describe, expect, it } from 'vitest';
 import { setFetch } from '../src/api/http';
-import { actions, getState, loadArticle, loadConversation, personalOf } from '../src/store/store';
+import { actions, getState, isLocked, loadArticle, loadConversation, personalOf } from '../src/store/store';
 import { bootAs } from './helpers';
 
 describe('the person’s own records', () => {
@@ -114,5 +114,26 @@ describe('a conversation deleted in this tab', () => {
     release();
     await reading;
     expect(getState().conversations.some((c) => c.id === id)).toBe(false);
+  });
+});
+
+describe('device protection turned off in this tab', () => {
+  it('locks the passkey’s conversations at once and drops what was opened with it', async () => {
+    await bootAs('staff');
+    const id = getState().conversations[0]?.id;
+    if (!id) throw new Error('no synthetic conversation');
+    actions.patchConversation(id, (c) => ({ ...c, protection: 'device', deviceKeyId: 'key-gone', title: 'Synthetic private title',
+      messages: [{ id: 'm-1', from: 'you', text: 'Synthetic words opened here' }] }));
+    const conv = getState().conversations.find((c) => c.id === id);
+    if (!conv) throw new Error('missing');
+    // Opened earlier in this tab, so marked not locked; the key is gone now, and that wins.
+    expect(isLocked({ locked: { [id]: false } }, conv)).toBe(true);
+    actions.lockKey('key-gone');
+    const after = getState().conversations.find((c) => c.id === id);
+    expect(after?.messages).toEqual([]);
+    expect(after?.title).toBe('');
+    expect(getState().locked[id]).toBe(true);
+    expect(getState().loaded[id]).toBe(false);
+    expect(JSON.stringify(getState())).not.toContain('Synthetic words opened here');
   });
 });
