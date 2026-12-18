@@ -55,8 +55,10 @@ export function createAuth0SignInProvider(options: Auth0SignInOptions): SignInPr
     async exchange({ code, codeVerifier, redirectUri }): Promise<SignInResult> {
       let body: z.infer<typeof TokenResponse>;
       try {
+        // Never follow a redirect: a 307 or 308 would send the client secret on to the new address.
         const response = await options.transport(new URL('oauth/token', issuer).toString(), {
           method: 'POST',
+          redirect: 'error',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({
             grant_type: 'authorization_code',

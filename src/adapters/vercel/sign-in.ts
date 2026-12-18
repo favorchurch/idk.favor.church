@@ -69,8 +69,10 @@ export function createVercelSignIn(options: VercelSignInOptions): SignInProvider
     async exchange({ code, codeVerifier, redirectUri }): Promise<SignInResult> {
       let idToken: string;
       try {
+        // Never follow a redirect: a 307 or 308 would send the client secret on to the new address.
         const response = await options.transport(VERCEL_TOKEN_URL, {
           method: 'POST',
+          redirect: 'error',
           headers: { 'content-type': 'application/x-www-form-urlencoded' },
           body: new URLSearchParams({
             grant_type: 'authorization_code',

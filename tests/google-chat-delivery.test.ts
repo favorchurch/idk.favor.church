@@ -12,6 +12,15 @@ const send = (status: number) => answering(status).send({
 });
 
 describe('posting B3’s message to a chat space', () => {
+  it('never follows a redirect with the webhook\'s message', async () => {
+    const seen: RequestInit[] = [];
+    await googleChatStewardSpaces({
+      transport: (_url, init) => { seen.push(init); return Promise.resolve(new Response('{"name":"spaces/SYNTHETIC/messages/1"}', { status: 200 })); },
+      webhooks: { 'synthetic-tech': WEBHOOK },
+    }).send({ idempotencyKey: 'synthetic-key', recipient: { kind: 'space', space: 'synthetic-tech' }, text: 'Synthetic notice.' });
+    expect(seen[0]?.redirect).toBe('error');
+  });
+
   it('reports the posted message', async () => {
     expect(await send(200)).toEqual({ deliveryRef: 'spaces/SYNTHETIC/messages/1' });
   });

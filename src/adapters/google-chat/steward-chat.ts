@@ -42,8 +42,10 @@ export function googleChatStewardSpaces({ transport, webhooks }: GoogleChatSpace
       url.searchParams.set('messageReplyOption', 'REPLY_MESSAGE_FALLBACK_TO_NEW_THREAD');
       let response: Response;
       try {
+        // The webhook's key is in its address; a redirect would carry the message somewhere else.
         response = await transport(url.toString(), {
           method: 'POST',
+          redirect: 'error',
           headers: { 'content-type': 'application/json; charset=utf-8' },
           body: JSON.stringify({ text: `B3: ${text}` }),
           signal: AbortSignal.timeout(10_000),

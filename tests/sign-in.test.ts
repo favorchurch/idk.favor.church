@@ -183,6 +183,8 @@ describe('signing in on the service host', () => {
     const s = setup(provider(async () => ({ access_token: await accessToken() }), sent));
     const { login, callback } = await signInThrough(s);
     expect(String(sent[0]?.body)).toContain(SECRET);
+    // The secret is never carried on to another address by a redirect.
+    expect(sent[0]?.redirect).toBe('error');
     for (const response of [login, callback]) {
       expect(JSON.stringify([...response.headers.entries()])).not.toContain(SECRET);
     }
