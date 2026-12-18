@@ -310,3 +310,21 @@ describe('reading paths and the record of changes', () => {
     expect((await h.json('ana', '/v1/knowledge/changes?before=not-a-date')).status).toBe(400);
   });
 });
+
+describe('paging what changed', () => {
+  it('never ends a page between changes of the same instant, so paging misses none', async () => {
+    const instant = '2027-01-01T00:00:00.000Z';
+    await h.db.admin(`INSERT INTO idk.publication_audit (id, article_id, revision_id, generation, action, actor_kind, actor_id, occurred_at)
+      SELECT gen_random_uuid(), pa.article_id, pa.revision_id,
+             (SELECT max(generation) FROM idk.publication_audit WHERE article_id = $1) + g, 'publish', pa.actor_kind, pa.actor_id,
+             $2::timestamptz
+        FROM (SELECT * FROM idk.publication_audit WHERE article_id = $1 LIMIT 1) pa, generate_series(1, 60) g`, [A.email, instant]);
+    type Page = { entries: { at: string }[]; next: string | null };
+    const first = await h.json<Page>('ben', '/v1/knowledge/changes');
+    expect(first.body.entries.filter((e) => e.at === instant)).toHaveLength(60);
+    expect(first.body.next).toBe(instant);
+    const second = await h.json<Page>('ben', `/v1/knowledge/changes?before=${encodeURIComponent(instant)}`);
+    expect(second.body.entries.some((e) => e.at === instant)).toBe(false);
+    expect(second.body.entries.length).toBeGreaterThan(0);
+  });
+});

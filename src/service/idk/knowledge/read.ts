@@ -479,7 +479,8 @@ export async function readingPaths(tx: Queryable): Promise<ReadingPath[]> {
 export async function changes(tx: Queryable, before: Date | null, limit: number): Promise<{ entries: ChangeEntry[]; next: string | null; people: PersonName[] }> {
   const readable = new Map((await readableArticles(tx)).map((a) => [a.id, a]));
   if (readable.size === 0) return { entries: [], next: null, people: [] };
-  const rows = await tx.query<{ article_id: string; version: number; at: unknown; kind: string; id: string; action: ChangeEntry['action']; note: string }>(
+  type Row = { article_id: string; version: number; at: unknown; kind: string; id: string; action: ChangeEntry['action']; note: string };
+  const select = (where: string, at: string | null, max: number) => tx.query<Row>(
     `SELECT * FROM (
        SELECT r.article_id, r.version, pa.occurred_at AS at, pa.actor_kind AS kind, pa.actor_id AS id, r.change AS action, r.note
          FROM idk.revisions r JOIN idk.publication_audit pa ON pa.article_id = r.article_id AND pa.revision_id = r.id
@@ -489,11 +490,20 @@ export async function changes(tx: Queryable, before: Date | null, limit: number)
          FROM idk.endorsements e JOIN idk.revisions r ON r.article_id = e.article_id AND r.id = e.revision_id
         WHERE e.article_id = ANY ($1::uuid[]) AND e.endorser_kind = 'bot' AND e.withdrawn_at IS NULL
      ) entries
-     WHERE ($2::timestamptz IS NULL OR at < $2::timestamptz)
+     WHERE ${where}
      ORDER BY at DESC, version DESC LIMIT $3`,
-    [[...readable.keys()], before === null ? null : before.toISOString(), limit + 1]);
+    [[...readable.keys()], at, max]);
+  const rows = (await select('($2::timestamptz IS NULL OR at < $2::timestamptz)', before === null ? null : before.toISOString(), limit + 1)).rows;
+  const more = rows.length > limit;
+  let page = rows.slice(0, limit);
+  const lastAt = page.length === 0 ? null : iso(page[page.length - 1]?.at);
+  // A page that would end between entries of the same instant takes all of them, so `next` misses none.
+  if (more && lastAt !== null && iso(rows[limit]?.at) === lastAt) {
+    const tied = (await select("date_trunc('milliseconds', at) = $2::timestamptz", lastAt, TIED_CHANGES_MAX)).rows;
+    page = [...page.filter((row) => iso(row.at) !== lastAt), ...tied];
+  }
   const entries: ChangeEntry[] = [];
-  for (const row of rows.rows.slice(0, limit)) {
+  for (const row of page) {
     const article = readable.get(row.article_id);
     if (article === undefined) continue;
     entries.push({
@@ -501,10 +511,12 @@ export async function changes(tx: Queryable, before: Date | null, limit: number)
       version: row.version, at: iso(row.at), by: by(row.kind, row.id), action: row.action, note: row.note,
     });
   }
-  const last = entries.at(-1);
   // Names for the writers and stampers on this page only.
-  return { entries, next: rows.rows.length > limit && last !== undefined ? last.at : null, people: await namesFor(tx, entries.map((e) => e.by)) };
+  return { entries, next: more ? lastAt : null, people: await namesFor(tx, entries.map((e) => e.by)) };
 }
+
+/** At most this many entries of the same instant join a page that would otherwise end among them. */
+const TIED_CHANGES_MAX = 1000;
 
 /** An approved asset's storage key, if this reader may see it. */
 export async function readableAsset(tx: Queryable, id: string): Promise<{ objectKey: string; mediaType: string } | null> {
