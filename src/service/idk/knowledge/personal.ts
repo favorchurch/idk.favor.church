@@ -85,6 +85,10 @@ export async function setTicks(tx: Queryable, reader: Reader, articleKey: string
   if (list === null) return fail('not_found');
   const ticked = [...new Set(items as number[])].sort((a, b) => a - b);
   if (ticked.some((n) => n >= list.items)) return fail('bad_request', 'A tick is on an item the checklist does not have.');
+  // Two quick taps on the same checklist would both delete and then both insert, and the second
+  // insert would hit the first one's rows. One at a time, per person and checklist.
+  await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended('idk.ticks:' || $1 || ':' || $2 || ':' || $3, 0))`,
+    [reader.actorId, article.id, checklistId]);
   await tx.query('DELETE FROM idk.checklist_ticks WHERE owner_id = $1 AND article_id = $2 AND checklist_id = $3',
     [reader.actorId, article.id, checklistId]);
   for (const item of ticked) {
@@ -154,6 +158,9 @@ export async function updatePreferences(tx: Queryable, reader: Reader, body: Rec
   const allowed = ['campus', 'historyPaused', 'suggestions', 'rockUsage', 'quickLinks', 'signalsOff', 'dismissed'];
   const unknown = Object.keys(body).filter((k) => !allowed.includes(k));
   if (unknown.length > 0) return fail('bad_request', `Unknown preference: ${unknown.join(', ').slice(0, 80)}.`);
+  // A change is merged into what is stored and written back whole, so two at once would each
+  // write the other's field back as it was. One at a time, per person.
+  await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended('idk.preferences:' || $1, 0))`, [reader.actorId]);
   const next = { ...await preferences(tx, reader) };
   if ('campus' in body) {
     if (body.campus !== null && (typeof body.campus !== 'string' || !SLUG.test(body.campus) || body.campus.length > 60)) {
