@@ -68,3 +68,14 @@ it('holds private suggestions for Bananabot and rate-limits each proposer', asyn
     (tx) => tx.query("SELECT id FROM idk.revisions WHERE change = 'contribution'"))).toMatchObject({ rows: [] });
   expect(await workerPublisher.publishContribution(worker, initial.value.id)).toMatchObject({ ok: true, version: 2 });
 });
+
+it('refuses a source listed twice, which would move later citations onto the wrong source', async () => {
+  const publisher = new PostgresKnowledgePublisher({ db, now: () => Date.now(), linkHosts: [] });
+  const twice = { sourceId: 'synthetic-source', sourceVersion: '1', evidenceId: 'synthetic-evidence' };
+  const refused = await publisher.publish({
+    ...text, sources: [twice, twice], actor: worker, articleId: '20000000-0000-0000-0000-000000000009', baseRevisionId: null,
+    change: 'published', settings, create: { slug: 'twice-cited-example' },
+  });
+  expect(refused.ok).toBe(false);
+  expect(JSON.stringify(refused)).toMatch(/listed once/);
+});
