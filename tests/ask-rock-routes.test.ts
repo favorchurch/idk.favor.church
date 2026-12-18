@@ -409,6 +409,21 @@ describe('submitting', () => {
     expect(h.filer.calls).toBe(0);
   });
 
+  it('never says to file by hand a request already sent, when its template has since been retired', async () => {
+    const h = harness();
+    const ready = await readyDraft(h);
+    expect((await submit(h, ready)).status).toBe(200);
+    h.catalog.templates = [];
+    const read = await h.call(`/drafts/${ready.draftId}`);
+    expect(read.status).toBe(409);
+    const body = await read.json() as { message: string };
+    expect(body.message).toMatch(/already sent/);
+    expect(body.message).not.toMatch(/by hand/);
+    // Sending it again files nothing.
+    expect((await submit(h, ready)).status).not.toBe(200);
+    expect(h.filer.calls).toBe(1);
+  });
+
   it('files once when the same confirmation is sent twice', async () => {
     const h = harness();
     const ready = await readyDraft(h);
