@@ -225,7 +225,8 @@ export function createIdentity(deps: IdentityDependencies): Identity {
   };
 
   const signOut: RouteHandler = async (request) => {
-    const session = await sessions.read(request);
+    // Signing out still clears the cookie when the store cannot be read.
+    const session = await sessions.read(request).catch(() => null);
     if (session !== null) decisions.forget(session.rockPersonId);
     return sessions.signOut(request);
   };

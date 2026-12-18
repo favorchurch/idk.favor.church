@@ -18,6 +18,7 @@ import {
   WORKER_TOKEN_TYPE,
   type IdentityDependencies,
 } from '../src/service/idk/identity/index.js';
+import { StateStoreUnavailableError } from '../src/ports/state-store.js';
 import { InMemoryStateStore } from '../src/testing/in-memory-state-store.js';
 
 // Everything here is invented: hosts, groups, people, subjects. Keys are generated per run.
@@ -511,6 +512,19 @@ describe('authorization: standing, Ask Rock’s rule, and explicit grants (idk #
       sessions: Object.assign(new InMemoryStateStore(), { get: () => Promise.reject(new Error('store down')) }),
     });
     expect(await broken.identity.authenticator.person(asPerson(cookie))).toBeNull();
+  });
+
+  it('answers /v1/me with 503, not "signed out", while the session store cannot be read, and still signs out', async () => {
+    const s = setup();
+    const { cookie } = await signIn(s);
+    const get = s.store.get.bind(s.store);
+    s.store.get = () => Promise.reject(new StateStoreUnavailableError('synthetic outage'));
+    const during = await s.handler(asPerson(cookie));
+    expect(during.status).toBe(503);
+    expect(await during.json()).toEqual({ error: 'unavailable' });
+    const out = await s.handler(new Request(`${ORIGIN}/auth/sign-out`, { method: 'POST', headers: { cookie, origin: ORIGIN } }));
+    expect(out.headers.getSetCookie().some((c) => c.startsWith(`${IDK_SESSION_COOKIE}=;`))).toBe(true);
+    s.store.get = get;
   });
 
   it('never stretches an old allow across an outage once it is older than the cache', async () => {
