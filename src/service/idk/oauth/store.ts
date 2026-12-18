@@ -143,6 +143,11 @@ export class BridgeStore {
         await auditOperator(tx, operatorId, iso(now), 'admin.oauth.deny', row.client_id, {});
         return { ...base, scopes: [], code: null, grantId: null };
       }
+      // One live link per client and bot. Two approvals at once (two tabs, two operators) each hold
+      // only their own request's row, so without this both could insert and leave two live grants.
+      // The second waits here, then supersedes the first one's new grant.
+      await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended('idk.oauth-grant:' || $1 || ':' || $2 || ':' || $3, 0))`,
+        [this.#config.environment, row.client_id, subject]);
       const superseded = await tx.query(
         `UPDATE idk.oauth_grants SET revoked_at = $4::timestamptz, revoked_reason = 'superseded'
          WHERE environment = $1 AND client_id = $2 AND subject = $3 AND revoked_at IS NULL`,
