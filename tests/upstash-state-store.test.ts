@@ -63,6 +63,17 @@ describe('the Redis commands the Upstash adapter sends', () => {
     expect(JSON.stringify(fake.requests[0]?.command)).not.toContain(TOKEN);
   });
 
+  it('never follows a redirect, which would send the command on to another address', async () => {
+    const seen: RequestInit[] = [];
+    const fake = new FakeUpstashTransport({ token: TOKEN });
+    const store = new UpstashStateStore({ url: URL_, token: TOKEN, transport: (url, init) => {
+      seen.push(init);
+      return fake.transport(url, init);
+    } });
+    await store.set('a', 'b');
+    expect(seen[0]?.redirect).toBe('error');
+  });
+
   it('prefixes every key, so two environments cannot read each other', async () => {
     const fake = new FakeUpstashTransport({ token: TOKEN });
     const preview = storeOver(fake, { keyPrefix: 'ri:deployed-preview:' });
