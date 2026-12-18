@@ -242,6 +242,22 @@ describe('questions sent to Bananabot', () => {
       expect(await w.db.admin('SELECT state FROM idk.articles WHERE id = $1', [OPEN_ARTICLE])).toEqual([{ state: 'active' }]);
     });
 
+    it('drops the article from the receipt when B3 picks the question up again or ends it without one', async () => {
+      const { caseId } = await sendSummary(w);
+      const article = async () => (await w.db.admin<{ article_id: string | null }>(
+        'SELECT article_id FROM idk.gap_receipts r JOIN idk.gap_cases c ON c.receipt_id = r.id WHERE c.id = $1', [caseId]))[0]?.article_id;
+      await w.handler(asWorker('POST', `/v1/steward/gaps/${caseId}/outcome`, { resolution: 'resolved', articleId: OPEN_ARTICLE }));
+      expect(await article()).toBe(OPEN_ARTICLE);
+      await w.handler(asWorker('POST', `/v1/steward/gaps/${caseId}/status`, { status: 'researching' }));
+      expect(await article()).toBeNull();
+      await w.handler(asWorker('POST', `/v1/steward/gaps/${caseId}/outcome`, { resolution: 'resolved', articleId: OPEN_ARTICLE }));
+      await w.handler(asWorker('POST', `/v1/steward/gaps/${caseId}/outcome`, { resolution: 'insufficient-evidence' }));
+      expect(await article()).toBeNull();
+      const mine = await json<{ gaps: Record<string, unknown>[] }>(await w.handler(asPerson(ANA, 'GET', '/v1/me/gaps')));
+      expect(mine.gaps[0]).toMatchObject({ resolution: 'insufficient-evidence' });
+      expect(mine.gaps[0]?.['article']).toBeFalsy();
+    });
+
     it('cannot take back a question B3 already closed and deleted', async () => {
       const { receipt, caseId } = await sendSummary(w);
       await w.handler(asWorker('POST', `/v1/steward/gaps/${caseId}/outcome`, { resolution: 'closed' }));
