@@ -2,7 +2,7 @@
 // and a star the service refuses does not stay on screen.
 import { describe, expect, it } from 'vitest';
 import { setFetch } from '../src/api/http';
-import { actions, getState, loadArticle, personalOf } from '../src/store/store';
+import { actions, getState, loadArticle, loadConversation, personalOf } from '../src/store/store';
 import { bootAs } from './helpers';
 
 describe('the person’s own records', () => {
@@ -50,5 +50,31 @@ describe('the person’s own records', () => {
     actions.recordReading('staff', 'basecamp-101', 0.5, null);
     await new Promise((r) => setTimeout(r, 20));
     expect(calls.some((c) => c.path === '/v1/me/reading')).toBe(false);
+  });
+});
+
+describe('a conversation deleted in this tab', () => {
+  it('does not come back from a read that was already on its way', async () => {
+    const { fake } = await bootAs('staff');
+    const id = getState().conversations[0]?.id;
+    if (!id) throw new Error('no synthetic conversation');
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((done) => (release = done));
+    setFetch(async (input, init) => {
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (method === 'GET' && input.endsWith(`/v1/conversations/${id}`)) {
+        const answer = await fake.fetch(input, init);
+        await held;
+        return answer;
+      }
+      return fake.fetch(input, init);
+    });
+    const reading = loadConversation(id, true).catch(() => undefined);
+    await new Promise((r) => setTimeout(r, 10));
+    await actions.deleteConversation('staff', id);
+    expect(getState().conversations.some((c) => c.id === id)).toBe(false);
+    release();
+    await reading;
+    expect(getState().conversations.some((c) => c.id === id)).toBe(false);
   });
 });

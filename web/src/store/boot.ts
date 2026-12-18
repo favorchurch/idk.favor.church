@@ -8,7 +8,7 @@ import { remember, setViewer } from '../data/people';
 import { setPaths, setTree } from '../data/taxonomy';
 import type { Person, Tier } from '../data/types';
 import { resetActivity } from '../services/activity';
-import { getState, readPrivacy, setConversations, setIndex, setPersonal, signedOut, update } from './store';
+import { forgetDeleted, getState, readPrivacy, setConversations, setIndex, setPersonal, signedOut, update } from './store';
 
 /**
  * What /v1/me says, as the person the pages already know how to read. `owns` is the sections the
@@ -46,6 +46,7 @@ const namesOf = (tree: TreeResponse, ids: string[]) =>
 let started = false;
 
 export async function boot(): Promise<void> {
+  forgetDeleted();
   if (!started) {
     started = true;
     onSignedOut(() => {
