@@ -108,7 +108,9 @@ export interface GapIntakeOptions {
 }
 
 const at = (ms: number) => new Date(ms).toISOString();
-const digestOf = (payload: GapPayload) => createHash('sha256').update(canonicalJson(payload), 'utf8').digest('hex');
+/** The conversation is part of what is confirmed, so the same words sent from two conversations are two questions. */
+const digestOf = (conversationId: string, payload: GapPayload) =>
+  createHash('sha256').update(canonicalJson({ conversationId, payload }), 'utf8').digest('hex');
 const shorten = (text: string, max: number) => (text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`);
 
 interface StoredReceipt extends Omit<ReceiptRow, 'question' | 'shared_files'> {
@@ -219,6 +221,9 @@ export class GapIntake {
     const { db, clock, config, sealer } = this.options;
     return db.transaction(personScope(person), async (tx) => {
       const owner = person.principal.id;
+      // One send at a time per person: a double click gets the first receipt back rather than a
+      // unique-key error, and parallel sends cannot pass the daily limit together.
+      await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended('idk.gap-send:' || $1, 0))`, [owner]);
       const existing = await tx.query<StoredReceipt>(`${RECEIPT_SELECT} WHERE r.owner_id = $1 AND r.digest = $2`, [owner, choice.digest]);
       const stored = existing.rows[0];
       const before = stored === undefined ? undefined : await openReceipt(sealer, stored);
@@ -299,6 +304,13 @@ export class GapIntake {
     const { db, queue, clock } = this.options;
     return db.transaction(personScope(person), async (tx) => {
       const owner = person.principal.id;
+      // Lock Bananabot's case before the receipt, the order its control plane uses, so a withdraw
+      // at the same moment as an update waits instead of deadlocking.
+      const target = await tx.query<{ case_id: string | null }>(
+        `SELECT c.id AS case_id FROM idk.gap_receipts r LEFT JOIN idk.gap_cases c ON c.receipt_id = r.id
+         WHERE r.owner_id = $1 AND r.id = $2`, [owner, receiptId]);
+      const caseId = target.rows[0]?.case_id ?? null;
+      if (caseId !== null) await tx.query('SELECT 1 FROM idk.gap_cases WHERE id = $1 FOR UPDATE', [caseId]);
       const found = await tx.query<{ status: GapStatus; resolution: GapResolution | null; case_id: string | null }>(
         `SELECT r.status, r.resolution, c.id AS case_id FROM idk.gap_receipts r LEFT JOIN idk.gap_cases c ON c.receipt_id = r.id
          WHERE r.owner_id = $1 AND r.id = $2 FOR UPDATE OF r`, [owner, receiptId]);
@@ -332,17 +344,20 @@ export class GapIntake {
   async #build(tx: Queryable, person: PersonContext, conversationId: string, choice: GapChoice): Promise<GapPreview & { device: boolean }> {
     const owner = person.principal.id;
     const now = this.options.clock();
-    const conversation = await tx.query<{ protection: string }>('SELECT protection FROM idk.conversations WHERE owner_id = $1 AND id = $2',
-      [owner, conversationId]);
+    // A deleted conversation kept only as an anchor for receipts or files takes no new question.
+    const conversation = await tx.query<{ protection: string }>(
+      'SELECT protection FROM idk.conversations WHERE owner_id = $1 AND id = $2 AND deleted_at IS NULL', [owner, conversationId]);
     if (conversation.rows.length === 0) fail(404, 'not_found');
     const device = conversation.rows[0]?.protection === 'device';
     // Only a device-protected conversation's own browser supplies its messages; a standard one never does.
     if (choice.messages !== undefined && (!device || choice.shared !== 'conversation')) fail(400, 'invalid_request');
 
     type FileRow = { id: string; name: string; size_bytes: number | string; kind: 'image' | 'file'; state: string; expires_at: string | Date };
+    // A file the person removed is gone from here at once, even before its removal is confirmed.
     const storedFiles = await tx.query<Omit<FileRow, 'name'> & { name_enc: Uint8Array | null }>(
       `SELECT id, name_enc, size_bytes, kind, state, expires_at FROM idk.attachments
-       WHERE owner_id = $1 AND conversation_id = $2 ORDER BY created_at, id`, [owner, conversationId]);
+       WHERE owner_id = $1 AND conversation_id = $2 AND delete_requested_at IS NULL AND cleanup_verified_at IS NULL
+       ORDER BY created_at, id`, [owner, conversationId]);
     // A file whose name will not open is withheld: it cannot be chosen, listed or sent.
     const files = { rows: [] as FileRow[] };
     for (const { name_enc: sealed, ...row } of storedFiles.rows) {
@@ -399,7 +414,7 @@ export class GapIntake {
       fail(413, 'payload_too_large', ['Send a shorter summary instead.']);
     }
     return {
-      digest: digestOf(payload),
+      digest: digestOf(conversationId, payload),
       payload,
       sharedDescription: sharedDescription(choice.shared, messages.length, chosen.length),
       expiredFiles: files.rows.filter((row) => !live(row)).map((row) => row.name),

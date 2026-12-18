@@ -5,7 +5,7 @@ import {
   BEN_CONVERSATION, BEN_FILE, CRON_SECRET, OPEN_ARTICLE, ORIGIN, STAFF_ARTICLE,
   asPerson, asWorker, json, sendSummary, sharedWorld, reset, configure, type World,
 } from './idk-steward-support.js';
-import { openedMessages, openedPayload } from './idk-sealing-support.js';
+import { openedMessages, openedPayload, sealedConversation, sealedMessage } from './idk-sealing-support.js';
 
 describe('questions sent to Bananabot', () => {
   let w: World;
@@ -86,6 +86,44 @@ describe('questions sent to Bananabot', () => {
       expect(expired.status).toBe(400);
       const others = await preview(ANA, { shared: 'summary', summary: 'x', attachmentIds: [BEN_FILE] });
       expect(others.status).toBe(400);
+    });
+
+    it('offers no file the person removed, even before its removal is confirmed', async () => {
+      await w.db.admin('UPDATE idk.attachments SET delete_requested_at = now() WHERE id = $1', [ANA_FILE_TICKED]);
+      const listed = await json<{ payload: unknown; expiredFiles: string[] }>(
+        await preview(ANA, { shared: 'summary', summary: 'Synthetic summary.', attachmentIds: [] }));
+      expect(JSON.stringify(listed)).not.toContain('synthetic-roster.png');
+      const chosen = await preview(ANA, { shared: 'summary', summary: 'Synthetic summary.', attachmentIds: [ANA_FILE_TICKED] });
+      expect(chosen.status).toBe(400);
+      expect(await json(chosen)).toMatchObject({ error: 'file_unavailable' });
+    });
+
+    it('takes no new question from a deleted conversation', async () => {
+      await w.db.admin('UPDATE idk.conversations SET deleted_at = now() WHERE owner_id = $1 AND id = $2', [ANA, ANA_CONVERSATION]);
+      const choice = { shared: 'summary', summary: 'Synthetic summary.', attachmentIds: [] };
+      expect((await preview(ANA, choice)).status).toBe(404);
+      expect((await send(ANA, { ...choice, digest: 'a'.repeat(64) })).status).toBe(404);
+      expect(await w.db.admin('SELECT * FROM idk.gap_receipts')).toEqual([]);
+    });
+
+    it('treats the same summary sent from two conversations as two questions, each with its own receipt', async () => {
+      const second = '00000000-0000-4000-8000-0000000000c3';
+      await sealedConversation(w.db, w.sealer, ANA, second, 'Synthetic second conversation', new Date(w.now.ms).toISOString());
+      await sealedMessage(w.db, w.sealer, { owner: ANA, conversation: second, id: '00000000-0000-4000-8000-0000000000d9',
+        role: 'person', body: 'Synthetic question.', sentAt: new Date(w.now.ms).toISOString() });
+      const choice = { shared: 'summary', summary: 'Synthetic same summary.', attachmentIds: [] };
+      const receipts: string[] = [];
+      for (const conversation of [ANA_CONVERSATION, second]) {
+        const { digest } = await json<{ digest: string }>(await preview(ANA, choice, conversation));
+        const sent = await send(ANA, { ...choice, digest }, conversation);
+        expect(sent.status).toBe(201);
+        const { receipt } = await json<{ receipt: { id: string; conversationId: string } }>(sent);
+        expect(receipt.conversationId).toBe(conversation);
+        receipts.push(receipt.id);
+      }
+      expect(new Set(receipts).size).toBe(2);
+      const inSecond = await openedMessages(w.db, w.sealer, ANA, second);
+      expect(inSecond.some((m) => (m.detail as Record<string, unknown>)['gap'] === receipts[1])).toBe(true);
     });
 
     it('answers someone else’s conversation like one that does not exist', async () => {
