@@ -559,7 +559,9 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
         const held = fields.get(field.key);
         return held === undefined ? [] : [held];
       }),
-      unknowns: answer.unknowns.filter((unknown) => templateKeys.has(unknown.key)),
+      // A question about a field the requester has since answered themselves is not asked again:
+      // the model's answer may have been written before their edit.
+      unknowns: answer.unknowns.filter((unknown) => templateKeys.has(unknown.key) && fields.get(unknown.key)?.provenance !== 'requester-stated'),
       confirmation: null,
     };
     return {
