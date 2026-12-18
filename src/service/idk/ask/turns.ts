@@ -6,13 +6,10 @@ import type { ModelInputPart, ModelRequest } from '../../../model-gateway/types.
 import type { Queryable } from '../../../ports/idk/database.js';
 import type { PersonContext } from '../../../ports/idk/request-context.js';
 import {
-  DECLINE_TEXT,
   DRAFT_MAX_OUTPUT_TOKENS,
   DRAFT_PURPOSE,
   draftSystem,
-  SCOPE_MAX_OUTPUT_TOKENS,
   SCOPE_PURPOSE,
-  SCOPE_SYSTEM,
 } from '../../ask-rock/prompts.js';
 import { ATTACHMENT_COLUMNS, attachmentUsable, readAttachmentBytes, selectAttachments, type AttachmentRow } from '../attachments/index.js';
 import { at, unlessWithheld } from '../sealing.js';
@@ -31,7 +28,17 @@ import {
 import type { AskDependencies, IdkAskTemplate } from './dependencies.js';
 import { DRAFT_COLUMNS, draftAttachments, mergeSuggestions, preparedState, sealDraft, selectDraft, type DraftRow } from './drafts.js';
 import type { KnowledgeHit } from './knowledge.js';
-import { ANSWER_MAX_OUTPUT_TOKENS, ANSWER_PURPOSE, ANSWER_SYSTEM, UNKNOWN_TEXT } from './prompts.js';
+import {
+  ANSWER_MAX_OUTPUT_TOKENS,
+  ANSWER_PURPOSE,
+  ANSWER_SYSTEM,
+  IDK_DECLINE_TEXT,
+  IDK_HELLO_TEXT,
+  IDK_SCOPE_KINDS,
+  IDK_SCOPE_MAX_OUTPUT_TOKENS,
+  IDK_SCOPE_SYSTEM,
+  UNKNOWN_TEXT,
+} from './prompts.js';
 
 /** A reply still `streaming` after this long was left by a request that died. It is marked failed. */
 export const STALE_STREAM_MS = 5 * 60 * 1000;
@@ -71,23 +78,109 @@ function historyFrom(context: TurnContext): ModelInputPart[] {
   }));
 }
 
-const ScopeAnswerSchema = z.object({ kind: z.enum(['in_scope', 'adjacent', 'other_team', 'unrelated']) });
-const DraftAnswerSchema = z.object({
+export const ScopeAnswerSchema = z.object({ kind: z.enum(IDK_SCOPE_KINDS) });
+
+/**
+ * The draft step's answer. Forgiving where the meaning is clear: an empty template id is none, a
+ * null `fields` or `unknowns` is empty, and a number or yes/no in a field is read as its text.
+ * A field the model left null is simply not filled.
+ */
+export const DraftAnswerSchema = z.preprocess((raw) => {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return raw;
+  const answer: Record<string, unknown> = { ...raw };
+  if (answer['templateId'] === '') answer['templateId'] = null;
+  if (answer['unknowns'] === null) answer['unknowns'] = [];
+  let fields = answer['fields'];
+  // The schema-held shape: a list of key and value, read back into a record. The first value wins.
+  if (Array.isArray(fields)) {
+    const record: Record<string, unknown> = {};
+    for (const pair of fields) {
+      if (typeof pair === 'object' && pair !== null && typeof (pair as { key?: unknown }).key === 'string') {
+        const { key, value } = pair as { key: string; value?: unknown };
+        if (!(key in record)) record[key] = value;
+      }
+    }
+    fields = record;
+  }
+  if (fields === null) answer['fields'] = {};
+  else if (typeof fields === 'object') {
+    answer['fields'] = Object.fromEntries(Object.entries(fields).flatMap(([key, value]): [string, string][] =>
+      typeof value === 'string' ? [[key, value]] : typeof value === 'number' || typeof value === 'boolean' ? [[key, String(value)]] : []));
+  }
+  return answer;
+}, z.object({
   reply: z.string().trim().min(1).max(4000),
   templateId: z.string().min(1).nullable(),
   fields: z.record(z.string(), z.string()).default({}),
-  unknowns: z.array(z.object({ key: z.string().trim().min(1).max(80), question: z.string().trim().min(1).max(300) })).max(20).default([]),
-});
+  unknowns: z.array(z.object({ key: z.string().trim().min(1).max(80), question: z.string().trim().min(1).max(600) })).max(20).default([]),
+}));
 
-function parseModelJson<T>(text: string, schema: z.ZodType<T>): T | null {
-  const trimmed = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
-  try {
-    const parsed = schema.safeParse(JSON.parse(trimmed));
-    return parsed.success ? parsed.data : null;
-  } catch {
+/**
+ * Read a model's JSON answer. The object may come fenced or with words around it, so it is read
+ * from the first `{` to the last `}`. When it cannot be read, `why` gets the reason as a code and
+ * the paths that failed, never any of the text.
+ */
+export function parseModelJson<T>(text: string, schema: z.ZodType<T>, why?: (reason: string) => void): T | null {
+  const trimmed = text.trim();
+  if (trimmed === '') {
+    why?.('empty');
     return null;
   }
+  const start = trimmed.indexOf('{');
+  const end = trimmed.lastIndexOf('}');
+  if (start < 0 || end <= start) {
+    why?.('no_object');
+    return null;
+  }
+  let value: unknown;
+  try {
+    value = JSON.parse(trimmed.slice(start, end + 1));
+  } catch {
+    why?.('not_json');
+    return null;
+  }
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) {
+    why?.(`schema ${parsed.error.issues.slice(0, 5).map((issue) => `${issue.path.join('.') || '(root)'}:${issue.code}`).join(', ')}`);
+    return null;
+  }
+  return parsed.data;
 }
+
+/**
+ * The schemas the API holds the scope and draft replies to (structured outputs). Live Sonnet 5.5
+ * sometimes answered the draft step in plain sentences despite the prompt; a schema makes the reply
+ * JSON. The API takes no length limits, needs `additionalProperties: false` on every object and
+ * allows at most 24 optional parameters per request, so every property is required and a draft's
+ * fields come as a list of key and value (the docs' answer for keys not known in advance).
+ */
+const SCOPE_RESPONSE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['kind'],
+  properties: { kind: { type: 'string', enum: [...IDK_SCOPE_KINDS] } },
+} as const;
+
+const pairOf = (second: string) => ({
+  type: 'object', additionalProperties: false, required: ['key', second],
+  properties: { key: { type: 'string' }, [second]: { type: 'string' } },
+});
+
+export const DRAFT_RESPONSE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['reply', 'templateId', 'fields', 'unknowns'],
+  properties: {
+    reply: { type: 'string' },
+    templateId: { anyOf: [{ type: 'string' }, { type: 'null' }] },
+    fields: { type: 'array', items: pairOf('value') },
+    unknowns: { type: 'array', items: pairOf('question') },
+  },
+};
+
+/** A log line for an answer idk could not read: the step, why, how it stopped and its size. */
+const unreadable = (step: string, result: { stopReason: string; usage: { outputTokens: number } }) => (reason: string) =>
+  `Ask ${step} answer unreadable: ${reason}; stop ${result.stopReason}; ${result.usage.outputTokens} output tokens.`;
 
 /** The reply was stopped: by its person, from any instance. What arrived is kept. */
 class Stopped extends Error {}
@@ -120,6 +213,40 @@ interface TurnPlan {
    * this turn is written: the reply streams to the browser, which seals it and sends it back.
    */
   readonly device: { readonly history: ModelInputPart[] } | null;
+  /** This attempt's own state. A retry is a new attempt on the same reply id. */
+  readonly attempt: Attempt;
+}
+
+/**
+ * One attempt at a reply. `fence` is the reply row's `updated_at` as this attempt last wrote it.
+ * Every write by the attempt requires the row to still carry it, and moves it on. A stop or a retry
+ * moves it too, so an attempt that is still running somewhere after it was stopped and tried again
+ * writes nothing over the attempt that replaced it.
+ */
+interface Attempt {
+  fence: string;
+  /** The reply's text as this attempt last wrote it. */
+  body: string;
+  /** Aborts this attempt's model call. Set when it starts running. */
+  abort?: AbortController;
+}
+
+/** The next `updated_at` of a reply row: now, but always later than what the row holds. */
+const NEXT_STAMP = (param: string) => `GREATEST(${param}::timestamptz, updated_at + interval '1 millisecond')`;
+/**
+ * An attempt may end its own reply: still streaming at its fence, or stopped since (a stop moves the
+ * fence on). A retry sets the reply streaming again at a later fence, so the attempt it replaced no
+ * longer matches. The fence is `$6`.
+ */
+const OWN_ENDING = `((status = 'streaming' AND updated_at = $6::timestamptz) OR (status = 'stopped' AND updated_at > $6::timestamptz))`;
+/** The row's `updated_at` exactly, microseconds included, so it can be compared back. */
+const RETURNING_FENCE = `RETURNING to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS fence`;
+
+/** The fence a write returned. The reply row is locked in that transaction, so it is there. */
+function fenceOf(rows: readonly { fence: string }[]): string {
+  const fence = rows[0]?.fence;
+  if (fence === undefined) throw new Error('The reply was not there to try again.');
+  return fence;
 }
 
 export type StartOutcome =
@@ -168,11 +295,18 @@ export function sseResponse(run: (emit: Emit) => Promise<void>): Response {
  * Every message is sealed (migration 0013). Ciphertext cannot be appended to, so a streaming reply
  * is held here as it grows and the whole reply is sealed again and rewritten at every flush.
  */
+/**
+ * One turn starts at a time in a conversation. The conversation is only share-locked, so that
+ * other writers can go on, and share locks do not exclude each other: without this, two tabs could
+ * both find nothing streaming and both start a model call.
+ */
+async function lockTurns(tx: Queryable, owner: string, conversationId: string): Promise<void> {
+  await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended('idk.turn:' || $1 || ':' || $2, 0))`, [owner, conversationId]);
+}
+
 export class TurnEngine {
   /** Turns running in this instance, so a stop that lands here aborts the model call at once. */
   readonly #running = new Map<string, AbortController>();
-  /** The text of each reply streaming in this instance, as last written. */
-  readonly #bodies = new Map<string, string>();
 
   constructor(private readonly deps: AskDependencies, private readonly now: () => number, private readonly newId: () => string) {}
 
@@ -183,8 +317,9 @@ export class TurnEngine {
     const sentAt = new Date(this.now());
     const nowIso = sentAt.toISOString();
     return this.deps.db.transaction(scopeOf(person), async (tx) => {
-      const conversation = await ownedConversation(tx, this.deps.sealer, owner, conversationId);
+      const conversation = await ownedConversation(tx, this.deps.sealer, owner, conversationId, 'write');
       if (conversation === null) return { kind: 'error' as const, status: 404, error: 'not_found' };
+      await lockTurns(tx, owner, conversationId);
       const again = await tx.query<{ id: string }>(
         `SELECT id FROM idk.messages WHERE owner_id = $1 AND conversation_id = $2 AND client_key = $3`, [owner, conversationId, body.clientKey]);
       const sent = again.rows[0];
@@ -213,14 +348,14 @@ export class TurnEngine {
           `INSERT INTO idk.messages (owner_id, conversation_id, id, role, sent_at, status, client_key, updated_at)
            VALUES ($1, $2, $3, 'person', $4, 'complete', $5, $4)`,
           [owner, conversationId, personMessageId, nowIso, body.clientKey]);
-        await this.#openReply(tx, owner, conversationId, replyId, personMessageId, new Date(sentAt.getTime() + 1), {}, true);
+        const fence = await this.#openReply(tx, owner, conversationId, replyId, personMessageId, new Date(sentAt.getTime() + 1), {}, true);
         await tx.query(`UPDATE idk.conversations SET updated_at = $3 WHERE owner_id = $1 AND id = $2`, [owner, conversationId, nowIso]);
         const { claim, claimedDraftId } = await this.#claim(tx, owner, conversationId);
         return {
           kind: 'run' as const,
           plan: {
             person, conversationId, personMessageId, personSentAt: sentAt, replyId, text: body.text, attachmentIds: [],
-            claim, claimedDraftId, replayOpening: null, device: { history: historyFrom(body.context ?? []) },
+            claim, claimedDraftId, replayOpening: null, device: { history: historyFrom(body.context ?? []) }, attempt: { fence, body: '' },
           },
         };
       }
@@ -237,9 +372,10 @@ export class TurnEngine {
          VALUES ($1, $2, $3, 'person', $4, $5, 'complete', $6, $7, $8, $5)`,
         [owner, conversationId, personMessageId, sealed.body, nowIso, body.clientKey, sealed.detail, this.deps.sealer.keyId]);
       if (body.attachmentIds.length > 0) {
-        await tx.query(`UPDATE idk.attachments SET message_id = $2 WHERE id = ANY($1::uuid[])`, [body.attachmentIds, personMessageId]);
+        await tx.query(`UPDATE idk.attachments SET message_id = $2 WHERE id = ANY($1::uuid[]) AND message_id IS NULL`,
+          [body.attachmentIds, personMessageId]);
       }
-      await this.#openReply(tx, owner, conversationId, replyId, personMessageId, new Date(sentAt.getTime() + 1), {});
+      const fence = await this.#openReply(tx, owner, conversationId, replyId, personMessageId, new Date(sentAt.getTime() + 1), {});
       const title = conversation.title === '' || conversation.title === NEW_TITLE ? body.text.replace(/\s+/g, ' ').slice(0, 80) : conversation.title;
       await tx.query(`UPDATE idk.conversations SET title_enc = $3, updated_at = $4 WHERE owner_id = $1 AND id = $2`,
         [owner, conversationId, await this.deps.sealer.text(title, at.conversationTitle(owner, conversationId)), nowIso]);
@@ -248,7 +384,7 @@ export class TurnEngine {
         kind: 'run' as const,
         plan: {
           person, conversationId, personMessageId, personSentAt: sentAt, replyId, text: body.text,
-          attachmentIds: body.attachmentIds, claim, claimedDraftId, replayOpening: null, device: null,
+          attachmentIds: body.attachmentIds, claim, claimedDraftId, replayOpening: null, device: null, attempt: { fence, body: '' },
         },
       };
     });
@@ -261,8 +397,11 @@ export class TurnEngine {
   async retry(person: PersonContext, conversationId: string, replyId: string, body?: RetryBody): Promise<StartOutcome> {
     const owner = person.principal.id;
     return this.deps.db.transaction(scopeOf(person), async (tx) => {
-      const conversation = await ownedConversation(tx, this.deps.sealer, owner, conversationId);
+      // Write-locked like start: a start in flight updates this row, so a share lock held while
+      // waiting for the turn lock would deadlock with it.
+      const conversation = await ownedConversation(tx, this.deps.sealer, owner, conversationId, 'write');
       if (conversation === null || !/^[0-9a-f-]{36}$/i.test(replyId)) return { kind: 'error' as const, status: 404, error: 'not_found' };
+      await lockTurns(tx, owner, conversationId);
       const device = conversation.protection === 'device';
       if (device !== (body !== undefined)) return { kind: 'error' as const, status: 400, error: 'invalid_request' };
       const found = await selectMessages(tx, this.deps.sealer, owner,
@@ -288,9 +427,9 @@ export class TurnEngine {
         // The same reply id, emptied: the browser's old copy goes, and it seals the new one.
         await tx.query(`DELETE FROM idk.saved_reply_dependencies WHERE owner_id = $1 AND conversation_id = $2 AND message_id = $3`,
           [owner, conversationId, replyId]);
-        await tx.query(
-          `UPDATE idk.messages SET client_sealed = NULL, status = 'streaming', assistant_provenance = 'unclassified', updated_at = $4
-           WHERE owner_id = $1 AND conversation_id = $2 AND id = $3`,
+        const reset = await tx.query<{ fence: string }>(
+          `UPDATE idk.messages SET client_sealed = NULL, status = 'streaming', assistant_provenance = 'unclassified', updated_at = ${NEXT_STAMP('$4')}
+           WHERE owner_id = $1 AND conversation_id = $2 AND id = $3 ${RETURNING_FENCE}`,
           [owner, conversationId, replyId, new Date(this.now()).toISOString()]);
         const { claim, claimedDraftId } = await this.#claim(tx, owner, conversationId);
         return {
@@ -298,6 +437,7 @@ export class TurnEngine {
           plan: {
             person, conversationId, personMessageId: question.id, personSentAt: new Date(question.sent_at), replyId,
             text: body.text, attachmentIds: [], claim, claimedDraftId, replayOpening: null, device: { history: historyFrom(body.context) },
+            attempt: { fence: fenceOf(reset.rows), body: '' },
           },
         };
       }
@@ -308,9 +448,10 @@ export class TurnEngine {
         [owner, conversationId, replyId]);
       const emptied = await sealMessage(this.deps.sealer, owner, conversationId, replyId,
         { body: '', detail: opened === null ? {} : { opened: opened.templateId, openingText: opened.text } });
-      await tx.query(
-        `UPDATE idk.messages SET body_enc = $4, status = 'streaming', assistant_provenance = 'unclassified', detail_enc = $5, updated_at = $6
-         WHERE owner_id = $1 AND conversation_id = $2 AND id = $3`,
+      const reset = await tx.query<{ fence: string }>(
+        `UPDATE idk.messages SET body_enc = $4, status = 'streaming', assistant_provenance = 'unclassified', detail_enc = $5,
+           updated_at = ${NEXT_STAMP('$6')}
+         WHERE owner_id = $1 AND conversation_id = $2 AND id = $3 ${RETURNING_FENCE}`,
         [owner, conversationId, replyId, emptied.body, emptied.detail, new Date(this.now()).toISOString()]);
       const { claim, claimedDraftId } = await this.#claim(tx, owner, conversationId);
       return {
@@ -318,7 +459,7 @@ export class TurnEngine {
         plan: {
           person, conversationId, personMessageId: question.id, personSentAt: new Date(question.sent_at), replyId,
           text: question.body, attachmentIds: question.detail.attachmentIds ?? [], claim, claimedDraftId, replayOpening: opened,
-          device: null,
+          device: null, attempt: { fence: fenceOf(reset.rows), body: '' },
         },
       };
     });
@@ -330,7 +471,7 @@ export class TurnEngine {
     const outcome = await this.deps.db.transaction(scopeOf(person), async (tx) => {
       if ((await ownedConversation(tx, this.deps.sealer, owner, conversationId)) === null || !/^[0-9a-f-]{36}$/i.test(replyId)) return 'not_found' as const;
       const stopped = await tx.query(
-        `UPDATE idk.messages SET status = 'stopped', updated_at = $4
+        `UPDATE idk.messages SET status = 'stopped', updated_at = ${NEXT_STAMP('$4')}
          WHERE owner_id = $1 AND conversation_id = $2 AND id = $3 AND role = 'assistant' AND status = 'streaming'`,
         [owner, conversationId, replyId, new Date(this.now()).toISOString()]);
       if (stopped.rowCount > 0) return 'stopped' as const;
@@ -368,21 +509,23 @@ export class TurnEngine {
     return streaming.rows.length > 0;
   }
 
+  /** Writes the reply row, streaming, and returns its `updated_at`: the first attempt's fence. */
   async #openReply(
     tx: Queryable, owner: string, conversationId: string, replyId: string, turnId: string, sentAt: Date, detail: MessageDetail, device = false,
-  ) {
+  ): Promise<string> {
     if (device) {
       await tx.query(
         `INSERT INTO idk.messages (owner_id, conversation_id, id, role, sent_at, status, turn_id, updated_at)
          VALUES ($1, $2, $3, 'assistant', $4, 'streaming', $5, $4)`,
         [owner, conversationId, replyId, sentAt.toISOString(), turnId]);
-      return;
+      return sentAt.toISOString();
     }
     const sealed = await sealMessage(this.deps.sealer, owner, conversationId, replyId, { body: '', detail });
     await tx.query(
       `INSERT INTO idk.messages (owner_id, conversation_id, id, role, body_enc, sent_at, status, turn_id, detail_enc, key_id, updated_at)
        VALUES ($1, $2, $3, 'assistant', $4, $5, 'streaming', $6, $7, $8, $5)`,
       [owner, conversationId, replyId, sealed.body, sentAt.toISOString(), turnId, sealed.detail, this.deps.sealer.keyId]);
+    return sentAt.toISOString();
   }
 
   /** Take the claim on the open draft for this turn. Any earlier turn's claim is now stale. */
@@ -407,8 +550,7 @@ export class TurnEngine {
   async run(plan: TurnPlan, emit: Emit): Promise<void> {
     const abort = new AbortController();
     this.#running.set(plan.replyId, abort);
-    // A new reply and a retried one both start empty.
-    this.#bodies.set(plan.replyId, '');
+    plan.attempt.abort = abort;
     const steps: Step[] = [];
     const detail: MessageDetail = plan.replayOpening === null ? {} : { opened: plan.replayOpening.templateId, openingText: plan.replayOpening.text };
     const step = (id: string, label: string, status: Step['status']) => {
@@ -433,8 +575,8 @@ export class TurnEngine {
         emit('error', { replyId: plan.replyId, ...failure });
       }
     } finally {
-      this.#running.delete(plan.replyId);
-      this.#bodies.delete(plan.replyId);
+      // A retry of this reply may already be running here: its entry is its own.
+      if (this.#running.get(plan.replyId) === abort) this.#running.delete(plan.replyId);
       await this.deps.db.transaction(scopeOf(plan.person), (tx) => tx.query(
         `UPDATE idk.request_drafts SET turn_claim = NULL WHERE owner_id = $1 AND conversation_id = $2 AND turn_claim = $3`,
         [plan.person.principal.id, plan.conversationId, plan.claim])).catch(() => undefined);
@@ -474,10 +616,12 @@ export class TurnEngine {
     const ask = { model: deps.model };
 
     step('scope', 'Checked what you are asking', 'running');
+    // Thinking off: a one-word classification needs none, and thinking tokens would eat its small budget.
     const scopeResult = await deps.gateway.complete({
-      ...ask, purpose: SCOPE_PURPOSE, system: SCOPE_SYSTEM, input: [...context.history, ...fileParts, current], maxOutputTokens: SCOPE_MAX_OUTPUT_TOKENS,
+      ...ask, purpose: SCOPE_PURPOSE, system: IDK_SCOPE_SYSTEM, input: [...context.history, ...fileParts, current],
+      maxOutputTokens: IDK_SCOPE_MAX_OUTPUT_TOKENS, thinking: 'off', responseSchema: SCOPE_RESPONSE_SCHEMA,
     });
-    const scope = parseModelJson(scopeResult.text, ScopeAnswerSchema);
+    const scope = parseModelJson(scopeResult.text, ScopeAnswerSchema, (reason) => deps.log?.(unreadable('scope', scopeResult)(reason)));
     if (scope === null) {
       step('scope', 'Checked what you are asking', 'failed');
       throw new TurnFailure('reply_unreadable', 'idk could not read its own answer. Try again.', true);
@@ -487,11 +631,17 @@ export class TurnEngine {
 
     if (scope.kind === 'other_team' || scope.kind === 'unrelated') {
       detail.scope = scope.kind;
-      await this.#write(plan, DECLINE_TEXT[scope.kind], emit, signal);
+      await this.#write(plan, IDK_DECLINE_TEXT[scope.kind], emit, signal);
       return;
     }
 
-    if (!plan.person.capabilities.has('request')) {
+    if (scope.kind === 'hello') {
+      await this.#write(plan, plan.person.capabilities.has('request') ? IDK_HELLO_TEXT.requests : IDK_HELLO_TEXT.questions, emit, signal);
+      return;
+    }
+
+    // A question about how something works at Favor is answered from the articles, by anyone.
+    if (scope.kind === 'question' || !plan.person.capabilities.has('request')) {
       await this.#answerFromKnowledge(plan, context.history, fileParts, current, emit, step, detail, signal);
       return;
     }
@@ -508,10 +658,11 @@ export class TurnEngine {
     }];
     step('draft', 'Read the request templates', 'running');
     const draftResult = await deps.gateway.complete({
-      ...ask, purpose: DRAFT_PURPOSE, system: draftSystem(templates),
-      input: [...context.history, ...fileParts, ...draftContext, current], maxOutputTokens: DRAFT_MAX_OUTPUT_TOKENS,
+      ...ask, purpose: DRAFT_PURPOSE, system: draftSystem(templates, { fields: 'pairs' }),
+      input: [...context.history, ...fileParts, ...draftContext, current], maxOutputTokens: DRAFT_MAX_OUTPUT_TOKENS, thinking: 'off',
+      responseSchema: DRAFT_RESPONSE_SCHEMA,
     });
-    const answer = parseModelJson(draftResult.text, DraftAnswerSchema);
+    const answer = parseModelJson(draftResult.text, DraftAnswerSchema, (reason) => deps.log?.(unreadable('draft', draftResult)(reason)));
     if (answer === null) {
       step('draft', 'Read the request templates', 'failed');
       throw new TurnFailure('reply_unreadable', 'idk could not read its own answer. Try again.', true);
@@ -715,10 +866,10 @@ export class TurnEngine {
   }
 
   async #stillStreaming(tx: Queryable, plan: TurnPlan): Promise<void> {
-    const reply = await tx.query<{ status: string }>(
-      `SELECT status FROM idk.messages WHERE owner_id = $1 AND conversation_id = $2 AND id = $3 FOR UPDATE`,
-      [plan.person.principal.id, plan.conversationId, plan.replyId]);
-    if (reply.rows[0]?.status !== 'streaming') throw new Stopped();
+    const reply = await tx.query<{ status: string; ours: boolean }>(
+      `SELECT status, updated_at = $4::timestamptz AS ours FROM idk.messages WHERE owner_id = $1 AND conversation_id = $2 AND id = $3 FOR UPDATE`,
+      [plan.person.principal.id, plan.conversationId, plan.replyId, plan.attempt.fence]);
+    if (reply.rows[0]?.status !== 'streaming' || reply.rows[0].ours !== true) throw new Stopped();
   }
 
   /** Earlier messages, as they stood before this turn's question. Saved answers that may no longer be shown are left out. */
@@ -768,23 +919,27 @@ export class TurnEngine {
    */
   async #append(plan: TurnPlan, text: string, emit: Emit): Promise<void> {
     const owner = plan.person.principal.id;
-    const body = (this.#bodies.get(plan.replyId) ?? '') + text;
+    const body = plan.attempt.body + text;
     const touchedAt = new Date(this.now()).toISOString();
     // Device protection: nothing of the reply is written, only that it is still alive. The stop
-    // signal is the same status check.
+    // signal is the same check: still streaming, and still this attempt's.
     const appended = plan.device !== null
-      ? await this.deps.db.transaction(scopeOf(plan.person), (tx) => tx.query(
-        `UPDATE idk.messages SET updated_at = $4 WHERE owner_id = $1 AND conversation_id = $2 AND id = $3 AND status = 'streaming'`,
-        [owner, plan.conversationId, plan.replyId, touchedAt]))
-      : await this.deps.db.transaction(scopeOf(plan.person), async (tx) => tx.query(
-        `UPDATE idk.messages SET body_enc = $4, updated_at = $5
-         WHERE owner_id = $1 AND conversation_id = $2 AND id = $3 AND status = 'streaming'`,
-        [owner, plan.conversationId, plan.replyId, await this.deps.sealer.text(body, at.messageBody(owner, plan.conversationId, plan.replyId)), touchedAt]));
-    if (appended.rowCount === 0) {
-      this.#running.get(plan.replyId)?.abort();
+      ? await this.deps.db.transaction(scopeOf(plan.person), (tx) => tx.query<{ fence: string }>(
+        `UPDATE idk.messages SET updated_at = ${NEXT_STAMP('$4')}
+         WHERE owner_id = $1 AND conversation_id = $2 AND id = $3 AND status = 'streaming' AND updated_at = $5::timestamptz ${RETURNING_FENCE}`,
+        [owner, plan.conversationId, plan.replyId, touchedAt, plan.attempt.fence]))
+      : await this.deps.db.transaction(scopeOf(plan.person), async (tx) => tx.query<{ fence: string }>(
+        `UPDATE idk.messages SET body_enc = $4, updated_at = ${NEXT_STAMP('$5')}
+         WHERE owner_id = $1 AND conversation_id = $2 AND id = $3 AND status = 'streaming' AND updated_at = $6::timestamptz ${RETURNING_FENCE}`,
+        [owner, plan.conversationId, plan.replyId, await this.deps.sealer.text(body, at.messageBody(owner, plan.conversationId, plan.replyId)),
+          touchedAt, plan.attempt.fence]));
+    const moved = appended.rows[0];
+    if (moved === undefined) {
+      plan.attempt.abort?.abort();
       throw new Stopped();
     }
-    this.#bodies.set(plan.replyId, body);
+    plan.attempt.fence = moved.fence;
+    plan.attempt.body = body;
     emit('delta', { replyId: plan.replyId, text });
   }
 
@@ -794,22 +949,25 @@ export class TurnEngine {
     if (plan.device !== null) {
       // Only the status: the browser seals what the reply said, its steps and its sources.
       await this.deps.db.transaction(scopeOf(plan.person), async (tx) => {
-        await tx.query(
-          `UPDATE idk.messages SET updated_at = $5, status = CASE WHEN status = 'streaming' THEN $4 ELSE status END
-           WHERE owner_id = $1 AND conversation_id = $2 AND id = $3`,
-          [owner, plan.conversationId, plan.replyId, status, finishedAt]);
+        const finished = await tx.query(
+          `UPDATE idk.messages SET updated_at = ${NEXT_STAMP('$5')}, status = CASE WHEN status = 'streaming' THEN $4 ELSE status END
+           WHERE owner_id = $1 AND conversation_id = $2 AND id = $3 AND ${OWN_ENDING}`,
+          [owner, plan.conversationId, plan.replyId, status, finishedAt, plan.attempt.fence]);
+        if (finished.rowCount === 0) return;
         await tx.query(`UPDATE idk.conversations SET updated_at = $3 WHERE owner_id = $1 AND id = $2`, [owner, plan.conversationId, finishedAt]);
       });
       return;
     }
     const sealed = await this.deps.sealer.json(detail, at.messageDetail(owner, plan.conversationId, plan.replyId));
     await this.deps.db.transaction(scopeOf(plan.person), async (tx) => {
-      // The status changes only from streaming: a stop recorded by another request stands.
-      await tx.query(
-        `UPDATE idk.messages SET detail_enc = $4, updated_at = $6,
+      // The status changes only from streaming: a stop recorded by another request stands. An attempt
+      // that a retry replaced writes nothing.
+      const finished = await tx.query(
+        `UPDATE idk.messages SET detail_enc = $4, updated_at = ${NEXT_STAMP('$6')},
            status = CASE WHEN status = 'streaming' THEN $5 ELSE status END
-         WHERE owner_id = $1 AND conversation_id = $2 AND id = $3`,
-        [owner, plan.conversationId, plan.replyId, sealed, status, finishedAt]);
+         WHERE owner_id = $1 AND conversation_id = $2 AND id = $3 AND ${OWN_ENDING.replaceAll('$6', '$7')}`,
+        [owner, plan.conversationId, plan.replyId, sealed, status, finishedAt, plan.attempt.fence]);
+      if (finished.rowCount === 0) return;
       await tx.query(`UPDATE idk.conversations SET updated_at = $3 WHERE owner_id = $1 AND id = $2`,
         [owner, plan.conversationId, finishedAt]);
     });

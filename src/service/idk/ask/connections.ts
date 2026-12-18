@@ -120,6 +120,9 @@ export class ConnectionService {
     if (!Number.isFinite(expires) || expires <= this.now()) return back('failed');
     const secretRef = await this.deps.secrets.put(JSON.stringify(exchanged.tokens), owner, expires);
     const replaced = await this.deps.db.transaction(scopeOf(person), async (tx) => {
+      // On a first connect there is no grant row for FOR UPDATE to lock, so two callbacks at once
+      // would both see none, and the token of the one that wrote first would never be removed.
+      await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended('idk.basecamp-grant:' || $1, 0))`, [owner]);
       const old = await tx.query<{ secret_ref: string }>(
         `SELECT secret_ref FROM idk.delegated_grants WHERE owner_id = $1 AND provider = 'basecamp' FOR UPDATE`, [owner]);
       await tx.query(

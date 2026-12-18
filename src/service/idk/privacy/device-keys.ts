@@ -128,6 +128,9 @@ export class DeviceKeys {
     return this.db.transaction(scopeOf(person), async (tx) => {
       const challenge = await this.#consume(tx, owner, body.challengeId, 'register', now);
       if (challenge === null) return no(409, 'challenge_expired');
+      // One registration at a time per person: each holds its own challenge, so two at once could
+      // each see room under the maximum and both be added.
+      await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended('idk.device-keys:' || $1, 0))`, [owner]);
       const active = await tx.query<{ n: string }>(`SELECT count(*) AS n FROM idk.device_keys WHERE owner_id = $1 AND disabled_at IS NULL`, [owner]);
       if (Number(active.rows[0]?.n ?? 0) >= DEVICE_KEYS_MAX) return no(409, 'too_many_keys');
       let registered;

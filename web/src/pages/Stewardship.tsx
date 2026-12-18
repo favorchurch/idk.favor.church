@@ -8,6 +8,7 @@
 // around. B3 may endorse separately. Opus
 // formalizes the rules; docs/design/stewardship.md has the proposal.
 import { useEffect, useState } from 'react';
+import { ApiError } from '../api/http';
 import { Link, navigate } from '../app/router';
 import { person } from '../data/people';
 import type { ArticleAuthorship, KnowledgeCampus, ViewTier, VariantState, Contribution, EscalationReason } from '../data/types';
@@ -196,7 +197,7 @@ function Editor({ slug }: { slug: string }) {
       }
       navigate(direct ? `/${slug}` : '/knowledge/yours');
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'The change did not save. Try again.');
+      setError(shownFailure(failure, 'The change did not save. Try again.'));
     } finally {
       setSending(false);
     }
@@ -369,6 +370,8 @@ export function EscalationPage({ id }: { id: string }) {
   const [choice, setChoice] = useState<'publish' | 'keep'>('publish');
   const [note, setNote] = useState('');
   const [checked, setChecked] = useState(false);
+  const [deciding, setDeciding] = useState(false);
+  const [failed, setFailed] = useState('');
   useEffect(() => setCorner({ context: 'knowledge', slot: null, inset: 0, pose: null }), []);
   useEffect(() => void loadEscalations().catch(() => {}), []);
   // If the article changes while the owner is deciding, what they ticked was about another version.
@@ -517,7 +520,13 @@ export function EscalationPage({ id }: { id: string }) {
           className="decide"
           onSubmit={(ev) => {
             ev.preventDefault();
-            void actions.decide(e.id, viewer.id, choice, note.trim(), article?.revisionId).catch(() => {});
+            // Once at a time, and a refusal is said, such as the article having moved on since.
+            if (deciding) return;
+            setDeciding(true);
+            setFailed('');
+            void actions.decide(e.id, viewer.id, choice, note.trim(), article?.revisionId)
+              .catch((failure: unknown) => setFailed(shownFailure(failure, 'That decision did not save. Try again.')))
+              .finally(() => setDeciding(false));
           }}
         >
           <Title as="h2" className="title--s">
@@ -555,17 +564,23 @@ export function EscalationPage({ id }: { id: string }) {
             </>
           )}
 
+          {failed && <p className="callout callout--warn" role="alert">{failed}</p>}
           <div className="acts">
             {choice === 'publish' ? (
-              <button className="btn btn--go" disabled={!checked}>
+              <button className="btn btn--go" disabled={!checked || deciding}>
                 {article ? 'publish the new version' : 'publish this article'}
               </button>
             ) : (
-              <button className="btn btn--ink">{article ? 'keep the current version' : 'do not publish it'}</button>
+              <button className="btn btn--ink" disabled={deciding}>{article ? 'keep the current version' : 'do not publish it'}</button>
             )}
           </div>
         </form>
       )}
     </div>
   );
+}
+
+/** The service's own words for a refusal, or a plain sentence. Never an error code. */
+function shownFailure(failure: unknown, fallback: string): string {
+  return failure instanceof ApiError && failure.detail.length ? failure.detail.join(' ') : fallback;
 }

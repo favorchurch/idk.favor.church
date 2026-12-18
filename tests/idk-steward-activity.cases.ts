@@ -26,6 +26,24 @@ describe('B3 activity', () => {
       expect(await w.db.admin('SELECT count(*)::int AS n FROM idk.activity_events')).toEqual([{ n: 1 }]);
     });
 
+    it('takes the article\'s lock before it reads the event or the watermark, even on its first event', async () => {
+      // PGlite has one connection, so two events cannot race here: check that the lock comes first.
+      const seen: string[] = [];
+      const original = w.db.transaction.bind(w.db);
+      w.db.transaction = ((scope, work) => original(scope, (tx) => work({
+        query: (text: string, values?: readonly unknown[]) => { seen.push(text); return tx.query(text, values); },
+      } as typeof tx))) as typeof w.db.transaction;
+      try {
+        expect((await emit(event())).status).toBe(201);
+      } finally {
+        w.db.transaction = original;
+      }
+      const lock = seen.findIndex((t) => t.includes('pg_advisory_xact_lock') && t.includes('idk.activity:'));
+      expect(lock).toBeGreaterThanOrEqual(0);
+      expect(lock).toBeLessThan(seen.findIndex((t) => t.includes('FROM idk.activity_events')));
+      expect(lock).toBeLessThan(seen.findIndex((t) => t.includes('FROM idk.activity_watermarks')));
+    });
+
     it('refuses an older sequence or issue time than the article has seen', async () => {
       const first = event({ sequence: 10 });
       expect((await emit(first)).status).toBe(201);
@@ -58,7 +76,7 @@ describe('B3 activity', () => {
       await emit(event({ articleId: OPEN_ARTICLE, kind: 'reading' }));
       await emit(event({ articleId: STAFF_ARTICLE, kind: 'revising' }));
       const ana = await json<{ items: { articleId: string; kind: string }[]; idle: boolean }>(await feed(ANA));
-      expect(ana.items).toEqual([{ articleId: OPEN_ARTICLE, kind: 'reading', expiresAt: expect.any(Number) }]);
+      expect(ana.items).toEqual([{ articleId: OPEN_ARTICLE, kind: 'reading', issuedAt: w.now.ms, expiresAt: expect.any(Number) }]);
       expect(ana.idle).toBe(false);
       const raw = JSON.stringify(ana);
       expect(raw).not.toContain(STAFF_ARTICLE);
@@ -80,9 +98,23 @@ describe('B3 activity', () => {
       await emit(event({ kind: 'verifying' }));
       const first = await json<{ items: { kind: string }[]; cursor: number }>(await feed(ANA));
       expect(first.items.map((i) => i.kind)).toEqual(['verifying']);
+      expect(first.cursor).toBe(w.now.ms);
+      w.now.ms += 1000;
       await emit(event({ articleId: STAFF_ARTICLE }));
-      const next = await json<{ items: unknown[]; cursor: number }>(await feed(ANA, first.cursor));
-      expect(next).toEqual({ items: [], idle: true, cursor: first.cursor });
+      // The live event comes back, with its own issue time; the staff-only one moves nothing.
+      const next = await json<{ items: { kind: string; issuedAt: number }[]; cursor: number }>(await feed(ANA, first.cursor));
+      expect(next.items.map((i) => [i.kind, i.issuedAt])).toEqual([['verifying', first.cursor]]);
+      expect(next.cursor).toBe(first.cursor);
+    });
+
+    it('still shows an event that arrives after a later-issued one about another article', async () => {
+      // B3 stamps its own times: STAFF_ARTICLE's event, issued later, lands first and moves Ben's cursor past OPEN_ARTICLE's.
+      await emit(event({ articleId: STAFF_ARTICLE, issuedAt: w.now.ms + 1000, expiresAt: w.now.ms + 20_000 }));
+      const first = await json<{ cursor: number }>(await feed(BEN));
+      await emit(event({ articleId: OPEN_ARTICLE, kind: 'reading', issuedAt: w.now.ms, expiresAt: w.now.ms + 20_000 }));
+      const next = await json<{ items: { articleId: string; kind: string }[]; cursor: number }>(await feed(BEN, first.cursor));
+      expect(next.items).toContainEqual(expect.objectContaining({ articleId: OPEN_ARTICLE, kind: 'reading' }));
+      expect(next.cursor).toBe(first.cursor);
     });
 
     it('answers a signed-out request with signed_out and nothing else', async () => {

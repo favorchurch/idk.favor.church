@@ -42,8 +42,10 @@ export function googleChatStewardSpaces({ transport, webhooks }: GoogleChatSpace
       url.searchParams.set('messageReplyOption', 'REPLY_MESSAGE_FALLBACK_TO_NEW_THREAD');
       let response: Response;
       try {
+        // The webhook's key is in its address; a redirect would carry the message somewhere else.
         response = await transport(url.toString(), {
           method: 'POST',
+          redirect: 'error',
           headers: { 'content-type': 'application/json; charset=utf-8' },
           body: JSON.stringify({ text: `B3: ${text}` }),
           signal: AbortSignal.timeout(10_000),
@@ -54,6 +56,8 @@ export function googleChatStewardSpaces({ transport, webhooks }: GoogleChatSpace
       if (response.status >= 400 && response.status < 500 && response.status !== 429) {
         throw new RejectedDeliveryError(`The chat space refused the message (${response.status}).`);
       }
+      // A server error can come after the post was accepted, so it is not known to be unsent.
+      if (response.status >= 500) throw new AmbiguousDeliveryError(`The chat space answered ${response.status}; the message may have been posted.`);
       if (!response.ok) throw new Error(`The chat space did not take the message (${response.status}).`);
       const body = await response.json().catch(() => ({})) as { name?: unknown };
       return { deliveryRef: typeof body.name === 'string' ? body.name : idempotencyKey };

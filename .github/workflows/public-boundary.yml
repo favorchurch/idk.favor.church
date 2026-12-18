@@ -1,0 +1,108 @@
+name: Public boundary
+
+# Everything printed here is public. Print counts only, and upload nothing.
+#
+# The checker always comes from `main`, so a pull request cannot change the rules it is judged by.
+# This file comes from the pull request itself, so a code owner must approve any change to it.
+# A pull request's commits are only ever read as data here. Never check them out or run them.
+# The push run is a safety net for branches with no pull request. It reports after the fact.
+# The hourly run reads the text of every open pull request, because GitHub does not start
+# `pull_request` workflows while a branch conflicts with its base. It always runs from `main`.
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited]
+  push:
+    branches-ignore: [main]
+  schedule:
+    - cron: "17 * * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: boundary-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: ${{ github.event_name == 'pull_request' && 'Public boundary' || 'Branch scan' }}
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check that everything here may be public
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          HEAD_REF: ${{ github.event.pull_request.number && format('refs/pull/{0}/head', github.event.pull_request.number) || github.ref }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: |
+          set -euo pipefail
+          git init -q .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth="$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          fetch() { git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" fetch -q --no-tags origin "$1"; }
+          fetch "+refs/heads/main:refs/remotes/origin/main"
+          git checkout -q --detach refs/remotes/origin/main
+          fetch "$HEAD_REF"
+          if [[ "$(git rev-parse FETCH_HEAD)" != "$HEAD_SHA" ]]; then
+            echo "The branch moved. A newer run will check it."
+            exit 1
+          fi
+          if ! git merge-base refs/remotes/origin/main "$HEAD_SHA" > /dev/null; then
+            echo "This branch shares no history with main."
+            exit 1
+          fi
+
+          version="8.30.1"
+          checksum="551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+          curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${version}/gitleaks_${version}_linux_x64.tar.gz" -o "$RUNNER_TEMP/gitleaks.tar.gz"
+          echo "${checksum}  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum -c - > /dev/null
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
+
+          status=0
+          node scripts/check-public.mjs --tree "$HEAD_SHA" --range "refs/remotes/origin/main..$HEAD_SHA" \
+            --text-env PR_TITLE,PR_BODY,PR_BRANCH || status=1
+          "$RUNNER_TEMP/gitleaks" git . --config .gitleaks.toml --log-opts="refs/remotes/origin/main..$HEAD_SHA" \
+            --redact --no-banner --ignore-gitleaks-allow --exit-code 1 || status=1
+          exit $status
+
+  text:
+    name: Pull request text
+    if: github.event_name == 'schedule'
+    permissions:
+      contents: read
+      pull-requests: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check the text of open pull requests
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git init -q .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" fetch -q --depth=1 --no-tags origin "$GITHUB_SHA"
+          git checkout -q --detach "$GITHUB_SHA"
+
+          pulls="$RUNNER_TEMP/pulls"
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls?state=open&per_page=100" --jq '.[] | @json' > "$pulls"
+          checked=0
+          failed=0
+          while IFS= read -r pull; do
+            PR_TITLE="$(jq -r '.title' <<< "$pull")"
+            PR_BODY="$(jq -r '.body // ""' <<< "$pull")"
+            PR_BRANCH="$(jq -r '.head.ref' <<< "$pull")"
+            export PR_TITLE PR_BODY PR_BRANCH
+            checked=$((checked + 1))
+            node scripts/check-public.mjs --text-env PR_TITLE,PR_BODY,PR_BRANCH > /dev/null 2>&1 || failed=$((failed + 1))
+          done < "$pulls"
+          echo "Read ${checked} open pull requests. ${failed} need attention."
+          [[ "$failed" -eq 0 ]]

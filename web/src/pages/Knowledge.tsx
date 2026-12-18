@@ -32,7 +32,7 @@ import {
 } from '../store/access';
 import { setCorner } from '../store/layout';
 import { actions, loadArticle, personalOf, useStore, useViewer } from '../store/store';
-import { NotFound } from './States';
+import { NotFound, NotLoaded } from './States';
 
 function SuggestionRow({ s }: { s: Suggestion }) {
   const viewer = useViewer();
@@ -418,10 +418,30 @@ export function MyKnowledgePage() {
  * The one question at the end of an article. Two answers, one tap, and B3 gets the count. "Not
  * useful" opens the way to say why, which is the same note a reader could always send.
  */
-function Useful({ article }: { article: Article }) {
+function Useful({ article, newer }: { article: Article; newer?: () => void }) {
   const viewer = useViewer();
   const said = useStore((s) => usefulOf(s, viewer.id, article));
-  const rate = (value: 'useful' | 'not') => actions.rateArticle(viewer.id, article.slug, said === value ? null : value);
+  const rate = (value: 'useful' | 'not') =>
+    void actions.rateArticle(viewer.id, article.slug, said === value ? null : value, undefined, article.version);
+  // B3 published a newer version while this one was open. An answer now would be about text the
+  // reader has not seen, so the question waits until they open the new version.
+  if (newer) {
+    return (
+      <section className="useful" id="useful" aria-labelledby="useful-q" tabIndex={-1}>
+        <h2 className="useful__q" id="useful-q">
+          was this useful?
+        </h2>
+        <p className="useful__said" role="status">
+          B3 has published a newer version of this article. Open it to say whether it’s useful.
+        </p>
+        <div className="useful__acts">
+          <button className="btn btn--line" onClick={newer}>
+            open the new version
+          </button>
+        </div>
+      </section>
+    );
+  }
   return (
     <section className="useful" id="useful" aria-labelledby="useful-q" tabIndex={-1}>
       <h2 className="useful__q" id="useful-q">
@@ -440,15 +460,17 @@ function Useful({ article }: { article: Article }) {
         {said === 'not' && 'Thanks. That tells B3 to look at this article again.'}
         {!said && 'One tap. B3 sees how many people said each, not who.'}
       </p>
-      {said === 'not' && <Flagging slug={article.slug} />}
+      {said === 'not' && <Flagging slug={article.slug} version={article.version} />}
     </section>
   );
 }
 
-function Flagging({ slug }: { slug: string }) {
+function Flagging({ slug, version }: { slug: string; version: number }) {
   const viewer = useViewer();
   const [mode, setMode] = useState<'ask' | 'form' | 'sent'>('ask');
   const [note, setNote] = useState('');
+  const [sending, setSending] = useState(false);
+  const [trouble, setTrouble] = useState('');
 
   if (mode === 'sent') {
     return (
@@ -463,18 +485,26 @@ function Flagging({ slug }: { slug: string }) {
         className="feedback__form"
         onSubmit={(e) => {
           e.preventDefault();
-          actions.flag(slug, viewer.id, note.trim());
-          setMode('sent');
+          if (sending) return;
+          setSending(true);
+          setTrouble('');
+          // "Thanks" only once B3 has the note. A refused note keeps its words, to send again.
+          void actions.flag(slug, viewer.id, note.trim(), version).then((took) => {
+            setSending(false);
+            if (took) setMode('sent');
+            else setTrouble('Your note didn’t reach B3. Nothing was lost here, so you can send it again.');
+          });
         }}
       >
         <label htmlFor="wrong">What was missing or wrong?</label>
         <textarea id="wrong" rows={3} value={note} onChange={(e) => setNote(e.target.value)} required autoFocus />
+        {trouble && <p role="alert">{trouble}</p>}
         <p className="help">
           Your note goes to B3, which checks the sources and fixes the article or says why it stands. Other readers do not
           see your note, or your name.
         </p>
         <div className="acts">
-          <button className="btn btn--ink" disabled={!note.trim()}>
+          <button className="btn btn--ink" disabled={!note.trim() || sending}>
             send it
           </button>
           <button type="button" className="btn btn--ghost" onClick={() => setMode('ask')}>
@@ -513,15 +543,20 @@ const ACTION_WORDS: Record<string, string> = {
 export function ArticlePage({ slug }: { slug: string }) {
   const ready = useStore((s) => Boolean(s.full[slug]) && !s.missing[slug]);
   const missing = useStore((s) => Boolean(s.missing[slug]));
+  // A 404 marks the article missing ("idk that page"). Any other failure is the service not
+  // answering this time, which says so and can be tried again.
   const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
+    setFailed(false);
     loadArticle(slug).catch(() => live && setFailed(true));
     return () => {
       live = false;
     };
-  }, [slug]);
-  if (missing || failed) return <NotFound />;
+  }, [slug, attempt]);
+  if (missing) return <NotFound />;
+  if (failed) return <NotLoaded onRetry={() => setAttempt((n) => n + 1)} />;
   if (!ready) return <div className="loading" aria-busy="true" />;
   return <ArticleView slug={slug} />;
 }
@@ -744,7 +779,7 @@ function ArticleView({ slug }: { slug: string }) {
               share={(id) => sectionLink(location.origin, slug, id)}
             />
           </div>
-          <Useful article={article} />
+          <Useful article={article} newer={newer ? showNewer : undefined} />
         </div>
         {sections.length > 1 && (
           <nav className="toc" aria-label="On this page" id="toc">

@@ -49,10 +49,39 @@ export function startDeployedService(env: EnvSource, options: DeployedServiceOpt
   if (application === undefined) return service;
   return async (request) => {
     const response = await service(request);
-    const headers = new Headers(response.headers);
-    for (const [name, value] of Object.entries(application.headers)) headers.set(name, value);
+    const headers = withDefaultHeaders(response.headers, application.headers);
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
   };
+}
+
+/**
+ * Adds the application's headers to a response without weakening any it already set. A header
+ * the response set itself is kept. A response's own content security policy is kept whole, and
+ * gets the application's `frame-ancestors` only when it names none, so a stricter route policy
+ * (a sandboxed download, a page no one may frame) is never replaced by the general one.
+ */
+export function withDefaultHeaders(own: Headers, defaults: Readonly<Record<string, string>>): Headers {
+  const headers = new Headers(own);
+  for (const [name, value] of Object.entries(defaults)) {
+    const existing = headers.get(name);
+    if (existing === null) {
+      headers.set(name, value);
+    } else if (name.toLowerCase() === 'content-security-policy') {
+      headers.set(name, mergeFrameAncestors(existing, value));
+    }
+  }
+  return headers;
+}
+
+function directives(policy: string): string[] {
+  return policy.split(';').map((part) => part.trim()).filter((part) => part !== '');
+}
+
+function mergeFrameAncestors(own: string, general: string): string {
+  const named = (part: string) => part.toLowerCase().split(/\s+/)[0] === 'frame-ancestors';
+  if (directives(own).some(named)) return own;
+  const extra = directives(general).find(named);
+  return extra === undefined ? own : [...directives(own), extra].join('; ');
 }
 
 /**

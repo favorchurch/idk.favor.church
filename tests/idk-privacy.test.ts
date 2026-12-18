@@ -255,7 +255,23 @@ describe('device protection: the service keeps nothing it can read', () => {
     expect(events.some((e) => e.event === 'artifact')).toBe(false);
     expect(await h.db.admin('SELECT 1 FROM idk.request_drafts WHERE conversation_id = $1', [id])).toEqual([]);
 
-    const taken = await h.call('ana', 'POST', `/v1/conversations/${id}/request`, offer);
+    // Two offers at once must not both pass, and a delete must not slip in between: the offer
+    // share-locks the conversation and takes its own lock before it looks for an open draft.
+    const seen: string[] = [];
+    const original = h.db.transaction.bind(h.db);
+    h.db.transaction = ((scope, work) => original(scope, (tx) => work({
+      query: (text: string, values?: readonly unknown[]) => { seen.push(text); return tx.query(text, values); },
+    } as typeof tx))) as typeof h.db.transaction;
+    let taken: Response;
+    try {
+      taken = await h.call('ana', 'POST', `/v1/conversations/${id}/request`, offer);
+    } finally {
+      h.db.transaction = original;
+    }
+    expect(seen.some((t) => t.includes('FROM idk.conversations') && t.includes('FOR SHARE'))).toBe(true);
+    const lock = seen.findIndex((t) => t.includes('pg_advisory_xact_lock') && t.includes('idk.offer:'));
+    expect(lock).toBeGreaterThanOrEqual(0);
+    expect(lock).toBeLessThan(seen.findIndex((t) => t.includes('FROM idk.request_drafts')));
     expect(taken.status).toBe(201);
     expect((await json(taken)).artifact).toMatchObject({ fields: expect.arrayContaining([expect.objectContaining({ key: 'summary', value: 'The check-in page is broken' })]) });
     expect((await h.call('ana', 'POST', `/v1/conversations/${id}/request`, offer)).status).toBe(409);
@@ -403,6 +419,21 @@ describe('the traced read of a standard conversation', () => {
     const mine = await json(await h.call('ana', 'GET', '/v1/me/privacy'));
     expect(mine.accessLog).toEqual([{ id: accessId, conversationId: id, at: expect.any(String), reason, outcome: 'read' }]);
     expect((await json(await h.call('ben', 'GET', '/v1/me/privacy'))).accessLog).toEqual([]);
+  });
+
+  it('shows no file name of a conversation its owner deleted', async () => {
+    const h = await makeHarness({ db });
+    const id = await anaConversation(h);
+    const bytes = new TextEncoder().encode('Synthetic file body.');
+    const reserved = await json(await h.call('ana', 'POST', '/v1/attachments',
+      { conversationId: id, name: 'synthetic-private-name.txt', type: 'text/plain', size: bytes.byteLength }));
+    expect((await h.call('ana', 'PUT', `/v1/attachments/${reserved.id as string}/content`, bytes)).status).toBe(200);
+    expect((await h.call('ana', 'DELETE', `/v1/conversations/${id}`)).status).toBe(200);
+    const response = await h.call('ben', 'POST', `/v1/admin/conversations/${encodeURIComponent(ANA)}/${id}/read`, { reason });
+    expect(response.status).toBe(200);
+    const { conversation } = await json(response);
+    expect(conversation).toMatchObject({ deleted: true, files: [], withheld: 0 });
+    expect(JSON.stringify(conversation)).not.toContain('synthetic-private-name');
   });
 
   it('gives the operator role no row without a trace in the same transaction', async () => {

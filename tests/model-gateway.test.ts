@@ -206,6 +206,20 @@ describe('a live gateway in a deployed preview', () => {
 });
 
 describe('usage records', () => {
+  it('keep the known usage of a whole answer whose hand-over failed, and pass the failure on', async () => {
+    const records: UsageRecord[] = [];
+    const whole: ModelProvider = {
+      kind: 'mock',
+      complete: () => Promise.resolve({ text: 'whole answer', stopReason: 'end' as const, usage: { inputTokens: 10, outputTokens: 5 } }),
+    };
+    const gateway = createModelGateway({ env: { RI_ENVIRONMENT: 'test' }, mockProvider: whole, recordUsage: (record) => { records.push(record); } });
+    const stopped = new Error('synthetic: the reply was stopped');
+    if (gateway.stream === undefined) throw new Error('The gateway always streams.');
+    await expect(gateway.stream(request, { onDelta: () => Promise.reject(stopped) })).rejects.toBe(stopped);
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({ outcome: 'failed', failure: 'unknown', inputTokens: 10, outputTokens: 5 });
+  });
+
   it('carry metadata and never content', async () => {
     const records: UsageRecord[] = [];
     let clock = 1_000;
@@ -347,5 +361,18 @@ describe('rate-limit hits', () => {
     });
     await expect(gateway.complete(request)).rejects.toBeInstanceOf(ModelProviderError);
     expect(records[0]).toMatchObject({ outcome: 'failed', failure: 'rate_limited' });
+  });
+});
+
+describe('the mock provider’s record of requests', () => {
+  it('keeps requests for tests by default, and none when built not to record', async () => {
+    const request = { purpose: 'synthetic.purpose', model: 'mock', system: 'Synthetic system.', input: [{ role: 'staff' as const, text: 'A synthetic question.' }], maxOutputTokens: 10, thinking: 'off' as const };
+    const recording = new MockModelProvider();
+    await recording.complete(request);
+    expect(recording.calls).toHaveLength(1);
+    const quiet = new MockModelProvider({}, {}, { record: false });
+    await quiet.complete(request);
+    await quiet.stream(request, { onDelta: () => Promise.resolve() });
+    expect(quiet.calls).toHaveLength(0);
   });
 });

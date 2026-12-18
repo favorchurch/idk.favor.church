@@ -11,6 +11,7 @@ import type {
   FilingLookup,
   FilingOutcome,
   FilingProvider,
+  FilingTarget,
   FilingRequest,
   SecretStore,
 } from '../src/ports/idk/filing.js';
@@ -132,7 +133,13 @@ export const said = (request: ModelRequest) => request.input.filter((part) => pa
 /** The default script: issue reports open a draft; questions go to knowledge. */
 export function defaultModel(): ScriptedModel {
   return new ScriptedModel()
-    .script(SCOPE_PURPOSE, (request) => JSON.stringify({ kind: /poem/i.test(said(request)) ? 'unrelated' : 'in_scope' }))
+    .script(SCOPE_PURPOSE, (request) => {
+      const text = said(request);
+      if (/poem/i.test(text)) return JSON.stringify({ kind: 'unrelated' });
+      if (/^(hi|hello)\b/i.test(text)) return JSON.stringify({ kind: 'hello' });
+      if (/^how do (i|we)\b/i.test(text)) return JSON.stringify({ kind: 'question' });
+      return JSON.stringify({ kind: 'in_scope' });
+    })
     .script(DRAFT_PURPOSE, (request) => {
       const text = said(request);
       if (/broken/i.test(text)) {
@@ -174,13 +181,18 @@ export class MemorySecrets implements SecretStore {
   }
 }
 
+const receiptOf = (record: { reference: string; url: string; filedAt: string }) =>
+  ({ reference: record.reference, url: record.url, filedAt: record.filedAt });
+
 /** A request system in memory. `next` decides the next filing's outcome; records persist by dedupe key. */
 export class FakeFiling implements FilingProvider {
   readonly requests: FilingRequest[] = [];
-  readonly records = new Map<string, { reference: string; url: string; filedAt: string }>();
+  readonly records = new Map<string, { reference: string; url: string; filedAt: string; list: string }>();
   next: 'file' | 'fail' | 'uncertain-after-create' | 'uncertain-before-create' = 'file';
   lookup: 'honest' | 'unknown' = 'honest';
   heldFile: Promise<void> | null = null;
+  /** Holds the next lookup only. */
+  heldFind: Promise<void> | null = null;
 
   async file(request: FilingRequest): Promise<FilingOutcome> {
     this.requests.push(request);
@@ -191,16 +203,21 @@ export class FakeFiling implements FilingProvider {
     if (mode === 'uncertain-before-create') return { kind: 'uncertain', code: 'status_504' };
     const record = this.records.get(request.dedupeKey) ?? {
       reference: String(9000 + this.records.size), url: `https://requests.example.test/todos/${String(9000 + this.records.size)}`,
-      filedAt: new Date(START).toISOString(),
+      filedAt: new Date(START).toISOString(), list: request.target.list,
     };
     this.records.set(request.dedupeKey, record);
-    return mode === 'uncertain-after-create' ? { kind: 'uncertain', code: 'status_504' } : { kind: 'filed', ...record };
+    return mode === 'uncertain-after-create' ? { kind: 'uncertain', code: 'status_504' } : { kind: 'filed', ...receiptOf(record) };
   }
 
-  find(input: { dedupeKey: string }): Promise<FilingLookup> {
-    if (this.lookup === 'unknown') return Promise.resolve({ kind: 'unknown' });
+  async find(input: { dedupeKey: string; target: FilingTarget }): Promise<FilingLookup> {
+    const held = this.heldFind;
+    this.heldFind = null;
+    if (held !== null) await held;
+    if (this.lookup === 'unknown') return { kind: 'unknown' };
+    // A record is found only in the list it was filed in.
     const record = this.records.get(input.dedupeKey);
-    return Promise.resolve(record === undefined ? { kind: 'absent' } : { kind: 'found', ...record });
+    if (record === undefined || record.list !== input.target.list) return { kind: 'absent' };
+    return { kind: 'found', ...receiptOf(record) };
   }
 }
 

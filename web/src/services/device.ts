@@ -276,6 +276,9 @@ export async function openTitle(item: { id: string; owner: string; protection?: 
 }
 
 /** Seals what a turn produced and the title, and hands them to the service. Returns what it stored, by id. */
+/** The most messages the service takes in one hand-back (its `SealedBodySchema`). */
+const SEALED_BATCH = 8;
+
 export async function sealAndStore(c: Conversation, ids: string[], title?: string): Promise<Record<string, string>> {
   const key = keyFor(c.deviceKeyId);
   if (!key) throw new DeviceError('no_key');
@@ -287,7 +290,13 @@ export async function sealAndStore(c: Conversation, ids: string[], title?: strin
   }
   const sealedTitle = title === undefined ? undefined : await seal(key, at('title'), { title });
   if (!messages.length && sealedTitle === undefined) return {};
-  await api.putSealed(c.id, { ...(sealedTitle ? { title: sealedTitle } : {}), ...(messages.length ? { messages } : {}) });
+  // The service takes at most this many messages in one hand-back, so a longer backlog goes in turns.
+  const batches: (typeof messages)[] = [];
+  for (let i = 0; i < messages.length; i += SEALED_BATCH) batches.push(messages.slice(i, i + SEALED_BATCH));
+  if (!batches.length) batches.push([]);
+  for (const [i, batch] of batches.entries()) {
+    await api.putSealed(c.id, { ...(i === 0 && sealedTitle ? { title: sealedTitle } : {}), ...(batch.length ? { messages: batch } : {}) });
+  }
   return Object.fromEntries(messages.map((m) => [m.id, m.sealed]));
 }
 

@@ -160,7 +160,8 @@ export class AttachmentService {
     const createdAt = new Date(this.now()).toISOString();
     return this.db.transaction(this.#scope(person), async (tx) => {
       const conversation = await tx.query<{ protection: string }>(
-        `SELECT protection FROM idk.conversations WHERE owner_id = $1 AND id = $2 AND deleted_at IS NULL`,
+        // Shared lock: a delete of this conversation in flight waits, or this finds it gone.
+        `SELECT protection FROM idk.conversations WHERE owner_id = $1 AND id = $2 AND deleted_at IS NULL FOR SHARE`,
         [person.principal.id, input.conversationId]);
       if (conversation.rows.length === 0) return { ok: false as const, error: 'not_found' as const };
       // A file would be sealed by the server, so a device-protected conversation takes none (0018).
@@ -184,27 +185,44 @@ export class AttachmentService {
     if (row.state !== 'pending') return { ok: false, error: 'already_uploaded' };
     if (attachmentExpired(row, this.now())) return { ok: false, error: 'expired' };
     if (bytes.byteLength !== Number(row.size_bytes) || bytes.byteLength > uploadLimitBytes) return { ok: false, error: 'size_mismatch' };
-    const clean = bytesMatchType(bytes, row.media_type) &&
-      (await this.scanner.scan({ bytes, declaredType: row.media_type })) === 'clean';
-    if (!clean) {
-      await this.db.transaction(this.#scope(person), (tx) => tx.query(
-        `UPDATE idk.attachments SET state = 'rejected' WHERE id = $1 AND owner_id = $2 AND state = 'pending'`, [id, person.principal.id]));
-      return { ok: false, error: 'rejected' };
+    // Claim the file before anything is stored: of two uploads at once (a browser retry), only one
+    // writes the object. Without this, the loser's clean-up removed the winner's bytes, or its later
+    // write replaced them under the winner's header, and the file read as ready but unreadable.
+    const claimed = await this.db.transaction(this.#scope(person), (tx) => tx.query(
+      `UPDATE idk.attachments SET state = 'quarantined'
+       WHERE id = $1 AND owner_id = $2 AND state = 'pending' AND delete_requested_at IS NULL AND expires_at > $3`,
+      [id, person.principal.id, new Date(this.now()).toISOString()]));
+    if (claimed.rowCount === 0) return { ok: false, error: 'already_uploaded' };
+    const release = () => this.db.transaction(this.#scope(person), (tx) => tx.query(
+      `UPDATE idk.attachments SET state = 'pending' WHERE id = $1 AND owner_id = $2 AND state = 'quarantined'`, [id, person.principal.id]));
+    try {
+      const clean = bytesMatchType(bytes, row.media_type) &&
+        (await this.scanner.scan({ bytes, declaredType: row.media_type })) === 'clean';
+      if (!clean) {
+        await this.db.transaction(this.#scope(person), (tx) => tx.query(
+          `UPDATE idk.attachments SET state = 'rejected' WHERE id = $1 AND owner_id = $2 AND state = 'quarantined'`, [id, person.principal.id]));
+        return { ok: false, error: 'rejected' };
+      }
+      // Only ciphertext leaves this process. The digest is of what is stored, not of the file.
+      const sealed = await this.sealer.bytes(bytes, at.attachmentBytes(person.principal.id, id));
+      await this.objects.put(row.object_key, sealed.body, 'application/octet-stream');
+      const sha256 = createHash('sha256').update(sealed.body).digest('hex');
+      const updated = await this.db.transaction(this.#scope(person), (tx) => tx.query(
+        `UPDATE idk.attachments SET state = 'ready', sha256 = $3, bytes_header = $5
+         WHERE id = $1 AND owner_id = $2 AND state = 'quarantined' AND delete_requested_at IS NULL AND expires_at > $4`,
+        [id, person.principal.id, sha256, new Date(this.now()).toISOString(), sealed.header]));
+      if (updated.rowCount === 0) {
+        // Removed or expired meanwhile: the bytes must not outlive the row's say-so. Only this upload
+        // wrote them, because only this upload holds the claim.
+        await this.objects.remove(row.object_key).catch(() => undefined);
+        return { ok: false, error: 'not_found' };
+      }
+      return { ok: true };
+    } catch (error) {
+      // A failure part way (scanner, sealer or object store) leaves the file free to upload again.
+      await release().catch(() => undefined);
+      throw error;
     }
-    // Only ciphertext leaves this process. The digest is of what is stored, not of the file.
-    const sealed = await this.sealer.bytes(bytes, at.attachmentBytes(person.principal.id, id));
-    await this.objects.put(row.object_key, sealed.body, 'application/octet-stream');
-    const sha256 = createHash('sha256').update(sealed.body).digest('hex');
-    const updated = await this.db.transaction(this.#scope(person), (tx) => tx.query(
-      `UPDATE idk.attachments SET state = 'ready', sha256 = $3, bytes_header = $5
-       WHERE id = $1 AND owner_id = $2 AND state = 'pending' AND delete_requested_at IS NULL AND expires_at > $4`,
-      [id, person.principal.id, sha256, new Date(this.now()).toISOString(), sealed.header]));
-    if (updated.rowCount === 0) {
-      // Removed or expired meanwhile: the bytes must not outlive the row's say-so.
-      await this.objects.remove(row.object_key).catch(() => undefined);
-      return { ok: false, error: 'not_found' };
-    }
-    return { ok: true };
   }
 
   /** The bytes, only while the file is the person's own, ready and inside its 30 days. */
@@ -264,6 +282,13 @@ export async function dropFromOpenDrafts(tx: Queryable, ids: readonly string[], 
 }
 
 /**
+ * A file the person removed (or whose conversation they deleted) loses its sealed name with its
+ * key. A file that only reached its 30 days keeps its name, so the person still sees which file
+ * expired.
+ */
+const FORGET_REMOVED_NAME = 'name_enc = CASE WHEN delete_requested_at IS NOT NULL THEN NULL ELSE name_enc END';
+
+/**
  * Destroy the file's key, then delete the object and every derivative, then record the verified
  * cleanup. The key goes first and at once: from here on no copy of the bytes can be opened.
  */
@@ -272,7 +297,8 @@ export async function finishRemoval(
   row: { readonly id: string; readonly object_key: string }, now: number,
 ): Promise<boolean> {
   const keys = await db.transaction(scope, async (tx) => {
-    await tx.query(`UPDATE idk.attachments SET bytes_header = NULL WHERE id = $1 AND bytes_header IS NOT NULL`, [row.id]);
+    await tx.query(`UPDATE idk.attachments SET bytes_header = NULL, ${FORGET_REMOVED_NAME}
+      WHERE id = $1 AND (bytes_header IS NOT NULL OR (delete_requested_at IS NOT NULL AND name_enc IS NOT NULL))`, [row.id]);
     const derived = await tx.query<{ object_key: string }>(
       `SELECT object_key FROM idk.attachment_objects WHERE attachment_id = $1`, [row.id]);
     return [row.object_key, ...derived.rows.map((entry) => entry.object_key)];
@@ -314,7 +340,8 @@ export async function purgeExpiredAttachments(
        ORDER BY expires_at LIMIT $2 FOR UPDATE SKIP LOCKED`, [dueAt, limit]);
     const expired = rows.rows.filter((row) => now >= time(row.expires_at)).map((row) => row.id);
     // Crypto-shredding: at 30 days the key goes in this transaction, before anything else is tried.
-    await tx.query(`UPDATE idk.attachments SET bytes_header = NULL WHERE id = ANY($1::uuid[]) AND bytes_header IS NOT NULL`,
+    await tx.query(`UPDATE idk.attachments SET bytes_header = NULL, ${FORGET_REMOVED_NAME}
+      WHERE id = ANY($1::uuid[]) AND (bytes_header IS NOT NULL OR (delete_requested_at IS NOT NULL AND name_enc IS NOT NULL))`,
       [rows.rows.map((row) => row.id)]);
     await dropFromOpenDrafts(tx, expired, 'expired');
     return rows.rows;

@@ -9,9 +9,18 @@ import type { Batch } from './runner.js';
  * `Authorization: Bearer <CRON_SECRET>`.
  */
 export interface CronRouteOptions {
-  /** From the secret store by name (`IDK_CRON_SECRET`). Unset or short: the route refuses everything. */
+  /** From `cronSecretFromEnv`. Unset or short: the route refuses everything. */
   readonly secret: string | undefined;
   readonly batches: Readonly<Record<string, Batch>>;
+}
+
+/**
+ * The secret scheduled calls carry. Vercel Cron sends the value of the variable named exactly
+ * `CRON_SECRET`, and nothing it sends comes from `IDK_CRON_SECRET`, so `CRON_SECRET` wins.
+ * `IDK_CRON_SECRET` is still read for a deployment that set only that one.
+ */
+export function cronSecretFromEnv(env: Readonly<Record<string, string | undefined>>): string | undefined {
+  return env['CRON_SECRET']?.trim() || env['IDK_CRON_SECRET']?.trim() || undefined;
 }
 
 const digest = (value: string) => createHash('sha256').update(value, 'utf8').digest();

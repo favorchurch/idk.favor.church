@@ -55,6 +55,7 @@ export function Search() {
     const el = dialog.current;
     if (!el) return;
     if (open && !el.open) {
+      asking.current = false;
       setQ('');
       setActive(0);
       el.showModal();
@@ -88,11 +89,19 @@ export function Search() {
     navigate(to);
   }
 
+  const asking = useRef(false);
   function ask() {
+    // Once per search: Enter and the button's own click must not start two conversations.
+    if (asking.current) return;
+    asking.current = true;
     setSearching(false);
     void startConversation(query).then((id) => {
       navigate(`/ask/${id}`);
       void runTurn(id, query);
+    }, () => {
+      // Nothing was started (a passkey that did not open, or privacy that could not be read): the
+      // search stays, and asking can be tried again.
+      asking.current = false;
     });
   }
 
@@ -104,7 +113,9 @@ export function Search() {
     if (e.key === 'Enter') {
       const hit = all[active];
       if (hit) go(hit.to);
-      else if (query) ask();
+      // Only once the search has answered and found nothing, and only from the search box: a
+      // button handles its own Enter.
+      else if (query && found !== null && e.target === input.current) ask();
     }
   }
 

@@ -25,10 +25,14 @@ import type {
  *
  * - Effort is `output_config.effort`. It is always sent, from configuration,
  *   because the API default differs by model (`high` on claude-sonnet-5-5).
- * - `thinking` is omitted, which runs adaptive thinking on current models.
- *   `{type: "disabled"}` is rejected by claude-sonnet-5-5. Thinking tokens
- *   count toward `max_tokens` and are billed as output.
+ * - `thinking` is omitted, which runs adaptive thinking on current models,
+ *   unless the request asks for it off (see THINKING_OFF). Thinking tokens
+ *   count toward `max_tokens` and are billed as output, so a small
+ *   `max_tokens` with thinking on can end before any text is written.
  * - Responses are read by block type. Thinking blocks are ignored.
+ * - A step that must answer in JSON can pass a schema, sent as
+ *   `output_config.format` (structured outputs), so the reply is JSON even when
+ *   the model would rather talk.
  * - A refusal is HTTP 200 with `stop_reason: "refusal"`. It is checked before
  *   any content is read, and partial content is discarded.
  * - No refusal fallback to another model is configured: the allowlist decides
@@ -133,13 +137,37 @@ export function buildMessageParams(
     return { type: 'text', text: renderPart(part, untrustedIndex) };
   });
 
+  const thinking = thinkingFor(request, settings.effort);
   return {
     model: request.model,
     max_tokens: request.maxOutputTokens,
     system,
     messages: [{ role: 'user', content }],
-    output_config: { effort: settings.effort },
+    output_config: {
+      effort: settings.effort,
+      ...(request.responseSchema === undefined ? {} : { format: { type: 'json_schema', schema: { ...request.responseSchema } } }),
+    },
+    ...(thinking === undefined ? {} : { thinking }),
   };
+}
+
+/**
+ * How each model turns thinking off, from the claude-api skill's thinking table (read 2026-12-15).
+ * claude-sonnet-5-5 rejects `disabled` and takes `between_tools`, which with no tools sent means no
+ * thinking. Every form is refused at effort `xhigh` or `max`, and a model not listed here (Claude Opus
+ * 5.5 among them) cannot turn thinking off at all: those keep adaptive thinking.
+ */
+const THINKING_OFF: Readonly<Record<string, Anthropic.ThinkingConfigParam>> = {
+  'claude-sonnet-5-5': { type: 'between_tools' },
+  'claude-sonnet-5': { type: 'disabled' },
+  'claude-haiku-5-5': { type: 'disabled' },
+  'claude-opus-5': { type: 'disabled' },
+};
+
+/** The `thinking` field for a request, or undefined to leave adaptive thinking on. */
+export function thinkingFor(request: Pick<ModelRequest, 'model' | 'thinking'>, effort: ModelEffort): Anthropic.ThinkingConfigParam | undefined {
+  if (request.thinking !== 'off' || effort === 'xhigh' || effort === 'max') return undefined;
+  return THINKING_OFF[request.model];
 }
 
 function mapStopReason(stopReason: Anthropic.StopReason | null): ModelStopReason | null {

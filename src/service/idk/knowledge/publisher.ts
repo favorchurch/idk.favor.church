@@ -62,10 +62,17 @@ export interface CoreInput {
 const refuse = (reason: Exclude<PublishOutcome, { ok: true }>['reason'], ...detail: string[]): PublishOutcome =>
   ({ ok: false, reason, detail });
 
-export async function killSwitchEngaged(tx: Queryable): Promise<boolean> {
-  const rows = await tx.query<{ engaged: boolean }>('SELECT engaged FROM idk.kill_switches WHERE name = $1', [KILL_SWITCH]);
+export async function killSwitchEngaged(tx: Queryable, name = KILL_SWITCH): Promise<boolean> {
+  const rows = await tx.query<{ engaged: boolean }>('SELECT engaged FROM idk.kill_switches WHERE name = $1', [name]);
   return rows.rows[0]?.engaged === true;
 }
+
+/**
+ * The steward switch stops every write by a bot. The control plane checks it before it calls the
+ * publisher, in a transaction of its own, so it is checked again here, in the one that writes.
+ */
+const STEWARD_SWITCH = 'steward';
+const stewardStopped = () => refuse('switched-off', 'Stewardship is switched off. Nothing was changed.');
 
 /** The checks every text passes before it may reach readers. Returns words a writer can act on. */
 export async function checkPublishable(tx: Queryable, input: {
@@ -98,6 +105,12 @@ export async function checkPublishable(tx: Queryable, input: {
       break;
     }
   }
+  // A citation points at a source by its place in the list. The same source and evidence twice is
+  // stored once, which would move every later citation onto the wrong source.
+  const pairs = new Set(input.sources.map((s) => JSON.stringify([s.sourceId, s.evidenceId])));
+  if (problems.length === 0 && pairs.size < input.sources.length) {
+    problems.push('Each source may be listed once. Cite the same entry again instead of repeating it.');
+  }
   const sourceIds = [...new Set(input.sources.map((s) => s.sourceId))];
   if (sourceIds.length > 0 && problems.length === 0) {
     const rows = await tx.query<{ id: string; enabled: boolean; audience_keys: string[]; campus_keys: string[] }>(
@@ -122,8 +135,8 @@ export async function checkPublishable(tx: Queryable, input: {
        AND (article_id = $2 OR ($3::boolean AND article_id IS NULL))${input.inheritUnboundAssets ? ' FOR UPDATE' : ''}`,
       [ids, input.articleId, input.inheritUnboundAssets === true]);
     for (const row of rows.rows) {
-      if (row.article_id === null && row.audiences.length > 0 &&
-        !input.scope.audiences.every((tier) => row.audiences.includes(tier))) continue;
+      // An asset's own audience holds wherever it is placed: an article widened later cannot widen it.
+      if (row.audiences.length > 0 && !input.scope.audiences.every((tier) => row.audiences.includes(tier))) continue;
       (row.kind === 'image' ? images : files).add(row.id);
     }
   }
@@ -337,6 +350,7 @@ export class PostgresKnowledgePublisher implements KnowledgePublisher {
     }
     const worker = input.actor;
     const run = this.deps.db.transaction(workerScope(worker), async (tx) => {
+      if (await killSwitchEngaged(tx, STEWARD_SWITCH)) return stewardStopped();
       if (input.create !== undefined) {
         if (input.baseRevisionId !== null || input.settings === undefined || !validSettings(input.settings) ||
           (input.settings.state === 'proposed' && input.create.proposerId === undefined) ||
@@ -382,7 +396,8 @@ export class PostgresKnowledgePublisher implements KnowledgePublisher {
   async rollback(input: { actor: Principal; articleId: string; expectedRevisionId: string; reason: string }): Promise<PublishOutcome> {
     if (input.actor.kind !== 'worker') return refuse('forbidden', 'Only B3 rolls back through this door.');
     const worker = input.actor;
-    return this.deps.db.transaction(workerScope(worker), (tx) => rollbackInTx(tx, { ...input, actor: worker }, this.deps.now(), this.deps.linkHosts));
+    return this.deps.db.transaction(workerScope(worker), async (tx) => await killSwitchEngaged(tx, STEWARD_SWITCH)
+      ? stewardStopped() : rollbackInTx(tx, { ...input, actor: worker }, this.deps.now(), this.deps.linkHosts));
   }
 
   /**
@@ -391,6 +406,7 @@ export class PostgresKnowledgePublisher implements KnowledgePublisher {
    */
   async deprecate(input: { worker: Worker; articleId: string; expectedRevisionId: string; replacementId: string | null; reason: string }): Promise<PublishOutcome> {
     return this.deps.db.transaction(workerScope(input.worker), async (tx) => {
+      if (await killSwitchEngaged(tx, STEWARD_SWITCH)) return stewardStopped();
       const row = (await tx.query<{ published_revision_id: string | null; current_version: number; state: string }>(
         'SELECT published_revision_id, current_version, state FROM idk.articles WHERE id = $1 FOR UPDATE', [input.articleId])).rows[0];
       if (row === undefined) return refuse('not-found', 'There is no such article.');
@@ -417,6 +433,7 @@ export class PostgresKnowledgePublisher implements KnowledgePublisher {
    */
   async publishContribution(worker: Worker, contributionId: string): Promise<PublishOutcome> {
     return this.deps.db.transaction(workerScope(worker), async (tx) => {
+      if (await killSwitchEngaged(tx, STEWARD_SWITCH)) return stewardStopped();
       const row = (await tx.query<RevisionText & { article_id: string; owner_id: string; status: string;
         view_scope: unknown; proposed_audiences: Tier[] | null; proposed_campuses: Campus[] | null;
         current_kind: string; current_state: ArticleState }>(

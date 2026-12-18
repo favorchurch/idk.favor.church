@@ -8,7 +8,7 @@ import * as api from '../api/client';
 import { ApiError } from '../api/http';
 import type { TurnEvent } from '../api/types';
 import type { Artifact, Attachment, Conversation, Message, RequestKind, RequestOffer } from '../data/types';
-import { actions, devicePreferred, getState, loadConversation, pastKeep, uid } from '../store/store';
+import { actions, devicePreferred, getState, loadConversation, loadPrivacy, pastKeep, uid } from '../store/store';
 import { kindOfStep, publish, stop } from './activity';
 import { serverIdOf } from './attachments';
 import * as device from './device';
@@ -49,11 +49,22 @@ export function shorten(text: string, max: number): string {
  * nothing said yet (a file added first), the service titles it from the first message instead.
  */
 export async function startConversation(text: string, files: Pick<Attachment, 'name'>[] = []): Promise<string> {
+  // Whether this must be device-protected is unknown after a failed read: read again, and start
+  // nothing rather than guess "standard".
+  if (getState().privacyUnknown) await loadPrivacy();
+  if (getState().privacyUnknown) throw new PrivacyUnknownError();
   const conv = devicePreferred(getState())
     ? await api.startDeviceConversation(await deviceKeyForNew())
     : await api.startConversation(shorten(text || files[0]?.name || '', 64));
   actions.putConversation({ ...conv, messages: conv.messages ?? [], busy: false });
   return conv.id;
+}
+
+/** Starting refused: whether the conversation must be device-protected could not be read. */
+export class PrivacyUnknownError extends Error {
+  constructor() {
+    super('privacy_unknown');
+  }
 }
 
 /**
@@ -170,6 +181,7 @@ async function stream(convId: string, turn: { pending: string; youPending?: stri
   const token: Running = { replyId: turn.replyId, controller: new AbortController(), stopped: false };
   running.set(convId, token);
   let ended = false;
+  let unsent = false;
   try {
     await open((e) => {
       if (e.event === 'message') token.replyId = e.data.replyId;
@@ -184,8 +196,13 @@ async function stream(convId: string, turn: { pending: string; youPending?: stri
     const stopped = token.stopped;
     const id = turn.replyId ?? turn.pending;
     if (error instanceof ApiError && error.signedOut) return;
+    // The service answered and refused a new turn before naming its reply: it kept nothing of it.
+    // What the person wrote stays on screen, with why, and trying again sends it again.
+    unsent = !stopped && turn.youPending !== undefined && turn.replyId === null && error instanceof ApiError;
+    const why = unsent && error instanceof ApiError ? notSent(error) : '';
     patchMessage(convId, id, (m) => ({
       ...m,
+      ...(why ? { text: why, failureCode: (error as ApiError).code } : {}),
       streaming: false,
       failed: !stopped,
       stopped,
@@ -196,6 +213,8 @@ async function stream(convId: string, turn: { pending: string; youPending?: stri
     stop(contextOf(convId));
     actions.patchConversation(convId, (c) => ({ ...c, busy: false }));
   }
+  // Nothing reached the service, so there is nothing to read back: reading now would blank what they wrote.
+  if (unsent) return;
   // Device protection: the service kept nothing of this turn it can read. Seal it here and hand it back.
   // If that fails, what this tab holds stays on screen: reading the service's copy now would blank it.
   if (!(await sealTurn(convId, turn))) return;
@@ -204,6 +223,15 @@ async function stream(convId: string, turn: { pending: string; youPending?: stri
 }
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Why a new message did not send, in the service's own words where it gave some. */
+function notSent(error: ApiError): string {
+  const detail = error.detail.join(' ').trim();
+  return `That did not send. ${detail || 'Try it again.'}`;
+}
+
+/** A reply this tab made for a message the service refused: it never got a reply id of its own. */
+const isUnsent = (m: Message) => m.from === 'idk' && m.failed === true && m.id.startsWith('reply-');
 
 /**
  * Seals messages of a device-protected conversation and hands them to the service, trying a few
@@ -252,7 +280,14 @@ async function sealTurn(convId: string, turn: { replyId: string | null }): Promi
  * Sends what the person said, and streams idk's reply. Files past their 30 days are not sent,
  * even from a tab that was open when they passed them.
  */
-export async function runTurn(id: string, text: string, files: Attachment[] = []) {
+/**
+ * The key each message in this tab was sent with, by the message's id here. A message that did not
+ * send because the connection dropped may still have reached the service; sending it again with the
+ * same key gets the turn the service already has, never a second one.
+ */
+const sentKeys = new Map<string, string>();
+
+export async function runTurn(id: string, text: string, files: Attachment[] = [], clientKey = uid('turn')) {
   actions.sweepFiles();
   const conv = getState().conversations.find((c) => c.id === id);
   if (!conv || conv.busy) return;
@@ -262,6 +297,7 @@ export async function runTurn(id: string, text: string, files: Attachment[] = []
   // The model gets the conversation so far from this tab, which is the only place it can be read.
   const context = protectedHere ? device.contextOf(conv.messages, text) : undefined;
   const youPending = uid('you');
+  sentKeys.set(youPending, clientKey);
   const pending = uid('reply');
   const turn = { pending, youPending, replyId: null as string | null };
   actions.patchConversation(id, (c) =>
@@ -276,7 +312,7 @@ export async function runTurn(id: string, text: string, files: Attachment[] = []
     }),
   );
   await stream(id, turn, (onEvent, signal) =>
-    api.turn(id, { clientKey: uid('turn'), text, attachmentIds: sent.map((a) => serverIdOf(a.id)), ...(context ? { context } : {}) }, onEvent, signal),
+    api.turn(id, { clientKey, text, attachmentIds: sent.map((a) => serverIdOf(a.id)), ...(context ? { context } : {}) }, onEvent, signal),
   );
 }
 
@@ -308,6 +344,17 @@ export async function retry(id: string) {
   if (!conv || conv.busy) return;
   const reply = replyToRetry(conv);
   if (!reply) return;
+  if (isUnsent(reply)) {
+    // The service never took this message: send it again as a new one, in place of the two kept here.
+    const asked = conv.messages.slice(0, conv.messages.indexOf(reply)).findLast((m) => m.from === 'you');
+    if (!asked) return;
+    actions.patchConversation(id, (c) => ({ ...c, messages: c.messages.filter((m) => m.id !== reply.id && m.id !== asked.id) }));
+    // The same key as before: if the first try did reach the service, this gets that turn back.
+    const key = sentKeys.get(asked.id);
+    sentKeys.delete(asked.id);
+    await runTurn(id, asked.text, asked.attachments ?? [], key);
+    return;
+  }
   // Device protection: the service has neither the question nor the history, so they go again from here.
   const at = conv.messages.indexOf(reply);
   const asked = conv.messages.slice(0, at).findLast((m) => m.from === 'you');

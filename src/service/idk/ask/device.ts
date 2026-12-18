@@ -53,7 +53,9 @@ export async function storeSealed(deps: AskDependencies, person: PersonContext, 
   if (title === null || messages.some((m) => m.bytes === null)) return { kind: 'invalid' };
   const owner = person.principal.id;
   return deps.db.transaction(scopeOf(person), async (tx) => {
-    const conversation = await ownedConversation(tx, deps.sealer, owner, conversationId);
+    // Locked so a delete of the conversation waits for this or wins; for writing, since the title
+    // update below changes the conversation's own row.
+    const conversation = await ownedConversation(tx, deps.sealer, owner, conversationId, 'write');
     if (conversation === null) return { kind: 'not_found' as const };
     if (conversation.protection !== 'device') return { kind: 'not_device' as const };
     const refused: string[] = [];
@@ -67,7 +69,7 @@ export async function storeSealed(deps: AskDependencies, person: PersonContext, 
     if (refused.length > 0) throw new NotSealable(refused);
     if (title !== undefined) {
       await tx.query(`UPDATE idk.conversations SET title_client = $3, updated_at = greatest(updated_at, $4::timestamptz)
-        WHERE owner_id = $1 AND id = $2`, [owner, conversationId, title, new Date(now).toISOString()]);
+        WHERE owner_id = $1 AND id = $2 AND deleted_at IS NULL`, [owner, conversationId, title, new Date(now).toISOString()]);
     }
     return { kind: 'stored' as const, messages: messages.length, title: title !== undefined };
   }).catch((error: unknown) => {
@@ -88,7 +90,7 @@ export const OfferBodySchema = z.object({
   /** The template's name as the offer showed it. Not used: the template is looked up by id. */
   label: z.string().max(200).optional(),
   fields: z.record(z.string().max(80), z.string().max(8000)).default({}),
-  unknowns: z.array(z.object({ key: z.string().trim().min(1).max(80), question: z.string().trim().min(1).max(300) }).strict()).max(20).default([]),
+  unknowns: z.array(z.object({ key: z.string().trim().min(1).max(80), question: z.string().trim().min(1).max(600) }).strict()).max(20).default([]),
 }).strict();
 export type OfferBody = z.infer<typeof OfferBodySchema>;
 
@@ -109,9 +111,12 @@ export async function acceptOffer(
   const templates = await deps.templates.list();
   const template = templates.find((entry) => entry.id === body.templateId) ?? null;
   return deps.db.transaction(scopeOf(person), async (tx) => {
-    const conversation = await ownedConversation(tx, deps.sealer, owner, conversationId);
+    const conversation = await ownedConversation(tx, deps.sealer, owner, conversationId, 'share');
     if (conversation === null) return { kind: 'not_found' as const };
     if (conversation.protection !== 'device') return { kind: 'not_device' as const };
+    // Two offers accepted at once would both find no open draft, and the second would fail on the
+    // one-open-draft index. One at a time, so the second is told a draft exists.
+    await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended('idk.offer:' || $1 || ':' || $2, 0))`, [owner, conversationId]);
     const open = await tx.query(`SELECT 1 FROM idk.request_drafts WHERE owner_id = $1 AND conversation_id = $2 AND state <> 'submitted'`,
       [owner, conversationId]);
     if (open.rows.length > 0) return { kind: 'draft_exists' as const };

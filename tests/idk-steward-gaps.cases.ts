@@ -2,10 +2,10 @@ import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { FOLLOW_UP_TEXT } from '../src/service/idk/gaps/follow-up.js';
 import {
   ANA, ANA_CONVERSATION, ANA_FILE_EXPIRED, ANA_FILE_TICKED, ANA_FILE_UNTICKED, ANA_PRIVATE, ANA_QUESTION, BEN,
-  BEN_CONVERSATION, BEN_FILE, CRON_SECRET, OPEN_ARTICLE, ORIGIN, STAFF_ARTICLE,
+  BEN_CONVERSATION, BEN_FILE, CRON_SECRET, OPEN_ARTICLE, OPEN_REVISION, ORIGIN, STAFF_ARTICLE,
   asPerson, asWorker, json, sendSummary, sharedWorld, reset, configure, type World,
 } from './idk-steward-support.js';
-import { openedMessages, openedPayload } from './idk-sealing-support.js';
+import { openedMessages, openedPayload, sealedConversation, sealedMessage } from './idk-sealing-support.js';
 
 describe('questions sent to Bananabot', () => {
   let w: World;
@@ -70,6 +70,27 @@ describe('questions sent to Bananabot', () => {
       expect(row.payload?.files).toEqual([]);
     });
 
+    it('leaves out a saved answer from articles the person can no longer read, as the screen withholds it', async () => {
+      const answer = 'Synthetic: the roster is in the article Ana can no longer read.';
+      const id = '00000000-0000-4000-8000-0000000000d1';
+      await sealedMessage(w.db, w.sealer, { owner: ANA, conversation: ANA_CONVERSATION, id, role: 'assistant', body: answer,
+        sentAt: new Date(w.now.ms - 1_000).toISOString(), provenance: 'knowledge' });
+      await w.db.admin(`INSERT INTO idk.saved_reply_dependencies (owner_id, conversation_id, message_id, article_id, revision_id)
+        VALUES ($1, $2, $3, $4, $5)`, [ANA, ANA_CONVERSATION, id, OPEN_ARTICLE, OPEN_REVISION]);
+      const choice = { shared: 'conversation', attachmentIds: [] };
+      const texts = async () => (await json<{ payload: { messages: { text: string }[] } }>(await preview(ANA, choice)))
+        .payload.messages.map((m) => m.text);
+
+      // No gate: fail closed.
+      expect(await texts()).not.toContain(answer);
+      configure(w, { savedAnswers: { readable: () => Promise.resolve(false) } });
+      const withheld = await texts();
+      expect(withheld).not.toContain(answer);
+      expect(withheld).toContain(ANA_QUESTION);
+      configure(w, { savedAnswers: { readable: () => Promise.resolve(true) } });
+      expect(await texts()).toContain(answer);
+    });
+
     it('refuses a send whose digest is not what is rebuilt now, and writes nothing', async () => {
       const choice = { shared: 'summary', summary: 'Synthetic summary.', attachmentIds: [] };
       const { digest } = await json<{ digest: string }>(await preview(ANA, choice));
@@ -86,6 +107,44 @@ describe('questions sent to Bananabot', () => {
       expect(expired.status).toBe(400);
       const others = await preview(ANA, { shared: 'summary', summary: 'x', attachmentIds: [BEN_FILE] });
       expect(others.status).toBe(400);
+    });
+
+    it('offers no file the person removed, even before its removal is confirmed', async () => {
+      await w.db.admin('UPDATE idk.attachments SET delete_requested_at = now() WHERE id = $1', [ANA_FILE_TICKED]);
+      const listed = await json<{ payload: unknown; expiredFiles: string[] }>(
+        await preview(ANA, { shared: 'summary', summary: 'Synthetic summary.', attachmentIds: [] }));
+      expect(JSON.stringify(listed)).not.toContain('synthetic-roster.png');
+      const chosen = await preview(ANA, { shared: 'summary', summary: 'Synthetic summary.', attachmentIds: [ANA_FILE_TICKED] });
+      expect(chosen.status).toBe(400);
+      expect(await json(chosen)).toMatchObject({ error: 'file_unavailable' });
+    });
+
+    it('takes no new question from a deleted conversation', async () => {
+      await w.db.admin('UPDATE idk.conversations SET deleted_at = now() WHERE owner_id = $1 AND id = $2', [ANA, ANA_CONVERSATION]);
+      const choice = { shared: 'summary', summary: 'Synthetic summary.', attachmentIds: [] };
+      expect((await preview(ANA, choice)).status).toBe(404);
+      expect((await send(ANA, { ...choice, digest: 'a'.repeat(64) })).status).toBe(404);
+      expect(await w.db.admin('SELECT * FROM idk.gap_receipts')).toEqual([]);
+    });
+
+    it('treats the same summary sent from two conversations as two questions, each with its own receipt', async () => {
+      const second = '00000000-0000-4000-8000-0000000000c3';
+      await sealedConversation(w.db, w.sealer, ANA, second, 'Synthetic second conversation', new Date(w.now.ms).toISOString());
+      await sealedMessage(w.db, w.sealer, { owner: ANA, conversation: second, id: '00000000-0000-4000-8000-0000000000d9',
+        role: 'person', body: 'Synthetic question.', sentAt: new Date(w.now.ms).toISOString() });
+      const choice = { shared: 'summary', summary: 'Synthetic same summary.', attachmentIds: [] };
+      const receipts: string[] = [];
+      for (const conversation of [ANA_CONVERSATION, second]) {
+        const { digest } = await json<{ digest: string }>(await preview(ANA, choice, conversation));
+        const sent = await send(ANA, { ...choice, digest }, conversation);
+        expect(sent.status).toBe(201);
+        const { receipt } = await json<{ receipt: { id: string; conversationId: string } }>(sent);
+        expect(receipt.conversationId).toBe(conversation);
+        receipts.push(receipt.id);
+      }
+      expect(new Set(receipts).size).toBe(2);
+      const inSecond = await openedMessages(w.db, w.sealer, ANA, second);
+      expect(inSecond.some((m) => (m.detail as Record<string, unknown>)['gap'] === receipts[1])).toBe(true);
     });
 
     it('answers someone else’s conversation like one that does not exist', async () => {

@@ -171,10 +171,30 @@ describe('the MCP endpoint', () => {
         arguments: args })));
       expect(called.result).toMatchObject({ isError: true, structuredContent: { error: 'invalid_arguments' } });
     }
+    // The note rule of a suggestion decision is checked here too, with the reason, not left to the route's 400.
+    const suggestion = '00000000-0000-4000-8000-000000000abc';
+    for (const args of [{ id: suggestion, action: 'publish', note: 'x' }, { id: suggestion, action: 'reject' }]) {
+      const called = await rpc(await w.handler(mcp(tokens.access_token, 'tools/call', { name: 'knowledge_review_suggestion', arguments: args })));
+      expect(called.result).toMatchObject({ isError: true, structuredContent: { error: 'invalid_arguments' } });
+    }
     const unknownTool = await rpc(await w.handler(mcp(tokens.access_token, 'tools/call', { name: 'drop_tables', arguments: {} })));
     expect(unknownTool.error?.code).toBe(-32602);
     const huge = await w.handler(mcp(tokens.access_token, 'tools/call', { name: 'knowledge_search', arguments: { q: 'x'.repeat(400_000) } }));
     expect(huge.status).toBe(413);
+    // A chunked body says nothing of its length: it is cut off as it passes the cap, not read in full.
+    let sent = 0;
+    const chunk = new TextEncoder().encode('x'.repeat(64 * 1024));
+    const endless = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (sent >= 20 * 1024 * 1024) return controller.close();
+        sent += chunk.byteLength;
+        controller.enqueue(chunk);
+      },
+    });
+    const streamed = await w.handler(new Request(`${ORIGIN}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json',
+      authorization: `Bearer ${tokens.access_token}` }, body: endless, duplex: 'half' } as RequestInit));
+    expect(streamed.status).toBe(413);
+    expect(sent).toBeLessThan(2 * 1024 * 1024);
     const batch = await w.handler(new Request(`${ORIGIN}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json',
       authorization: `Bearer ${tokens.access_token}` }, body: '[{"jsonrpc":"2.0","id":1,"method":"ping"}]' }));
     expect((await rpc(batch)).error?.code).toBe(-32600);

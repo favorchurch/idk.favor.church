@@ -143,11 +143,33 @@ describe('signing in on the service host', () => {
     expect(replay.status).toBe(400);
   });
 
+  it('lets only one of two callbacks racing on the same state sign in', async () => {
+    const s = setup(provider(async () => ({ access_token: await accessToken() })));
+    const login = await s.handler(new Request(`${SERVICE}/v1/auth/login`));
+    const state = new URL(login.headers.get('location') ?? '').searchParams.get('state') ?? '';
+    const signInCookie = login.headers.getSetCookie()[0]?.split(';')[0] ?? '';
+    const finish = () =>
+      s.handler(new Request(`${SERVICE}/v1/auth/callback?code=synthetic-code&state=${state}`, { headers: { cookie: signInCookie } }));
+    const both = await Promise.all([finish(), finish()]);
+    const signedIn = both.filter((r) => r.headers.getSetCookie().some((c) => c.startsWith(`${SESSION_COOKIE}=`) && !c.includes('Max-Age=0')));
+    expect(signedIn).toHaveLength(1);
+    const refused = both.find((r) => r.status === 400);
+    expect(refused?.headers.getSetCookie()).toContain(`${SIGN_IN_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`);
+  });
+
+  it('treats a stored session that is not JSON as signed out, not as an error', async () => {
+    const s = setup(provider(async () => ({ access_token: await accessToken() })));
+    const id = 'c'.repeat(43);
+    await s.store.set(`session:${id}`, 'not json', { ttlSeconds: 60 });
+    expect(await s.sessions.identify(withCookie(`${SESSION_COOKIE}=${id}`))).toEqual({ kind: 'anonymous' });
+  });
+
   it('refuses a token for another Rock instance, and makes no session', async () => {
     const s = setup(provider(async () => ({ access_token: await accessToken({ [ROCK_CLAIMS.source]: 'production' }) })));
     const { callback } = await signInThrough(s);
     expect(callback.status).toBe(401);
-    expect(callback.headers.get('set-cookie')).toBeNull();
+    // No session; only the spent sign-in cookie is cleared.
+    expect(callback.headers.getSetCookie()).toEqual([`${SIGN_IN_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`]);
   });
 
   it('ignores a display name from an ID token for someone else', async () => {
@@ -161,6 +183,8 @@ describe('signing in on the service host', () => {
     const s = setup(provider(async () => ({ access_token: await accessToken() }), sent));
     const { login, callback } = await signInThrough(s);
     expect(String(sent[0]?.body)).toContain(SECRET);
+    // The secret is never carried on to another address by a redirect.
+    expect(sent[0]?.redirect).toBe('error');
     for (const response of [login, callback]) {
       expect(JSON.stringify([...response.headers.entries()])).not.toContain(SECRET);
     }

@@ -18,6 +18,10 @@ describe('the activity feed', () => {
     expect(applyFeed([{ articleId: 'art-1', sequence: 5, kind: 'verifying', expiresAt: now + 10_000 }], slugOf, now)).toBe(1);
     expect(applyFeed([{ articleId: 'art-1', sequence: 5, kind: 'verifying', expiresAt: now + 10_000 }], slugOf, now)).toBe(0);
     expect(applyFeed([{ articleId: 'art-1', sequence: 4, kind: 'published', expiresAt: now + 10_000 }], slugOf, now)).toBe(0);
+    // A new kind issued in the same instant is new: verifying, then published.
+    expect(applyFeed([{ articleId: 'art-1', sequence: 5, kind: 'published', expiresAt: now + 4_000 }], slugOf, now)).toBe(1);
+    expect(current('article:basecamp-101')?.kind).toBe('published');
+    expect(applyFeed([{ articleId: 'art-1', sequence: 5, kind: 'published', expiresAt: now + 4_000 }], slugOf, now)).toBe(0);
     expect(applyFeed([{ articleId: 'art-1', sequence: 6, kind: 'dancing' as never, expiresAt: now + 10_000 }], slugOf, now)).toBe(0);
     // Within one response only the newest per article counts.
     applyFeed(
@@ -60,6 +64,36 @@ describe('the activity feed', () => {
     expect(asked[0]).toBeUndefined();
     expect(asked[1]).toBe('1');
     poll.stop();
+  });
+
+  it('keeps to one read at a time when the tab is shown again while a read is out', async () => {
+    let open = 0;
+    let most = 0;
+    let release: () => void = () => undefined;
+    const poll = pollActivity({
+      fetch: async () => {
+        open += 1;
+        most = Math.max(most, open);
+        await new Promise<void>((done) => { release = done; });
+        open -= 1;
+        return { cursor: 'c', events: [] } satisfies ActivityResponse;
+      },
+      visible: () => true,
+      every: 5,
+    });
+    await later(10);
+    // The tab is hidden and shown again, twice, while the first read is still out.
+    document.dispatchEvent(new Event('visibilitychange'));
+    document.dispatchEvent(new Event('visibilitychange'));
+    await later(10);
+    expect(most).toBe(1);
+    for (let i = 0; i < 5; i++) {
+      release();
+      await later(15);
+    }
+    expect(most).toBe(1);
+    poll.stop();
+    release();
   });
 
   it('stops for good on 401 and puts B3 back to idle', async () => {

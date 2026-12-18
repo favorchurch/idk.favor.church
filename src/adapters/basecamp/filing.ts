@@ -64,6 +64,14 @@ function recordOf(todo: TodoJson, dedupeKey: string): FiledRecord | null {
   return { reference: String(todo.id), url: todo.app_url, filedAt: todo.created_at };
 }
 
+function sameOrigin(url: string, base: string): boolean {
+  try {
+    return new URL(url).origin === new URL(base).origin;
+  } catch {
+    return false;
+  }
+}
+
 function nextLink(headers: Readonly<Record<string, string>>): string | null {
   const link = Object.entries(headers).find(([name]) => name.toLowerCase() === 'link')?.[1];
   const match = link === undefined ? null : /<([^>]+)>\s*;\s*rel="next"/.exec(link);
@@ -151,8 +159,10 @@ export class BasecampFilingProvider implements FilingProvider {
 
   async find(input: { dedupeKey: string; target: FilingTarget; accessToken: string }): Promise<FilingLookup> {
     const maxPages = this.options.maxLookupPages ?? 20;
-    for (const completed of [false, true]) {
-      let url: string | null = `${this.#listUrl(input.target)}${completed ? '?completed=true' : ''}`;
+    // Active, completed, archived and trashed: someone in Basecamp may have archived or trashed the
+    // to-do since it was filed, and a search that missed it would let it be filed a second time.
+    for (const query of ['', '?completed=true', '?status=archived', '?status=trashed']) {
+      let url: string | null = `${this.#listUrl(input.target)}${query}`;
       let pages = 0;
       while (url !== null) {
         if (pages >= maxPages) return { kind: 'unknown' };
@@ -172,6 +182,8 @@ export class BasecampFilingProvider implements FilingProvider {
           return record === null ? { kind: 'unknown' } : { kind: 'found', ...record };
         }
         url = nextLink(page.headers);
+        // The person's token goes with every page, so a next page is followed only on Basecamp itself.
+        if (url !== null && !sameOrigin(url, this.#base)) return { kind: 'unknown' };
       }
     }
     return { kind: 'absent' };

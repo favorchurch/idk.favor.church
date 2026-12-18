@@ -4,7 +4,7 @@ import { personIdFor } from '../../../domain/idk/authorization.js';
 import type { GrantEnvironment } from '../../../ports/idk/identity.js';
 import type { PeopleNames } from '../../../ports/idk/people.js';
 import type { SignInProvider } from '../../../ports/sign-in.js';
-import type { StateStore } from '../../../ports/state-store.js';
+import { StateStoreUnavailableError, type StateStore } from '../../../ports/state-store.js';
 import type { WebPolicy } from './web-policy.js';
 
 /**
@@ -18,7 +18,14 @@ import type { WebPolicy } from './web-policy.js';
 export const IDK_SESSION_COOKIE = '__Host-idk_session';
 export const IDK_SIGN_IN_COOKIE = '__Host-idk_signin';
 const MAX_SESSION_SECONDS = 8 * 60 * 60;
-const SIGN_IN_SECONDS = 10 * 60;
+/**
+ * How long a started sign-in waits for its callback. A first sign-in can include verifying an email
+ * and registering with Rock, which can take longer than ten minutes. The state is still single-use
+ * and bound to the browser that started it.
+ */
+export const SIGN_IN_SECONDS = 30 * 60;
+/** Why a sign-in did not finish, as the sign-in page is told. Nothing about the person or the request. */
+export type SignInProblem = 'expired' | 'refused' | 'not-in-rock';
 const SESSION_ID = /^[A-Za-z0-9_-]{43}$/;
 
 const SessionRecord = z.object({
@@ -48,7 +55,7 @@ export interface SessionOptions {
 }
 
 export interface PersonSessions {
-  /** The live session on this request, for this environment, or null. Never throws. */
+  /** The live session on this request, for this environment, or null. Throws only StateStoreUnavailableError. */
   read(request: Request): Promise<SessionRecord | null>;
   signIn(request: Request): Promise<Response>;
   callback(request: Request): Promise<Response>;
@@ -94,7 +101,10 @@ export function createPersonSessions(options: SessionOptions): PersonSessions {
   const redirectUri = `${options.policy.serviceOrigin}/auth/callback`;
   const sessionKey = (id: string) => `idk:session:${options.environment}:${hash(id)}`;
   const pendingKey = (state: string) => `idk:sign-in:${options.environment}:${hash(state)}`;
-  const failed = (status: number) => json(status, { error: 'sign_in_failed' }, [clear(IDK_SIGN_IN_COOKIE)]);
+  // A failed callback is a page a person lands on, not an API answer: send them back to the sign-in
+  // page with one word saying what happened, never a raw error. No session is set.
+  const failed = (problem: SignInProblem) =>
+    redirect(`${options.policy.serviceOrigin}/?signin=${problem}`, [clear(IDK_SIGN_IN_COOKIE)]);
 
   return {
     async read(request) {
@@ -108,7 +118,10 @@ export function createPersonSessions(options: SessionOptions): PersonSessions {
         // A session from another environment never works here, whatever store it was found in.
         if (parsed.data.environment !== options.environment || parsed.data.expiresAt <= options.now()) return null;
         return parsed.data;
-      } catch {
+      } catch (error) {
+        // An outage is not "signed out": the caller answers it as unavailable, so a blip in the
+        // store never sends everyone round a sign-in that would fail too.
+        if (error instanceof StateStoreUnavailableError) throw error;
         return null;
       }
     },
@@ -133,31 +146,36 @@ export function createPersonSessions(options: SessionOptions): PersonSessions {
       const params = new URL(request.url).searchParams;
       const state = params.get('state');
       const code = params.get('code');
-      if (state === null || code === null || state.length > 200 || code.length > 2000) return failed(400);
-      // Only the browser that started this sign-in may finish it (login CSRF).
-      if (cookieValue(request, IDK_SIGN_IN_COOKIE) !== hash(state)) return failed(400);
+      // Auth0 itself declined (for example, the person cancelled or a rule refused them).
+      if (params.has('error')) return failed('refused');
+      if (state === null || code === null || state.length > 200 || code.length > 2000) return failed('expired');
+      // Only the browser that started this sign-in may finish it (login CSRF). An expired sign-in
+      // cookie lands here too, which is what a slow first registration looks like.
+      if (cookieValue(request, IDK_SIGN_IN_COOKIE) !== hash(state)) return failed('expired');
       let pending: z.infer<typeof PendingRecord>;
       try {
         const key = pendingKey(state);
         const raw = await options.store.get(key);
-        if (raw === null) return failed(400);
+        if (raw === null) return failed('expired');
         // One use only: of any number of callbacks carrying this state, exactly one consumes it, and
         // a replayed callback finds nothing.
-        if (!await options.store.applyIfUnchanged({ expect: [{ key, value: raw }], write: [{ key, value: null }] })) return failed(400);
+        if (!await options.store.applyIfUnchanged({ expect: [{ key, value: raw }], write: [{ key, value: null }] })) return failed('expired');
         const parsed = PendingRecord.safeParse(JSON.parse(raw));
-        if (!parsed.success || parsed.data.environment !== options.environment) return failed(400);
+        if (!parsed.success || parsed.data.environment !== options.environment) return failed('expired');
         pending = parsed.data;
       } catch {
-        return failed(400);
+        return failed('expired');
       }
       const result = await options.signIn.exchange({ code, codeVerifier: pending.verifier, redirectUri })
         .catch(() => ({ ok: false as const }));
-      if (!result.ok) return failed(401);
+      // Only a token with no Rock person on it (as for someone Rock cannot match yet) is told to fix
+      // their Rock record. Every other failure gets the general message.
+      if (!result.ok) return failed('reason' in result && result.reason === 'missing-rock-person' ? 'not-in-rock' : 'refused');
 
       const now = options.now();
       const expiresAt = Math.min(result.identity.expiresAt.getTime(), now + MAX_SESSION_SECONDS * 1000);
       const seconds = Math.floor((expiresAt - now) / 1000);
-      if (seconds <= 0) return failed(401);
+      if (seconds <= 0) return failed('refused');
       const id = token(32);
       const signedInAs = result.displayName.trim().slice(0, 120);
       const record: SessionRecord = {

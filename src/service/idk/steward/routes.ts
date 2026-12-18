@@ -283,7 +283,7 @@ export function stewardRoutes({ auth, plane }: { auth: RequestAuthenticator; pla
         ]));
         const id = uuidParam(params, 'id');
         if (input.action === 'publish') return published(await plane.publishSuggestion(worker, id));
-        return jsonResponse(200, await plane.returnSuggestion(worker, id, input.note));
+        return jsonResponse(200, await plane.returnSuggestion(worker, id, input.action, input.note));
       }) },
     },
     {

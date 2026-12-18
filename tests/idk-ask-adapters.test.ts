@@ -76,6 +76,24 @@ describe('the Basecamp filing adapter', () => {
     expect(await provider(none).find({ dedupeKey: KEY, target, accessToken: 't' })).toEqual({ kind: 'absent' });
     const broken = transport((r) => r.url.endsWith('?completed=true') ? 'throw' : { status: 200, body: [] });
     expect(await provider(broken).find({ dedupeKey: KEY, target, accessToken: 't' })).toEqual({ kind: 'unknown' });
+    // A next page on another host is not followed: the person's token would go with it.
+    const elsewhere = transport((r) => r.url.endsWith('/todos.json')
+      ? { status: 200, body: [], headers: { Link: '<https://elsewhere.example.test/page2>; rel="next"' } } : { status: 200, body: [] });
+    expect(await provider(elsewhere).find({ dedupeKey: KEY, target, accessToken: 't' })).toEqual({ kind: 'unknown' });
+    expect(elsewhere.seen.some((r) => r.url.startsWith('https://elsewhere.example.test'))).toBe(false);
+  });
+
+  it('finds a filed record someone archived or trashed in Basecamp, and an unreadable archive search is not a negative', async () => {
+    for (const status of ['archived', 'trashed']) {
+      const moved = transport((r) => {
+        if (r.url.endsWith(`?status=${status}`)) return { status: 200, body: [todo(9)] };
+        if (r.url.endsWith('todos.json') || r.url.endsWith('?completed=true') || r.url.includes('?status=')) return { status: 200, body: [] };
+        return { status: 200, body: todo(9) };
+      });
+      expect(await provider(moved).find({ dedupeKey: KEY, target, accessToken: 't' })).toMatchObject({ kind: 'found', reference: '9' });
+    }
+    const unreadable = transport((r) => r.url.endsWith('?status=trashed') ? { status: 500 } : { status: 200, body: [] });
+    expect(await provider(unreadable).find({ dedupeKey: KEY, target, accessToken: 't' })).toEqual({ kind: 'unknown' });
   });
 });
 

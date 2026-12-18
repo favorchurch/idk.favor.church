@@ -1,15 +1,16 @@
-import type { PersonContext, RequestAuthenticator } from '../../../ports/idk/request-context.js';
+import { createHash } from 'node:crypto';
+import { IdentityUnavailableError, type PersonContext, type RequestAuthenticator } from '../../../ports/idk/request-context.js';
 import { jsonResponse, type RouteDefinition, type RouteHandler } from '../../router.js';
 import type { ClientDirectory } from './clients.js';
-import { BRIDGE_SCOPES, OFFLINE_ACCESS, type DotsBridgeConfig } from './config.js';
+import { BRIDGE_SCOPES, identityOfClient, identityScopes, OFFLINE_ACCESS, type DotsBridgeConfig } from './config.js';
 import { consentPage, messagePage } from './pages.js';
-import type { BridgeStore, IssuedTokens, TokenError } from './store.js';
+import { REQUEST_SECONDS, type BridgeStore, type IssuedTokens, type TokenError } from './store.js';
 import { CODE_CHALLENGE } from './tokens.js';
 
 /**
  * A minimal OAuth 2.1 authorization server for one purpose: an operator (a person holding
- * `operate`) links an allowlisted client to Bananabot's worker subject with an explicit scope list.
- * The operator's own identity is never delegated; tokens act only as the worker subject.
+ * `operate`) links an allowlisted client to its own bot's worker subject with an explicit scope list.
+ * The operator's own identity is never delegated; tokens act only as that worker subject.
  *
  * Standards it follows, and the parts it leaves out on purpose, are in
  * docs/architecture/idk-dots-bridge.md: authorization code with PKCE S256 only, exact redirect
@@ -55,6 +56,31 @@ function parseScope(raw: string | undefined): string[] | null {
 const redirect = (location: string) =>
   new Response(null, { status: 302, headers: { location, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } });
 
+/**
+ * Ties a link request to the browser that started it. A request id leaks (it rides in the sign-in
+ * return address), and without this anyone could start a request and send its consent page to an
+ * operator, whose approval would hand the code to the starter's client session, and supersede the
+ * operator's own live link.
+ */
+export const OAUTH_REQUEST_COOKIE = '__Host-idk_oauthreq';
+const requestTag = (requestId: string) => createHash('sha256').update(requestId).digest('base64url');
+
+function startedHere(request: Request, requestId: string): boolean {
+  const found = (request.headers.get('cookie') ?? '').split(';').map((part) => part.trim())
+    .filter((part) => part.startsWith(`${OAUTH_REQUEST_COOKIE}=`));
+  return found.length === 1 && found[0] === `${OAUTH_REQUEST_COOKIE}=${requestTag(requestId)}`;
+}
+
+function bindTo(response: Response, requestId: string): Response {
+  const headers = new Headers(response.headers);
+  headers.append('set-cookie',
+    `${OAUTH_REQUEST_COOKIE}=${requestTag(requestId)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${String(REQUEST_SECONDS)}`);
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
+const notStartedHere = () =>
+  messagePage(400, 'Start connecting again', 'This link request was started in another browser. Start connecting again from the dot.');
+
 export function createAuthorizationServerRoutes(deps: AuthorizationServerDependencies): RouteDefinition[] {
   const { config, store, clients, auth } = deps;
   const issuer = config.issuer;
@@ -67,7 +93,15 @@ export function createAuthorizationServerRoutes(deps: AuthorizationServerDepende
     return redirect(url.href);
   };
 
-  const operator = async (request: Request): Promise<PersonContext | null> => auth.person(request);
+  // An outage here reads as no operator, as before: the page asks them to sign in and try again.
+  const operator = async (request: Request): Promise<PersonContext | null> => {
+    try {
+      return await auth.person(request);
+    } catch (error) {
+      if (error instanceof IdentityUnavailableError) return null;
+      throw error;
+    }
+  };
 
   const authorizationServerMetadata = {
     issuer,
@@ -90,7 +124,7 @@ export function createAuthorizationServerRoutes(deps: AuthorizationServerDepende
     // Not offline_access: refresh tokens are not a resource requirement (MCP authorization, "Refresh Tokens").
     scopes_supported: [...BRIDGE_SCOPES],
     bearer_methods_supported: ['header'],
-    resource_name: 'idk for Bananabot',
+    resource_name: 'idk',
   };
 
   /** Shows the consent page to an operator, sends anyone signed out to sign in, refuses everyone else. */
@@ -106,20 +140,26 @@ export function createAuthorizationServerRoutes(deps: AuthorizationServerDepende
     if (!person.capabilities.has('operate')) {
       return messagePage(403, 'This account cannot approve links', 'Only an idk operator can approve this.');
     }
-    return consentPage({ requestId, pending, config, operatorName: person.displayName });
+    const identity = identityOfClient(config, pending.clientId);
+    if (identity === undefined) return messagePage(400, 'This link request is not valid', 'The client is not allowed here.');
+    return consentPage({ requestId, pending, config, identity, operatorName: person.displayName });
   }
 
   const authorizeGet: RouteHandler = async (request) => {
     const params = single(new URL(request.url).searchParams);
     if (params === null) return messagePage(400, 'This link request is not valid', 'A parameter was given twice.');
     const resumed = params.get('request_id');
-    if (resumed !== undefined) return present(request, resumed, params.get('after_sign_in') === '1');
+    if (resumed !== undefined) {
+      if (!startedHere(request, resumed)) return notStartedHere();
+      return present(request, resumed, params.get('after_sign_in') === '1');
+    }
 
     const clientId = params.get('client_id') ?? '';
     const redirectUri = params.get('redirect_uri') ?? '';
     // Never redirect to an unchecked address (OAuth 2.1 section 4.1.2.1): show the error here.
     const client = await clients.check(clientId, redirectUri);
-    if (client === null) {
+    const identity = identityOfClient(config, clientId);
+    if (client === null || identity === undefined) {
       return messagePage(400, 'This link request is not valid', 'The client or its return address is not allowed here.');
     }
     const state = params.get('state') ?? null;
@@ -134,9 +174,12 @@ export function createAuthorizationServerRoutes(deps: AuthorizationServerDepende
     if (resource !== undefined && resource !== config.resource) return fail('invalid_target', 'Unknown resource');
     const requested = parseScope(params.get('scope'));
     if (requested !== null && requested.some((s) => !GRANTABLE.has(s))) return fail('invalid_scope', 'Unknown scope');
-    const scopes = requested ?? [...BRIDGE_SCOPES];
+    // A client may ask for everything the metadata lists. It is offered only what its bot may hold, and
+    // the token response says what was granted (OAuth 2.1 section 3.2.3).
+    const allowed = new Set<string>([...identityScopes(identity), OFFLINE_ACCESS]);
+    const scopes = (requested ?? [...BRIDGE_SCOPES]).filter((s) => allowed.has(s));
     if (!scopes.some((s) => s !== OFFLINE_ACCESS)) return fail('invalid_scope', 'No tool scope requested');
-    if (await store.switchedOff()) return fail('temporarily_unavailable', 'Bananabot is switched off');
+    if (await store.switchedOff()) return fail('temporarily_unavailable', 'Stewardship is switched off');
     let requestId: string;
     try {
       requestId = await store.createRequest({ clientId, clientName: client.clientName, redirectUri, state, scopes,
@@ -144,7 +187,7 @@ export function createAuthorizationServerRoutes(deps: AuthorizationServerDepende
     } catch {
       return fail('server_error', 'Unavailable');
     }
-    return present(request, requestId, false);
+    return bindTo(await present(request, requestId, false), requestId);
   };
 
   const authorizePost: RouteHandler = async (request) => {
@@ -160,17 +203,21 @@ export function createAuthorizationServerRoutes(deps: AuthorizationServerDepende
     if (form === null || (decision !== 'approve' && decision !== 'deny')) {
       return messagePage(400, 'This decision is not valid', 'Start connecting again from the dot.');
     }
+    if (!startedHere(request, requestId)) return notStartedHere();
     const pending = await store.readRequest(requestId);
     if (pending === null) return messagePage(400, 'This link request has expired', 'Start connecting again from the dot.');
+    const identity = identityOfClient(config, pending.clientId);
+    if (identity === undefined) return messagePage(400, 'This link request is not valid', 'The client is not allowed here.');
     let approved: string[] | null = null;
     if (decision === 'approve') {
-      // The operator can only narrow what was asked for.
-      approved = [...new Set(form.getAll('scope'))].filter((s) => pending.scopes.includes(s) && GRANTABLE.has(s));
+      // The operator can only narrow what was asked for, which is already within the bot's own limit.
+      const allowed = new Set<string>([...identityScopes(identity), OFFLINE_ACCESS]);
+      approved = [...new Set(form.getAll('scope'))].filter((s) => pending.scopes.includes(s) && allowed.has(s));
       if (!approved.some((s) => s !== OFFLINE_ACCESS)) {
-        return consentPage({ requestId, pending, config, operatorName: person.displayName,
+        return consentPage({ requestId, pending, config, identity, operatorName: person.displayName,
           error: 'Choose at least one tool scope, or deny.' });
       }
-      if (await store.switchedOff()) return messagePage(503, 'Bananabot is switched off', 'Nothing was linked.');
+      if (await store.switchedOff()) return messagePage(503, 'Stewardship is switched off', 'Nothing was linked.');
     }
     const decided = await store.decide(person.principal.id, requestId, approved).catch(() => null);
     if (decided === null) return messagePage(400, 'This link request has expired', 'Start connecting again from the dot.');

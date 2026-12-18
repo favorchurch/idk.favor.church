@@ -296,6 +296,23 @@ describe('a turn', () => {
     expect(response.status).toBe(422);
   });
 
+  it('does not ask again about a field the requester has answered themselves', async () => {
+    const h = harness();
+    const first = await events(await turn(h, 'The team page shows last week'));
+    const started = first[0];
+    const conversationId = started?.event === 'turn.started' ? started.data.conversationId : '';
+    const update = first.find((e) => e.event === 'artifact.updated');
+    if (update?.event !== 'artifact.updated') throw new Error('no artifact');
+    // The person answers the open question by editing the field.
+    const ready = AskRockDraftResponseSchema.parse(await (await edit(h, update.data.artifact, 'link', 'https://site.example.test/team')).json()).artifact;
+    expect(ready.state).toBe('ready_for_review');
+    // The model's next answer still asks about it, as one written before the edit would.
+    const next = await events(await turn(h, 'One more detail', 'turn-2', conversationId));
+    const after = next.find((e) => e.event === 'artifact.updated');
+    if (after?.event !== 'artifact.updated') throw new Error('no artifact');
+    expect(after.data.artifact.state).toBe('ready_for_review');
+  });
+
   it('keeps a conversation on its new draft after the model switches template', async () => {
     const answers = [
       DRAFT_ANSWER,
@@ -395,6 +412,35 @@ describe('submitting', () => {
     expect([...h.filer.filed.values()][0]).toMatchObject({ title: 'Team page shows last week', viewer: { rockPersonId: '9001' } });
   });
 
+  it('refuses to file a draft its conversation has moved on from, so one conversation never files two', async () => {
+    const store = new InMemoryStateStore();
+    const h = harness({ store });
+    const ready = await readyDraft(h);
+    // A template switch started a newer draft, and the conversation now points at it.
+    const stored = JSON.parse((await store.get(`ask-rock:draft:${ready.draftId}`)) ?? '{}') as { conversationId: string };
+    const key = `ask-rock:conversation:${stored.conversationId}`;
+    const conversation = JSON.parse((await store.get(key)) ?? '{}') as Record<string, unknown>;
+    await store.set(key, JSON.stringify({ ...conversation, draftId: 'synthetic-newer-draft' }));
+    const refused = await submit(h, ready);
+    expect(refused.status).toBe(409);
+    expect(h.filer.calls).toBe(0);
+  });
+
+  it('never says to file by hand a request already sent, when its template has since been retired', async () => {
+    const h = harness();
+    const ready = await readyDraft(h);
+    expect((await submit(h, ready)).status).toBe(200);
+    h.catalog.templates = [];
+    const read = await h.call(`/drafts/${ready.draftId}`);
+    expect(read.status).toBe(409);
+    const body = await read.json() as { message: string };
+    expect(body.message).toMatch(/already sent/);
+    expect(body.message).not.toMatch(/by hand/);
+    // Sending it again files nothing.
+    expect((await submit(h, ready)).status).not.toBe(200);
+    expect(h.filer.calls).toBe(1);
+  });
+
   it('files once when the same confirmation is sent twice', async () => {
     const h = harness();
     const ready = await readyDraft(h);
@@ -460,6 +506,99 @@ describe('submitting', () => {
     const next = await events(await turn(h, 'Also the date is wrong', 'turn-2', conversationId));
     expect(next.some((e) => e.event === 'artifact.updated')).toBe(false);
     await submit(h, ready);
+    expect(h.filer.calls).toBe(1);
+  });
+
+  it('tells the model a sent request cannot change, instead of showing it as the draft to edit', async () => {
+    const base = createModelGateway({
+      env: { RI_ENVIRONMENT: 'test' },
+      mockProvider: new MockModelProvider({ [SCOPE_PURPOSE]: '{"kind":"in_scope"}', [DRAFT_PURPOSE]: DRAFT_ANSWER }),
+    });
+    const drafting: string[][] = [];
+    const gateway: ModelGateway = {
+      ...base,
+      complete(request) {
+        if (request.purpose === DRAFT_PURPOSE) drafting.push(request.input.map((part) => part.text));
+        return base.complete(request);
+      },
+    };
+    const h = harness({ gateway });
+    const first = await events(await turn(h, 'The team page shows last week'));
+    const conversationId = first[0]?.event === 'turn.started' ? first[0].data.conversationId : '';
+    const created = first.find((e) => e.event === 'artifact.updated');
+    if (created?.event !== 'artifact.updated') throw new Error('no artifact');
+    const ready = AskRockDraftResponseSchema.parse(
+      await (await edit(h, created.data.artifact, 'link', 'https://site.example.test/team')).json(),
+    ).artifact;
+    expect((await submit(h, ready)).status).toBe(200);
+
+    const next = await events(await turn(h, 'Also the date is wrong', 'turn-2', conversationId));
+    expect(next.at(-1)?.event).toBe('turn.completed');
+    expect(next.some((e) => e.event === 'artifact.updated')).toBe(false);
+    const seen = drafting.at(-1) ?? [];
+    expect(seen.some((text) => text.includes('already been sent'))).toBe(true);
+    expect(seen.some((text) => text.startsWith('The current draft'))).toBe(false);
+    expect(h.filer.calls).toBe(1);
+  });
+
+  it('keeps only the turns it reads back in a stored conversation', async () => {
+    const store = new InMemoryStateStore();
+    const h = harness({ store });
+    const first = await events(await turn(h, 'The team page shows last week'));
+    const conversationId = first[0]?.event === 'turn.started' ? first[0].data.conversationId : '';
+    for (let i = 2; i <= 15; i += 1) {
+      const list = await events(await turn(h, `More detail, part ${String(i)}`, `turn-${String(i)}`, conversationId));
+      expect(list.at(-1)?.event).toBe('turn.completed');
+    }
+    const raw = await store.get(`ask-rock:conversation:${conversationId}`);
+    const stored = JSON.parse(raw ?? '{}') as { messages: { role: string; text: string }[] };
+    expect(stored.messages).toHaveLength(24);
+    expect(stored.messages[0]).toEqual({ role: 'staff', text: 'More detail, part 4' });
+    expect(stored.messages.at(-2)).toEqual({ role: 'staff', text: 'More detail, part 15' });
+  });
+
+  it('keeps a filing whose outcome is unclear unresolved until it is older than any filing call, so an edit cannot file twice', async () => {
+    let t = Date.parse('2026-12-02T08:00:00Z');
+    const h = harness({ now: () => t });
+    const ready = await readyDraft(h);
+    // The call dropped before the request system showed anything: a check straight away finds nothing yet.
+    h.filer.failNext = 'before-filing';
+    await submit(h, ready);
+    const soon = AskRockDraftResponseSchema.parse(await (await h.call(`/drafts/${ready.draftId}`)).json()).artifact;
+    expect(soon.problem?.action).toBe('check_status');
+    expect((await edit(h, soon, 'link', 'https://site.example.test/other')).status).toBe(409);
+    // Long after, nothing arrived: it may be sent again.
+    t += 16 * 60 * 1000;
+    const later = AskRockDraftResponseSchema.parse(await (await h.call(`/drafts/${ready.draftId}`)).json()).artifact;
+    expect(later.state).toBe('ready_for_review');
+    expect(h.filer.calls).toBe(1);
+  });
+
+  it('answers with the receipt when the request was filed but its record could not be saved, never "file it yourself"', async () => {
+    const t = Date.parse('2026-12-02T08:00:00Z');
+    const inner = new InMemoryStateStore(() => t);
+    let failSaves = false;
+    const store: StateStore = {
+      get: (key) => inner.get(key),
+      set: (key, value, options) => inner.set(key, value, options),
+      setIfAbsent: (key, value, options) => inner.setIfAbsent(key, value, options),
+      delete: (key) => inner.delete(key),
+      applyIfUnchanged: (change) => (failSaves ? Promise.reject(new StateStoreUnavailableError('synthetic outage')) : inner.applyIfUnchanged(change)),
+    };
+    const h = harness({ store });
+    const ready = await readyDraft(h);
+    // The claim is written, the filing runs, and then the store goes away.
+    const file = h.filer.file.bind(h.filer);
+    h.filer.file = async (input) => {
+      const receipt = await file(input);
+      failSaves = true;
+      return receipt;
+    };
+    const response = await submit(h, ready);
+    const text = await response.text();
+    expect(response.status).toBe(200);
+    expect(text).not.toMatch(/the usual way/);
+    expect(AskRockDraftResponseSchema.parse(JSON.parse(text)).artifact.state).toBe('submitted');
     expect(h.filer.calls).toBe(1);
   });
 
@@ -559,10 +698,13 @@ describe('submitting', () => {
   });
 
   it('never lets a slow status check overwrite a draft that was settled, edited and filed meanwhile', async () => {
-    const h = harness();
+    let t = Date.parse('2026-12-02T08:00:00Z');
+    const h = harness({ now: () => t });
     const ready = await readyDraft(h);
     h.filer.failNext = 'before-filing';
     await submit(h, ready);
+    // Past the time any filing call can run, so a read may settle it.
+    t += 16 * 60 * 1000;
     // Read B asks the request system and is slow to hear back.
     const find = h.filer.find.bind(h.filer);
     let releaseB: () => void = () => undefined;
@@ -593,10 +735,12 @@ describe('submitting', () => {
   });
 
   it('lets the person try again when a read shows the dropped filing never arrived', async () => {
-    const h = harness();
+    let t = Date.parse('2026-12-02T08:00:00Z');
+    const h = harness({ now: () => t });
     const ready = await readyDraft(h);
     h.filer.failNext = 'before-filing';
     await submit(h, ready);
+    t += 16 * 60 * 1000;
     const read = AskRockDraftResponseSchema.parse(await (await h.call(`/drafts/${ready.draftId}`)).json()).artifact;
     expect(read.state).toBe('ready_for_review');
     const retried = AskRockDraftResponseSchema.parse(await (await submit(h, read)).json()).artifact;
@@ -667,6 +811,17 @@ describe('fencing and recovery', () => {
     // No second draft exists to be sent as another request.
     expect(list.some((e) => e.event === 'artifact.updated')).toBe(false);
     expect(h.filer.calls).toBe(1);
+  });
+
+  it('refuses a turn id sent again with a different message, rather than replaying the other answer', async () => {
+    const h = harness();
+    const first = await events(await turn(h, 'The team page shows last week'));
+    expect(first.at(-1)?.event).toBe('turn.completed');
+    // The same message is a retry, answered with what that turn said.
+    expect(await events(await turn(h, 'The team page shows last week'))).toEqual(first);
+    // Another message under the same id is not.
+    const other = await events(await turn(h, 'Something else entirely'));
+    expect(other).toEqual([{ event: 'turn.failed', data: expect.objectContaining({ code: 'turn_id_reused', retryable: false }) }]);
   });
 
   it('lets a run that outlived its claim land nothing once a retry of the same turn took over', async () => {

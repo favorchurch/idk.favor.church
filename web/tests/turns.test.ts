@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { TurnEvent } from '../src/api/types';
 import { applyTurnEvent, retry, runTurn, startConversation, stopTurn } from '../src/services/ask';
+import { setFetch } from '../src/api/http';
 import { actions, getState } from '../src/store/store';
 import { bootAs, until } from './helpers';
 
@@ -73,5 +74,58 @@ describe('a streamed reply', () => {
     expect(after.map((m) => m.id)).toEqual(before);
     expect(after.at(-1)!.stopped).toBeFalsy();
     expect(after.at(-1)!.text.length).toBeGreaterThan(20);
+  });
+
+  it('keeps a message the service refused, says why, and sends it again on retry', async () => {
+    const { fake } = await bootAs('staff');
+    let refuse = true;
+    const turnPosts: string[] = [];
+    setFetch(async (input, init) => {
+      if ((init?.method ?? 'GET').toUpperCase() === 'POST' && /\/turns$/.test(input)) {
+        turnPosts.push(input);
+        if (refuse) {
+          refuse = false;
+          return new Response(JSON.stringify({ error: 'busy', detail: ['Another reply is still being written.'] }),
+            { status: 409, headers: { 'content-type': 'application/json' } });
+        }
+      }
+      return fake.fetch(input, init);
+    });
+    const id = await startConversation('Where is the projector booking form?');
+    await runTurn(id, 'Where is the projector booking form?');
+    const kept = conv(id).messages;
+    expect(kept.find((m) => m.from === 'you')?.text).toBe('Where is the projector booking form?');
+    const failed = kept.at(-1)!;
+    expect(failed).toMatchObject({ from: 'idk', failed: true, failureCode: 'busy' });
+    expect(failed.text).toContain('Another reply is still being written.');
+    await retry(id);
+    await until(() => !conv(id).busy && conv(id).messages.some((m) => m.from === 'idk' && !m.failed && m.text.length > 0));
+    expect(turnPosts).toHaveLength(2);
+    const after = conv(id).messages;
+    expect(after.filter((m) => m.from === 'you' && m.text === 'Where is the projector booking form?')).toHaveLength(1);
+    expect(after.some((m) => m.failed)).toBe(false);
+  });
+
+  it('sends a message that may not have arrived again with the same key, so the service never takes it twice', async () => {
+    const { fake } = await bootAs('staff');
+    let drop = true;
+    const keys: string[] = [];
+    setFetch(async (input, init) => {
+      if ((init?.method ?? 'GET').toUpperCase() === 'POST' && /\/turns$/.test(input)) {
+        keys.push((JSON.parse(String(init?.body)) as { clientKey: string }).clientKey);
+        if (drop) {
+          drop = false;
+          throw new TypeError('synthetic dropped connection');
+        }
+      }
+      return fake.fetch(input, init);
+    });
+    const id = await startConversation('Where is the projector booking form?');
+    await runTurn(id, 'Where is the projector booking form?');
+    expect(conv(id).messages.at(-1)).toMatchObject({ from: 'idk', failed: true });
+    await retry(id);
+    await until(() => !conv(id).busy && conv(id).messages.some((m) => m.from === 'idk' && !m.failed && m.text.length > 0));
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
   });
 });

@@ -145,6 +145,8 @@ export async function tracedConversationRead(
   }
   const files: TracedConversation['files'][number][] = [];
   for (const file of read.files) {
+    // A removed file's name is deleted, not withheld: there is nothing to show and nothing hidden.
+    if (file.name_enc === null) continue;
     const name = await unlessWithheld(() => deps.sealer.openText(file.name_enc, at.attachmentName(ownerId, file.id)));
     if (name === null) {
       withheld += 1;

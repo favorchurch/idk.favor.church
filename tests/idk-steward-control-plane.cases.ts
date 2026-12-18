@@ -94,6 +94,20 @@ describe('the control plane', () => {
       expect(await w.db.admin('SELECT * FROM idk.jobs')).toEqual([]);
     });
 
+    it('never ends a page between cases changed at the same instant, so paging misses none', async () => {
+      const ids = [];
+      for (const text of ['one', 'two', 'three']) ids.push((await sendSummary(w, `Synthetic summary ${text}.`)).caseId);
+      const instant = new Date(w.now.ms).toISOString();
+      await w.db.admin('UPDATE idk.gap_cases SET updated_at = $1::timestamptz', [instant]);
+      const page = await json<{ cases: { id: string }[]; next: string | null }>(
+        await w.handler(asWorker('GET', '/v1/steward/gaps?limit=1')));
+      expect(page.cases.map((c) => c.id).sort()).toEqual([...ids].sort());
+      expect(page.next).toBe(instant);
+      const rest = await json<{ cases: unknown[]; next: string | null }>(
+        await w.handler(asWorker('GET', `/v1/steward/gaps?limit=1&updatedAfter=${encodeURIComponent(page.next ?? '')}`)));
+      expect(rest).toEqual({ cases: [], next: null });
+    });
+
     it('lists cases without their content, filtered and paged by last change', async () => {
       const first = await sendSummary(w, 'Synthetic summary one.');
       const second = await sendSummary(w, 'Synthetic summary two.');
@@ -152,6 +166,19 @@ describe('the control plane', () => {
       expect((await w.handler(asWorker('GET', `/v1/steward/gaps/${caseId}`))).status).toBe(404);
       expect((await outcome(caseId, { resolution: 'resolved', articleId: OPEN_ARTICLE })).status).toBe(409);
       expect((await myGaps())[0]).toMatchObject({ status: 'closed', retention: { kept: false } });
+    });
+
+    it('refuses to close and delete when the deployment keeps submissions, and keeps the question', async () => {
+      configure(w, { keepSubmissions: true });
+      const { caseId } = await sendSummary(w);
+      const refused = await outcome(caseId, { resolution: 'closed', triage: 'neither' });
+      expect(refused.status).toBe(409);
+      expect(await json(refused)).toMatchObject({ error: 'purge_disabled' });
+      const kept = await caseRow(caseId);
+      expect(kept).toMatchObject({ status: 'received', resolution: null, cleared_at: null });
+      expect(kept?.payload).not.toBeNull();
+      expect(await json(await outcome(caseId, { resolution: 'insufficient-evidence' }))).toMatchObject({ kept: true });
+      expect(await caseRow(caseId)).toMatchObject({ status: 'closed', resolution: 'insufficient-evidence', cleared_at: null });
     });
 
     it('lets B3 say when it expects to come back, and shows the asker', async () => {
@@ -222,12 +249,28 @@ describe('the control plane', () => {
       const body = { key: 'same', recipient: { kind: 'asker', caseId }, text: 'Synthetic update.' };
       expect((await message(body)).status).toBe(201);
       expect((await message(body)).status).toBe(200);
+      // The same key for other words or another recipient is a mistake, not a retry.
+      const reused = await message({ ...body, text: 'Synthetic: a different update.' });
+      expect(reused.status).toBe(409);
+      expect(await json(reused)).toMatchObject({ error: 'key_reused' });
+      expect((await message({ ...body, recipient: { kind: 'space', space: 'synthetic-tech' } })).status).toBe(409);
       expect((await message({ ...body, key: 'two' })).status).toBe(201);
       expect((await message({ ...body, key: 'three' })).status).toBe(429);
       await w.handler(asPerson(ANA, 'POST', `/v1/me/gaps/${receipt.id}/withdraw`));
       await cron('steward.outbox');
       expect(await w.db.admin('SELECT state FROM idk.steward_outbox')).toEqual([{ state: 'cancelled' }, { state: 'cancelled' }]);
       expect((await message({ ...body, key: 'four' })).status).toBe(409);
+    });
+
+    it('still knows a retry once the message is delivered and its words are forgotten', async () => {
+      const { chat } = recorder();
+      configure(w, { deliveryEnabled: true, chat });
+      const body = { key: 'done', recipient: { kind: 'space', space: 'synthetic-tech' }, text: 'Synthetic: B3 needs a source owner.' };
+      expect((await message(body)).status).toBe(201);
+      await cron('steward.outbox');
+      expect(await w.db.admin(`SELECT state, payload ? 'text' AS kept FROM idk.steward_outbox`)).toEqual([{ state: 'delivered', kept: false }]);
+      expect(await json(await message(body))).toMatchObject({ state: 'delivered', created: false });
+      expect((await message({ ...body, text: 'Synthetic: something else.' })).status).toBe(409);
     });
 
     it('marks an ambiguous delivery uncertain and never sends a second one by guessing', async () => {
@@ -239,6 +282,51 @@ describe('the control plane', () => {
       w.now.ms += 24 * 3_600_000;
       await cron('steward.outbox');
       expect(calls).toBe(1);
+      expect(await w.db.admin('SELECT state FROM idk.steward_outbox')).toEqual([{ state: 'uncertain' }]);
+    });
+
+    it('keeps a batch going when one message fails before it is sent, and tries that one again later', async () => {
+      const { sent, chat } = recorder();
+      configure(w, { deliveryEnabled: true, chat });
+      const { caseId } = await sendSummary(w);
+      await message({ key: 'a', recipient: { kind: 'asker', caseId }, text: 'Synthetic: first update.' });
+      await message({ key: 'b', recipient: { kind: 'space', space: 'synthetic-tech' }, text: 'Synthetic: second update.' });
+      // The asker's lookup fails once, before anything is sent.
+      let failOnce = true;
+      const original = w.db.transaction.bind(w.db);
+      w.db.transaction = ((scope, work) => original(scope, (tx) => work({
+        query: (text: string, values?: readonly unknown[]) => {
+          if (failOnce && text.includes('FROM idk.gap_cases c LEFT JOIN idk.gap_receipts')) {
+            failOnce = false;
+            return Promise.reject(new Error('synthetic database blip'));
+          }
+          return tx.query(text, values);
+        },
+      } as typeof tx))) as typeof w.db.transaction;
+      try {
+        await cron('steward.outbox');
+      } finally {
+        w.db.transaction = original;
+      }
+      expect(sent.map((m) => m.text)).toEqual(['Synthetic: second update.']);
+      expect(await w.db.admin(`SELECT idempotency_key AS k, state, pending_reason FROM idk.steward_outbox ORDER BY 1`)).toEqual([
+        { k: 'chat:a', state: 'pending', pending_reason: 'claimed' }, { k: 'chat:b', state: 'delivered', pending_reason: null }]);
+      // Once its claim runs out it is sent, not taken for a delivery that may have happened.
+      w.now.ms += 11 * 60_000;
+      await cron('steward.outbox');
+      expect(sent.map((m) => m.text)).toEqual(['Synthetic: second update.', 'Synthetic: first update.']);
+    });
+
+    it('does not send again a message whose earlier delivery stopped before its result was recorded', async () => {
+      const { sent, chat } = recorder();
+      configure(w, { deliveryEnabled: true, chat });
+      await message({ key: 'k', recipient: { kind: 'space', space: 'synthetic-tech' }, text: 'Synthetic.' });
+      // A drain claimed it and was stopped mid-send: the claim is still on the row when it comes due again.
+      await w.db.admin(`UPDATE idk.steward_outbox SET attempt = 1, pending_reason = 'delivering', next_attempt_at = $1::timestamptz`,
+        [new Date(w.now.ms - 1000).toISOString()]);
+      const run = await json<{ result: { delivered: number; uncertain: number } }>(await cron('steward.outbox'));
+      expect(run.result).toMatchObject({ delivered: 0, uncertain: 1 });
+      expect(sent).toHaveLength(0);
       expect(await w.db.admin('SELECT state FROM idk.steward_outbox')).toEqual([{ state: 'uncertain' }]);
     });
   });
@@ -297,11 +385,45 @@ describe('the control plane', () => {
     });
   });
 
+  describe('returning a suggestion', () => {
+    it('audits the return with its action, and answers a retry of a decided one as already decided', async () => {
+      const id = '00000000-0000-4000-8000-0000000000d1';
+      await w.db.admin(`INSERT INTO idk.contributions (id, owner_id, article_id, revision_id, status, created_at, updated_at)
+        VALUES ($1, $2, $3, $4, 'checking', now(), now())`, [id, ANA, OPEN_ARTICLE, OPEN_REVISION]);
+      const back = (action: string) => w.handler(asWorker('POST', `/v1/steward/suggestions/${id}`,
+        { action, note: 'Synthetic: the source does not say this yet.' }));
+      expect(await json(await back('follow-up'))).toEqual({ id, status: 'returned' });
+      const again = await back('follow-up');
+      expect(again.status).toBe(409);
+      expect(await json(again)).toMatchObject({ error: 'already_decided' });
+      expect((await w.handler(asWorker('POST', '/v1/steward/suggestions/00000000-0000-4000-8000-0000000000d2',
+        { action: 'reject', note: 'Synthetic.' }))).status).toBe(404);
+      expect(await w.db.admin(`SELECT target_id, detail FROM idk.audit_log WHERE action = 'suggestion.return'`))
+        .toEqual([{ target_id: id, detail: { action: 'follow-up' } }]);
+    });
+  });
+
   describe('the source registry', () => {
     const source = (overrides: Record<string, unknown> = {}) => ({ expectedVersion: null, version: '1', enabled: true,
       audienceKeys: ['signed-in'], campusKeys: [], coversCentral: true, connectorKey: 'synthetic-documents',
       details: { owner: 'synthetic-team', republish: 'paraphrase' }, ...overrides });
     const put = (body: unknown) => w.handler(asWorker('PUT', '/v1/steward/sources/synthetic-handbook', body));
+
+    it('takes the source\'s lock before it reads it, so two first registrations cannot both pass', async () => {
+      const seen: string[] = [];
+      const original = w.db.transaction.bind(w.db);
+      w.db.transaction = ((scope, work) => original(scope, (tx) => work({
+        query: (text: string, values?: readonly unknown[]) => { seen.push(text); return tx.query(text, values); },
+      } as typeof tx))) as typeof w.db.transaction;
+      try {
+        expect((await put(source())).status).toBe(201);
+      } finally {
+        w.db.transaction = original;
+      }
+      const lock = seen.findIndex((t) => t.includes('pg_advisory_xact_lock') && t.includes('idk.source:'));
+      expect(lock).toBeGreaterThanOrEqual(0);
+      expect(lock).toBeLessThan(seen.findIndex((t) => t.includes('FROM idk.source_registry')));
+    });
 
     it('lets B3 register and change a source against the version it read, and audits each change', async () => {
       expect((await put(source())).status).toBe(201);
@@ -342,6 +464,10 @@ describe('the control plane', () => {
       expect(JSON.stringify(await json(first))).not.toContain('assets/');
       expect((await upload()).status).toBe(200);
       expect((await upload({ bytesBase64: Buffer.from('other bytes').toString('base64') })).status).toBe(409);
+      // The same bytes for another audience, kind or type is a different upload, not a retry.
+      expect((await upload({ audience: 'staff' })).status).toBe(409);
+      expect((await upload({ mediaType: 'image/jpeg' })).status).toBe(409);
+      expect((await upload({ kind: 'file', mediaType: 'application/pdf' })).status).toBe(409);
       expect(await w.db.admin('SELECT id, state, created_by_kind FROM idk.assets')).toEqual([
         { id: 'synthetic-roster-screenshot', state: 'approved', created_by_kind: 'worker' }]);
       verdict = 'rejected';

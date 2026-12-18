@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { RequestAuthenticator, PersonContext } from '../../../ports/idk/request-context.js';
+import { IdentityUnavailableError, type RequestAuthenticator, type PersonContext } from '../../../ports/idk/request-context.js';
 import { jsonResponse, type RouteDefinition, type RouteHandler } from '../../router.js';
 import { readJson } from '../knowledge/http.js';
 import type { UsageService } from './usage.js';
@@ -13,7 +13,10 @@ const Settings = z.object({
 export function createUsageRoutes(auth: RequestAuthenticator, origin: string, usage: UsageService): RouteDefinition[] {
   const authorized = (capability: 'ask' | 'operate', handle: (request: Request, person: PersonContext) => Promise<Response>): RouteHandler => async (request) => {
     let person: PersonContext | null;
-    try { person = await auth.person(request); } catch { person = null; }
+    try { person = await auth.person(request); } catch (error) {
+      if (error instanceof IdentityUnavailableError) return jsonResponse(503, { error: 'unavailable' }, NEVER);
+      person = null;
+    }
     if (person === null) return jsonResponse(401, { error: 'signed_out' }, NEVER);
     if (!person.capabilities.has(capability)) return jsonResponse(404, { error: 'not_found' }, NEVER);
     if (request.method !== 'GET' && request.headers.get('origin') !== origin) return jsonResponse(403, { error: 'origin_not_allowed' }, NEVER);

@@ -14,7 +14,7 @@ import { ago, fmtDate, Icon, Title } from '../components/ui';
 import { fmtSize } from '../services/attachments';
 import { setCorner } from '../store/layout';
 import { useStore } from '../store/store';
-import { NotFound } from './States';
+import { NotFound, NotLoaded } from './States';
 
 const BASE = '/knowledge/b3-questions';
 
@@ -110,7 +110,7 @@ export function QuestionsPage() {
 
 export function QuestionPage({ id }: { id: string }) {
   const operator = useOperator();
-  const [got, setGot] = useState<{ gap: AdminGap | null; answers: AdminAnswer[]; missing: boolean }>({ gap: null, answers: [], missing: false });
+  const [got, setGot] = useState<{ gap: AdminGap | null; answers: AdminAnswer[]; missing: boolean; failed?: boolean }>({ gap: null, answers: [], missing: false });
   const [body, setBody] = useState('');
   const [links, setLinks] = useState('');
   const [sending, setSending] = useState(false);
@@ -120,11 +120,18 @@ export function QuestionPage({ id }: { id: string }) {
     api
       .adminGap(id)
       .then((r) => setGot({ gap: r.gap, answers: r.answers, missing: false }))
-      .catch(() => setGot({ gap: null, answers: [], missing: true }));
+      // Only a 404 is "not there"; anything else is the service not answering this time.
+      .catch((error: unknown) => {
+        const gone = error instanceof ApiError && error.notFound;
+        setGot({ gap: null, answers: [], missing: gone, failed: !gone });
+      });
   useEffect(() => {
     if (operator) void load();
   }, [operator, id]);
   if (!operator || got.missing) return <NotFound />;
+  if (got.failed) {
+    return <NotLoaded onRetry={() => { setGot({ gap: null, answers: [], missing: false }); void load(); }} />;
+  }
   const g = got.gap;
   if (!g) {
     return (

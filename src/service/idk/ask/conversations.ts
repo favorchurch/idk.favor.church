@@ -158,10 +158,22 @@ async function openConversation(sealer: Sealer, ownerId: string, row: StoredConv
 }
 
 /** The person's own live conversation. One whose title cannot be opened is withheld: not found. */
-export async function ownedConversation(tx: Queryable, sealer: Sealer, ownerId: string, id: string): Promise<ConversationRow | null> {
+/**
+ * The owner's live conversation, opened, or null. A write that adds to the conversation passes
+ * `share`, and deleting it passes `update`, so a delete and a write in flight at the same moment
+ * run one after the other: the write either lands before the delete looks, or finds the
+ * conversation gone.
+ *
+ * A write that will also update the conversation's own row (its title or `updated_at`) passes
+ * `write`. Two transactions that each hold a share lock and then update the row wait on each other
+ * until Postgres aborts one; `write` makes the second wait at the start instead.
+ */
+export async function ownedConversation(tx: Queryable, sealer: Sealer, ownerId: string, id: string,
+  lock?: 'share' | 'write' | 'update'): Promise<ConversationRow | null> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+  const locking = lock === undefined ? '' : { share: ' FOR SHARE', write: ' FOR NO KEY UPDATE', update: ' FOR UPDATE' }[lock];
   const rows = await tx.query<StoredConversation>(
-    `SELECT ${CONVERSATION_COLUMNS} FROM idk.conversations WHERE owner_id = $1 AND id = $2 AND deleted_at IS NULL`,
+    `SELECT ${CONVERSATION_COLUMNS} FROM idk.conversations WHERE owner_id = $1 AND id = $2 AND deleted_at IS NULL${locking}`,
     [ownerId, id]);
   const row = rows.rows[0];
   return row === undefined ? null : openConversation(sealer, ownerId, row);
@@ -236,7 +248,7 @@ export function protectionView(row: Pick<ConversationRow, 'protection' | 'device
  * withheld.
  */
 export async function savedAnswerReadable(
-  tx: Queryable, deps: AskDependencies, person: PersonContext, message: MessageRow,
+  tx: Queryable, deps: Pick<AskDependencies, 'savedAnswers'>, person: PersonContext, message: MessageRow,
 ): Promise<boolean> {
   if (message.assistant_provenance !== 'knowledge') return true;
   if (deps.savedAnswers === undefined) return false;
@@ -381,7 +393,7 @@ export async function deleteConversation(deps: AskDependencies, person: PersonCo
   const owner = person.principal.id;
   const deletedAt = new Date(now).toISOString();
   const result = await deps.db.transaction(scope, async (tx) => {
-    const conversation = await ownedConversation(tx, deps.sealer, owner, id);
+    const conversation = await ownedConversation(tx, deps.sealer, owner, id, 'update');
     if (conversation === null) return { kind: 'not_found' as const };
     const unresolved = await tx.query(
       `SELECT 1 FROM idk.filing_attempts f JOIN idk.request_drafts d ON d.id = f.draft_id
@@ -396,6 +408,9 @@ export async function deleteConversation(deps: AskDependencies, person: PersonCo
       `UPDATE idk.attachments SET delete_requested_at = coalesce(delete_requested_at, $3)
        WHERE owner_id = $1 AND conversation_id = $2 AND cleanup_verified_at IS NULL RETURNING id, object_key`,
       [owner, id, deletedAt]);
+    // Every file's name goes now, also of files already purged at 30 days: only the bare rows stay.
+    await tx.query(`UPDATE idk.attachments SET name_enc = NULL WHERE owner_id = $1 AND conversation_id = $2 AND name_enc IS NOT NULL`,
+      [owner, id]);
     const kept = await tx.query<{ receipts: string; files: string }>(
       `SELECT (SELECT count(*) FROM idk.gap_receipts WHERE owner_id = $1 AND conversation_id = $2) AS receipts,
               (SELECT count(*) FROM idk.attachments WHERE owner_id = $1 AND conversation_id = $2) AS files`, [owner, id]);

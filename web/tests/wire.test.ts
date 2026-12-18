@@ -82,7 +82,9 @@ describe('questions sent to B3, and B3’s activity', () => {
     const p = fromGapPreview({ digest: 'd', sharedDescription: 'A summary you approved.', expiredFiles: [], payload: { version: 1, from: 'Sam Sample', shared: 'summary', summary: 'Why?', messages: [], files: [{ id: 'f', name: 'a.png', size: 3, kind: 'image' }] } });
     expect(p).toEqual({ digest: 'd', from: 'Sam Sample', shared: 'summary', summary: 'Why?', messages: [], files: [{ id: 'f', name: 'a.png', size: 3 }], sharedDescription: 'A summary you approved.' });
   });
-  it('uses the cursor as each event’s sequence, so a later poll is always newer', () => {
+  it('uses each event’s own issue time as its sequence, and the cursor when an older service sends none', () => {
+    expect(fromActivity({ items: [{ articleId: 'a', kind: 'reading', issuedAt: 40, expiresAt: 5 }], idle: false, cursor: 42 }))
+      .toEqual({ cursor: '42', events: [{ articleId: 'a', sequence: 40, kind: 'reading', expiresAt: 5 }] });
     expect(fromActivity({ items: [{ articleId: 'a', kind: 'reading', expiresAt: 5 }], idle: false, cursor: 42 }))
       .toEqual({ cursor: '42', events: [{ articleId: 'a', sequence: 42, kind: 'reading', expiresAt: 5 }] });
   });

@@ -1,7 +1,8 @@
 import type { z } from 'zod';
-import type { PersonContext } from '../../../ports/idk/request-context.js';
+import { IdentityUnavailableError, type PersonContext } from '../../../ports/idk/request-context.js';
 import { jsonResponse, type RouteDefinition, type RouteHandler, type RouteParams } from '../../router.js';
 import { scopeOf } from '../ask/conversations.js';
+import { readAtMost } from '../ask/routes.js';
 import type { AskDependencies } from '../ask/dependencies.js';
 import { AssertBodySchema, ChallengeBodySchema, DeviceKeys, deviceKeysOf, RegisterBodySchema } from './device-keys.js';
 import { accessLogOf, ReasonBodySchema, tracedConversationRead } from './traced-read.js';
@@ -24,11 +25,12 @@ class BadBody extends Error {}
 async function body<T>(request: Request, schema: z.ZodType<T>): Promise<T> {
   const type = request.headers.get('content-type') ?? '';
   if (!type.toLowerCase().startsWith('application/json')) throw new BadBody();
-  const text = await request.text();
-  if (text.length > JSON_LIMIT) throw new BadBody();
+  // Bytes, not characters, and never more than the limit read.
+  const bytes = await readAtMost(request, JSON_LIMIT);
+  if (bytes === null) throw new BadBody();
   let raw: unknown;
   try {
-    raw = JSON.parse(text);
+    raw = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
   } catch {
     throw new BadBody();
   }
@@ -46,7 +48,8 @@ export function createPrivacyRoutes(deps: AskDependencies, clock: { now: () => n
       let who: PersonContext | null;
       try {
         who = await deps.authenticate.person(request);
-      } catch {
+      } catch (error) {
+        if (error instanceof IdentityUnavailableError) return jsonResponse(503, { error: 'unavailable' });
         who = null;
       }
       if (who === null) return jsonResponse(401, { error: 'signed_out' });

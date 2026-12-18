@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import {
   draftContentFingerprint,
@@ -55,6 +56,8 @@ const STORAGE_UNAVAILABLE =
   "Ask Rock can't reach its storage right now. Try again in a minute. You can still file your request in Basecamp the usual way.";
 /** Earlier turns sent to the model, newest last. Older ones are dropped, never summarised. */
 const HISTORY_TURNS = 12;
+const SENT_NOTE =
+  'The request drafted earlier in this conversation has already been sent and can no longer change. Say so plainly, and if the staff member wants something new or different, tell them to start a new request.';
 
 const BASE = '/v1/ask-rock';
 
@@ -70,7 +73,7 @@ type Conversation = z.infer<typeof ConversationSchema>;
 const FilingSchema = z.discriminatedUnion('state', [
   z.object({ state: z.literal('none') }).strict(),
   z.object({ state: z.literal('submitting'), idempotencyKey: z.string(), since: z.string().optional() }).strict(),
-  z.object({ state: z.literal('unknown'), idempotencyKey: z.string() }).strict(),
+  z.object({ state: z.literal('unknown'), idempotencyKey: z.string(), since: z.string().optional() }).strict(),
   z
     .object({
       state: z.literal('submitted'),
@@ -93,8 +96,9 @@ type StoredDraft = z.infer<typeof StoredDraftSchema>;
 
 const TurnRecordSchema = z.union([
   // `token` names the run holding the claim; only that run may complete or release it.
-  z.object({ state: z.literal('running'), token: z.string().optional() }).strict(),
-  z.object({ state: z.literal('done'), events: z.array(AskRockTurnEventSchema) }).strict(),
+  // `request` is a digest of what the turn was sent (absent in records written before it existed).
+  z.object({ state: z.literal('running'), token: z.string().optional(), request: z.string().optional() }).strict(),
+  z.object({ state: z.literal('done'), events: z.array(AskRockTurnEventSchema), request: z.string().optional() }).strict(),
 ]);
 
 const ScopeAnswerSchema = z.object({ kind: z.enum(['in_scope', 'adjacent', 'other_team', 'unrelated']) });
@@ -107,6 +111,10 @@ const DraftAnswerSchema = z.object({
     .max(20)
     .default([]),
 });
+
+/** A sent request whose template has since been retired: it was sent, and nothing more is needed. */
+const SENT_BUT_TEMPLATE_GONE =
+  'This request was already sent. Its form has since been retired, so idk can’t show it here any more. Nothing more needs sending.';
 
 const BLOCKER_MESSAGES: Record<SubmissionBlocker, string> = {
   'draft-invalid': 'This request cannot be read. Start a new one.',
@@ -196,6 +204,9 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
         return jsonResponse(503, { error: 'storage_unavailable', message: STORAGE_UNAVAILABLE });
       }
       if (error instanceof TemplateGone) {
+        // A request already sent must never be answered with "file this one by hand": that would
+        // make a second request. Its own template having gone changes nothing about what was sent.
+        if (error.sent) return jsonResponse(409, { error: 'refused', message: SENT_BUT_TEMPLATE_GONE });
         return jsonResponse(422, { error: 'refused', message: BLOCKER_MESSAGES['template-source-changed'] });
       }
       throw error;
@@ -207,12 +218,16 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
   }
 
   /** Thrown when a stored draft names a template the catalog no longer has. Answered as 422, not 500. */
-  class TemplateGone extends Error {}
+  class TemplateGone extends Error {
+    constructor(readonly sent: boolean) {
+      super('The template is no longer in the catalog.');
+    }
+  }
 
   async function artifactFor(stored: StoredDraft, viewer: AskRockViewer): Promise<AskRockArtifact> {
     const template = await templateById(stored.draft.template.id);
     if (template === null) {
-      throw new TemplateGone();
+      throw new TemplateGone(stored.filing.state !== 'none');
     }
     const view = presentDraft(stored.draft, template, {
       actingRockPersonId: viewer.rockPersonId,
@@ -296,7 +311,7 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
   async function runTurn(
     viewer: AskRockViewer,
     turn: z.infer<typeof AskRockTurnRequestSchema>,
-    claim: { key: string; raw: string },
+    claim: { key: string; raw: string; request: string },
   ): Promise<AskRockTurnEvent[]> {
     const gateway = deps.gateway;
     const events: AskRockTurnEvent[] = [];
@@ -340,6 +355,7 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
         system: SCOPE_SYSTEM,
         input: [...history, current],
         maxOutputTokens: SCOPE_MAX_OUTPUT_TOKENS,
+        thinking: 'off',
       });
       const scope = parseModelJson(scopeResult.text, ScopeAnswerSchema);
       if (scope === null) {
@@ -366,10 +382,15 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
 
         // Read with its exact value: a template switch later requires the draft unchanged since this
         // read, the one the model saw.
-        const existingRead = conversation.draftId === null ? null : await ownedDraftRaw(conversation.draftId, viewer);
+        const drafted = conversation.draftId === null ? null : await ownedDraftRaw(conversation.draftId, viewer);
+        // A draft that was already sent is never reworked (see below). The model is told so instead of
+        // being shown it as the current draft, which would have it describe changes that are never saved.
+        const sent = drafted !== null && drafted.stored.filing.state !== 'none';
+        const existingRead = sent ? null : drafted;
         const existing = existingRead?.stored ?? null;
-        const draftContext: ModelInputPart[] =
-          existing === null
+        const draftContext: ModelInputPart[] = sent
+          ? [{ role: 'untrusted-record', text: SENT_NOTE }]
+          : existing === null
             ? []
             : [
                 {
@@ -388,6 +409,7 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
           system: draftSystem(templates),
           input: [...history, ...draftContext, current],
           maxOutputTokens: DRAFT_MAX_OUTPUT_TOKENS,
+          thinking: 'off',
         });
         const answer = parseModelJson(draftResult.text, DraftAnswerSchema);
         if (answer === null) {
@@ -396,12 +418,16 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
         reply = answer.reply;
 
         const template = answer.templateId === null ? null : (templates.find((t) => t.id === answer.templateId) ?? null);
-        if (template !== null) {
+        // Nothing is drafted over a sent request, and no second draft is started from it: one built
+        // from the same conversation could file the same request twice.
+        if (template !== null && !sent) {
           draftUpdate = { template, answer, existingId: existing?.draft.draftId ?? null, existingRaw: existingRead?.raw ?? null };
         }
       }
 
       conversation.messages.push({ role: 'staff', text: turn.message }, { role: 'ask-rock', text: reply });
+      // Only the last turns are ever read back, so only those are kept.
+      conversation.messages = conversation.messages.slice(-HISTORY_TURNS * 2);
 
       // The turn's whole outcome is written in one conditional change at the end: the draft, the
       // conversation, and the record a retry of this turn replays. Only if this run still holds the
@@ -452,7 +478,7 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
         }
         change.write.push(
           { key: conversationKey(conversationId), value: JSON.stringify(saved), ttlSeconds: RETENTION_SECONDS },
-          { key: claim.key, value: JSON.stringify({ state: 'done', events: outcome }), ttlSeconds: TURN_SECONDS },
+          { key: claim.key, value: JSON.stringify({ state: 'done', events: outcome, request: claim.request }), ttlSeconds: TURN_SECONDS },
         );
         if (await store.applyIfUnchanged(change)) return outcome;
         // Lost. Another run of this same turn took over its claim; or another turn answered in this
@@ -533,7 +559,9 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
         const held = fields.get(field.key);
         return held === undefined ? [] : [held];
       }),
-      unknowns: answer.unknowns.filter((unknown) => templateKeys.has(unknown.key)),
+      // A question about a field the requester has since answered themselves is not asked again:
+      // the model's answer may have been written before their edit.
+      unknowns: answer.unknowns.filter((unknown) => templateKeys.has(unknown.key) && fields.get(unknown.key)?.provenance !== 'requester-stated'),
       confirmation: null,
     };
     return {
@@ -551,11 +579,24 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
       return jsonResponse(400, { error: 'invalid_request', message: 'That message could not be read.' });
     }
     const key = turnKey(viewer.rockPersonId, parsed.data.clientTurnId);
-    const claimRaw = JSON.stringify({ state: 'running', token: newId() });
+    const requestDigest = createHash('sha256')
+      .update(JSON.stringify([parsed.data.conversationId, parsed.data.message]))
+      .digest('base64url');
+    const claimRaw = JSON.stringify({ state: 'running', token: newId(), request: requestDigest });
     const claimed = await store.setIfAbsent(key, claimRaw, { ttlSeconds: RUNNING_TURN_SECONDS });
     if (!claimed) {
       // A retry of a turn the service already received is answered once: with what that turn said.
       const previous = await load(key, TurnRecordSchema);
+      if (previous?.request !== undefined && previous.request !== requestDigest) {
+        // The same turn id with a different message is not a retry: replaying the other answer, or
+        // telling it to wait, would pass that answer off as this message's.
+        return streamOf([
+          {
+            event: 'turn.failed',
+            data: { code: 'turn_id_reused', message: 'That message could not be matched to its reply. Send it again.', retryable: false },
+          },
+        ]);
+      }
       if (previous?.state === 'done') return streamOf(previous.events);
       return streamOf([
         {
@@ -575,7 +616,7 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
         .catch(() => false);
     let events: AskRockTurnEvent[];
     try {
-      events = await runTurn(viewer, parsed.data, { key, raw: claimRaw });
+      events = await runTurn(viewer, parsed.data, { key, raw: claimRaw, request: requestDigest });
     } catch (error) {
       // Never leave the turn claimed as running: a retry would be refused until the claim lapses.
       await settle(null);
@@ -585,7 +626,7 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
     if (last?.event === 'turn.failed') {
       // A retryable failure has nothing to replay: the same clientTurnId may try again. A final one is
       // answered the same way to every retry. A completed turn recorded itself with its outcome.
-      await settle(last.data.retryable ? null : JSON.stringify({ state: 'done', events }));
+      await settle(last.data.retryable ? null : JSON.stringify({ state: 'done', events, request: requestDigest }));
     }
     return streamOf(events);
   }
@@ -613,6 +654,10 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
         // Still unclear. The page keeps offering "Check status".
         return jsonResponse(200, { artifact: await artifactFor(stored, viewer) });
       }
+      // A record the request system has not shown yet may still be on its way: an `unknown` filing
+      // is reopened only once it is older than any filing call can run.
+      const settledLong = filing.state !== 'unknown' || filing.since === undefined || now() - Date.parse(filing.since) > STUCK_SUBMITTING_MS;
+      if (receipt === null && !settledLong) return jsonResponse(200, { artifact: await artifactFor(stored, viewer) });
       const next: StoredDraft =
         receipt === null ? { ...stored, filing: { state: 'none' } } : { ...stored, filing: { state: 'submitted', idempotencyKey, receipt } };
       const write: { key: string; value: string | null; ttlSeconds?: number }[] = [
@@ -677,13 +722,20 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
       const receipt = await filer.file({ idempotencyKey, draft: confirmed, title, viewer });
       next = { ...submitting, filing: { state: 'submitted', idempotencyKey, receipt } };
     } catch {
-      next = { ...submitting, filing: { state: 'unknown', idempotencyKey } };
+      next = { ...submitting, filing: { state: 'unknown', idempotencyKey, since: new Date(now()).toISOString() } };
     }
     // Recorded only over the `submitting` draft this request wrote. If a status check settled an
     // abandoned filing meanwhile, its answer stands and is shown.
-    if (!(await saveIfUnchanged(draftKey(draftId), submittingRaw, next))) {
-      const latest = (await ownedDraft(draftId, viewer)) ?? next;
-      return jsonResponse(200, { artifact: await artifactFor(latest, viewer) });
+    try {
+      if (!(await saveIfUnchanged(draftKey(draftId), submittingRaw, next))) {
+        const latest = (await ownedDraft(draftId, viewer)) ?? next;
+        return jsonResponse(200, { artifact: await artifactFor(latest, viewer) });
+      }
+    } catch (error) {
+      if (!(error instanceof StateStoreUnavailableError)) throw error;
+      // The filing call has already run. The answer says what it came to (filed, or unclear), never
+      // "file it in Basecamp yourself", which would make a second request. The draft stays
+      // `submitting` in the store, and a status check settles it once that is safe.
     }
     return jsonResponse(200, { artifact: await artifactFor(next, viewer) });
   }
@@ -717,6 +769,13 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
     if (stored.filing.state === 'submitted' || stored.filing.state === 'submitting' || stored.filing.state === 'unknown') {
       // Already sent once: answer with where it stands, and never file again.
       return answer(jsonResponse(200, { artifact: await artifactFor(stored, viewer) }));
+    }
+    // A template switch starts a new draft and the conversation follows it. The old draft is no
+    // longer this conversation's request, and filing it as well would send two from one conversation.
+    const conversationRaw = await store.get(conversationKey(stored.conversationId));
+    const conversation = conversationRaw === null ? null : ConversationSchema.safeParse(JSON.parse(conversationRaw));
+    if (!conversation?.success || conversation.data.draftId !== draftId) {
+      return answer(jsonResponse(409, { error: 'refused', message: 'This request was replaced by a newer one in the same conversation. Look at that one, then send it.' }));
     }
     const template = await templateById(stored.draft.template.id);
     if (template === null) {
@@ -761,6 +820,8 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
       expect: [
         { key: draftKey(draftId), value: found.raw },
         { key: filingKey(idempotencyKey), value: null },
+        // The conversation still points at this draft: a switch that lands meanwhile wins, and this waits.
+        { key: conversationKey(stored.conversationId), value: conversationRaw },
       ],
       write: [
         { key: draftKey(draftId), value: submittingRaw, ttlSeconds: RETENTION_SECONDS },

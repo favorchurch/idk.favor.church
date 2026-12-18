@@ -209,6 +209,31 @@ describe('the publisher', () => {
     expect(await count('SELECT count(*)::int AS n FROM idk.revisions')).toBe(before);
   });
 
+  it('keeps a picture’s own audience after it is placed in an article, so widening the article cannot widen the picture', async () => {
+    const picture = { t: 'figure', asset: 'synthetic-staff-picture', alt: 'A staff picture' };
+    await h.publish(A.staff, [paragraph('Payroll closes on the twentieth.'), picture], { title: 'Payroll dates' });
+    const widened = await h.publisher.publish({
+      actor: steward, articleId: A.staff, baseRevisionId: await h.current(A.staff), title: 'Payroll dates', summary: '',
+      blocks: [paragraph('Payroll closes on the twentieth.'), picture], change: 'updated', note: '', sources: [],
+      settings: { audiences: ['signed-in', 'leaders', 'staff'], campuses: ['MNL', 'BNE', 'SEL'], kind: 'policy', state: 'active' },
+    });
+    expect(widened).toMatchObject({ ok: false, reason: 'invalid' });
+    // Without the picture, the same change goes through.
+    const withoutPicture = await h.publisher.publish({
+      actor: steward, articleId: A.staff, baseRevisionId: await h.current(A.staff), title: 'Payroll dates', summary: '',
+      blocks: [paragraph('Payroll closes on the twentieth.')], change: 'updated', note: '', sources: [],
+      settings: { audiences: ['signed-in', 'leaders', 'staff'], campuses: ['MNL', 'BNE', 'SEL'], kind: 'policy', state: 'active' },
+    });
+    expect(withoutPicture).toMatchObject({ ok: true });
+    // Back to staff only, as the later tests expect.
+    const restored = await h.publisher.publish({
+      actor: steward, articleId: A.staff, baseRevisionId: await h.current(A.staff), title: 'Payroll dates', summary: '',
+      blocks: [paragraph('Payroll closes on the twentieth.'), picture], change: 'updated', note: '', sources: [],
+      settings: { audiences: ['staff'], campuses: ['MNL', 'BNE', 'SEL'], kind: 'policy', state: 'active' },
+    });
+    expect(restored).toMatchObject({ ok: true });
+  });
+
   it('will not republish a source to readers it may not reach, and refuses unknown sources', async () => {
     const outcome = await h.publisher.publish({
       actor: steward, articleId: A.guide, baseRevisionId: await h.current(A.guide), title: 'How requests work', summary: '',
@@ -245,6 +270,26 @@ describe('the publisher', () => {
     });
     expect(outcome).toMatchObject({ ok: false, reason: 'switched-off' });
     await h.db.admin(`UPDATE idk.kill_switches SET engaged = false WHERE name = 'knowledge-publish'`);
+  });
+
+  it('checks the steward switch again in the transaction that writes, for every bot write', async () => {
+    // Engaged after the control plane's own check: the publisher still refuses, and nothing is written.
+    await h.db.admin(`INSERT INTO idk.kill_switches (name, engaged, reason, set_by, set_at) VALUES ('steward', true, 'synthetic', 'test', now())
+      ON CONFLICT (name) DO UPDATE SET engaged = true`);
+    const before = await count('SELECT count(*)::int AS n FROM idk.revisions');
+    const base = await h.current(A.guide);
+    const retire = h.publisher.deprecate;
+    if (retire === undefined) throw new Error('The publisher retires articles.');
+    const outcomes = [
+      await h.publisher.publish({ actor: steward, articleId: A.guide, baseRevisionId: base, title: 'X', summary: '',
+        blocks: [paragraph('x')], change: 'updated', note: '', sources: [] }),
+      await h.publisher.rollback({ actor: steward, articleId: A.guide, expectedRevisionId: base, reason: 'x' }),
+      await retire.call(h.publisher, { worker: steward, articleId: A.guide, expectedRevisionId: base, replacementId: null, reason: 'x' }),
+    ];
+    await h.db.admin(`UPDATE idk.kill_switches SET engaged = false WHERE name = 'steward'`);
+    for (const outcome of outcomes) expect(outcome).toMatchObject({ ok: false, reason: 'switched-off' });
+    expect(await count('SELECT count(*)::int AS n FROM idk.revisions')).toBe(before);
+    expect((await h.db.admin<{ state: string }>('SELECT state FROM idk.articles WHERE id = $1', [A.guide]))[0]?.state).toBe('active');
   });
 
   it('rolls back as a new version carrying the earlier text and a reason; history keeps every version', async () => {
@@ -308,5 +353,23 @@ describe('reading paths and the record of changes', () => {
     const page = await h.json<{ entries: unknown[]; next: string | null }>('ben', `/v1/knowledge/changes?before=${encodeURIComponent('2026-12-01T09:00:03.500Z')}`);
     expect(page.body.entries.length).toBeGreaterThan(0);
     expect((await h.json('ana', '/v1/knowledge/changes?before=not-a-date')).status).toBe(400);
+  });
+});
+
+describe('paging what changed', () => {
+  it('never ends a page between changes of the same instant, so paging misses none', async () => {
+    const instant = '2027-01-01T00:00:00.000Z';
+    await h.db.admin(`INSERT INTO idk.publication_audit (id, article_id, revision_id, generation, action, actor_kind, actor_id, occurred_at)
+      SELECT gen_random_uuid(), pa.article_id, pa.revision_id,
+             (SELECT max(generation) FROM idk.publication_audit WHERE article_id = $1) + g, 'publish', pa.actor_kind, pa.actor_id,
+             $2::timestamptz
+        FROM (SELECT * FROM idk.publication_audit WHERE article_id = $1 LIMIT 1) pa, generate_series(1, 60) g`, [A.email, instant]);
+    type Page = { entries: { at: string }[]; next: string | null };
+    const first = await h.json<Page>('ben', '/v1/knowledge/changes');
+    expect(first.body.entries.filter((e) => e.at === instant)).toHaveLength(60);
+    expect(first.body.next).toBe(instant);
+    const second = await h.json<Page>('ben', `/v1/knowledge/changes?before=${encodeURIComponent(instant)}`);
+    expect(second.body.entries.some((e) => e.at === instant)).toBe(false);
+    expect(second.body.entries.length).toBeGreaterThan(0);
   });
 });

@@ -22,6 +22,7 @@ export function YouPage() {
   const state = useStore((s) => s);
   const mine = personalOf(state, viewer.id);
   const [asking, setAsking] = useState<Asking>(null);
+  const [deleteTrouble, setDeleteTrouble] = useState('');
   const [passkey, setPasskey] = useState<{ busy: boolean; trouble: string }>({ busy: false, trouble: '' });
   const privacy = state.privacy;
   const protectedOn = devicePreferred(state);
@@ -35,23 +36,33 @@ export function YouPage() {
     setPasskey({ busy: true, trouble: '' });
     try {
       await enable();
-      await loadPrivacy();
-      await refreshConversations();
-      setPasskey({ busy: false, trouble: '' });
     } catch (error) {
       setPasskey({ busy: false, trouble: PASSKEY_TROUBLE[error instanceof DeviceError ? error.code : 'refused'] ?? PASSKEY_TROUBLE.refused! });
+      return;
     }
+    // Protection is on from here. A failed re-read is not the passkey failing: saying "nothing
+    // changed" would lead the person to register a second passkey.
+    await loadPrivacy().catch(() => {});
+    await refreshConversations().catch(() => {});
+    setPasskey({ busy: false, trouble: '' });
   }
 
   async function turnOff() {
     setPasskey({ busy: true, trouble: '' });
+    // A key is forgotten in this tab only once the service has turned it off. One still on is
+    // kept, so its conversations stay readable here, and the page says it did not turn off.
+    let failed = false;
     for (const k of privacy?.deviceKeys.filter((k) => !k.disabled) ?? []) {
-      await api.disableDeviceKey(k.id).catch(() => {});
-      forget(k.id);
+      try {
+        await api.disableDeviceKey(k.id);
+        forget(k.id);
+      } catch {
+        failed = true;
+      }
     }
     await loadPrivacy();
     await refreshConversations().catch(() => {});
-    setPasskey({ busy: false, trouble: '' });
+    setPasskey({ busy: false, trouble: failed ? PASSKEY_TROUBLE.not_turned_off! : '' });
   }
   const conversations = conversationsOf(state, viewer);
   const filed = conversations.filter((c) => c.artifact?.state === 'submitted').length;
@@ -229,6 +240,12 @@ export function YouPage() {
                   : `${conversations.length} ${conversations.length === 1 ? 'conversation' : 'conversations'}. Delete one from the sidebar, or all of them here.`}{' '}
                 <strong>Kept until you delete them.</strong> Deleting takes the messages, the request drafts, and the
                 files. A request you already filed stays in Basecamp.
+                {deleteTrouble && (
+                  <strong role="alert">
+                    {' '}
+                    {deleteTrouble}
+                  </strong>
+                )}
               </span>
             </div>
             <button className="btn btn--line btn--s" disabled={!conversations.length} onClick={() => setAsking('conversations')}>
@@ -428,7 +445,11 @@ export function YouPage() {
           no="keep them"
           onClose={() => setAsking(null)}
           onYes={() => {
-            void actions.deleteAllConversations(viewer.id).then(() => navigate('/you'));
+            setDeleteTrouble('');
+            void actions.deleteAllConversations(viewer.id).then(
+              () => navigate('/you'),
+              () => setDeleteTrouble('Some of them didn’t delete. Try again in a moment.'),
+            );
           }}
         >
           <p>

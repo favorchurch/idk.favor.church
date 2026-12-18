@@ -314,14 +314,26 @@ function Outcome({ gap }: { gap: Gap }) {
 
 function TakeBack({ gap }: { gap: Gap }) {
   const [asking, setAsking] = useState(false);
+  const [trouble, setTrouble] = useState(false);
   if (!open(gap)) return null;
   return (
     <>
       <button className="textbtn" onClick={() => setAsking(true)}>
         take it back
       </button>
+      {/* The dialog closes at once, so a refusal is said here, never left looking like it worked. */}
+      {trouble && <p role="alert">Your question wasn’t taken back. B3 still has it, so you can try again.</p>}
       {asking && (
-        <Confirm title="take this question back?" yes="take it back" no="leave it with B3" onClose={() => setAsking(false)} onYes={() => void withdraw(gap.id).catch(() => {})}>
+        <Confirm
+          title="take this question back?"
+          yes="take it back"
+          no="leave it with B3"
+          onClose={() => setAsking(false)}
+          onYes={() => {
+            setTrouble(false);
+            void withdraw(gap.id).catch(() => setTrouble(true));
+          }}
+        >
           <p>B3 stops working on it and deletes what you shared. Your conversation stays here.</p>
           {gap.workItem && <p>The work item B3 opened is B3’s own, so it stays open in Basecamp.</p>}
         </Confirm>

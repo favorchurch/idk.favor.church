@@ -98,6 +98,8 @@ export class UpstashRestClient implements RedisCommandClient {
         method: 'POST',
         headers: { authorization: `Bearer ${this.token}`, 'content-type': 'application/json' },
         body: JSON.stringify(args),
+        // A redirect would send the command, with the values it carries, on to another address.
+        redirect: 'error',
         signal: AbortSignal.timeout(this.timeoutMs),
       });
     } catch {

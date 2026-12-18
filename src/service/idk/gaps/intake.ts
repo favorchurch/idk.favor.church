@@ -5,7 +5,8 @@ import {
 } from '../../../domain/idk/steward.js';
 import type { Database, Queryable } from '../../../ports/idk/database.js';
 import type { PersonContext } from '../../../ports/idk/request-context.js';
-import { MESSAGE_COLUMNS, selectMessages } from '../ask/conversations.js';
+import { MESSAGE_COLUMNS, savedAnswerReadable, selectMessages } from '../ask/conversations.js';
+import type { SavedAnswerGate } from '../ask/knowledge.js';
 import type { JobQueue } from '../jobs/queue.js';
 import { at as sealedAt, unlessWithheld, type Sealer } from '../sealing.js';
 import type { StewardConfig } from '../steward/config.js';
@@ -105,10 +106,17 @@ export interface GapIntakeOptions {
   readonly clock: () => number;
   readonly config: Pick<StewardConfig, 'gapSendsPerDay' | 'gapMaxPayloadBytes'>;
   readonly sealer: Sealer;
+  /**
+   * Whether a saved knowledge answer may still be read by its person. A knowledge answer that fails
+   * it, or any knowledge answer when this is absent, is left out of what is sent.
+   */
+  readonly savedAnswers?: SavedAnswerGate;
 }
 
 const at = (ms: number) => new Date(ms).toISOString();
-const digestOf = (payload: GapPayload) => createHash('sha256').update(canonicalJson(payload), 'utf8').digest('hex');
+/** The conversation is part of what is confirmed, so the same words sent from two conversations are two questions. */
+const digestOf = (conversationId: string, payload: GapPayload) =>
+  createHash('sha256').update(canonicalJson({ conversationId, payload }), 'utf8').digest('hex');
 const shorten = (text: string, max: number) => (text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`);
 
 interface StoredReceipt extends Omit<ReceiptRow, 'question' | 'shared_files'> {
@@ -219,6 +227,9 @@ export class GapIntake {
     const { db, clock, config, sealer } = this.options;
     return db.transaction(personScope(person), async (tx) => {
       const owner = person.principal.id;
+      // One send at a time per person: a double click gets the first receipt back rather than a
+      // unique-key error, and parallel sends cannot pass the daily limit together.
+      await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended('idk.gap-send:' || $1, 0))`, [owner]);
       const existing = await tx.query<StoredReceipt>(`${RECEIPT_SELECT} WHERE r.owner_id = $1 AND r.digest = $2`, [owner, choice.digest]);
       const stored = existing.rows[0];
       const before = stored === undefined ? undefined : await openReceipt(sealer, stored);
@@ -234,7 +245,7 @@ export class GapIntake {
         [owner, at(now - 24 * 3_600_000)]);
       if (Number(recent.rows[0]?.n ?? 0) >= config.gapSendsPerDay) fail(429, 'too_many');
 
-      const built = await this.#build(tx, person, conversationId, choice);
+      const built = await this.#build(tx, person, conversationId, choice, true);
       if (built.digest !== choice.digest) fail(409, 'preview_changed', ['What would be sent has changed. Look at it again.']);
       const { payload } = built;
       const receiptId = randomUUID();
@@ -299,6 +310,13 @@ export class GapIntake {
     const { db, queue, clock } = this.options;
     return db.transaction(personScope(person), async (tx) => {
       const owner = person.principal.id;
+      // Lock Bananabot's case before the receipt, the order its control plane uses, so a withdraw
+      // at the same moment as an update waits instead of deadlocking.
+      const target = await tx.query<{ case_id: string | null }>(
+        `SELECT c.id AS case_id FROM idk.gap_receipts r LEFT JOIN idk.gap_cases c ON c.receipt_id = r.id
+         WHERE r.owner_id = $1 AND r.id = $2`, [owner, receiptId]);
+      const caseId = target.rows[0]?.case_id ?? null;
+      if (caseId !== null) await tx.query('SELECT 1 FROM idk.gap_cases WHERE id = $1 FOR UPDATE', [caseId]);
       const found = await tx.query<{ status: GapStatus; resolution: GapResolution | null; case_id: string | null }>(
         `SELECT r.status, r.resolution, c.id AS case_id FROM idk.gap_receipts r LEFT JOIN idk.gap_cases c ON c.receipt_id = r.id
          WHERE r.owner_id = $1 AND r.id = $2 FOR UPDATE OF r`, [owner, receiptId]);
@@ -329,20 +347,27 @@ export class GapIntake {
     if (!person.capabilities.has('ask')) fail(403, 'forbidden');
   }
 
-  async #build(tx: Queryable, person: PersonContext, conversationId: string, choice: GapChoice): Promise<GapPreview & { device: boolean }> {
+  async #build(tx: Queryable, person: PersonContext, conversationId: string, choice: GapChoice, forSend = false):
+  Promise<GapPreview & { device: boolean }> {
     const owner = person.principal.id;
     const now = this.options.clock();
-    const conversation = await tx.query<{ protection: string }>('SELECT protection FROM idk.conversations WHERE owner_id = $1 AND id = $2',
-      [owner, conversationId]);
+    // A deleted conversation kept only as an anchor for receipts or files takes no new question.
+    const conversation = await tx.query<{ protection: string }>(
+      // A send updates the conversation's row afterwards, so it locks it for writing from the start;
+      // a share lock held by two writers at once ends with one of them aborted.
+      `SELECT protection FROM idk.conversations WHERE owner_id = $1 AND id = $2 AND deleted_at IS NULL
+       ${forSend ? 'FOR NO KEY UPDATE' : 'FOR SHARE'}`, [owner, conversationId]);
     if (conversation.rows.length === 0) fail(404, 'not_found');
     const device = conversation.rows[0]?.protection === 'device';
     // Only a device-protected conversation's own browser supplies its messages; a standard one never does.
     if (choice.messages !== undefined && (!device || choice.shared !== 'conversation')) fail(400, 'invalid_request');
 
     type FileRow = { id: string; name: string; size_bytes: number | string; kind: 'image' | 'file'; state: string; expires_at: string | Date };
+    // A file the person removed is gone from here at once, even before its removal is confirmed.
     const storedFiles = await tx.query<Omit<FileRow, 'name'> & { name_enc: Uint8Array | null }>(
       `SELECT id, name_enc, size_bytes, kind, state, expires_at FROM idk.attachments
-       WHERE owner_id = $1 AND conversation_id = $2 ORDER BY created_at, id`, [owner, conversationId]);
+       WHERE owner_id = $1 AND conversation_id = $2 AND delete_requested_at IS NULL AND cleanup_verified_at IS NULL
+       ORDER BY created_at, id`, [owner, conversationId]);
     // A file whose name will not open is withheld: it cannot be chosen, listed or sent.
     const files = { rows: [] as FileRow[] };
     for (const { name_enc: sealed, ...row } of storedFiles.rows) {
@@ -377,9 +402,16 @@ export class GapIntake {
         `SELECT ${MESSAGE_COLUMNS} FROM idk.messages
          WHERE owner_id = $1 AND conversation_id = $2 AND status IN ('complete', 'stopped')
          ORDER BY sent_at, id`, [owner, conversationId]);
-      messages = rows
-        .filter((row) => row.body !== '' && row.detail.gap === undefined && row.detail.followUp === undefined)
-        .map((row) => ({ from: row.role === 'person' ? 'you' as const : 'idk' as const, text: row.body }));
+      // An answer written from articles the person can no longer read is left out, as it is
+      // withheld on screen: nothing derived from it goes to Bananabot.
+      const gate = this.options;
+      const kept: typeof rows = [];
+      for (const row of rows) {
+        if (row.body === '' || row.detail.gap !== undefined || row.detail.followUp !== undefined) continue;
+        if (row.role !== 'person' && !(await savedAnswerReadable(tx, gate, person, row))) continue;
+        kept.push(row);
+      }
+      messages = kept.map((row) => ({ from: row.role === 'person' ? 'you' as const : 'idk' as const, text: row.body }));
       if (!messages.some((m) => m.from === 'you')) fail(400, 'nothing_to_send');
       const chars = messages.reduce((sum, m) => sum + m.text.length, 0);
       if (messages.length > CONVERSATION_MAX_MESSAGES || chars > CONVERSATION_MAX_CHARS) {
@@ -399,7 +431,7 @@ export class GapIntake {
       fail(413, 'payload_too_large', ['Send a shorter summary instead.']);
     }
     return {
-      digest: digestOf(payload),
+      digest: digestOf(conversationId, payload),
       payload,
       sharedDescription: sharedDescription(choice.shared, messages.length, chosen.length),
       expiredFiles: files.rows.filter((row) => !live(row)).map((row) => row.name),

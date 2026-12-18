@@ -26,6 +26,13 @@ export interface StewardConfig {
   readonly stewardSubject: string;
   /** The actor the scheduled runner records itself as. Never a person. */
   readonly runnerActor: string;
+  /**
+   * When true, Bananabot may not close a question in the way that deletes what the person sent
+   * (`closed`): it answers 409 `purge_disabled`, and `insufficient-evidence` still works. For a
+   * deployment that shares its database with another, so a bot there cannot delete what people
+   * sent to the other one. Set with `IDK_STEWARD_KEEP_SUBMISSIONS=enabled`. Absent: false.
+   */
+  readonly keepSubmissions?: boolean;
 }
 
 function positive(raw: string | undefined, fallback: number, max: number): number {
@@ -54,5 +61,6 @@ export function stewardConfigFromEnv(env: EnvSource): StewardConfig {
     chatSpaces: spaces,
     stewardSubject: env['IDK_STEWARD_SUBJECT']?.trim() || 'worker:bananabot',
     runnerActor: 'runner:steward',
+    keepSubmissions: env['IDK_STEWARD_KEEP_SUBMISSIONS']?.trim() === 'enabled',
   };
 }

@@ -3,6 +3,7 @@ import { act } from 'react';
 import { describe, expect, it } from 'vitest';
 import { App } from '../src/app/App';
 import { navigate } from '../src/app/router';
+import { setSearching } from '../src/store/layout';
 import { getState, update } from '../src/store/store';
 import { render, settle, until, useFake } from './helpers';
 
@@ -32,6 +33,16 @@ describe('signed out', () => {
     expect(calls.map((c) => c.path)).toEqual(['/v1/me']);
     expect(el.querySelector('nav[aria-label="idk"]')).toBeNull();
     await unmount();
+  });
+
+  it('says why a sign-in did not finish, once, and takes the reason out of the address (#119)', async () => {
+    const { el, unmount } = await open('/?signin=expired', null);
+    expect(el.querySelector('.signin__problem')?.textContent).toContain('took longer than idk waits');
+    expect(location.search).toBe('');
+    await unmount();
+    const again = await open('/?signin=anything-else', null);
+    expect(again.el.querySelector('.signin__problem')).toBeNull();
+    await again.unmount();
   });
 
   it('drops everything it held when the session ends mid-visit', async () => {
@@ -169,6 +180,245 @@ describe('filing a request', () => {
     await until(() => getState().conversations.find((c) => c.id === 'c-email')!.artifact!.state === 'submitted', 5000);
     await settle(2);
     expect(el.querySelector('.receipt')?.textContent).toContain('Reference SYNTHETIC-0042');
+    await unmount();
+  });
+});
+
+describe('failures that are said, not swallowed', () => {
+  const failing = async (calls: { method: string; path: string; body?: unknown }[], fake: { fetch: (i: string, init?: RequestInit) => Promise<Response> },
+    when: (path: string, method: string) => boolean) => {
+    const { setFetch } = await import('../src/api/http');
+    const state = { on: true };
+    setFetch(async (input, init) => {
+      const method = (init?.method ?? 'GET').toUpperCase();
+      calls.push({ method, path: input, body: init?.body });
+      if (state.on && when(input, method)) {
+        return new Response(JSON.stringify({ error: 'unavailable' }), { status: 503, headers: { 'content-type': 'application/json' } });
+      }
+      return fake.fetch(input, init);
+    });
+    return state;
+  };
+
+  it('offers to try a conversation again when it could not be read, instead of waiting for good', async () => {
+    const { el, unmount, fake, calls } = await open('/');
+    const state = await failing(calls, fake, (path, method) => method === 'GET' && path.startsWith('/v1/conversations/c-projector'));
+    update((s) => ({ ...s, loaded: { ...s.loaded, 'c-projector': false } }));
+    await act(async () => navigate('/ask/c-projector'));
+    await settle(4);
+    expect(el.textContent).toMatch(/couldn’t open that page/);
+    state.on = false;
+    const again = [...el.querySelectorAll('button')].find((b) => /try again/.test(b.textContent ?? ''))!;
+    await act(async () => again.click());
+    await settle(4);
+    expect(el.textContent).not.toMatch(/couldn’t open that page/);
+    expect(el.textContent).toContain('portable projector');
+    await unmount();
+  });
+
+  it('says a question was not taken back when the service refused', async () => {
+    const { el, unmount, fake, calls } = await open('/ask/c-projector');
+    await failing(calls, fake, (path, method) => method === 'POST' && path.endsWith('/withdraw'));
+    const takeBack = [...el.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'take it back')!;
+    await act(async () => takeBack.click());
+    const yes = [...document.querySelectorAll('[role="alertdialog"] button, dialog button')].find((b) => b.textContent?.trim() === 'take it back') as HTMLButtonElement;
+    await act(async () => yes.click());
+    await settle(4);
+    expect(el.textContent).toMatch(/wasn’t taken back/);
+    await unmount();
+  });
+});
+
+describe('search', () => {
+  it('asks idk only once the search has answered and found nothing, and only once', async () => {
+    const { el, unmount, calls } = await open('/');
+    await act(async () => setSearching(true));
+    const input = document.querySelector<HTMLInputElement>('dialog input')!;
+    const asked = () => calls.filter((c) => c.method === 'POST' && c.path === '/v1/conversations').length;
+    const typeAndEnter = async (value: string) => {
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, value);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+    };
+    // Enter before the results arrive does nothing.
+    await typeAndEnter('zzq synthetic nothing matches');
+    await settle(1);
+    expect(asked()).toBe(0);
+    // Once the search found nothing, Enter asks idk, once.
+    await until(() => (document.querySelector('.find__none')?.textContent ?? '').includes('Nothing of yours'));
+    await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+    await settle(4);
+    expect(asked()).toBe(1);
+    void el;
+    await unmount();
+  });
+});
+
+describe('an article that does not load', () => {
+  it('says the service did not answer, not "idk that page", and opens it on try again', async () => {
+    const { setFetch } = await import('../src/api/http');
+    const got = useFake('staff', 0.02);
+    let down = true;
+    setFetch(async (input, init) => {
+      if (down && /\/v1\/knowledge\/articles\/connect-basecamp$/.test(input)) {
+        return new Response(JSON.stringify({ error: 'unavailable' }), { status: 503, headers: { 'content-type': 'application/json' } });
+      }
+      return got.fake.fetch(input, init);
+    });
+    update((s) => ({ ...s, phase: 'booting' }));
+    await act(async () => navigate('/connect-basecamp'));
+    const { el, unmount } = await render(<App />);
+    await until(() => getState().phase !== 'booting');
+    await settle(8);
+    expect(el.querySelector('h1')?.textContent).toMatch(/couldn’t open that page/);
+    expect(visibleText(el)).not.toMatch(/idk that page/);
+    down = false;
+    const again = [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => /try again/.test(b.textContent ?? ''))!;
+    await act(async () => again.click());
+    await settle(8);
+    expect(el.querySelector('h1')?.textContent).toMatch(/Basecamp/);
+    await unmount();
+  });
+});
+
+describe('saying what was missing or wrong', () => {
+  it('says thanks only once B3 has the note, and keeps the words when it was refused', async () => {
+    const { el, unmount, fake, calls } = await open('/connect-basecamp');
+    const { setFetch } = await import('../src/api/http');
+    let refuse = false;
+    setFetch(async (input, init) => {
+      calls.push({ method: (init?.method ?? 'GET').toUpperCase(), path: input, body: init?.body });
+      if (refuse && input.includes('/helpfulness')) {
+        return new Response(JSON.stringify({ error: 'unavailable' }), { status: 503, headers: { 'content-type': 'application/json' } });
+      }
+      return fake.fetch(input, init);
+    });
+    const not = [...el.querySelectorAll<HTMLButtonElement>('.useful__acts button')].find((b) => /Not useful/.test(b.textContent ?? ''))!;
+    await act(async () => not.click());
+    await settle(3);
+    const open_ = [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => /say what was missing or wrong/.test(b.textContent ?? ''))!;
+    await act(async () => open_.click());
+    const box = el.querySelector<HTMLTextAreaElement>('textarea#wrong')!;
+    await act(async () => {
+      const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
+      set.call(box, 'The second step names the wrong menu.');
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    refuse = true;
+    await act(async () => el.querySelector<HTMLFormElement>('form.feedback__form')!.requestSubmit());
+    await settle(4);
+    expect(el.querySelector('.feedback__done')).toBeNull();
+    expect(el.querySelector('form.feedback__form [role="alert"]')?.textContent).toMatch(/didn’t reach B3/);
+    expect(el.querySelector<HTMLTextAreaElement>('textarea#wrong')?.value).toBe('The second step names the wrong menu.');
+    refuse = false;
+    await act(async () => el.querySelector<HTMLFormElement>('form.feedback__form')!.requestSubmit());
+    await settle(4);
+    expect(el.querySelector('.feedback__done')).not.toBeNull();
+    await unmount();
+  });
+});
+
+describe('saying whether an article was useful', () => {
+  it('answers about the version on screen, and waits while a newer one is held back', async () => {
+    const { el, unmount, calls } = await open('/connect-basecamp');
+    const shown = getState().articles['connect-basecamp']!.version;
+    // B3 publishes a newer version while the page is open. The page keeps the one being read.
+    await act(async () =>
+      update((s) => ({ ...s, articles: { ...s.articles, 'connect-basecamp': { ...s.articles['connect-basecamp']!, version: shown + 1 } } })),
+    );
+    await settle(2);
+    const buttons = () => [...el.querySelectorAll<HTMLButtonElement>('.useful button')];
+    expect(buttons().some((b) => /This is useful/.test(b.textContent ?? ''))).toBe(false);
+    expect(el.querySelector('.useful')?.textContent).toMatch(/newer version/);
+    expect(calls.some((c) => c.path.includes('/helpfulness'))).toBe(false);
+    // Opening the new version brings the question back, and the answer is about that version.
+    await act(async () => buttons().find((b) => /open the new version/.test(b.textContent ?? ''))!.click());
+    await settle(2);
+    await act(async () => buttons().find((b) => /This is useful/.test(b.textContent ?? ''))!.click());
+    await settle(3);
+    const sent = calls.filter((c) => c.path.includes('/helpfulness'));
+    expect(sent).toHaveLength(1);
+    expect((sent[0]!.body as { version: number }).version).toBe(shown + 1);
+    await unmount();
+  });
+});
+
+describe('an owner deciding what B3 raised', () => {
+  it('says why a decision was refused, and sends it once while it is on its way', async () => {
+    const { el, unmount, fake, calls } = await open('/knowledge/needs-a-person/esc-1', 'owner');
+    const { setFetch } = await import('../src/api/http');
+    let held: (() => void) | null = null;
+    setFetch(async (input, init) => {
+      calls.push({ method: (init?.method ?? 'GET').toUpperCase(), path: input, body: init?.body });
+      if (input.endsWith('/decide')) {
+        await new Promise<void>((done) => (held = done));
+        return new Response(JSON.stringify({ error: 'stale', detail: ['The article has moved on since you looked.'] }), {
+          status: 409,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return fake.fetch(input, init);
+    });
+    const keep = el.querySelector<HTMLInputElement>('input[name="choice"]:not(:checked)')!;
+    await act(async () => keep.click());
+    const form = el.querySelector<HTMLFormElement>('form.decide')!;
+    await act(async () => form.requestSubmit());
+    await act(async () => form.requestSubmit());
+    await until(() => held !== null);
+    expect(form.querySelector('button')?.disabled).toBe(true);
+    await act(async () => held!());
+    await settle(4);
+    expect(calls.filter((c) => c.path.endsWith('/decide'))).toHaveLength(1);
+    expect(el.querySelector('form.decide [role="alert"]')?.textContent).toBe('The article has moved on since you looked.');
+    expect(form.querySelector('button')?.disabled).toBe(false);
+    await unmount();
+  });
+});
+
+describe('deleting every conversation', () => {
+  it('says so when the service did not delete them, and keeps the ones it still has', async () => {
+    const { el, unmount, fake } = await open('/you');
+    const before = getState().conversations.length;
+    expect(before).toBeGreaterThan(0);
+    const { setFetch } = await import('../src/api/http');
+    setFetch(async (input, init) =>
+      (init?.method ?? 'GET').toUpperCase() === 'DELETE' && input.includes('/conversations/')
+        ? new Response('{}', { status: 503, headers: { 'content-type': 'application/json' } })
+        : fake.fetch(input, init),
+    );
+    const all = [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'delete all')!;
+    await act(async () => all.click());
+    const yes = [...document.querySelectorAll<HTMLButtonElement>('dialog button')].find((b) => b.textContent === 'delete all of them')!;
+    await act(async () => yes.click());
+    await settle(4);
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain('didn’t delete');
+    expect(getState().conversations).toHaveLength(before);
+    await unmount();
+  });
+});
+
+describe('deleting one conversation from the sidebar', () => {
+  it('says so under the conversation when the service did not delete it, and keeps it listed', async () => {
+    const { el, unmount, fake } = await open('/');
+    const before = getState().conversations.length;
+    const row = el.querySelector<HTMLLIElement>('li.conv');
+    expect(row).not.toBeNull();
+    const { setFetch } = await import('../src/api/http');
+    setFetch(async (input, init) =>
+      (init?.method ?? 'GET').toUpperCase() === 'DELETE' && input.includes('/conversations/')
+        ? new Response('{}', { status: 503, headers: { 'content-type': 'application/json' } })
+        : fake.fetch(input, init),
+    );
+    await act(async () => row!.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!.click());
+    const remove = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent === 'Delete')!;
+    await act(async () => remove.click());
+    const yes = [...document.querySelectorAll<HTMLButtonElement>('dialog button')].find((b) => b.textContent === 'delete it')!;
+    await act(async () => yes.click());
+    await settle(4);
+    expect(row!.querySelector('[role="alert"]')?.textContent).toContain('couldn’t delete it');
+    expect(getState().conversations).toHaveLength(before);
     await unmount();
   });
 });

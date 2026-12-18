@@ -1,29 +1,47 @@
+import { z } from 'zod';
 import type { EnvSource } from '../../../config/environment.js';
 import type { GrantEnvironment } from '../../../ports/idk/identity.js';
 import { WORKER_SCOPES, type WorkerScope } from '../../../domain/idk/authorization.js';
+import { TOOL_BY_NAME } from '../mcp/tools.js';
 
 /**
  * Settings for the Dots bridge (docs/architecture/idk-dots-bridge.md), read from environment
- * variable names only. The bridge is off unless both the client allowlist and the redirect
- * allowlist are set; there is no default client and no default redirect.
+ * variable names only. The bridge is off unless at least one identity is configured: Bananabot's
+ * client and redirect allowlists, or an entry in `IDK_MCP_IDENTITIES`. There is no default client
+ * and no default redirect.
  */
+
+/**
+ * One bot that may be linked: its own worker subject, the clients and redirects that may act as it,
+ * and the tools it may use. A client belongs to exactly one identity, so a link can never act as
+ * another bot.
+ */
+export interface BridgeIdentity {
+  /** The worker subject its grants link to and its audit rows name. Never a person. */
+  readonly subject: string;
+  /** What the operator sees on the consent page. */
+  readonly name: string;
+  /**
+   * Allowed OAuth clients, exactly. An `https:` URL with a path is a Client ID Metadata Document
+   * (ChatGPT's preferred registration); anything else is a pre-registered public client.
+   */
+  readonly clientIds: readonly string[];
+  /** Exact redirect URIs for these clients. A request must name one, whatever its metadata says. */
+  readonly redirectUris: readonly string[];
+  /** The only tools it may list or call. Null: every tool its granted scopes allow (Bananabot). */
+  readonly tools: ReadonlySet<string> | null;
+}
+
 export interface DotsBridgeConfig {
   readonly environment: GrantEnvironment;
   /** idk's own origin. Also the authorization server's issuer, exactly (RFC 8414, RFC 9207). */
   readonly issuer: string;
   /** The MCP endpoint's canonical URI (RFC 8707 resource, RFC 9728 `resource`). */
   readonly resource: string;
-  /**
-   * Allowed OAuth clients, exactly. An `https:` URL with a path is a Client ID Metadata Document
-   * (ChatGPT's preferred registration); anything else is a pre-registered public client.
-   */
-  readonly clientIds: readonly string[];
-  /** Exact redirect URIs. A client's request must name one of these, whatever its metadata says. */
-  readonly redirectUris: readonly string[];
+  /** Every bot that may be linked. Subjects and client ids are unique across them. */
+  readonly identities: readonly BridgeIdentity[];
   /** Browser origins allowed to call `/mcp`. Empty: only requests with no `Origin` header. */
   readonly allowedOrigins: readonly string[];
-  /** The worker subject a grant links to (`IDK_STEWARD_SUBJECT`). Never a person. */
-  readonly subject: string;
   /** Seconds an access token lives: 60 to 600. */
   readonly accessTokenSeconds: number;
   /** Seconds a refresh token lives, renewed on every rotation: one hour to 90 days. */
@@ -35,6 +53,18 @@ export const BRIDGE_SCOPES: readonly WorkerScope[] = WORKER_SCOPES.filter((scope
 export const OFFLINE_ACCESS = 'offline_access';
 
 export class DotsBridgeConfigError extends Error {}
+
+/** The identity a client acts as, or undefined when the client is not allowed at all. */
+export function identityOfClient(config: DotsBridgeConfig, clientId: string): BridgeIdentity | undefined {
+  return config.identities.find((identity) => identity.clientIds.includes(clientId));
+}
+
+/** The scopes an identity may ever be granted: all of them, or those its tools need. */
+export function identityScopes(identity: BridgeIdentity): readonly WorkerScope[] {
+  const { tools } = identity;
+  if (tools === null) return BRIDGE_SCOPES;
+  return BRIDGE_SCOPES.filter((scope) => [...tools].some((name) => TOOL_BY_NAME.get(name)?.scopes.includes(scope)));
+}
 
 const list = (value: string | undefined): string[] =>
   (value ?? '').split(',').map((item) => item.trim()).filter((item) => item !== '');
@@ -71,6 +101,41 @@ export function isMetadataDocumentClient(clientId: string): boolean {
   }
 }
 
+const IdentityEntries = z.array(z.object({
+  subject: z.string().regex(/^worker:[a-z0-9]+(-[a-z0-9]+)*$/).max(200),
+  name: z.string().trim().min(1).max(80),
+  clientId: z.string().min(1),
+  redirectUris: z.array(z.string()).min(1).max(5),
+  tools: z.array(z.string()).min(1),
+}).strict()).max(10);
+
+/**
+ * Bots other than Bananabot, from `IDK_MCP_IDENTITIES` (JSON, no secret in it). Every one names its
+ * tools: there is no "all tools" here, so a new tool never reaches a limited bot by itself.
+ */
+function additionalIdentities(raw: string | undefined): BridgeIdentity[] {
+  if (raw === undefined || raw.trim() === '') return [];
+  let json: unknown;
+  try {
+    json = JSON.parse(raw);
+  } catch {
+    throw new DotsBridgeConfigError('IDK_MCP_IDENTITIES is not valid JSON.');
+  }
+  const parsed = IdentityEntries.safeParse(json);
+  if (!parsed.success) {
+    const where = parsed.error.issues.slice(0, 3).map((issue) => issue.path.join('.') || 'the list').join(', ');
+    throw new DotsBridgeConfigError(`IDK_MCP_IDENTITIES is not in the expected shape (${where}).`);
+  }
+  return parsed.data.map((entry) => {
+    const unknown = entry.tools.filter((name) => !TOOL_BY_NAME.has(name));
+    if (unknown.length > 0) {
+      throw new DotsBridgeConfigError(`IDK_MCP_IDENTITIES names an unknown tool for ${entry.subject}.`);
+    }
+    return { subject: entry.subject, name: entry.name, clientIds: [entry.clientId], redirectUris: entry.redirectUris,
+      tools: new Set(entry.tools) };
+  });
+}
+
 /**
  * The bridge's settings, or undefined when it is not configured. Throws on a configuration that
  * is present but wrong, so a typo never silently widens anything.
@@ -79,15 +144,28 @@ export function dotsBridgeConfigFromEnv(env: EnvSource, environment: GrantEnviro
   subject: string): DotsBridgeConfig | undefined {
   const clientIds = list(env['IDK_MCP_CLIENT_IDS']);
   const redirectUris = list(env['IDK_MCP_REDIRECT_URIS']);
-  if (clientIds.length === 0 && redirectUris.length === 0) return undefined;
-  if (clientIds.length === 0 || redirectUris.length === 0) {
+  if ((clientIds.length === 0) !== (redirectUris.length === 0)) {
     throw new DotsBridgeConfigError('IDK_MCP_CLIENT_IDS and IDK_MCP_REDIRECT_URIS are set together or not at all.');
   }
-  for (const id of clientIds) {
+  const identities: BridgeIdentity[] = [
+    ...(clientIds.length === 0 ? [] : [{ subject, name: 'Bananabot', clientIds, redirectUris, tools: null }]),
+    ...additionalIdentities(env['IDK_MCP_IDENTITIES']),
+  ];
+  if (identities.length === 0) return undefined;
+  // Bananabot's subject stays its own even while only other bots are linked.
+  const subjects = identities.filter((identity) => identity.tools !== null).map((identity) => identity.subject);
+  if (subjects.includes(subject) || new Set(subjects).size !== subjects.length) {
+    throw new DotsBridgeConfigError('Every MCP identity needs its own worker subject.');
+  }
+  const allClients = identities.flatMap((identity) => [...new Set(identity.clientIds)]);
+  if (new Set(allClients).size !== allClients.length) {
+    throw new DotsBridgeConfigError('An MCP client id belongs to one identity only.');
+  }
+  for (const id of allClients) {
     if (id.length > 500 || /\s/.test(id)) throw new DotsBridgeConfigError('An MCP client id is too long or has spaces.');
     if (id.startsWith('http') && !isMetadataDocumentClient(id)) exactUrl(id, 'An MCP client metadata URL');
   }
-  for (const uri of redirectUris) exactUrl(uri, 'An MCP redirect URI');
+  for (const uri of identities.flatMap((identity) => identity.redirectUris)) exactUrl(uri, 'An MCP redirect URI');
   const origin = new URL(serviceOrigin).origin;
   if (environment === 'production' && !origin.startsWith('https:')) {
     throw new DotsBridgeConfigError('The production bridge needs an https origin.');
@@ -96,10 +174,8 @@ export function dotsBridgeConfigFromEnv(env: EnvSource, environment: GrantEnviro
     environment,
     issuer: origin,
     resource: `${origin}/mcp`,
-    clientIds,
-    redirectUris,
+    identities,
     allowedOrigins: list(env['IDK_MCP_ALLOWED_ORIGINS']).map((o) => new URL(o).origin),
-    subject,
     accessTokenSeconds: seconds(env['IDK_MCP_ACCESS_TOKEN_SECONDS'], 300, 60, 600, 'IDK_MCP_ACCESS_TOKEN_SECONDS'),
     refreshTokenSeconds: seconds(env['IDK_MCP_REFRESH_TOKEN_SECONDS'], 30 * 86_400, 3600, 90 * 86_400,
       'IDK_MCP_REFRESH_TOKEN_SECONDS'),

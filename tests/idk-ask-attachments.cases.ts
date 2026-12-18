@@ -45,6 +45,33 @@ describe('attachments', () => {
     expect(h.objects.objects.size).toBe(0);
   });
 
+  it('stores a file once when it is uploaded twice at once, and the stored file opens', async () => {
+    h = await harness();
+    const id = await newConversation(h);
+    const reserved = await json(await h.call('ana', 'POST', '/v1/attachments', { conversationId: id, name: 'error-log.txt', type: 'text/plain', size: TEXT.byteLength }));
+    const put = () => h.call('ana', 'PUT', `/v1/attachments/${reserved.id as string}/content`, TEXT);
+    const answers = await Promise.all([put(), put()]);
+    const bodies = await Promise.all(answers.map(async (r) => ({ status: r.status, body: await r.json() as unknown })));
+    // One stores it; the other is told it is already stored, not a server error.
+    expect(bodies.map((b) => b.status).sort()).toEqual([200, 422]);
+    expect(bodies.find((b) => b.status === 422)?.body).toEqual({ error: 'already_uploaded' });
+    const read = await h.call('ana', 'GET', `/v1/attachments/${reserved.id as string}`);
+    expect(read.status).toBe(200);
+    expect(new Uint8Array(await read.arrayBuffer())).toEqual(TEXT);
+  });
+
+  it('lets a file be uploaded again after storing it failed part way', async () => {
+    h = await harness();
+    const id = await newConversation(h);
+    const reserved = await json(await h.call('ana', 'POST', '/v1/attachments', { conversationId: id, name: 'error-log.txt', type: 'text/plain', size: TEXT.byteLength }));
+    const put = h.objects.put.bind(h.objects);
+    h.objects.put = () => Promise.reject(new Error('synthetic storage outage'));
+    const failed = await h.call('ana', 'PUT', `/v1/attachments/${reserved.id as string}/content`, TEXT);
+    expect(failed.status).toBeGreaterThanOrEqual(500);
+    h.objects.put = put;
+    expect((await h.call('ana', 'PUT', `/v1/attachments/${reserved.id as string}/content`, TEXT)).status).toBe(200);
+  });
+
   it('downloads only for its owner and only inside its 30 days', async () => {
     h = await harness();
     const id = await newConversation(h);
@@ -137,6 +164,22 @@ describe('attachments', () => {
     expect(h.objects.objects.size).toBe(0);
     const states = await h.db.admin<{ state: string }>('SELECT state FROM idk.attachments WHERE id = ANY($1::uuid[])', [[first, second]]);
     expect(states.map((s) => s.state)).toEqual(['purged', 'purged']);
+  });
+
+  it('deletes a removed file’s name with its key; a file that only expired keeps its name', async () => {
+    h = await harness();
+    const id = await newConversation(h);
+    const removed = await upload(id);
+    const expired = await upload(id);
+    expect((await h.call('ana', 'DELETE', `/v1/attachments/${removed}`)).status).toBe(200);
+    expect(await purgeExpiredAttachments(h.db, h.objects, START + KEPT_FOR_MS)).toEqual({ verified: 1, retry: 0 });
+    const names = async () => Object.fromEntries((await h.db.admin<{ id: string; named: boolean }>(
+      'SELECT id, name_enc IS NOT NULL AS named FROM idk.attachments WHERE id = ANY($1::uuid[])', [[removed, expired]]))
+      .map((row) => [row.id, row.named]));
+    expect(await names()).toEqual({ [removed]: false, [expired]: true });
+    // Deleting the conversation takes the expired file's name too, though its bytes were already gone.
+    await h.call('ana', 'DELETE', `/v1/conversations/${id}`);
+    expect(await names()).toEqual({ [removed]: false, [expired]: false });
   });
 });
 }

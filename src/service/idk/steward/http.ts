@@ -1,6 +1,7 @@
 import type { ActorScope } from '../../../ports/idk/database.js';
-import type { PersonContext, RequestAuthenticator, WorkerContext } from '../../../ports/idk/request-context.js';
+import { IdentityUnavailableError, type PersonContext, type RequestAuthenticator, type WorkerContext } from '../../../ports/idk/request-context.js';
 import { jsonResponse, type RouteHandler, type RouteParams } from '../../router.js';
+import { readAtMost } from '../ask/routes.js';
 
 /** Small HTTP helpers shared by the steward lane's routes. Errors are `{ error, detail? }`. */
 
@@ -19,16 +20,18 @@ export async function readJson(request: Request, maxBytes: number): Promise<unkn
   if (!/^application\/json\b/i.test(type)) fail(415, 'json_only');
   const declared = Number(request.headers.get('content-length') ?? '0');
   if (declared > maxBytes) fail(413, 'too_large');
-  const text = await request.text();
-  if (Buffer.byteLength(text, 'utf8') > maxBytes) fail(413, 'too_large');
+  // Stop reading at the limit: a body sent with no length is never read whole first.
+  const bytes = await readAtMost(request, maxBytes);
+  if (bytes === null) fail(413, 'too_large');
   try {
-    return JSON.parse(text) as unknown;
+    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) as unknown;
   } catch {
     return fail(400, 'invalid_json');
   }
 }
 
 function respond(error: unknown): Response {
+  if (error instanceof IdentityUnavailableError) return jsonResponse(503, { error: 'unavailable' });
   if (error instanceof HttpError) {
     return jsonResponse(error.status, error.detail.length > 0 ? { error: error.code, detail: error.detail } : { error: error.code });
   }

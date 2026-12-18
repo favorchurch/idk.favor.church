@@ -157,11 +157,11 @@ export async function seed(db: PgliteDatabase, nowMs: number, sealer: Sealer): P
     await sealedAttachmentName(sealer, BEN, BEN_FILE, 'synthetic-ben.png'), sealer.keyId]);
 }
 
-type Overrides = Partial<StewardConfig> & Partial<Pick<StewardDependencies, 'chat' | 'objects' | 'scanner'>>;
+type Overrides = Partial<StewardConfig> & Partial<Pick<StewardDependencies, 'chat' | 'objects' | 'scanner' | 'savedAnswers'>>;
 
 /** Builds the steward lane over `w.db` with these settings. Cheap: no new database. */
 export function configure(w: World, overrides: Overrides = {}): void {
-  const { chat, objects, scanner, ...config } = overrides;
+  const { chat, objects, scanner, savedAnswers, ...config } = overrides;
   w.steward = createSteward({
     db: w.db, auth: fakeAuth, publisher: w.publisher, people: w.people, clock: w.clock, cronSecret: CRON_SECRET, sealer: w.sealer,
     config: {
@@ -172,6 +172,7 @@ export function configure(w: World, overrides: Overrides = {}): void {
     ...(chat !== undefined ? { chat } : {}),
     ...(objects !== undefined ? { objects } : {}),
     ...(scanner !== undefined ? { scanner } : {}),
+    ...(savedAnswers !== undefined ? { savedAnswers } : {}),
   });
   w.handler = createService({ environment: 'test', modelMode: 'mock', routes: w.steward.routes });
 }

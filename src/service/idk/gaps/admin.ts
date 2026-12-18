@@ -124,6 +124,9 @@ async function audit(tx: Queryable, person: PersonContext, now: string, action: 
   [now, person.principal.id, action, targetId, JSON.stringify(detail)]);
 }
 
+/** At most this many more cases sent at the same instant as a full page's last one join that page. */
+const TIED_MAX = 1000;
+
 export class AdminGaps {
   constructor(private readonly options: AdminGapOptions) {}
 
@@ -133,18 +136,27 @@ export class AdminGaps {
 
   async list(person: PersonContext, filter: { status: GapStatus | null; before: string | null; limit: number }) {
     return this.options.db.transaction(operatorScope(person), async (tx) => {
-      const rows = await tx.query<StoredCase>(
+      const rows = (await tx.query<StoredCase>(
         `${CASE_SELECT} WHERE ($1::text IS NULL OR c.status = $1) AND ($2::timestamptz IS NULL OR c.created_at < $2::timestamptz)
-         ORDER BY c.created_at DESC, c.id LIMIT $3`, [filter.status, filter.before, filter.limit]);
-      await audit(tx, person, this.#now(), 'admin.gap.list', 'list', { status: filter.status, count: rows.rows.length });
+         ORDER BY c.created_at DESC, c.id LIMIT $3`, [filter.status, filter.before, filter.limit])).rows;
+      // A full page takes every case sent at the same instant as its last one, so `before` misses none.
+      const full = rows.length === filter.limit;
+      const last = rows.at(-1);
+      if (full && last !== undefined) {
+        rows.push(...(await tx.query<StoredCase>(
+          `${CASE_SELECT} WHERE ($1::text IS NULL OR c.status = $1) AND c.created_at = $2::timestamptz AND c.id > $3
+           ORDER BY c.id LIMIT ${TIED_MAX}`, [filter.status, last.created_at, last.id])).rows);
+      }
+      await audit(tx, person, this.#now(), 'admin.gap.list', 'list', { status: filter.status, count: rows.length });
       const opened: CaseRow[] = [];
-      for (const row of rows.rows) {
+      for (const row of rows) {
         const kase = await openCase(this.options.sealer, row);
         if (kase !== null) opened.push(kase);
       }
-      const gaps = opened.map(shown);
-      const last = gaps.at(-1);
-      return { gaps, next: gaps.length === filter.limit && last !== undefined ? last.sentAt : null };
+      // The next page follows the rows read, not the rows that opened: one that will not open is
+      // left out of this page without ending the list.
+      const end = rows.at(-1);
+      return { gaps: opened.map(shown), next: full && end !== undefined ? new Date(end.created_at).toISOString() : null };
     });
   }
 
@@ -166,13 +178,18 @@ export class AdminGaps {
   async answer(person: PersonContext, caseId: string, input: { body: string; links: readonly string[] }) {
     const { db, clock, config, sealer } = this.options;
     return db.transaction(operatorScope(person), async (tx) => {
+      // Locked for writing, not shared: the answer updates this row below, and two answers each
+      // holding a share lock would wait on each other until Postgres aborted one.
       const found = await tx.query<{ kept: boolean; view_scope: unknown }>(
         `SELECT cleared_at IS NULL AND (payload IS NOT NULL OR payload_enc IS NOT NULL) AS kept, view_scope FROM idk.gap_cases
-         WHERE id = $1 FOR SHARE`, [caseId]);
+         WHERE id = $1 FOR NO KEY UPDATE`, [caseId]);
       const kase = found.rows[0];
       if (kase === undefined) return fail(404, 'not_found');
       if (!kase.kept) return fail(409, 'not_kept', ['This question was taken back or closed. There is nothing to answer.']);
       const now = clock();
+      // One count at a time per operator: answers to different cases lock different rows, so two at
+      // once could each see room under the daily limit and both go in.
+      await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended('idk.gap-answer:' || $1, 0))`, [person.principal.id]);
       const recent = await tx.query<{ n: number | string }>(
         'SELECT count(*) AS n FROM idk.gap_answers WHERE contributor_id = $1 AND created_at > $2::timestamptz',
         [person.principal.id, new Date(now - 24 * 3_600_000).toISOString()]);

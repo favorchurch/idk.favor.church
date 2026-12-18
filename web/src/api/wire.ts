@@ -223,7 +223,8 @@ export interface WireGapPreview {
 
 /** GET /v1/b3/activity */
 export interface WireActivity {
-  items: { articleId: string; kind: ActivityKind; expiresAt: number }[];
+  /** `issuedAt` is absent from an older service. */
+  items: { articleId: string; kind: ActivityKind; issuedAt?: number; expiresAt: number }[];
   idle: boolean;
   cursor: number;
 }
@@ -439,13 +440,13 @@ export const fromGapPreview = (w: WireGapPreview): GapPreview => ({
 });
 
 /**
- * The service's cursor is the issue time of the newest event it returned, and each poll returns
- * only events issued after the cursor, so it serves as every returned event's sequence: a later
- * poll always carries a larger one, and the page never replays an event.
+ * Each event's sequence is its own issue time. The service returns every live event on every poll,
+ * so the page skips what it already showed by that time and kind (`applyFeed`). An older service
+ * sends no issue time and only events newer than the cursor, so the cursor stands in for it.
  */
 export const fromActivity = (w: WireActivity): ActivityResponse => ({
   cursor: String(w.cursor),
-  events: w.items.map((i) => ({ articleId: i.articleId, sequence: w.cursor, kind: i.kind, expiresAt: i.expiresAt })),
+  events: w.items.map((i) => ({ articleId: i.articleId, sequence: i.issuedAt ?? w.cursor, kind: i.kind, expiresAt: i.expiresAt })),
 });
 
 export type { Conversation };

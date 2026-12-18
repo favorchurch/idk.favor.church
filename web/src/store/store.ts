@@ -51,6 +51,11 @@ export interface State {
   requestStates: Record<string, Artifact['state']>;
   /** The person's passkeys for device protection, and who at Favor opened what. Null until read. */
   privacy: PrivacySettings | null;
+  /**
+   * The privacy read failed for a reason other than "not offered here". Whether new conversations
+   * must be device-protected is then unknown, and none is started until a read succeeds.
+   */
+  privacyUnknown: boolean;
   /** Device-protected conversations this tab cannot open: no unlocked passkey for them here. */
   locked: Record<string, boolean>;
   /** Device-protected conversations whose latest words this tab could not hand back sealed yet. */
@@ -122,6 +127,7 @@ function blank(phase: Phase): State {
     files: {},
     requestStates: {},
     privacy: null,
+    privacyUnknown: false,
     locked: {},
     unsealed: {},
     gaps: [],
@@ -200,6 +206,7 @@ const uid = (p: string) =>
 /** Drops everything about the person. On sign-out, and on any 401. */
 export function signedOut() {
   forgetPeople();
+  forgetDeleted();
   device.forget();
   commit({ ...blank('signed-out'), b3: state.b3, sidebar: state.sidebar });
 }
@@ -372,7 +379,19 @@ export function fromItem(item: ConversationItem, had?: Conversation): Conversati
   return { ...rest, artifact: had?.artifact ?? rest.artifact ?? null, messages: had?.messages ?? [], busy: had?.busy ?? false };
 }
 
+/**
+ * Conversations this tab deleted. A list or a conversation read that was already on its way when
+ * the delete finished still carries one, and must not put it back on the page.
+ */
+const deleted = new Set<string>();
+
+/** A fresh page or a new person: nothing read from here on is from before a delete in this tab. */
+export function forgetDeleted() {
+  deleted.clear();
+}
+
 export function setConversations(items: ConversationItem[]) {
+  items = items.filter((i) => !deleted.has(i.id));
   update((s) => {
     const byId = new Map(s.conversations.map((c) => [c.id, c]));
     return {
@@ -390,16 +409,63 @@ export function setConversations(items: ConversationItem[]) {
 
 // ----- Writes: to the service, then the cache follows -----
 
-/** Runs an optimistic change, and puts the cache back if the service refuses it. */
-async function optimistic(apply: (s: State) => State, call: () => Promise<unknown>) {
-  const before = state;
+/**
+ * Runs an optimistic change, and puts the cache back if the service refuses it. Resolves true when
+ * the service took it, false when it was put back, so a caller that says "sent" can wait for it.
+ */
+/**
+ * Which change last touched each field of the person's own state, and how many changes are still
+ * on their way. A refused change can put a field back only if no later change touched it; a later
+ * change was built on top of the refused one, so the safe answer then is to read the person's
+ * records again once nothing is on its way.
+ */
+const lastTouch = new Map<keyof Personal, number>();
+let touches = 0;
+let pending = 0;
+let reread = false;
+
+async function rereadPersonal(viewer: string) {
+  try {
+    const [mk, prefs] = await Promise.all([api.myKnowledge(viewer), api.preferences()]);
+    if (state.viewerId === viewer && pending === 0) setPersonal(mk, prefs);
+  } catch {
+    // The page keeps what it shows. The next visit reads the records fresh.
+  }
+}
+
+async function optimistic(apply: (s: State) => State, call: () => Promise<unknown>): Promise<boolean> {
+  const viewer = state.viewerId;
+  const before = personalOf(state, viewer);
   update(apply);
+  const after = personalOf(state, viewer);
+  // The fields of the person's state this change touched, and nothing else.
+  const touched = (Object.keys(after) as (keyof Personal)[]).filter((key) => after[key] !== before[key]);
+  const mark = ++touches;
+  for (const key of touched) lastTouch.set(key, mark);
+  pending += 1;
   try {
     await call();
+    return true;
   } catch (error) {
-    // Only the parts this change touched go back; later changes from elsewhere stay.
-    update((s) => ({ ...s, personal: before.personal }));
-    if (!(error instanceof ApiError && error.signedOut)) console.warn('idk: the service did not take that change', error);
+    if (error instanceof ApiError && error.signedOut) return false;
+    // Only the parts this change touched go back, and only where nothing changed them since.
+    const mine = touched.filter((key) => lastTouch.get(key) === mark);
+    if (mine.length < touched.length) reread = true;
+    update((s) => {
+      if (s.viewerId !== viewer) return s;
+      const now = personalOf(s, viewer);
+      const restored = { ...now };
+      for (const key of mine) (restored as Record<string, unknown>)[key] = before[key];
+      return { ...s, personal: { ...s.personal, [viewer]: restored } };
+    });
+    console.warn('idk: the service did not take that change', error);
+    return false;
+  } finally {
+    pending -= 1;
+    if (pending === 0 && reread) {
+      reread = false;
+      void rereadPersonal(viewer);
+    }
   }
 }
 
@@ -474,16 +540,19 @@ export const actions = {
    * "Useful" or "not useful", on the version the person is reading. Their own answer, which they
    * can change or take back. B3 is given counts, never who. "Not useful" may carry a note.
    */
-  rateArticle(_who: string, slug: string, value: 'useful' | 'not' | null, note?: string) {
+  rateArticle(_who: string, slug: string, value: 'useful' | 'not' | null, note?: string, shown?: number): Promise<boolean> {
     const article = state.articles[slug];
-    if (!article) return;
-    void optimistic(
+    if (!article) return Promise.resolve(false);
+    // The answer is about the version on the reader's screen. If B3 has published a newer one
+    // since, the service says so and the answer is not counted against a version they never saw.
+    const version = shown ?? article.version;
+    return optimistic(
       (s) =>
         mine(s, (p) => {
           const { [slug]: _old, ...rest } = p.useful;
-          return { ...p, useful: value ? { ...rest, [slug]: { value, version: article.version, at: today() } } : rest };
+          return { ...p, useful: value ? { ...rest, [slug]: { value, version, at: today() } } : rest };
         }),
-      () => api.helpfulness(articleIdOf(state, slug), { version: article.version, value, ...(note ? { note } : {}) }),
+      () => api.helpfulness(articleIdOf(state, slug), { version, value, ...(note ? { note } : {}) }),
     );
   },
   /** Where the reader is. Not sent at all while they have history paused. */
@@ -589,8 +658,10 @@ export const actions = {
     if (had.protection === 'device' && (state.locked[id] || !device.keyFor(had.deviceKeyId))) return;
     update((s) => ({ ...s, conversations: s.conversations.map((c) => (c.id === id ? { ...c, title: name } : c)) }));
     const save = had.protection === 'device' ? device.sealAndStore(had, [], name) : api.renameConversation(id, name);
+    // A refused rename goes back only if nothing renamed the conversation since: a later rename
+    // that the service took stays.
     void save.catch(() =>
-      update((s) => ({ ...s, conversations: s.conversations.map((c) => (c.id === id ? { ...c, title: had.title } : c)) })),
+      update((s) => ({ ...s, conversations: s.conversations.map((c) => (c.id === id && c.title === name ? { ...c, title: had.title } : c)) })),
     );
   },
   /**
@@ -599,12 +670,14 @@ export const actions = {
    */
   async deleteConversation(_who: string, id: string) {
     const r = await api.deleteConversation(id);
+    deleted.add(id);
     update((s) => ({ ...s, conversations: s.conversations.filter((c) => c.id !== id) }));
     return r;
   },
   async deleteAllConversations(_who: string) {
     for (const c of [...state.conversations]) {
       await api.deleteConversation(c.id);
+      deleted.add(c.id);
       update((s) => ({ ...s, conversations: s.conversations.filter((x) => x.id !== c.id) }));
     }
   },
@@ -612,8 +685,8 @@ export const actions = {
   // ----- Shared knowledge -----
 
   /** A reader's note that something is wrong. It is the "not useful" answer with a note (idk-api.md). */
-  flag(slug: string, by: string, note: string) {
-    actions.rateArticle(by, slug, 'not', note);
+  flag(slug: string, by: string, note: string, shown?: number): Promise<boolean> {
+    return actions.rateArticle(by, slug, 'not', note, shown);
   },
   /**
    * A section owner decides something B3 would not. The decision names the revision they had on
@@ -740,6 +813,8 @@ export function loadConversation(id: string, force = false): Promise<void> {
       const sent = await api.conversation(id);
       // Device protection: opened here with this tab's key, or kept locked.
       const { conversation: opened, locked } = await device.openConversation(sent);
+      // Deleted here while this read was on its way: it stays deleted.
+      if (deleted.has(id)) return;
       const had = state.conversations.find((x) => x.id === id);
       // A turn running in this tab owns the messages until it ends.
       if (had?.busy) return;
@@ -795,10 +870,27 @@ export async function openTitles(items: ConversationItem[]): Promise<Conversatio
   return Promise.all(items.map(async (i) => (i.protection === 'device' ? { ...i, title: await device.openTitle(i) } : i)));
 }
 
-/** The person's passkeys and access log. Quietly empty where the service does not offer them. */
+/**
+ * Reads the person's passkeys and access log. A 404 means the service does not offer them: privacy
+ * is null and known. Any other failure leaves privacy unknown, never quietly "off", so a person
+ * with device protection never gets a standard conversation because one read failed.
+ */
+export async function readPrivacy(): Promise<{ privacy: PrivacySettings | null; known: boolean }> {
+  try {
+    return { privacy: await api.privacy(), known: true };
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return { privacy: null, known: true };
+    if (error instanceof ApiError && error.signedOut) throw error;
+    return { privacy: null, known: false };
+  }
+}
+
+/** The person's passkeys and access log. A failed read keeps what this tab already knew. */
 export async function loadPrivacy() {
-  const privacy = await api.privacy().catch(() => null);
-  update((s) => ({ ...s, privacy }));
+  const read = await readPrivacy();
+  update((s) => (read.known
+    ? { ...s, privacy: read.privacy, privacyUnknown: false }
+    : { ...s, privacyUnknown: s.privacy === null }));
 }
 
 /** Whether new conversations are device-protected: the person has a passkey turned on for it. */

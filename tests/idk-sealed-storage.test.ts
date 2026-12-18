@@ -303,6 +303,25 @@ describe('key rotation', () => {
     expect((await db.admin<{ key_id: string }>('SELECT key_id FROM idk.conversations WHERE id = $1', [rows[0]?.id]))[0]?.key_id).toBe('k-2026a');
   });
 
+  it('moves only its own environment’s rows on a shared database, and counts the others apart', async () => {
+    const elsewhere = await makeHarness({ db, cipher: testCipher({ keys: { 'preview-2026a': freshKey() }, environment: 'preview' }) });
+    // More rows from the other environment than one run will try, sorting ahead of ours.
+    for (let i = 0; i < 12; i += 1) await json(await elsewhere.call('ana', 'POST', '/v1/conversations', { title: `Synthetic preview ${String(i)}` }));
+    const k1 = freshKey();
+    const ours = await makeHarness({ db, cipher: testCipher({ keys: { 'k-2026a': k1 } }) });
+    const mine = (await json(await ours.call('ben', 'POST', '/v1/conversations', { title: 'Synthetic production title' }))).conversation.id as string;
+
+    const rotated = testCipher({ keys: { 'k-2026a': k1, 'k-2026b': freshKey() }, active: 'k-2026b' });
+    const summary = await rewrapBatch(db, rotated, { limit: 5, scanLimit: 5 });
+    expect(summary.failed).toBe(0);
+    expect(summary.rewrapped).toBeGreaterThan(0);
+    expect((await db.admin<{ key_id: string }>('SELECT key_id FROM idk.conversations WHERE id = $1', [mine]))[0]?.key_id).toBe('k-2026b');
+    expect(summary.remaining['conversations']).toBe(0);
+    expect(summary.elsewhere['conversations']).toBeGreaterThanOrEqual(12);
+    const untouched = await db.admin<{ n: number }>(`SELECT count(*)::int AS n FROM idk.conversations WHERE key_id = 'preview-2026a'`);
+    expect(untouched[0]?.n).toBeGreaterThanOrEqual(12);
+  });
+
   it('runs as the data.rewrap batch from the internal cron route', async () => {
     const h = await makeHarness({ db });
     await json(await h.call('ana', 'POST', '/v1/conversations', { title: 'Synthetic cron title' }));

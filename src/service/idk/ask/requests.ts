@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { evaluateSubmission } from '../../../domain/request-draft.js';
 import { formatRequestTitle } from '../../../domain/template-catalog.js';
-import type { FilingFile } from '../../../ports/idk/filing.js';
+import type { FilingFile, FilingTarget } from '../../../ports/idk/filing.js';
 import type { PersonContext } from '../../../ports/idk/request-context.js';
 import { attachmentUsable, dropFromOpenDrafts, readAttachmentBytes, type AttachmentRow } from '../attachments/index.js';
 import { artifactFor, grantName, ownedConversation, scopeOf } from './conversations.js';
@@ -68,7 +68,7 @@ export class RequestService {
     const owner = person.principal.id;
     const templates = await this.#templates();
     return this.deps.db.transaction(scopeOf(person), async (tx) => {
-      if ((await ownedConversation(tx, this.deps.sealer, owner, conversationId)) === null) return problem(404, 'not_found');
+      if ((await ownedConversation(tx, this.deps.sealer, owner, conversationId, 'share')) === null) return problem(404, 'not_found');
       const draft = await currentDraft(tx, this.deps.sealer, owner, conversationId, true);
       if (draft === null) return problem(404, 'not_found');
       if (draft.state === 'submitting' || draft.state === 'submitted' || (await this.#liveAttempt(tx, draft.id)) !== null) {
@@ -112,7 +112,7 @@ export class RequestService {
     const owner = person.principal.id;
     const templates = await this.#templates();
     return this.deps.db.transaction(scopeOf(person), async (tx) => {
-      if ((await ownedConversation(tx, this.deps.sealer, owner, conversationId)) === null) return problem(404, 'not_found');
+      if ((await ownedConversation(tx, this.deps.sealer, owner, conversationId, 'share')) === null) return problem(404, 'not_found');
       let draft = await currentDraft(tx, this.deps.sealer, owner, conversationId, true);
       if (draft === null) return problem(404, 'not_found');
       const current = async () => artifactFor(tx, this.deps, owner, conversationId, this.now());
@@ -167,7 +167,7 @@ export class RequestService {
     };
     const prepared: Prepared = await this.deps.db.transaction(scopeOf(person), async (tx) => {
       const answer = (outcome: RequestOutcome) => ({ kind: 'answer' as const, outcome });
-      if ((await ownedConversation(tx, this.deps.sealer, owner, conversationId)) === null) return answer(problem(404, 'not_found'));
+      if ((await ownedConversation(tx, this.deps.sealer, owner, conversationId, 'share')) === null) return answer(problem(404, 'not_found'));
       const draft = await currentDraft(tx, this.deps.sealer, owner, conversationId, true);
       if (draft === null) return answer(problem(404, 'not_found'));
       const current = async () => artifactFor(tx, this.deps, owner, conversationId, this.now());
@@ -210,10 +210,15 @@ export class RequestService {
           attestationFieldKeys: template.fields.filter((field) => field.kind === 'attestation').map((field) => field.key),
         });
       if (!decision.allowed) return answer(problem(422, 'refused', { detail: [...decision.blockers], artifact: await current() }));
-      const grant = await tx.query<{ display_name: string; secret_ref: string }>(
-        `SELECT display_name, secret_ref FROM idk.delegated_grants WHERE owner_id = $1 AND provider = 'basecamp' AND revoked_at IS NULL`, [owner]);
+      const grant = await tx.query<{ display_name: string; secret_ref: string; reconnected: boolean }>(
+        `SELECT display_name, secret_ref,
+           coalesce(granted_at > (SELECT confirmed_at FROM idk.request_drafts WHERE id = $2), true) AS reconnected
+         FROM idk.delegated_grants WHERE owner_id = $1 AND provider = 'basecamp' AND revoked_at IS NULL`, [owner, draft.id]);
       const held = grant.rows[0];
       if (held === undefined) return answer(problem(409, 'not_connected', { action: 'reconnect' }));
+      // The confirmation showed who the request is filed as. Basecamp connected again since then may
+      // be someone else, so the person confirms again.
+      if (held.reconnected) return answer(problem(409, 'not_confirmed', { artifact: await current() }));
 
       // One row per confirmed fingerprint. A definitive failure before is reused, so the destination's
       // dedupe key stays the same across every attempt at this content.
@@ -223,9 +228,9 @@ export class RequestService {
       if (prior.rows[0] !== undefined) {
         const reopened = await tx.query<AttemptRow>(
           `UPDATE idk.filing_attempts SET state = 'pending', idempotency_key = $2, started_at = $3, settled_at = NULL,
-             failure_code = NULL, reconcile_after = NULL, acting_as = $4, revision = $5
+             failure_code = NULL, reconcile_after = NULL, acting_as = $4, revision = $5, destination = $6
            WHERE id = $1 AND state = 'failed' RETURNING ${ATTEMPT_COLUMNS}`,
-          [prior.rows[0].id, key, at, held.display_name, draft.revision]);
+          [prior.rows[0].id, key, at, held.display_name, draft.revision, JSON.stringify(template.filingTarget)]);
         if (reopened.rows[0] === undefined) return answer(problem(409, 'filing_unresolved', { action: 'check_status', artifact: await current() }));
         attempt = reopened.rows[0];
       } else {
@@ -282,8 +287,8 @@ export class RequestService {
       if ((await ownedConversation(tx, this.deps.sealer, owner, conversationId)) === null) return null;
       const draft = await currentDraft(tx, this.deps.sealer, owner, conversationId);
       if (draft === null) return null;
-      const attempt = await tx.query<AttemptRow>(
-        `SELECT ${ATTEMPT_COLUMNS} FROM idk.filing_attempts WHERE draft_id = $1 ORDER BY started_at DESC LIMIT 1`, [draft.id]);
+      const attempt = await tx.query<AttemptRow & { destination: FilingTarget | null }>(
+        `SELECT ${ATTEMPT_COLUMNS}, destination FROM idk.filing_attempts WHERE draft_id = $1 ORDER BY started_at DESC LIMIT 1`, [draft.id]);
       const grant = await tx.query<{ secret_ref: string }>(
         `SELECT secret_ref FROM idk.delegated_grants WHERE owner_id = $1 AND provider = 'basecamp' AND revoked_at IS NULL`, [owner]);
       return { draft, attempt: attempt.rows[0] ?? null, secretRef: grant.rows[0]?.secret_ref ?? null };
@@ -298,8 +303,8 @@ export class RequestService {
     }
     if (attempt?.state === 'uncertain' && this.deps.filing.mode === 'enabled') {
       const token = found.secretRef === null ? null : await this.#accessToken(found.secretRef, person.principal.id);
-      const template = (await this.#templates()).find((entry) => entry.id === draft.template_id);
-      const target = template?.filingTarget ?? null;
+      // Searched where it was sent: the template's target may have changed since.
+      const target = found.attempt?.destination ?? null;
       const lookup = token === null || target === null
         ? { kind: 'unknown' as const }
         : await this.deps.filing.provider.find({ dedupeKey: dedupeKeyOf(draft.id, attempt.fingerprint), target, accessToken: token });
@@ -333,15 +338,25 @@ export class RequestService {
     outcome: { kind: 'filed'; reference: string; url: string; filedAt: string } | { kind: 'failed'; code: string } | { kind: 'uncertain'; code: string },
   ): Promise<void> {
     const at = new Date(this.now()).toISOString();
+    // Only the attempt as it was read: the same key, in the same state. A retry reopens a failed
+    // attempt with a new key, and another request may have settled it meanwhile. Neither is
+    // overwritten. A receipt is kept whether the attempt was still pending or already uncertain.
+    const from = outcome.kind === 'filed' ? ['pending', 'uncertain'] : [attempt.state];
     await this.deps.db.transaction(scopeOf(person), async (tx) => {
+      const unchanged = (key: number, states: number) => `id = $1 AND idempotency_key = $${String(key)} AND state = ANY($${String(states)}::text[])`;
       if (outcome.kind === 'filed') {
-        await tx.query(
+        const settled = await tx.query(
           `UPDATE idk.filing_attempts SET state = 'filed', settled_at = $2, receipt_reference = $3, receipt_url = $4, failure_code = NULL
-           WHERE id = $1`, [attempt.id, outcome.filedAt, outcome.reference, outcome.url]);
+           WHERE ${unchanged(5, 6)}`,
+          [attempt.id, outcome.filedAt, outcome.reference, outcome.url, attempt.idempotency_key, from]);
+        if (settled.rowCount === 0) return;
         await tx.query(`UPDATE idk.request_drafts SET state = 'submitted', problem = NULL, updated_at = $2 WHERE id = $1`, [draft.id, at]);
       } else if (outcome.kind === 'failed') {
-        await tx.query(`UPDATE idk.filing_attempts SET state = 'failed', settled_at = $2, failure_code = $3 WHERE id = $1`,
-          [attempt.id, at, outcome.code]);
+        const settled = await tx.query(
+          `UPDATE idk.filing_attempts SET state = 'failed', settled_at = $2, failure_code = $3
+           WHERE ${unchanged(4, 5)}`,
+          [attempt.id, at, outcome.code, attempt.idempotency_key, from]);
+        if (settled.rowCount === 0) return;
         const reconnect = outcome.code === 'unauthorized';
         await tx.query(`UPDATE idk.request_drafts SET state = 'action_required', problem = $2, updated_at = $3 WHERE id = $1`, [
           draft.id,
@@ -352,10 +367,11 @@ export class RequestService {
               : { message: 'Basecamp did not file this. Nothing was created. You can try again.', action: 'retry' }),
           at]);
       } else {
-        await tx.query(
+        const settled = await tx.query(
           `UPDATE idk.filing_attempts SET state = 'uncertain', failure_code = $2,
-             reconcile_after = coalesce(reconcile_after, $3) WHERE id = $1`,
-          [attempt.id, outcome.code, new Date(this.now() + this.#window()).toISOString()]);
+             reconcile_after = coalesce(reconcile_after, $3) WHERE ${unchanged(4, 5)}`,
+          [attempt.id, outcome.code, new Date(this.now() + this.#window()).toISOString(), attempt.idempotency_key, from]);
+        if (settled.rowCount === 0) return;
         await tx.query(`UPDATE idk.request_drafts SET state = 'action_required', problem = $2, updated_at = $3 WHERE id = $1`, [
           draft.id,
           JSON.stringify({ message: "We couldn't confirm that Basecamp received this. Check Basecamp before filing again.", action: 'check_status' }),

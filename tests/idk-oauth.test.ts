@@ -2,11 +2,13 @@
 // rotation and reuse detection, revocation, the kill switch and environment binding.
 // Synthetic people, clients and hosts; keys per run; no network.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Database, Queryable } from '../src/ports/idk/database.js';
 import { dotsBridgeConfigFromEnv, DotsBridgeConfigError } from '../src/service/idk/oauth/config.js';
+import { BridgeStore } from '../src/service/idk/oauth/store.js';
 import {
   ALL_SCOPES, authorizeUrl, CIMD_CLIENT, createBridgeWorld, engageKillSwitch, form, link, mcp, OPERATOR_ROCK_ID, ORIGIN,
   OTHER_REDIRECT, pkce, PROD_ORIGIN, READER_ROCK_ID, REDIRECT, requestIdOf, resetBridge, sessionCookie, STATIC_CLIENT,
-  type Bridge,
+  withRequestCookie, type Bridge,
 } from './idk-oauth-support.js';
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
@@ -90,7 +92,7 @@ describe('the authorization code flow', () => {
     expect(html).toContain('worker:synthetic-bananabot');
     expect(html).toContain('Synthetic Chat');
     const decided = await w.handler(form('/oauth/authorize', { request_id: requestIdOf(html), decision: 'approve',
-      scope: 'health:read' }, { cookie, origin: ORIGIN }));
+      scope: 'health:read' }, { cookie: withRequestCookie(page, cookie), origin: ORIGIN }));
     expect(decided.status).toBe(302);
     const location = new URL(decided.headers.get('location') ?? '');
     expect(`${location.origin}${location.pathname}`).toBe(REDIRECT);
@@ -105,7 +107,7 @@ describe('the authorization code flow', () => {
     const page = await w.handler(new Request(authorizeUrl({ response_type: 'code', client_id: CIMD_CLIENT, redirect_uri: REDIRECT,
       code_challenge: challenge, code_challenge_method: 'S256', scope: 'health:read' }), { headers: { cookie } }));
     const decided = await w.handler(form('/oauth/authorize', { request_id: requestIdOf(await page.text()), decision: 'approve',
-      scope: 'health:read' }, { cookie, origin: ORIGIN }));
+      scope: 'health:read' }, { cookie: withRequestCookie(page, cookie), origin: ORIGIN }));
     const code = new URL(decided.headers.get('location') ?? '').searchParams.get('code') ?? '';
     const wrong = await w.handler(form('/oauth/token', { grant_type: 'authorization_code', code, redirect_uri: REDIRECT,
       code_verifier: pkce().verifier, client_id: CIMD_CLIENT }));
@@ -137,7 +139,7 @@ describe('the authorization code flow', () => {
     const page = await w.handler(new Request(authorizeUrl({ response_type: 'code', client_id: STATIC_CLIENT,
       redirect_uri: REDIRECT, code_challenge: challenge, code_challenge_method: 'S256', scope: 'health:read' }), { headers: { cookie } }));
     const decided = await w.handler(form('/oauth/authorize', { request_id: requestIdOf(await page.text()), decision: 'approve',
-      scope: 'health:read' }, { cookie, origin: ORIGIN }));
+      scope: 'health:read' }, { cookie: withRequestCookie(page, cookie), origin: ORIGIN }));
     const code = new URL(decided.headers.get('location') ?? '').searchParams.get('code') ?? '';
     const wrong = await w.handler(form('/oauth/token', { grant_type: 'authorization_code', code, redirect_uri: OTHER_REDIRECT,
       code_verifier: verifier, client_id: STATIC_CLIENT }));
@@ -151,7 +153,7 @@ describe('the authorization code flow', () => {
     expect(location.pathname).toBe('/auth/sign-in');
     const back = location.searchParams.get('return') ?? '';
     expect(back).toMatch(/^\/oauth\/authorize\?request_id=idk_preview_rq_.+&after_sign_in=1$/);
-    const again = await w.handler(new Request(`${ORIGIN}${back}`));
+    const again = await w.handler(new Request(`${ORIGIN}${back}`, { headers: { cookie: withRequestCookie(signedOut, '') } }));
     expect(again.status).toBe(403);
     expect(await w.db.admin('SELECT 1 FROM idk.oauth_grants')).toHaveLength(0);
   });
@@ -164,8 +166,28 @@ describe('the authorization code flow', () => {
     const requestId = requestIdOf(await operatorPage.text());
     const cookie = await sessionCookie(w, READER_ROCK_ID);
     const decided = await w.handler(form('/oauth/authorize', { request_id: requestId, decision: 'approve', scope: 'health:read' },
-      { cookie, origin: ORIGIN }));
+      { cookie: withRequestCookie(operatorPage, cookie), origin: ORIGIN }));
     expect(decided.status).toBe(403);
+    expect(await w.db.admin('SELECT 1 FROM idk.oauth_grants')).toHaveLength(0);
+  });
+
+  it('shows and decides a link request only in the browser that started it', async () => {
+    // Someone else starts a request while signed out and learns its id from the sign-in redirect.
+    const started = await consentPage(null);
+    const setCookie = started.headers.getSetCookie().find((c) => c.startsWith('__Host-idk_oauthreq='));
+    expect(setCookie).toMatch(/^__Host-idk_oauthreq=[A-Za-z0-9_-]+; Path=\/; HttpOnly; Secure; SameSite=Lax; Max-Age=600$/);
+    const back = new URL(started.headers.get('location') ?? '').searchParams.get('return') ?? '';
+    const requestId = new URL(`${ORIGIN}${back}`).searchParams.get('request_id') ?? '';
+    // They send that link to an operator, whose browser never started it.
+    const cookie = await sessionCookie(w, OPERATOR_ROCK_ID);
+    const shown = await w.handler(new Request(`${ORIGIN}/oauth/authorize?request_id=${encodeURIComponent(requestId)}`,
+      { headers: { cookie } }));
+    expect(shown.status).toBe(400);
+    expect(await shown.text()).not.toContain('name="request_id"');
+    const decided = await w.handler(form('/oauth/authorize', { request_id: requestId, decision: 'approve', scope: 'health:read' },
+      { cookie, origin: ORIGIN }));
+    expect(decided.status).toBe(400);
+    expect(decided.headers.get('location')).toBeNull();
     expect(await w.db.admin('SELECT 1 FROM idk.oauth_grants')).toHaveLength(0);
   });
 
@@ -173,7 +195,7 @@ describe('the authorization code flow', () => {
     const page = await consentPage(OPERATOR_ROCK_ID);
     const cookie = await sessionCookie(w, OPERATOR_ROCK_ID);
     const decided = await w.handler(form('/oauth/authorize', { request_id: requestIdOf(await page.text()), decision: 'approve',
-      scope: 'health:read' }, { cookie, origin: 'https://evil.example.test' }));
+      scope: 'health:read' }, { cookie: withRequestCookie(page, cookie), origin: 'https://evil.example.test' }));
     expect(decided.status).toBe(403);
   });
 
@@ -181,11 +203,34 @@ describe('the authorization code flow', () => {
     const page = await consentPage(OPERATOR_ROCK_ID);
     const cookie = await sessionCookie(w, OPERATOR_ROCK_ID);
     const requestId = requestIdOf(await page.text());
-    const denied = await w.handler(form('/oauth/authorize', { request_id: requestId, decision: 'deny' }, { cookie, origin: ORIGIN }));
+    const bound = withRequestCookie(page, cookie);
+    const denied = await w.handler(form('/oauth/authorize', { request_id: requestId, decision: 'deny' }, { cookie: bound, origin: ORIGIN }));
     expect(new URL(denied.headers.get('location') ?? '').searchParams.get('error')).toBe('access_denied');
     const replay = await w.handler(form('/oauth/authorize', { request_id: requestId, decision: 'approve', scope: 'health:read' },
-      { cookie, origin: ORIGIN }));
+      { cookie: bound, origin: ORIGIN }));
     expect(replay.status).toBe(400);
+  });
+
+  it('serialises approvals for the same client and bot before superseding, so two at once leave one live link', async () => {
+    const page = await consentPage(OPERATOR_ROCK_ID);
+    const requestId = requestIdOf(await page.text());
+    const seen: string[] = [];
+    const recording: Database = {
+      transaction: (scope, work) => w.db.transaction(scope, (tx) => work({
+        query: (text: string, values?: readonly unknown[]) => {
+          seen.push(text);
+          return tx.query(text, values);
+        },
+      } as Queryable)),
+      close: () => w.db.close(),
+    };
+    const store = new BridgeStore(recording, w.bridge.config, () => w.clock.ms);
+    const decided = await store.decide(`person:preview:${OPERATOR_ROCK_ID}`, requestId, ['health:read']);
+    expect(decided?.code).not.toBeNull();
+    const lock = seen.findIndex((text) => text.includes('pg_advisory_xact_lock') && text.includes('idk.oauth-grant:'));
+    const supersede = seen.findIndex((text) => text.includes('UPDATE idk.oauth_grants'));
+    expect(lock).toBeGreaterThanOrEqual(0);
+    expect(lock).toBeLessThan(supersede);
   });
 
   it('lets the operator narrow the scopes, never widen them', async () => {
@@ -200,6 +245,14 @@ describe('the authorization code flow', () => {
       code_verifier: linked.verifier, client_id: CIMD_CLIENT }));
     expect(await json(again)).toEqual({ error: 'invalid_grant' });
     expect((await w.handler(health(linked.tokens.access_token))).status).toBe(401);
+  });
+
+  it('a spent code without its verifier is refused and ends nothing', async () => {
+    const linked = await link(w);
+    const again = await w.handler(form('/oauth/token', { grant_type: 'authorization_code', code: linked.code, redirect_uri: REDIRECT,
+      code_verifier: 'not-the-verifier-not-the-verifier-not-the-verifier', client_id: CIMD_CLIENT }));
+    expect(await json(again)).toEqual({ error: 'invalid_grant' });
+    expect((await w.handler(health(linked.tokens.access_token))).status).toBe(200);
   });
 
   it('refuses a client that tries to authenticate with a secret (public clients only)', async () => {
@@ -225,7 +278,8 @@ describe('tokens over time', () => {
       grant_type: 'refresh_token', refresh_token: linked.tokens.refresh_token ?? '', client_id: CIMD_CLIENT })));
     expect(first.refresh_token).not.toBe(linked.tokens.refresh_token);
     expect((await w.handler(health(first.access_token))).status).toBe(200);
-    // The spent refresh token comes back: someone else holds it.
+    // The spent refresh token comes back later: someone else holds it.
+    w.clock.ms += 11_000;
     const reused = await w.handler(form('/oauth/token', { grant_type: 'refresh_token',
       refresh_token: linked.tokens.refresh_token ?? '', client_id: CIMD_CLIENT }));
     expect(await json(reused)).toEqual({ error: 'invalid_grant' });
@@ -237,6 +291,67 @@ describe('tokens over time', () => {
     expect(grant?.revoked_reason).toBe('refresh-reused');
     const audit = await w.db.admin('SELECT 1 FROM idk.audit_log WHERE action = $1', ['oauth.refresh.reuse']);
     expect(audit).toHaveLength(1);
+  });
+
+  it('refuses a spent refresh token presented again within moments, without ending the link the first refresh renewed', async () => {
+    const linked = await link(w);
+    const first = await json<{ access_token: string; refresh_token: string }>(await w.handler(form('/oauth/token', {
+      grant_type: 'refresh_token', refresh_token: linked.tokens.refresh_token ?? '', client_id: CIMD_CLIENT })));
+    // A second worker of the same client refreshes with the same token a moment later.
+    w.clock.ms += 2_000;
+    const racing = await w.handler(form('/oauth/token', { grant_type: 'refresh_token',
+      refresh_token: linked.tokens.refresh_token ?? '', client_id: CIMD_CLIENT }));
+    expect(await json(racing)).toEqual({ error: 'invalid_grant' });
+    expect((await w.handler(health(first.access_token))).status).toBe(200);
+    const next = await json<{ refresh_token?: string }>(await w.handler(form('/oauth/token', { grant_type: 'refresh_token',
+      refresh_token: first.refresh_token, client_id: CIMD_CLIENT })));
+    expect(next.refresh_token).toMatch(/^idk_preview_rt_/);
+    const [grant] = await w.db.admin<{ revoked_at: unknown }>('SELECT revoked_at FROM idk.oauth_grants');
+    expect(grant?.revoked_at).toBeNull();
+  });
+
+  it('narrows only the access token on a refresh, so the link keeps working with its full scope', async () => {
+    const linked = await link(w);
+    const granted = linked.tokens.scope.split(' ');
+    const narrowed = await json<{ access_token: string; refresh_token?: string; scope: string }>(await w.handler(form('/oauth/token', {
+      grant_type: 'refresh_token', refresh_token: linked.tokens.refresh_token ?? '', client_id: CIMD_CLIENT, scope: 'health:read' })));
+    expect(narrowed.scope).toBe('health:read');
+    expect(narrowed.refresh_token).toMatch(/^idk_preview_rt_/);
+    expect((await w.handler(health(narrowed.access_token))).status).toBe(200);
+    const [stored] = await w.db.admin<{ scopes: string[] }>(
+      `SELECT scopes FROM idk.oauth_tokens WHERE kind = 'refresh' AND rotated_at IS NULL AND revoked_at IS NULL`);
+    expect([...(stored?.scopes ?? [])].sort()).toEqual([...granted].sort());
+    // The next refresh, with no scope, gets the full grant back.
+    const full = await json<{ refresh_token?: string; scope: string }>(await w.handler(form('/oauth/token', {
+      grant_type: 'refresh_token', refresh_token: narrowed.refresh_token ?? '', client_id: CIMD_CLIENT })));
+    expect(full.scope.split(' ').sort()).toEqual([...granted].sort());
+    expect(full.refresh_token).toMatch(/^idk_preview_rt_/);
+    const [grant] = await w.db.admin<{ revoked_at: unknown }>('SELECT revoked_at FROM idk.oauth_grants');
+    expect(grant?.revoked_at).toBeNull();
+  });
+
+  it('refuses a refresh that asks for offline access and no tool scope, and spends nothing', async () => {
+    const linked = await link(w);
+    const refused = await w.handler(form('/oauth/token', {
+      grant_type: 'refresh_token', refresh_token: linked.tokens.refresh_token ?? '', client_id: CIMD_CLIENT, scope: 'offline_access' }));
+    expect(refused.status).toBe(400);
+    expect(await json(refused)).toMatchObject({ error: 'invalid_scope' });
+    const again = await w.handler(form('/oauth/token', {
+      grant_type: 'refresh_token', refresh_token: linked.tokens.refresh_token ?? '', client_id: CIMD_CLIENT }));
+    expect(again.status).toBe(200);
+  });
+
+  it('a second approved link for the same client and bot supersedes the first, and ends its tokens', async () => {
+    const first = await link(w);
+    const second = await link(w);
+    expect((await w.handler(health(first.tokens.access_token))).status).toBe(401);
+    const refreshed = await w.handler(form('/oauth/token', { grant_type: 'refresh_token',
+      refresh_token: first.tokens.refresh_token ?? '', client_id: CIMD_CLIENT }));
+    expect(await json(refreshed)).toEqual({ error: 'invalid_grant' });
+    expect((await w.handler(health(second.tokens.access_token))).status).toBe(200);
+    const grants = await w.db.admin<{ revoked_reason: string | null }>(
+      'SELECT revoked_reason FROM idk.oauth_grants ORDER BY approved_at, revoked_reason NULLS LAST');
+    expect(grants.map((g) => g.revoked_reason).sort()).toEqual([null, 'superseded'].sort());
   });
 
   it('refuses a refresh token presented by another client', async () => {

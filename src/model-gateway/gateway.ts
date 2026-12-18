@@ -6,6 +6,14 @@ import type { SpendReservations } from './spend-reservations.js';
 import type { ModelProvider, ModelRequest, ModelResult, ModelStreamOptions, UsageRecord } from './types.js';
 import type { UsageLedger } from './usage-ledger.js';
 
+
+/** A whole answer came back, but handing its text to the caller failed. Carries the answer's usage. */
+class HandOverFailed extends Error {
+  constructor(override readonly cause: unknown, readonly result: ModelResult) {
+    super('The answer could not be handed over.');
+  }
+}
+
 export { ModelAbortedError, ModelAccessError, ModelProviderError, ModelSpendLimitError } from './errors.js';
 
 export type ModelAccess =
@@ -206,7 +214,7 @@ export function createModelGateway(options: ModelGatewayOptions): ModelGateway {
   // and reads the ledger again; at most one unrecorded call per instance escapes the count.
   let ledgerWriteFailed = false;
   if (access.mode === 'mock') {
-    provider = options.mockProvider ?? new MockModelProvider();
+    provider = options.mockProvider ?? new MockModelProvider({}, {}, { record: false });
     if (provider.kind !== 'mock') {
       throw new ModelAccessError('A live provider was supplied where only a mock is permitted.');
     }
@@ -293,6 +301,20 @@ export function createModelGateway(options: ModelGatewayOptions): ModelGateway {
     try {
       result = await call();
     } catch (error) {
+      if (error instanceof HandOverFailed) {
+        const { usage } = error.result;
+        await record({
+          outcome: 'failed',
+          failure: error.cause instanceof ModelProviderError ? error.cause.failure
+            : error.cause instanceof ModelAbortedError ? 'aborted' : 'unknown',
+          inputTokens: usage.inputTokens,
+          outputTokens: usage.outputTokens,
+          cacheReadInputTokens: usage.cacheReadInputTokens ?? 0,
+          cacheWriteInputTokens: usage.cacheWriteInputTokens ?? 0,
+          stopReason: error.result.stopReason,
+        });
+        throw error.cause;
+      }
       // The vendor may have billed this attempt. Record that it happened, with usage unknown.
       await record({
         outcome: 'failed',
@@ -329,7 +351,12 @@ export function createModelGateway(options: ModelGatewayOptions): ModelGateway {
         if (provider.stream !== undefined) return provider.stream(request, streamOptions);
         // A provider that cannot stream (today, the live one) answers whole, handed over as one piece.
         const result = await provider.complete(request);
-        if (result.text.length > 0) await streamOptions.onDelta(result.text);
+        try {
+          if (result.text.length > 0) await streamOptions.onDelta(result.text);
+        } catch (error) {
+          // The call finished and its usage is known: record it, though handing the text on failed.
+          throw new HandOverFailed(error, result);
+        }
         return result;
       });
     },

@@ -25,6 +25,7 @@ import { createStoredCredentialGateway } from '../src/model-gateway/stored-crede
 import { ModelSettings } from '../src/service/idk/model/settings.js';
 import { Sealer } from '../src/service/idk/sealing.js';
 import { createIdkApplication } from '../src/service/idk/compose.js';
+import { cronSecretFromEnv } from '../src/service/idk/jobs/cron-route.js';
 import { createTemplateCatalog, filingTargetsFromEnv, TemplateCatalogError } from '../src/service/idk/ask/template-catalog.js';
 import { NATIVE_ASK_SETTINGS, nativeAskDepartures } from '../src/service/idk/ask/native-settings.js';
 import { createWorkerTokenVerifier, type WorkerTokenVerifier } from '../src/service/idk/identity/worker-credentials.js';
@@ -134,7 +135,9 @@ export function createIdkFromEnv(
   const worker = env['IDK_DATABASE_WORKER_URL']?.trim();
   // The scheduled maintenance login (retention purge, key rotation). Absent: those batches fail and say so.
   const system = env['IDK_DATABASE_SYSTEM_URL']?.trim();
-  const db = new PgDatabase({ urls: { app: appUrl, ...(worker ? { worker } : {}), ...(system ? { system } : {}) }, ca: SUPABASE_ROOT_CA_2021 });
+  const db = new PgDatabase({
+    urls: { app: appUrl, ...(worker ? { worker } : {}), ...(system ? { system } : {}) }, ca: SUPABASE_ROOT_CA_2021, onConnectionLost: log,
+  });
   const now = Date.now;
   // Sessions and pending sign-ins: sealed with this environment's key, reached only by exact key hash.
   const sessions = new PostgresSessionStore({ db, cipher, environment: grantEnvironment, now });
@@ -250,7 +253,7 @@ export function createIdkFromEnv(
     linkHosts: list(env['IDK_LINK_HOSTS']),
     templates,
     steward: stewardConfigFromEnv(env),
-    cronSecret: env['IDK_CRON_SECRET']?.trim() || undefined,
+    cronSecret: cronSecretFromEnv(env),
     now,
     ...(dots === undefined ? {} : { dotsBridge: dots }),
   });

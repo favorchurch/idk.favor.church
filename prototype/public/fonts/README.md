@@ -1,6 +1,8 @@
 # Fonts
 
-Favorvetica (Bold) and Favor Sans (Regular, Bold) are proprietary to Favor Church. These
-files are copied from `an internal repository` `design/assets/fonts/`, the canonical source,
-for use inside Favor's own private repositories and sign-in-protected previews only. Do not publish
-or redistribute them.
+Favorvetica (Bold) and Favor Sans (Regular, Bold) are proprietary to Favor Church. These files are
+copied from an internal repository, the canonical source.
+
+This repository became public on 2026-12-15. The founder accepted that these files are public here,
+as they already were to every visitor of the preview. That is not a licence: do not copy them into
+other projects or redistribute them outside Favor. The same files sit in `web/public/fonts/`.

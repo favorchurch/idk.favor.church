@@ -1,4 +1,4 @@
-import type { PersonContext, RequestAuthenticator } from '../../../ports/idk/request-context.js';
+import { IdentityUnavailableError, type PersonContext, type RequestAuthenticator } from '../../../ports/idk/request-context.js';
 import { jsonResponse, type RouteDefinition } from '../../router.js';
 import type { IdkAskTemplate, IdkAskTemplateCatalog } from '../ask/dependencies.js';
 import { buildOwnAgentPrompt } from './prompt.js';
@@ -34,7 +34,8 @@ export function createOwnAgentRoutes(deps: OwnAgentDependencies): RouteDefinitio
           let who: PersonContext | null;
           try {
             who = await deps.authenticate.person(request);
-          } catch {
+          } catch (error) {
+            if (error instanceof IdentityUnavailableError) return jsonResponse(503, { error: 'unavailable' });
             who = null;
           }
           if (who === null) return jsonResponse(401, { error: 'signed_out' });

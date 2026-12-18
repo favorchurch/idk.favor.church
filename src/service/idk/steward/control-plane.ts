@@ -33,12 +33,15 @@ import { CHAT_KIND, type StoredRecipient } from './outbox.js';
 
 export const KILL_SWITCH = 'steward';
 
+/** At most this many more cases changed at the same instant as a full page's last one join that page. */
+const TIED_MAX = 1000;
+
 export interface ControlPlaneOptions {
   readonly db: Database;
   readonly queue: JobQueue;
   readonly publisher: KnowledgePublisher & Partial<ArticleRetirer> & { publishContribution?(worker: WorkerContext['principal'], id: string): Promise<PublishOutcome> };
   readonly clock: () => number;
-  readonly config: Pick<StewardConfig, 'chatMessagesPerDay' | 'followUpsPerQuestion' | 'chatSpaces'> & { readonly stewardSubject?: string };
+  readonly config: Pick<StewardConfig, 'chatMessagesPerDay' | 'followUpsPerQuestion' | 'chatSpaces' | 'keepSubmissions'> & { readonly stewardSubject?: string };
   /** Asset storage. Absent until a private store and a scanner are bound: uploads are refused. */
   readonly objects?: ObjectStore | undefined;
   readonly scanner?: UploadScanner | undefined;
@@ -192,28 +195,39 @@ export class StewardControlPlane {
 
   // ------------------------------------------------------------------ questions
 
-  /** Cases, newest change last, without their content. Read one to see what was shared. */
+  /**
+   * Cases, newest change last, without their content. Read one to see what was shared. A full page
+   * never ends between cases changed at the same instant: it takes the rest of them too, so the
+   * next page, asked for with `updatedAfter` set to `next`, misses none.
+   */
   async listGaps(worker: WorkerContext, filter: GapFilter) {
     return this.#read(worker, async (tx) => {
-      const rows = await tx.query<{ id: string; status: GapStatus; resolution: GapResolution | null; triage: GapTriage | null;
+      type Row = { id: string; status: GapStatus; resolution: GapResolution | null; triage: GapTriage | null;
         cleared: boolean; created_at: string | Date; updated_at: string | Date; expected_by: string | Date | null;
-        answers: number | string }>(
+        answers: number | string };
+      const select = (where: string, limit: number, values: unknown[]) => tx.query<Row>(
         `SELECT c.id, c.status, c.resolution, c.triage, c.cleared_at IS NOT NULL AS cleared, c.created_at, c.updated_at,
            c.expected_by, (SELECT count(*) FROM idk.gap_answers a WHERE a.case_id = c.id) AS answers
          FROM idk.gap_cases c
          WHERE ($1::text[] IS NULL OR c.status = ANY ($1::text[]))
            AND ($2::text IS NULL OR c.resolution = $2)
-           AND ($3::timestamptz IS NULL OR c.updated_at > $3::timestamptz)
-           AND ($4::boolean IS NULL OR EXISTS (SELECT 1 FROM idk.gap_answers a WHERE a.case_id = c.id) = $4)
-         ORDER BY c.updated_at, c.id LIMIT $5`,
-        [filter.status === undefined ? null : [...filter.status], filter.resolution ?? null, filter.updatedAfter ?? null,
-          filter.hasAnswers ?? null, filter.limit]);
-      const cases = rows.rows.map((r) => ({
+           AND ($3::boolean IS NULL OR EXISTS (SELECT 1 FROM idk.gap_answers a WHERE a.case_id = c.id) = $3)
+           AND ${where}
+         ORDER BY c.updated_at, c.id LIMIT ${limit}`,
+        [filter.status === undefined ? null : [...filter.status], filter.resolution ?? null, filter.hasAnswers ?? null, ...values]);
+      const page = (await select('($4::timestamptz IS NULL OR c.updated_at > $4::timestamptz)', filter.limit,
+        [filter.updatedAfter ?? null])).rows;
+      const full = page.length === filter.limit;
+      const last = page.at(-1);
+      if (full && last !== undefined) {
+        const tied = await select('c.updated_at = $4::timestamptz AND c.id > $5', TIED_MAX, [last.updated_at, last.id]);
+        page.push(...tied.rows);
+      }
+      const cases = page.map((r) => ({
         id: r.id, status: r.status, resolution: r.resolution, triage: r.triage, kept: !r.cleared,
         createdAt: iso(r.created_at), updatedAt: iso(r.updated_at), expectedBy: iso(r.expected_by), answers: Number(r.answers),
       }));
-      const last = cases.at(-1);
-      return { cases, next: cases.length === filter.limit && last !== undefined ? last.updatedAt : null };
+      return { cases, next: full ? cases.at(-1)?.updatedAt ?? null : null };
     });
   }
 
@@ -273,11 +287,15 @@ export class StewardControlPlane {
 
   /**
    * What came of it. `resolved` needs an active article with a published version; `closed`
-   * deletes what was shared at once; `insufficient-evidence` keeps it. Nothing is said to the
+   * deletes what was shared at once, unless the deployment keeps submissions, when it is refused;
+   * `insufficient-evidence` keeps it. Nothing is said to the
    * asker beyond their receipt unless Bananabot also posts a follow-up.
    */
   async resolve(worker: WorkerContext, caseId: string, input: Resolution) {
-    const { clock } = this.options;
+    const { clock, config } = this.options;
+    if (config.keepSubmissions === true && resolutionPurges(input.resolution)) {
+      fail(409, 'purge_disabled', ['This deployment keeps what people sent. Use insufficient-evidence instead of closed.']);
+    }
     return this.#write(worker, async (tx) => {
       const kase = await lockCase(tx, caseId);
       const now = at(clock());
@@ -357,11 +375,23 @@ export class StewardControlPlane {
     return this.#write(worker, async (tx) => {
       const now = clock();
       const key = `chat:${input.key}`;
-      const existing = await tx.query<{ state: string; record_id: string }>(
-        'SELECT state, record_id FROM idk.steward_outbox WHERE idempotency_key = $1', [key]);
-      const before = existing.rows[0];
-      if (before !== undefined) return { id: before.record_id, state: before.state, created: false };
+      // One queueing at a time: two calls with the same key would otherwise both miss and the second
+      // fail on the key, and calls with different keys could all pass the daily count together.
+      await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended('idk.steward-chat-queue', 0))`);
       const caseId = input.recipient.caseId ?? null;
+      const recipient: StoredRecipient = input.recipient.kind === 'asker'
+        ? { kind: 'asker', caseId: input.recipient.caseId } : { kind: 'space', space: input.recipient.space };
+      // A retry is the same message to the same place. Once a message is done its words are kept only
+      // as a digest, so the comparison uses the digest then.
+      const existing = await tx.query<{ state: string; record_id: string; same: boolean }>(
+        `SELECT state, record_id, (payload->'recipient' = $2::jsonb AND gap_case_id IS NOT DISTINCT FROM $3::uuid
+           AND coalesce(payload->>'text' = $4, payload->>'textDigest' = encode(sha256(convert_to($4, 'UTF8')), 'hex'), false)) AS same
+         FROM idk.steward_outbox WHERE idempotency_key = $1`, [key, JSON.stringify(recipient), caseId, input.text]);
+      const before = existing.rows[0];
+      if (before !== undefined) {
+        if (!before.same) return fail(409, 'key_reused', ['That key was used for a different message.']);
+        return { id: before.record_id, state: before.state, created: false };
+      }
       if (caseId !== null) {
         const found = await tx.query<CaseRow & { payload_enc: Uint8Array | null; asker_id: string | null }>(
           `SELECT c.id, c.receipt_id, c.status, c.resolution, c.payload_enc, r.owner_id AS asker_id, c.cleared_at
@@ -383,8 +413,6 @@ export class StewardControlPlane {
         [at(now - 24 * 3_600_000), CHAT_KIND]);
       if (Number(recent.rows[0]?.n ?? 0) >= config.chatMessagesPerDay) fail(429, 'too_many');
       const id = randomUUID();
-      const recipient: StoredRecipient = input.recipient.kind === 'asker'
-        ? { kind: 'asker', caseId: input.recipient.caseId } : { kind: 'space', space: input.recipient.space };
       await tx.query(`INSERT INTO idk.steward_outbox (idempotency_key, kind, record_id, next_attempt_at, payload, gap_case_id, created_at)
         VALUES ($1, $2, $3, $4::timestamptz, $5::jsonb, $6, $4::timestamptz)`,
       [key, CHAT_KIND, id, at(now), JSON.stringify({ text: input.text, recipient }), caseId]);
@@ -516,13 +544,20 @@ export class StewardControlPlane {
     return publish.call(this.options.publisher, worker.principal, id);
   }
 
-  async returnSuggestion(worker: WorkerContext, id: string, outcome: string) {
+  async returnSuggestion(worker: WorkerContext, id: string, action: 'reject' | 'follow-up', outcome: string) {
     if (this.options.config.stewardSubject !== undefined && worker.principal.id !== this.options.config.stewardSubject) fail(403, 'forbidden');
     return this.#write(worker, async (tx) => {
+      const now = at(this.options.clock());
       const result = await tx.query(
         `UPDATE idk.contributions SET status = 'returned', outcome = $2, updated_at = $3::timestamptz
-         WHERE id = $1 AND status = 'checking' RETURNING id`, [id, outcome, new Date(this.options.clock()).toISOString()]);
-      if (result.rows.length === 0) fail(404, 'not_found');
+         WHERE id = $1 AND status = 'checking' RETURNING id`, [id, outcome, now]);
+      if (result.rows.length === 0) {
+        // A suggestion already decided is not a missing one: a retry learns it was done.
+        const found = await tx.query('SELECT 1 FROM idk.contributions WHERE id = $1', [id]);
+        return found.rows.length > 0 ? fail(409, 'already_decided') : fail(404, 'not_found');
+      }
+      // Every control-plane write leaves an audit row. The note is the proposer's to read, so it stays out.
+      await audit(tx, worker, now, 'suggestion.return', 'contribution', id, { action });
       return { id, status: 'returned' };
     });
   }
@@ -546,6 +581,8 @@ export class StewardControlPlane {
   async putSource(worker: WorkerContext, id: string, input: SourceInput) {
     const { clock } = this.options;
     return this.#write(worker, async (tx) => {
+      // FOR UPDATE locks nothing when the source is new, so two first registrations would both pass.
+      await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended('idk.source:' || $1, 0))`, [id]);
       const found = await tx.query<{ version: string }>('SELECT version FROM idk.source_registry WHERE id = $1 FOR UPDATE', [id]);
       const current = found.rows[0]?.version ?? null;
       if (current !== input.expectedVersion) return fail(409, 'stale', ['The source changed since it was read.']);
@@ -580,10 +617,17 @@ export class StewardControlPlane {
     const bytes = new Uint8Array(Buffer.from(input.bytesBase64, 'base64'));
     if (bytes.length === 0) fail(400, 'empty');
     const sha256 = createHash('sha256').update(bytes).digest('hex');
+    // A retry is the same upload only if everything it says matches. The same bytes for a different
+    // audience, kind or type is a different request, and is refused rather than answered as done.
     const existing = await this.#read(worker, async (tx) =>
-      (await tx.query<{ sha256: string; state: string }>('SELECT sha256, state FROM idk.assets WHERE id = $1', [input.id])).rows[0]);
+      (await tx.query<{ sha256: string; state: string; same: boolean }>(
+        `SELECT sha256, state, (kind = $2 AND media_type = $3
+            AND audiences @> coalesce($4::text[], idk.expand_audience($5::text), '{}')
+            AND audiences <@ coalesce($4::text[], idk.expand_audience($5::text), '{}')) AS same
+         FROM idk.assets WHERE id = $1`,
+        [input.id, input.kind, input.mediaType, input.audiences ?? null, input.audience ?? null])).rows[0]);
     if (existing !== undefined) {
-      if (existing.sha256 !== sha256) fail(409, 'asset_exists');
+      if (existing.sha256 !== sha256 || !existing.same) fail(409, 'asset_exists');
       return { id: input.id, state: existing.state, created: false };
     }
     await this.#write(worker, async () => undefined);
@@ -661,6 +705,9 @@ export class StewardControlPlane {
     }
     if (input.expiresAt <= now) fail(400, 'expired');
     return this.#write(worker, async (tx) => {
+      // One event per article at a time. Before an article's first event there is no watermark row
+      // for FOR UPDATE to lock, so two events could both pass and the older one land last.
+      await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended('idk.activity:' || $1, 0))`, [input.articleId]);
       const seen = await tx.query('SELECT 1 FROM idk.activity_events WHERE event_id = $1', [input.eventId]);
       if (seen.rows.length > 0) return { accepted: false, reason: 'duplicate' };
       const found = await tx.query<{ state: string; published_revision_id: string | null }>(

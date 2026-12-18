@@ -18,13 +18,13 @@ import {
  * The signing key is generated in memory when the process starts and never written anywhere: there
  * is no private key to store, rotate or leak, and a cold start retires the old one. Its issuer and
  * audience are the bridge's own and name the environment, and its verifier accepts only the
- * configured worker subject, so a credential minted here is useless to any other deployment.
+ * configured worker subjects, so a credential minted here is useless to any other deployment.
  */
 export const BRIDGE_TOKEN_SECONDS = 300;
 
 export interface WorkerMinter {
-  /** A signed credential for `subject` holding exactly `scopes`. */
-  mint(scopes: readonly WorkerScope[]): Promise<string>;
+  /** A signed credential for `subject`, one of the configured identities, holding exactly `scopes`. */
+  mint(subject: string, scopes: readonly WorkerScope[]): Promise<string>;
   /** Accepts only what `mint` produced in this process. */
   readonly verifier: WorkerTokenVerifier;
 }
@@ -32,7 +32,7 @@ export interface WorkerMinter {
 export function createWorkerMinter(options: {
   readonly environment: GrantEnvironment;
   readonly issuer: string;
-  readonly subject: string;
+  readonly subjects: readonly string[];
   readonly now: () => number;
 }): WorkerMinter {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
@@ -41,14 +41,16 @@ export function createWorkerMinter(options: {
   const issuer = `${options.issuer}/oauth/bridge`;
   const audience = `idk-${options.environment}:steward`;
   const verifier = createWorkerTokenVerifier({
-    issuer, audience, publicKeys: [jwk], subjects: [options.subject], now: options.now,
+    issuer, audience, publicKeys: [jwk], subjects: options.subjects, now: options.now,
     maxLifetimeSeconds: BRIDGE_TOKEN_SECONDS,
   });
   const key: KeyObject = privateKey;
   const known = new Set<string>(WORKER_SCOPES);
+  const subjects = new Set(options.subjects);
   return {
     verifier,
-    async mint(scopes) {
+    async mint(subject, scopes) {
+      if (!subjects.has(subject)) throw new RangeError('Not a configured bridge identity.');
       const granted = scopes.filter((scope) => known.has(scope));
       if (granted.length === 0) throw new RangeError('A bridge credential needs at least one scope.');
       const iat = Math.floor(options.now() / 1000);
@@ -56,7 +58,7 @@ export function createWorkerMinter(options: {
         .setProtectedHeader({ alg: 'EdDSA', typ: WORKER_TOKEN_TYPE, kid })
         .setIssuer(issuer)
         .setAudience(audience)
-        .setSubject(options.subject)
+        .setSubject(subject)
         .setIssuedAt(iat)
         .setExpirationTime(iat + BRIDGE_TOKEN_SECONDS)
         .setJti(randomUUID())

@@ -18,6 +18,8 @@ import {
   WORKER_TOKEN_TYPE,
   type IdentityDependencies,
 } from '../src/service/idk/identity/index.js';
+import { StateStoreUnavailableError } from '../src/ports/state-store.js';
+import { IdentityUnavailableError } from '../src/ports/idk/request-context.js';
 import { InMemoryStateStore } from '../src/testing/in-memory-state-store.js';
 
 // Everything here is invented: hosts, groups, people, subjects. Keys are generated per run.
@@ -228,14 +230,45 @@ describe('person sessions', () => {
     const start = await s.handler(new Request(`${ORIGIN}/auth/sign-in`));
     const state = new URL(start.headers.get('location') ?? '').searchParams.get('state') ?? '';
     const forged = await s.handler(new Request(`${ORIGIN}/auth/callback?code=c&state=${state}`));
-    expect(forged.status).toBe(400);
+    expect(forged.status).toBe(302);
+    expect(forged.headers.get('location')).toBe(`${ORIGIN}/?signin=expired`);
     expect(forged.headers.getSetCookie().some((c) => c.startsWith(`${IDK_SESSION_COOKIE}=`) && !c.includes('Max-Age=0'))).toBe(false);
 
     const s2 = setup();
     const first = await signIn(s2);
     const replay = await s2.handler(new Request(`${ORIGIN}/auth/callback?code=synthetic-code&state=${first.state}`,
       { headers: { cookie: first.signInCookie } }));
-    expect(replay.status).toBe(400);
+    expect(replay.headers.get('location')).toBe(`${ORIGIN}/?signin=expired`);
+    expect(replay.headers.getSetCookie().some((c) => c.startsWith(`${IDK_SESSION_COOKIE}=`))).toBe(false);
+  });
+
+  it('waits long enough for a first sign-in that includes registering with Rock (#119)', async () => {
+    const s = setup();
+    const start = await s.handler(new Request(`${ORIGIN}/auth/sign-in`));
+    const state = new URL(start.headers.get('location') ?? '').searchParams.get('state') ?? '';
+    const signInCookie = start.headers.getSetCookie()[0] ?? '';
+    expect(signInCookie).toContain('Max-Age=1800');
+    clock.now += 11 * 60_000;
+    const late = await s.handler(new Request(`${ORIGIN}/auth/callback?code=synthetic-code&state=${state}`,
+      { headers: { cookie: signInCookie.split(';')[0] ?? '' } }));
+    expect(late.status).toBe(302);
+    expect(late.headers.getSetCookie().some((c) => c.startsWith(`${IDK_SESSION_COOKIE}=`) && !c.includes('Max-Age=0'))).toBe(true);
+  });
+
+  it('sends a sign-in Auth0 declined, or Rock cannot confirm, back to the sign-in page with a reason', async () => {
+    const s = setup();
+    const declined = await s.handler(new Request(`${ORIGIN}/auth/callback?error=access_denied&state=x`));
+    expect(declined.headers.get('location')).toBe(`${ORIGIN}/?signin=refused`);
+    const noPerson = setup({ signIn: { ...fakeSignIn(PERSON), exchange: () => Promise.resolve({ ok: false as const, reason: 'missing-rock-person' as const }) } });
+    const { callback } = await signIn(noPerson);
+    expect(callback.status).toBe(302);
+    expect(callback.headers.get('location')).toBe(`${ORIGIN}/?signin=not-in-rock`);
+    expect(callback.headers.getSetCookie().some((c) => c.startsWith(`${IDK_SESSION_COOKIE}=`))).toBe(false);
+    // Any other failed exchange is not blamed on the person's Rock record.
+    const failedExchange = setup({ signIn: { ...fakeSignIn(PERSON), exchange: () => Promise.resolve({ ok: false as const, reason: 'exchange-failed' as const }) } });
+    expect((await signIn(failedExchange)).callback.headers.get('location')).toBe(`${ORIGIN}/?signin=refused`);
+    const thrown = setup({ signIn: { ...fakeSignIn(PERSON), exchange: () => Promise.reject(new Error('synthetic')) } });
+    expect((await signIn(thrown)).callback.headers.get('location')).toBe(`${ORIGIN}/?signin=refused`);
   });
 
   it('ends a session at its expiry', async () => {
@@ -470,7 +503,8 @@ describe('authorization: standing, Ask Rock’s rule, and explicit grants (idk #
     const { cookie } = await signIn(s);
     for (const source of [s.rock, s.standing, s.internal, s.grants]) {
       source.failing = true;
-      expect(await s.identity.authenticator.person(asPerson(cookie))).toBeNull();
+      // Not known is not signed out: routes answer 503 and the client keeps the person signed in.
+      await expect(s.identity.authenticator.person(asPerson(cookie))).rejects.toBeInstanceOf(IdentityUnavailableError);
       expect((await s.handler(asPerson(cookie))).status).toBe(503);
       source.failing = false;
     }
@@ -482,13 +516,27 @@ describe('authorization: standing, Ask Rock’s rule, and explicit grants (idk #
     expect(await broken.identity.authenticator.person(asPerson(cookie))).toBeNull();
   });
 
+  it('answers /v1/me with 503, not "signed out", while the session store cannot be read, and still signs out', async () => {
+    const s = setup();
+    const { cookie } = await signIn(s);
+    const get = s.store.get.bind(s.store);
+    s.store.get = () => Promise.reject(new StateStoreUnavailableError('synthetic outage'));
+    await expect(s.identity.authenticator.person(asPerson(cookie))).rejects.toBeInstanceOf(IdentityUnavailableError);
+    const during = await s.handler(asPerson(cookie));
+    expect(during.status).toBe(503);
+    expect(await during.json()).toEqual({ error: 'unavailable' });
+    const out = await s.handler(new Request(`${ORIGIN}/auth/sign-out`, { method: 'POST', headers: { cookie, origin: ORIGIN } }));
+    expect(out.headers.getSetCookie().some((c) => c.startsWith(`${IDK_SESSION_COOKIE}=;`))).toBe(true);
+    s.store.get = get;
+  });
+
   it('never stretches an old allow across an outage once it is older than the cache', async () => {
     const s = setup();
     const { cookie } = await signIn(s);
     expect(await s.identity.authenticator.person(asPerson(cookie))).not.toBeNull();
     clock.now += 61_000;
     s.standing.failing = true;
-    expect(await s.identity.authenticator.person(asPerson(cookie))).toBeNull();
+    await expect(s.identity.authenticator.person(asPerson(cookie))).rejects.toBeInstanceOf(IdentityUnavailableError);
     s.standing.failing = false;
     expect(await s.identity.authenticator.person(asPerson(cookie))).not.toBeNull();
   });

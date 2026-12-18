@@ -2,16 +2,18 @@ import { randomUUID } from 'node:crypto';
 import { STEWARD_KILL_SWITCH } from '../../../domain/idk/authorization.js';
 import type { ActorScope, Database, Queryable } from '../../../ports/idk/database.js';
 import type { DotsBridgeConfig } from './config.js';
-import { OFFLINE_ACCESS } from './config.js';
+import { identityOfClient, OFFLINE_ACCESS } from './config.js';
 import { credentialFits, digest, newCredential, pkceMatches } from './tokens.js';
 
 /**
  * The bridge's records (migration 0014), always on the worker login, always filtered by this
- * environment. Token work runs as the linked worker subject; consent runs as the approving
- * operator, so the grant row names them (0014's policy holds the service to it).
+ * environment. Token work runs as the worker subject of the client's own identity; consent runs as
+ * the approving operator, so the grant row names them (0014's policy holds the service to it).
  */
 export const REQUEST_SECONDS = 600;
 export const CODE_SECONDS = 60;
+/** How long after a refresh token is spent a second use counts as the same client racing itself. */
+export const REFRESH_RACE_SECONDS = 10;
 
 export interface PendingRequest {
   readonly clientId: string;
@@ -61,14 +63,23 @@ export class BridgeStore {
     this.#now = now;
   }
 
-  get #worker(): ActorScope {
-    return { role: 'worker', actorId: this.#config.subject, audiences: [] };
+  #as(subject: string): ActorScope {
+    return { role: 'worker', actorId: subject, audiences: [] };
+  }
+
+  /** Work done before any bot is linked or identified: pending requests, lookups. Writes no audit row. */
+  get #lookup(): ActorScope {
+    return this.#as('worker:bridge');
+  }
+
+  #subjectOf(clientId: string): string | undefined {
+    return identityOfClient(this.#config, clientId)?.subject;
   }
 
   /** Engaged or unreadable: both stop the bridge. */
   async switchedOff(): Promise<boolean> {
     try {
-      return await this.#db.transaction(this.#worker, async (tx) => {
+      return await this.#db.transaction(this.#lookup, async (tx) => {
         const found = await tx.query<{ engaged: boolean }>('SELECT engaged FROM idk.kill_switches WHERE name = $1',
           [STEWARD_KILL_SWITCH]);
         return found.rows[0]?.engaged === true;
@@ -82,7 +93,7 @@ export class BridgeStore {
   async createRequest(input: PendingRequest & { readonly codeChallenge: string }): Promise<string> {
     const id = newCredential('request', this.#config.environment);
     const now = this.#now();
-    await this.#db.transaction(this.#worker, (tx) => tx.query(
+    await this.#db.transaction(this.#lookup, (tx) => tx.query(
       `INSERT INTO idk.oauth_requests (id_hash, environment, client_id, client_name, redirect_uri, code_challenge, state,
          resource, scopes, created_at, expires_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::text[], $10::timestamptz, $11::timestamptz)`,
@@ -94,7 +105,7 @@ export class BridgeStore {
   /** The undecided, unexpired request, or null. */
   async readRequest(id: string): Promise<PendingRequest | null> {
     if (!credentialFits(id, 'request', this.#config.environment)) return null;
-    return this.#db.transaction(this.#worker, async (tx) => {
+    return this.#db.transaction(this.#lookup, async (tx) => {
       const found = await tx.query<{ client_id: string; client_name: string; redirect_uri: string; state: string | null;
         scopes: string[]; expires_at: string | Date; decided_at: unknown }>(
         `SELECT client_id, client_name, redirect_uri, state, scopes, expires_at, decided_at FROM idk.oauth_requests
@@ -108,7 +119,7 @@ export class BridgeStore {
 
   /**
    * An operator's decision, made once. Approving creates the grant (superseding any live grant
-   * for the same client and subject) and a two-minute code. Returns null when the request is
+   * for the same client and subject) and a one-minute code. Returns null when the request is
    * unknown, expired or already decided.
    */
   async decide(operatorId: string, id: string, approved: readonly string[] | null):
@@ -123,6 +134,8 @@ export class BridgeStore {
          FROM idk.oauth_requests WHERE id_hash = $1 AND environment = $2 FOR UPDATE`, [digest(id), this.#config.environment]);
       const row = found.rows[0];
       if (row === undefined || row.decided_at !== null || past(row.expires_at, now)) return null;
+      const subject = this.#subjectOf(row.client_id);
+      if (subject === undefined) return null;
       await tx.query('UPDATE idk.oauth_requests SET decided_at = $2::timestamptz, decided_by = $3 WHERE id_hash = $1',
         [digest(id), iso(now), operatorId]);
       const base = { clientId: row.client_id, clientName: row.client_name, redirectUri: row.redirect_uri, state: row.state };
@@ -130,15 +143,20 @@ export class BridgeStore {
         await auditOperator(tx, operatorId, iso(now), 'admin.oauth.deny', row.client_id, {});
         return { ...base, scopes: [], code: null, grantId: null };
       }
+      // One live link per client and bot. Two approvals at once (two tabs, two operators) each hold
+      // only their own request's row, so without this both could insert and leave two live grants.
+      // The second waits here, then supersedes the first one's new grant.
+      await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended('idk.oauth-grant:' || $1 || ':' || $2 || ':' || $3, 0))`,
+        [this.#config.environment, row.client_id, subject]);
       const superseded = await tx.query(
         `UPDATE idk.oauth_grants SET revoked_at = $4::timestamptz, revoked_reason = 'superseded'
          WHERE environment = $1 AND client_id = $2 AND subject = $3 AND revoked_at IS NULL`,
-        [this.#config.environment, row.client_id, this.#config.subject, iso(now)]);
+        [this.#config.environment, row.client_id, subject, iso(now)]);
       const grantId = randomUUID();
       await tx.query(
         `INSERT INTO idk.oauth_grants (id, environment, client_id, subject, scopes, resource, approved_by, approved_at)
          VALUES ($1, $2, $3, $4, $5::text[], $6, $7, $8::timestamptz)`,
-        [grantId, this.#config.environment, row.client_id, this.#config.subject, [...approved], row.resource, operatorId, iso(now)]);
+        [grantId, this.#config.environment, row.client_id, subject, [...approved], row.resource, operatorId, iso(now)]);
       const code = newCredential('code', this.#config.environment);
       await tx.query(
         `INSERT INTO idk.oauth_codes (code_hash, grant_id, environment, client_id, redirect_uri, code_challenge, created_at, expires_at)
@@ -146,7 +164,7 @@ export class BridgeStore {
         [digest(code), grantId, this.#config.environment, row.client_id, row.redirect_uri, row.code_challenge, iso(now),
           iso(now + CODE_SECONDS * 1000)]);
       await auditOperator(tx, operatorId, iso(now), 'admin.oauth.approve', grantId, {
-        client: row.client_id, subject: this.#config.subject, scopes: approved, superseded: superseded.rowCount,
+        client: row.client_id, subject, scopes: approved, superseded: superseded.rowCount,
       });
       return { ...base, scopes: approved, code, grantId };
     });
@@ -156,18 +174,23 @@ export class BridgeStore {
   async exchangeCode(input: { clientId: string; code: unknown; redirectUri: unknown; verifier: unknown;
     resource: string | null }): Promise<IssuedTokens | TokenError> {
     if (!credentialFits(input.code, 'code', this.#config.environment)) return 'invalid_grant';
+    const subject = this.#subjectOf(input.clientId);
+    if (subject === undefined) return 'invalid_grant';
     const code = input.code;
     const now = this.#now();
-    const outcome = await this.#db.transaction(this.#worker, async (tx): Promise<IssuedTokens | TokenError | 'reused'> => {
+    const outcome = await this.#db.transaction(this.#as(subject), async (tx): Promise<IssuedTokens | TokenError | 'reused'> => {
       const found = await tx.query<{ grant_id: string; client_id: string; redirect_uri: string; code_challenge: string;
         expires_at: string | Date; used_at: unknown }>(
         `SELECT grant_id, client_id, redirect_uri, code_challenge, expires_at, used_at FROM idk.oauth_codes
          WHERE code_hash = $1 AND environment = $2 FOR UPDATE`, [digest(code), this.#config.environment]);
       const row = found.rows[0];
       if (row === undefined || row.client_id !== input.clientId) return 'invalid_grant';
+      // Only someone holding the verifier counts as reusing the code. A spent code on its own can
+      // sit in browser history (it travels in the redirect query), and must not end a live link.
+      if (row.used_at !== null && !pkceMatches(input.verifier, row.code_challenge)) return 'invalid_grant';
       if (row.used_at !== null) {
         await this.#revokeGrant(tx, row.grant_id, 'code-reused', now);
-        await auditWorker(tx, this.#config.subject, iso(now), 'oauth.code.reuse', row.grant_id, {});
+        await auditWorker(tx, subject, iso(now), 'oauth.code.reuse', row.grant_id, {});
         return 'reused';
       }
       if (past(row.expires_at, now) || row.redirect_uri !== input.redirectUri ||
@@ -179,7 +202,7 @@ export class BridgeStore {
       if (grant === null) return 'invalid_grant';
       if (input.resource !== null && input.resource !== grant.resource) return 'invalid_target';
       const issued = await this.#issue(tx, grant, grant.scopes, now);
-      await auditWorker(tx, this.#config.subject, iso(now), 'oauth.token.issue', grant.id, { grant: 'authorization_code' });
+      await auditWorker(tx, subject, iso(now), 'oauth.token.issue', grant.id, { grant: 'authorization_code' });
       return issued;
     });
     return outcome === 'reused' ? 'invalid_grant' : outcome;
@@ -193,10 +216,12 @@ export class BridgeStore {
   async refresh(input: { clientId: string; refreshToken: unknown; scope: readonly string[] | null; resource: string | null }):
     Promise<IssuedTokens | TokenError> {
     if (!credentialFits(input.refreshToken, 'refresh', this.#config.environment)) return 'invalid_grant';
+    const subject = this.#subjectOf(input.clientId);
+    if (subject === undefined) return 'invalid_grant';
     const token = input.refreshToken;
     const now = this.#now();
-    const outcome = await this.#db.transaction(this.#worker, async (tx): Promise<IssuedTokens | TokenError | 'reused'> => {
-      const found = await tx.query<{ grant_id: string; scopes: string[]; expires_at: string | Date; rotated_at: unknown;
+    const outcome = await this.#db.transaction(this.#as(subject), async (tx): Promise<IssuedTokens | TokenError | 'reused'> => {
+      const found = await tx.query<{ grant_id: string; scopes: string[]; expires_at: string | Date; rotated_at: string | Date | null;
         revoked_at: unknown }>(
         `SELECT grant_id, scopes, expires_at, rotated_at, revoked_at FROM idk.oauth_tokens
          WHERE token_hash = $1 AND environment = $2 AND kind = 'refresh' FOR UPDATE`, [digest(token), this.#config.environment]);
@@ -204,18 +229,25 @@ export class BridgeStore {
       if (row === undefined) return 'invalid_grant';
       const grant = await this.#grant(tx, row.grant_id);
       if (grant === null || grant.client_id !== input.clientId) return 'invalid_grant';
+      // The same client refreshing twice at once (two of its workers) presents one token twice within
+      // moments. That second request is refused but does not end the link the first one just renewed.
+      if (row.rotated_at !== null && !past(row.rotated_at, now - REFRESH_RACE_SECONDS * 1000)) {
+        return 'invalid_grant';
+      }
       if (row.rotated_at !== null) {
         await this.#revokeGrant(tx, grant.id, 'refresh-reused', now);
-        await auditWorker(tx, this.#config.subject, iso(now), 'oauth.refresh.reuse', grant.id, {});
+        await auditWorker(tx, subject, iso(now), 'oauth.refresh.reuse', grant.id, {});
         return 'reused';
       }
       if (row.revoked_at !== null || past(row.expires_at, now)) return 'invalid_grant';
       if (input.resource !== null && input.resource !== grant.resource) return 'invalid_target';
+      // A narrower scope narrows the new access token only. The new refresh token keeps the scope
+      // of the one it replaces (RFC 6749 section 6), so narrowing never ends the link.
       const scopes = input.scope ?? row.scopes;
-      if (scopes.length === 0 || scopes.some((s) => !row.scopes.includes(s))) return 'invalid_scope';
+      if (!scopes.some((s) => s !== OFFLINE_ACCESS) || scopes.some((s) => !row.scopes.includes(s))) return 'invalid_scope';
       await tx.query('UPDATE idk.oauth_tokens SET rotated_at = $2::timestamptz WHERE token_hash = $1', [digest(token), iso(now)]);
-      const issued = await this.#issue(tx, grant, scopes, now);
-      await auditWorker(tx, this.#config.subject, iso(now), 'oauth.token.refresh', grant.id, {});
+      const issued = await this.#issue(tx, grant, scopes, now, row.scopes);
+      await auditWorker(tx, subject, iso(now), 'oauth.token.refresh', grant.id, {});
       return issued;
     });
     return outcome === 'reused' ? 'invalid_grant' : outcome;
@@ -228,9 +260,10 @@ export class BridgeStore {
   async revoke(clientId: string, token: unknown): Promise<void> {
     const kind = credentialFits(token, 'refresh', this.#config.environment) ? 'refresh'
       : credentialFits(token, 'access', this.#config.environment) ? 'access' : null;
-    if (kind === null || typeof token !== 'string') return;
+    const subject = this.#subjectOf(clientId);
+    if (kind === null || typeof token !== 'string' || subject === undefined) return;
     const now = this.#now();
-    await this.#db.transaction(this.#worker, async (tx) => {
+    await this.#db.transaction(this.#as(subject), async (tx) => {
       const found = await tx.query<{ grant_id: string; client_id: string }>(
         `SELECT t.grant_id, g.client_id FROM idk.oauth_tokens t JOIN idk.oauth_grants g ON g.id = t.grant_id
          WHERE t.token_hash = $1 AND t.environment = $2 AND t.kind = $3`, [digest(token), this.#config.environment, kind]);
@@ -241,7 +274,7 @@ export class BridgeStore {
         await tx.query('UPDATE idk.oauth_tokens SET revoked_at = $2::timestamptz WHERE token_hash = $1 AND revoked_at IS NULL',
           [digest(token), iso(now)]);
       }
-      await auditWorker(tx, this.#config.subject, iso(now), 'oauth.revoke', row.grant_id, { kind });
+      await auditWorker(tx, subject, iso(now), 'oauth.revoke', row.grant_id, { kind });
     });
   }
 
@@ -249,7 +282,7 @@ export class BridgeStore {
   async verifyAccess(token: string): Promise<VerifiedAccess | null> {
     if (!credentialFits(token, 'access', this.#config.environment)) return null;
     try {
-      return await this.#db.transaction(this.#worker, async (tx) => {
+      return await this.#db.transaction(this.#lookup, async (tx) => {
         const found = await tx.query<{ grant_id: string; scopes: string[]; expires_at: string | Date; revoked_at: unknown;
           client_id: string; subject: string; resource: string; grant_revoked: unknown }>(
           `SELECT t.grant_id, t.scopes, t.expires_at, t.revoked_at, g.client_id, g.subject, g.resource,
@@ -261,6 +294,8 @@ export class BridgeStore {
         if (row === undefined || row.revoked_at !== null || row.grant_revoked !== null || past(row.expires_at, this.#now())) {
           return null;
         }
+        // The client must still be configured, and still act as the bot it was approved for.
+        if (this.#subjectOf(row.client_id) !== row.subject) return null;
         return { grantId: row.grant_id, clientId: row.client_id, subject: row.subject, scopes: row.scopes, resource: row.resource };
       });
     } catch {
@@ -268,10 +303,10 @@ export class BridgeStore {
     }
   }
 
-  /** One audit row for an MCP tool call, as the worker subject. */
-  async auditToolCall(grantId: string, tool: string, detail: Record<string, unknown>): Promise<void> {
-    await this.#db.transaction(this.#worker, (tx) =>
-      auditWorker(tx, this.#config.subject, iso(this.#now()), 'mcp.tool.call', tool, { grant: grantId, ...detail }));
+  /** One audit row for an MCP tool call, as the linked bot. */
+  async auditToolCall(access: VerifiedAccess, tool: string, detail: Record<string, unknown>): Promise<void> {
+    await this.#db.transaction(this.#as(access.subject), (tx) =>
+      auditWorker(tx, access.subject, iso(this.#now()), 'mcp.tool.call', tool, { grant: access.grantId, ...detail }));
   }
 
   /** Live grants, for the operator's view. */
@@ -309,7 +344,7 @@ export class BridgeStore {
       `SELECT id, client_id, subject, scopes, resource, revoked_at FROM idk.oauth_grants
        WHERE id = $1 AND environment = $2`, [id, this.#config.environment]);
     const row = found.rows[0];
-    return row === undefined || row.revoked_at !== null || row.subject !== this.#config.subject ? null : row;
+    return row === undefined || row.revoked_at !== null || this.#subjectOf(row.client_id) !== row.subject ? null : row;
   }
 
   async #revokeGrant(tx: Queryable, grantId: string, reason: string, now: number): Promise<void> {
@@ -320,7 +355,9 @@ export class BridgeStore {
       'UPDATE idk.oauth_tokens SET revoked_at = $2::timestamptz WHERE grant_id = $1 AND revoked_at IS NULL', [grantId, iso(now)]);
   }
 
-  async #issue(tx: Queryable, grant: GrantRow, scopes: readonly string[], now: number): Promise<IssuedTokens> {
+  /** `refreshScopes` is what a new refresh token carries: the requested scopes, unless a refresh keeps the original. */
+  async #issue(tx: Queryable, grant: GrantRow, scopes: readonly string[], now: number,
+    refreshScopes: readonly string[] = scopes): Promise<IssuedTokens> {
     const access = newCredential('access', this.#config.environment);
     const accessScopes = scopes.filter((s) => s !== OFFLINE_ACCESS);
     const insert = (token: string, kind: 'access' | 'refresh', tokenScopes: readonly string[], seconds: number) => tx.query(
@@ -331,9 +368,9 @@ export class BridgeStore {
     let refreshToken: string | null = null;
     // Refresh tokens only when the operator granted offline access (the ChatGPT help centre's
     // documented way to ask for them).
-    if (scopes.includes(OFFLINE_ACCESS)) {
+    if (refreshScopes.includes(OFFLINE_ACCESS)) {
       refreshToken = newCredential('refresh', this.#config.environment);
-      await insert(refreshToken, 'refresh', scopes, this.#config.refreshTokenSeconds);
+      await insert(refreshToken, 'refresh', refreshScopes, this.#config.refreshTokenSeconds);
     }
     return { accessToken: access, expiresIn: this.#config.accessTokenSeconds, refreshToken, scopes };
   }

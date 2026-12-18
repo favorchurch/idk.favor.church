@@ -85,6 +85,34 @@ describe('ticks, reading history and preferences', () => {
     expect((await h.json<{ personal: { ticks: Record<string, Record<string, number[]>> } }>('ben', '/v1/me/knowledge')).body.personal.ticks).toEqual({});
   });
 
+  it('writes ticks and preferences one at a time per person, so two quick changes cannot clash', async () => {
+    // PGlite has one connection, so a real race cannot happen here: check that the lock comes first.
+    const seen: string[] = [];
+    const original = h.db.transaction.bind(h.db);
+    h.db.transaction = ((scope, work) => original(scope, (tx) => work({
+      query: (text: string, values?: readonly unknown[]) => {
+        seen.push(text);
+        return tx.query(text, values);
+      },
+    } as typeof tx))) as typeof h.db.transaction;
+    try {
+      expect((await h.json('ana', `/v1/me/ticks/${A.email}/email-brief`, { method: 'PUT', body: { items: [1] } })).status).toBe(200);
+      const tickLock = seen.findIndex((t) => t.includes('pg_advisory_xact_lock') && t.includes('idk.ticks:'));
+      const tickDelete = seen.findIndex((t) => t.includes('DELETE FROM idk.checklist_ticks'));
+      expect(tickLock).toBeGreaterThanOrEqual(0);
+      expect(tickLock).toBeLessThan(tickDelete);
+      seen.length = 0;
+      expect((await h.json('ana', '/v1/me/preferences', { method: 'PATCH', body: { suggestions: true } })).status).toBe(200);
+      const prefLock = seen.findIndex((t) => t.includes('pg_advisory_xact_lock') && t.includes('idk.preferences:'));
+      const prefWrite = seen.findIndex((t) => t.includes('INSERT INTO idk.preferences'));
+      expect(prefLock).toBeGreaterThanOrEqual(0);
+      expect(prefLock).toBeLessThan(prefWrite);
+      expect(seen.slice(0, prefLock).some((t) => /FROM idk\.preferences/.test(t))).toBe(false);
+    } finally {
+      h.db.transaction = original;
+    }
+  });
+
   it('remembers where the person stopped, records nothing while history is paused, and clears', async () => {
     const read = (progress: number) => h.json<{ recorded: boolean }>('ana', '/v1/me/reading',
       { method: 'POST', body: { articleId: A.email, version: 2, section: 'when-it-is-due', progress } });

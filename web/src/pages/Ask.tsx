@@ -12,7 +12,7 @@ import { OwnAIButton } from '../components/OwnAI';
 import { OutOfUsage, UsageMeter } from '../components/Usage';
 import { useUsage } from '../services/usage';
 import { ago, BasecampMark, Dots, Icon, Prose, Stripe } from '../components/ui';
-import { contextOf, REQUEST_OPENER, retry, runTurn, startConversation, STARTERS, stopTurn, takeOffer } from '../services/ask';
+import { contextOf, PrivacyUnknownError, REQUEST_OPENER, retry, runTurn, startConversation, STARTERS, stopTurn, takeOffer } from '../services/ask';
 import { conversationsOf, readable, stampState } from '../store/access';
 import { setCorner, setSearching } from '../store/layout';
 import { actions, devicePreferred, isLocked, loadConversation, refreshConversations, shownTitle, useStore, useViewer } from '../store/store';
@@ -20,7 +20,7 @@ import { PASSKEY_TROUBLE, PRIVACY } from '../data/privacy';
 import { DeviceError, unlock } from '../services/device';
 import { Confirm } from '../components/ui';
 import { person } from '../data/people';
-import { NotFound } from './States';
+import { NotFound, NotLoaded } from './States';
 
 export function HomePage() {
   const viewer = useViewer();
@@ -78,9 +78,9 @@ export function HomePage() {
         void runTurn(cid, message, files);
       },
       // The passkey did not open: nothing was started, and it never falls back to standard quietly.
-      () => {
+      (error: unknown) => {
         setText(message);
-        setTrouble(PRIVACY.notSent);
+        setTrouble(error instanceof PrivacyUnknownError ? PRIVACY.unknown : PRIVACY.notSent);
       },
     );
   }
@@ -313,7 +313,11 @@ function LockedView({ conv }: { conv: Conversation }) {
           no="keep it"
           onClose={() => setDeleting(false)}
           onYes={() => {
-            void actions.deleteConversation(viewer.id, conv.id).then(() => navigate('/'));
+            setTrouble('');
+            void actions.deleteConversation(viewer.id, conv.id).then(
+              () => navigate('/'),
+              () => setTrouble('idk couldn’t delete it just now. Try again in a moment.'),
+            );
           }}
         >
           <p>It goes for good. idk can’t open it, so nothing in it can be recovered first.</p>
@@ -548,14 +552,24 @@ export function ConversationPage({ id }: { id: string }) {
   // Someone else's conversation answers like one that does not exist: the service says 404 for both.
   const loaded = useStore((s) => Boolean(s.loaded[id]) && s.conversations.some((c) => c.id === id));
   const [missing, setMissing] = useState(false);
+  // A 404 is "idk that page". Any other failure is the service not answering this time, which says
+  // so and can be tried again, rather than a page that waits for good.
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
-    loadConversation(id).catch((error: unknown) => live && error instanceof ApiError && error.notFound && setMissing(true));
+    setFailed(false);
+    loadConversation(id).catch((error: unknown) => {
+      if (!live) return;
+      if (error instanceof ApiError && error.notFound) setMissing(true);
+      else if (!(error instanceof ApiError && error.signedOut)) setFailed(true);
+    });
     return () => {
       live = false;
     };
-  }, [id]);
+  }, [id, attempt]);
   if (missing) return <NotFound />;
+  if (!loaded && failed) return <NotLoaded onRetry={() => setAttempt((n) => n + 1)} />;
   if (!loaded) return <div className="loading" aria-busy="true" />;
   return <ConversationView id={id} />;
 }

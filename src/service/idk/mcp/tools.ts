@@ -23,6 +23,11 @@ export interface ToolDefinition {
   /** Reaches people outside idk (a chat message). */
   readonly openWorld?: boolean;
   readonly input: z.ZodType<Record<string, unknown>>;
+  /**
+   * Other tools these arguments amount to. A bot limited to named tools needs those too, so a limit on
+   * a tool cannot be walked around through a field of another one.
+   */
+  readonly amountsTo?: (args: Record<string, unknown>) => readonly string[];
   readonly route: { readonly method: RouteMethod; readonly pattern: string };
   /** Path parameters, query and body for the route, from validated arguments. */
   request(args: Record<string, unknown>): {
@@ -110,6 +115,14 @@ export const TOOLS: readonly ToolDefinition[] = [
       note: z.string().max(600),
       sources: z.array(z.object({ sourceId: text(120), sourceVersion: text(120), evidenceId: text(200) }).strict()).max(50),
     }).strict(),
+    amountsTo: (args) => {
+      const settings = args['settings'] as { state?: unknown } | undefined;
+      return [
+        ...(args['change'] === 'rolled-back' ? ['knowledge_rollback'] : []),
+        ...(settings?.state === 'inactive' ? ['knowledge_deprecate'] : []),
+        ...(args['gapCaseId'] === undefined ? [] : ['questions_read']),
+      ];
+    },
     route: { method: 'POST', pattern: '/v1/steward/publish' },
     request: (args) => ({ params: {}, body: args }),
   },
@@ -162,9 +175,16 @@ export const TOOLS: readonly ToolDefinition[] = [
   },
   {
     name: 'knowledge_review_suggestion', title: 'Decide on a suggestion',
-    description: 'Publish a suggestion, or send the proposer a private rejection or follow-up.',
+    description: 'Publish a suggestion, or send the proposer a private rejection or follow-up. A rejection or follow-up ' +
+      'needs a `note` for the proposer; publishing takes none.',
     scopes: ['knowledge:publish'], readOnly: false,
-    input: z.object({ id: uuid, action: z.enum(['publish', 'reject', 'follow-up']), note: text(600).optional() }).strict(),
+    // The route takes a note with a rejection or follow-up, and none with publish. Said here too, so a
+    // wrong call is refused with that reason instead of reaching the route.
+    input: z.object({ id: uuid, action: z.enum(['publish', 'reject', 'follow-up']), note: text(600).optional() }).strict()
+      .superRefine((args, ctx) => {
+        if (args.action === 'publish' && args.note !== undefined) ctx.addIssue({ code: 'custom', path: ['note'], message: 'Publishing takes no note.' });
+        if (args.action !== 'publish' && args.note === undefined) ctx.addIssue({ code: 'custom', path: ['note'], message: 'A rejection or follow-up needs a note for the proposer.' });
+      }),
     route: { method: 'POST', pattern: '/v1/steward/suggestions/:id' },
     request: (args) => ({ params: { id: String(args['id']) }, body: pick(args, 'id') }),
   },
@@ -208,7 +228,7 @@ export const TOOLS: readonly ToolDefinition[] = [
     name: 'questions_list',
     title: 'List questions',
     description: 'Questions people chose to send, without their content, oldest change first. Page with `updatedAfter` set ' +
-      'to the `next` value returned.' + DATA,
+      'to the `next` value returned. A page can run past `limit` to keep cases changed at the same instant together.' + DATA,
     scopes: ['gaps:read'], readOnly: true,
     input: z.object({
       status: z.array(z.enum(gapStatuses)).max(6).optional(),
@@ -252,7 +272,7 @@ export const TOOLS: readonly ToolDefinition[] = [
     name: 'questions_set_outcome',
     title: 'Set a question\'s outcome',
     description: '`resolved` needs `articleId` of a published, active article; `insufficient-evidence` keeps the question; ' +
-      '`closed` deletes what the person sent, now.',
+      '`closed` deletes what the person sent, now, unless this deployment keeps submissions (409 `purge_disabled`).',
     scopes: ['gaps:write'], readOnly: false, destructive: true,
     input: z.object({
       caseId: uuid,
@@ -321,9 +341,9 @@ export const TOOLS: readonly ToolDefinition[] = [
 
 export const TOOL_BY_NAME: ReadonlyMap<string, ToolDefinition> = new Map(TOOLS.map((tool) => [tool.name, tool]));
 
-/** The MCP `Tool` objects a grant may use. */
-export function describeTools(granted: ReadonlySet<string>): Record<string, unknown>[] {
-  return TOOLS.filter((tool) => tool.scopes.some((scope) => granted.has(scope))).map((tool) => {
+/** The MCP `Tool` objects a grant may use, within its bot's own tool list (null: no list). */
+export function describeTools(granted: ReadonlySet<string>, allowed: ReadonlySet<string> | null = null): Record<string, unknown>[] {
+  return TOOLS.filter((tool) => allowed === null || allowed.has(tool.name)).filter((tool) => tool.scopes.some((scope) => granted.has(scope))).map((tool) => {
     const schema = z.toJSONSchema(tool.input) as Record<string, unknown>;
     delete schema['$schema'];
     return {

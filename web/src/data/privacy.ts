@@ -1,6 +1,6 @@
 // What idk tells a person about their privacy in Ask, in one place, so every screen says the same
 // thing. Founder decision 2026-12-10. Each line must stay true for both protection modes: check
-// docs/architecture/idk-privacy-audit.md before changing a word, and never claim more than is true.
+// internal design notes before changing a word, and never claim more than is true.
 import type { AccessLogEntry } from './types';
 
 /** Anthropic's API keeps inputs and outputs up to 30 days (privacy page, updated 2026-07-01). */
@@ -33,6 +33,7 @@ export const PRIVACY = {
   noFiles: 'Files can’t be added to a conversation locked to your devices.',
   unsaved:
     'Part of this conversation isn’t saved yet: idk couldn’t store the copy this browser locked. Keep this tab open. It tries again with your next message.',
+  unknown: 'Nothing was sent. idk couldn’t check your privacy settings, so it didn’t start a conversation. Try again in a moment.',
   notSent: 'Nothing was sent. idk couldn’t use your passkey. Try again, or turn device protection off under your privacy if the passkey is lost.',
 } as const;
 
@@ -44,6 +45,7 @@ export const PASSKEY_TROUBLE: Record<string, string> = {
   refused: 'idk couldn’t check that passkey. Nothing changed.',
   no_key: 'There’s no passkey turned on for idk.',
   unopenable: 'That passkey doesn’t open this conversation.',
+  not_turned_off: 'idk couldn’t turn device protection off just now, so it stays on. Try again in a moment.',
 };
 
 const day = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });

@@ -165,7 +165,7 @@ export const AskRockArtifactSchema = z
 
 export type AskRockArtifact = z.infer<typeof AskRockArtifactSchema>;
 
-/** `POST /v1/ask-rock/turns`. The same `clientTurnId` sent twice is one turn. */
+/** `POST /v1/ask-rock/turns`. The same `clientTurnId` sent twice with the same conversation and message is one turn; with anything else it is refused (`turn_id_reused`). */
 export const AskRockTurnRequestSchema = z
   .object({
     conversationId: line(120).nullable(),

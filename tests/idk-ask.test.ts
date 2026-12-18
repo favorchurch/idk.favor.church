@@ -2,16 +2,19 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { PgliteDatabase } from '../src/adapters/postgres/pglite-database.js';
 import { DRAFT_PURPOSE, SCOPE_PURPOSE } from '../src/service/ask-rock/prompts.js';
-import { ANSWER_PURPOSE, UNKNOWN_TEXT } from '../src/service/idk/ask/prompts.js';
+import { ANSWER_PURPOSE, IDK_DECLINE_TEXT, IDK_HELLO_TEXT, UNKNOWN_TEXT } from '../src/service/idk/ask/prompts.js';
 import { at } from '../src/service/idk/sealing.js';
+import { IdentityUnavailableError } from '../src/ports/idk/request-context.js';
 import { sealedMessage } from './idk-sealing-support.js';
 import {
   clientKey,
+  connect,
   emptyDatabase,
   harness as makeHarness,
   sharedDatabase,
   json,
   newConversation,
+  ORIGIN,
   readSse,
   readUntil,
   turn,
@@ -70,6 +73,36 @@ describe('conversations are durable and belong to one person', () => {
     expect(rows.rowCount).toBe(0);
   });
 
+  it('answers 503, not signed out, while who is calling cannot be decided', async () => {
+    const deps = h.deps as { authenticate: Harness['deps']['authenticate'] };
+    const original = deps.authenticate;
+    deps.authenticate = { ...original, person: () => Promise.reject(new IdentityUnavailableError()) };
+    try {
+      const during = await h.call('ana', 'GET', '/v1/conversations');
+      expect(during.status).toBe(503);
+      expect(await json(during)).toEqual({ error: 'unavailable' });
+    } finally {
+      deps.authenticate = original;
+    }
+    expect((await h.call('ana', 'GET', '/v1/conversations')).status).toBe(200);
+  });
+
+  it('stops reading a JSON body once it passes the limit, without holding the rest', async () => {
+    let sent = 0;
+    const chunk = new TextEncoder().encode('x'.repeat(64 * 1024));
+    const endless = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (sent >= 20 * 1024 * 1024) return controller.close();
+        sent += chunk.byteLength;
+        controller.enqueue(chunk);
+      },
+    });
+    const response = await h.service(new Request(`${ORIGIN}/v1/conversations`, { method: 'POST',
+      headers: { 'content-type': 'application/json', origin: ORIGIN, 'x-synthetic-person': 'ana' }, body: endless, duplex: 'half' } as RequestInit));
+    expect(response.status).toBe(400);
+    expect(sent).toBeLessThan(2 * 1024 * 1024);
+  });
+
   it('refuses unsafe requests from another origin', async () => {
     h = await harness();
     const response = await h.call('ana', 'POST', '/v1/conversations', {}, { origin: 'https://elsewhere.example.test' });
@@ -89,6 +122,47 @@ describe('conversations are durable and belong to one person', () => {
     expect(found.map((c: { id: string }) => c.id)).toEqual([first]);
     // A word only in a reply, not the title, finds nothing.
     expect((await json(await h.call('ana', 'GET', '/v1/conversations?q=report'))).conversations).toEqual([]);
+  });
+
+  it('connects Basecamp one callback at a time, so a first connect from two tabs leaves no token behind', async () => {
+    const seen: string[] = [];
+    const original = h.db.transaction.bind(h.db);
+    h.db.transaction = ((scope, work) => original(scope, (tx) => work({
+      query: (text: string, values?: readonly unknown[]) => { seen.push(text); return tx.query(text, values); },
+    } as typeof tx))) as typeof h.db.transaction;
+    try {
+      await connect(h);
+    } finally {
+      h.db.transaction = original;
+    }
+    const lock = seen.findIndex((t) => t.includes('pg_advisory_xact_lock') && t.includes('idk.basecamp-grant:'));
+    expect(lock).toBeGreaterThanOrEqual(0);
+    expect(lock).toBeLessThan(seen.findIndex((t) => t.includes('FROM idk.delegated_grants')));
+  });
+
+  it('starts one turn at a time per conversation: the lock comes before the checks', async () => {
+    // PGlite has one connection, so two tabs cannot race here: check that the lock comes first.
+    const id = await newConversation(h);
+    const seen: string[] = [];
+    const original = h.db.transaction.bind(h.db);
+    h.db.transaction = ((scope, work) => original(scope, (tx) => work({
+      query: (text: string, values?: readonly unknown[]) => { seen.push(text); return tx.query(text, values); },
+    } as typeof tx))) as typeof h.db.transaction;
+    try {
+      await turn(h, id, 'How do I book a room?');
+    } finally {
+      h.db.transaction = original;
+    }
+    const lock = seen.findIndex((t) => t.includes('pg_advisory_xact_lock') && t.includes('idk.turn:'));
+    expect(lock).toBeGreaterThanOrEqual(0);
+    expect(lock).toBeLessThan(seen.findIndex((t) => t.includes('client_key = $3')));
+    expect(lock).toBeLessThan(seen.findIndex((t) => t.includes("status = 'streaming'")));
+    // The turn updates the conversation's own row, so it locks it for writing, before the turn lock:
+    // a share lock held while waiting would deadlock with another turn's update.
+    const row = seen.findIndex((t) => t.includes('FROM idk.conversations') && t.includes('FOR NO KEY UPDATE'));
+    expect(row).toBeGreaterThanOrEqual(0);
+    expect(row).toBeLessThan(lock);
+    expect(seen.some((t) => t.includes('FROM idk.conversations') && t.includes('FOR SHARE'))).toBe(false);
   });
 
   it('treats the same clientKey as one message, and never runs the turn twice', async () => {
@@ -142,13 +216,77 @@ describe('the turn engine', () => {
     expect(conversation.artifact.fields.find((f: { key: string }) => f.key === 'summary')).toMatchObject({ provenance: 'model-suggested' });
   });
 
-  it('declines a turn that is not a request to Tech or a question for idk, with PR 43 wording', async () => {
+  it('declines a turn that is not about Favor, in idk\'s own words', async () => {
     h = await harness();
     const id = await newConversation(h);
     await turn(h, id, 'Write me a poem');
     const reply = (await conversationOf(id)).messages[1];
     expect(reply.scope).toBe('unrelated');
+    expect(reply.text).toBe(IDK_DECLINE_TEXT.unrelated);
+    expect(reply.text).not.toMatch(/Ask Rock/);
     expect(h.model.calledWith(DRAFT_PURPOSE)).toHaveLength(0);
+  });
+
+  it('answers a question about how something works at Favor from the articles, even for someone who can file requests', async () => {
+    h = await harness();
+    const id = await newConversation(h);
+    await turn(h, id, 'How do I book the prayer room?');
+    const reply = (await conversationOf(id)).messages[1];
+    expect(reply.scope).toBeUndefined();
+    expect(h.model.calledWith(DRAFT_PURPOSE)).toHaveLength(0);
+    // Answered from the articles, or told plainly that idk does not know yet: never drafted.
+    expect(h.model.calledWith(ANSWER_PURPOSE).length > 0 || reply.text === UNKNOWN_TEXT).toBe(true);
+  });
+
+  it('tells the scope step that emails and the other request kinds belong to Tech', async () => {
+    h = await harness();
+    const id = await newConversation(h);
+    await turn(h, id, 'The check-in page is broken');
+    const [scope] = h.model.calledWith(SCOPE_PURPOSE);
+    expect(scope?.system).toMatch(/Sending an email to a group, a team or the whole church is a request to Tech/);
+    expect(scope?.system).toMatch(/none of the five kinds/);
+  });
+
+  it('greets a hello with fixed words and no further model call', async () => {
+    h = await harness();
+    const id = await newConversation(h);
+    await turn(h, id, 'Hi there just testing');
+    const reply = (await conversationOf(id)).messages[1];
+    expect(reply.text).toBe(IDK_HELLO_TEXT.requests);
+    expect(h.model.calledWith(DRAFT_PURPOSE)).toHaveLength(0);
+    expect(h.model.calledWith(ANSWER_PURPOSE)).toHaveLength(0);
+  });
+
+  it('asks for the scope and draft steps with thinking off, room for their JSON, and a schema the API accepts', async () => {
+    h = await harness();
+    const id = await newConversation(h);
+    await turn(h, id, 'The check-in page is broken');
+    const [scope] = h.model.calledWith(SCOPE_PURPOSE);
+    const [draft] = h.model.calledWith(DRAFT_PURPOSE);
+    expect(scope).toMatchObject({ thinking: 'off' });
+    expect(scope?.maxOutputTokens).toBeGreaterThanOrEqual(256);
+    expect(draft).toMatchObject({ thinking: 'off' });
+    // Structured outputs refuse an object without additionalProperties: false, and any length limit.
+    const objects = (node: unknown): Record<string, unknown>[] => {
+      if (typeof node !== 'object' || node === null) return [];
+      const children = Object.values(node).flatMap(objects);
+      return (node as Record<string, unknown>)['type'] === 'object' ? [node as Record<string, unknown>, ...children] : children;
+    };
+    for (const schema of [scope?.responseSchema, draft?.responseSchema]) {
+      expect(schema).toBeDefined();
+      for (const object of objects(schema)) expect(object['additionalProperties']).toBe(false);
+      expect(JSON.stringify(schema)).not.toMatch(/minLength|maxLength|minimum|maximum/);
+    }
+    expect(scope?.responseSchema).toMatchObject({ properties: { kind: { enum: expect.arrayContaining(['question', 'hello']) } } });
+    // At most 24 optional parameters per request: here there are none. Every property is required.
+    for (const schema of [scope?.responseSchema, draft?.responseSchema]) {
+      for (const object of objects(schema)) {
+        expect([...(object['required'] as string[])].sort()).toEqual(Object.keys(object['properties'] as object).sort());
+      }
+    }
+    // A draft's fields come as a list of key and value, and the prompt asks for that shape.
+    expect(draft?.responseSchema).toMatchObject({ properties: { fields: { type: 'array' } } });
+    expect(draft?.system).toContain('"fields": [{"key": "<field key>", "value": "<value>"}]');
   });
 
   it('writes the reply by its id, so a B3 follow-up that arrives mid-turn is never overwritten', async () => {
@@ -207,6 +345,32 @@ describe('the turn engine', () => {
     expect(messages).toHaveLength(2);
     expect(messages[1]).toMatchObject({ id: replyId, text: 'Sunday setup starts at seven. Bring your synthetic lanyard.', sources: ['sunday-setup'] });
     expect(messages[1].stopped).toBeUndefined();
+  });
+
+  it('an attempt stopped on another instance writes nothing over the retry that replaced it', async () => {
+    h = await harness();
+    await seedArticle(h);
+    let attempts = 0;
+    h.model.script(ANSWER_PURPOSE, () => (++attempts === 1
+      ? 'First attempt: setup starts at seven, bring a lanyard.'
+      : 'Second attempt: setup starts at seven, bring a lanyard.'));
+    const id = await newConversation(h);
+    const releaseFirst = h.model.holdStreamAfter(1);
+    const first = await readUntil(await h.call('ana', 'POST', `/v1/conversations/${id}/turns`, { clientKey: clientKey(), text: 'When does Sunday setup start?' }),
+      (e) => e.event === 'delta');
+    const replyId = first.seen[0]?.data['replyId'] as string;
+    // Stopped by a request that reached another instance: the row says so, but nothing here was aborted.
+    await h.db.admin(`UPDATE idk.messages SET status = 'stopped', updated_at = updated_at + interval '1 millisecond' WHERE id = $1`, [replyId]);
+    const releaseSecond = h.model.holdStreamAfter(1);
+    const second = await readUntil(await h.call('ana', 'POST', `/v1/conversations/${id}/turns/${replyId}/retry`), (e) => e.event === 'delta');
+    // The first attempt wakes up while its retry is streaming into the same reply.
+    releaseFirst();
+    expect((await first.rest()).at(-1)).toMatchObject({ event: 'done', data: { status: 'stopped' } });
+    releaseSecond();
+    expect((await second.rest()).at(-1)).toMatchObject({ event: 'done', data: { status: 'complete' } });
+    const reply = (await conversationOf(id)).messages.find((m: { id: string }) => m.id === replyId);
+    expect(reply).toMatchObject({ text: 'Second attempt: setup starts at seven, bring a lanyard.' });
+    expect(reply.stopped).toBeUndefined();
   });
 
   it('retrying a stopped opening writes the opening again and keeps the draft and its edits, without re-classifying', async () => {

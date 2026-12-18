@@ -8,7 +8,7 @@ import { remember, setViewer } from '../data/people';
 import { setPaths, setTree } from '../data/taxonomy';
 import type { Person, Tier } from '../data/types';
 import { resetActivity } from '../services/activity';
-import { getState, setConversations, setIndex, setPersonal, signedOut, update } from './store';
+import { forgetDeleted, getState, readPrivacy, setConversations, setIndex, setPersonal, signedOut, update } from './store';
 
 /**
  * What /v1/me says, as the person the pages already know how to read. `owns` is the sections the
@@ -46,6 +46,7 @@ const namesOf = (tree: TreeResponse, ids: string[]) =>
 let started = false;
 
 export async function boot(): Promise<void> {
+  forgetDeleted();
   if (!started) {
     started = true;
     onSignedOut(() => {
@@ -83,7 +84,7 @@ export async function boot(): Promise<void> {
       caps.has('ask') ? api.myGaps() : Promise.resolve({ gaps: [] }),
       (first.idkRock || me.basecampAvailable === true) ? api.basecamp().catch(() => none) : Promise.resolve(none),
       // Device protection and the access log. Absent where the service does not offer them.
-      caps.has('ask') ? api.privacy().catch(() => null) : Promise.resolve(null),
+      caps.has('ask') ? readPrivacy() : Promise.resolve({ privacy: null, known: true }),
     ]);
     const viewer = personFrom(me, namesOf(tree, tree.owned ?? []));
     setViewer(viewer);
@@ -100,7 +101,8 @@ export async function boot(): Promise<void> {
       favorSkillsUrl: me.favorSkillsUrl,
       basecampConnected: bc.connected,
       basecampUnavailable: bc.unavailable ?? null,
-      privacy,
+      privacy: privacy.privacy,
+      privacyUnknown: !privacy.known,
       treeAt: s.treeAt + 1,
     }));
     setIndex(index.articles);

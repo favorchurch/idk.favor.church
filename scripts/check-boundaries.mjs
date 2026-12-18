@@ -72,8 +72,7 @@ for (const file of sourceFiles) {
 
 const REAL_IDENTIFIERS = [
   { pattern: /@favor\.church/i, detail: 'a favor.church address' },
-  { pattern: /\b0000001\b/, detail: 'the real Basecamp account ID' },
-  { pattern: /\b0000002\b/, detail: 'the real Basecamp project ID' },
+  { pattern: /basecamp(?:api)?\.com\/(?!0+(?!\d))\d+/i, detail: 'a Basecamp address with a real-looking ID' },
   { pattern: /rock(-preview)?\.favor\.church/i, detail: 'a real Rock host' },
 ];
 const fixtureFiles = [...walk(join(root, 'examples')), ...walk(join(root, 'tests', 'fixtures'))].filter(

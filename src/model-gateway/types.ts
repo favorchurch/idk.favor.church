@@ -22,6 +22,19 @@ export interface ModelRequest {
   /** Already minimised and redacted by the caller. */
   readonly input: readonly ModelInputPart[];
   readonly maxOutputTokens: number;
+  /**
+   * `off` for a short structured step that needs no reasoning, such as a classification or a JSON
+   * extraction. The Claude provider turns thinking off where the model and effort allow it and
+   * otherwise leaves adaptive thinking on, so the step must still fit `maxOutputTokens` either way.
+   * Absent means adaptive thinking.
+   */
+  readonly thinking?: 'off';
+  /**
+   * A JSON schema the reply must follow (structured outputs), for a step that must answer in JSON.
+   * Every object in it sets `additionalProperties: false`, and it carries no length or number
+   * limits: the API refuses both. The caller still validates what comes back.
+   */
+  readonly responseSchema?: Readonly<Record<string, unknown>>;
 }
 
 export type ModelStopReason = 'end' | 'max_tokens' | 'refusal';

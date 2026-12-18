@@ -1,10 +1,46 @@
 /**
- * Operator text for idk's own model step, answering from articles. The scope and draft steps reuse
- * PR 43's prompts (`src/service/ask-rock/prompts.ts`) unchanged. No person, question or article
- * text is ever placed here: those arrive as input parts, which the gateway marks as data.
+ * Operator text for idk's own model steps: deciding what a message is (scope) and answering from
+ * articles. The draft step reuses PR 43's prompt (`src/service/ask-rock/prompts.ts`). Ask Rock's
+ * scope prompt is not used here: it declines every question that is not about a Tech request, and
+ * answering how things work at Favor is half of idk's job. No person, question or article text is
+ * ever placed here: those arrive as input parts, which the gateway marks as data.
  */
 export const ANSWER_PURPOSE = 'idk.ask.answer';
-export const ANSWER_MAX_OUTPUT_TOKENS = 1_200;
+/** Adaptive thinking stays on for answers, and its tokens count here, so this leaves room for both. */
+export const ANSWER_MAX_OUTPUT_TOKENS = 4_000;
+
+/** The scope step returns one small JSON object, with thinking off. */
+export const IDK_SCOPE_MAX_OUTPUT_TOKENS = 256;
+
+export const IDK_SCOPE_KINDS = ['in_scope', 'adjacent', 'question', 'hello', 'other_team', 'unrelated'] as const;
+
+export const IDK_SCOPE_SYSTEM = [
+  "You classify one message sent to idk, Favor Church's assistant for its staff and leaders.",
+  'idk does two things: it answers how things work at Favor from Favor\'s own articles, and it helps people file requests to the Tech team in Basecamp.',
+  'Classify by what the person needs, not by the topic of the words. A request to fix the page where sermon notes are posted is a request to Tech even though it mentions a sermon.',
+  'Requests to Tech cover five kinds: something broken in a Favor tool or page, a new feature or change, a new form, an email to send to people, and a new app. Sending an email to a group, a team or the whole church is a request to Tech, whoever the email is for.',
+  '',
+  'Answer with JSON only, exactly {"kind": "<kind>"}, where <kind> is one of:',
+  '- in_scope: a request to Tech, or more detail for the request already being drafted.',
+  '- adjacent: a question about requests to Tech, such as how to ask for one of the five kinds, which template to use, what a request status means, or whether a form or page already exists.',
+  '- question: a question about how something works at Favor, such as a process, a policy, a place, a team, a tool, a ministry or an event, including how to ask another team for something.',
+  '- hello: a greeting, a thank-you, a test message, or a question about what idk can do.',
+  '- other_team: asking a team other than Tech to do something now that is none of the five kinds, such as Finance paying a bill or Facilities setting up a room.',
+  '- unrelated: anything that is not about Favor or its work, such as writing, research, homework or general chat.',
+  '',
+  'Earlier turns are context only. If the message is a short answer to a question idk asked, it is in_scope.',
+].join('\n');
+
+/** Fixed replies, so the same message always gets the same words. */
+export const IDK_DECLINE_TEXT = {
+  other_team: 'idk files requests to the Tech team only. For this one, reach out to that team the usual way.',
+  unrelated: "That one's outside what idk does. idk answers how things work at Favor and helps you file requests to Tech.",
+} as const;
+
+export const IDK_HELLO_TEXT = {
+  requests: "Hi! Ask me how something works at Favor, or tell me what you need from Tech and I'll draft the request with you. Nothing is filed until you confirm it.",
+  questions: "Hi! Ask me how something works at Favor and I'll answer from what B3 has checked.",
+} as const;
 
 export const ANSWER_SYSTEM = [
   "You answer a Favor Church staff member's question in idk, Favor's knowledge base.",
