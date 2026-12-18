@@ -107,6 +107,25 @@ describe('filing', () => {
     expect(h.filing.requests[0]?.dedupeKey).toMatch(/^[a-f0-9]{64}$/);
   });
 
+  it('asks for a new confirmation when Basecamp was connected again after the request was confirmed', async () => {
+    h = await harness();
+    const { id, artifact } = await confirmedDraft(h);
+    // Connected again, perhaps as someone else, a second after the confirmation.
+    await h.db.admin(`UPDATE idk.delegated_grants SET display_name = 'Someone else in Synthetic Basecamp',
+      granted_at = (SELECT confirmed_at FROM idk.request_drafts WHERE conversation_id = $1) + interval '1 second'
+      WHERE provider = 'basecamp'`, [id]);
+    const refused = await submit(id, artifact);
+    expect(refused.status).toBe(409);
+    expect(await json(refused)).toMatchObject({ error: 'not_confirmed' });
+    expect(h.filing.requests).toHaveLength(0);
+    h.clock.t += 2000;
+    const again = await json(await h.call('ana', 'POST', `/v1/conversations/${id}/request/confirm`,
+      { revision: artifact.revision, fingerprint: artifact.fingerprint }));
+    expect(again.actingAs).toEqual({ displayName: 'Someone else in Synthetic Basecamp' });
+    expect((await submit(id, artifact)).status).toBe(200);
+    expect(h.filing.requests).toHaveLength(1);
+  });
+
   it('files once for a duplicate submit with the same idempotency key, even while the first is in flight', async () => {
     h = await harness();
     const { id, artifact } = await confirmedDraft(h);

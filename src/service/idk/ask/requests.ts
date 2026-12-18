@@ -210,10 +210,15 @@ export class RequestService {
           attestationFieldKeys: template.fields.filter((field) => field.kind === 'attestation').map((field) => field.key),
         });
       if (!decision.allowed) return answer(problem(422, 'refused', { detail: [...decision.blockers], artifact: await current() }));
-      const grant = await tx.query<{ display_name: string; secret_ref: string }>(
-        `SELECT display_name, secret_ref FROM idk.delegated_grants WHERE owner_id = $1 AND provider = 'basecamp' AND revoked_at IS NULL`, [owner]);
+      const grant = await tx.query<{ display_name: string; secret_ref: string; reconnected: boolean }>(
+        `SELECT display_name, secret_ref,
+           coalesce(granted_at > (SELECT confirmed_at FROM idk.request_drafts WHERE id = $2), true) AS reconnected
+         FROM idk.delegated_grants WHERE owner_id = $1 AND provider = 'basecamp' AND revoked_at IS NULL`, [owner, draft.id]);
       const held = grant.rows[0];
       if (held === undefined) return answer(problem(409, 'not_connected', { action: 'reconnect' }));
+      // The confirmation showed who the request is filed as. Basecamp connected again since then may
+      // be someone else, so the person confirms again.
+      if (held.reconnected) return answer(problem(409, 'not_confirmed', { artifact: await current() }));
 
       // One row per confirmed fingerprint. A definitive failure before is reused, so the destination's
       // dedupe key stays the same across every attempt at this content.
