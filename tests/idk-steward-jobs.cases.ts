@@ -88,6 +88,26 @@ describe('the job queue and cron', () => {
       expect(states).toEqual([{ dedupe_key: 'broken', state: 'dead' }, { dedupe_key: 'ok', state: 'done' }, { dedupe_key: 'retry', state: 'queued' }]);
     });
 
+    it('does not start a job with too little of the batch\'s lease left, so a slow batch never runs one twice', async () => {
+      await enqueue('slow', 'synthetic.slow');
+      now.ms += 1; // so 'slow' is due first
+      await enqueue('next', 'synthetic.slow');
+      now.ms += 1;
+      const worked: unknown[] = [];
+      const jobs = new JobRunner({ db, queue, scope: runner }).register('synthetic.slow', async (job) => {
+        worked.push(job.payload['n']);
+        // The first job takes 40 of the batch's 60 seconds, leaving too little for the next one.
+        if (job.payload['n'] === 'slow') now.ms += 40_000;
+      });
+      const summary = await jobs.runBatch('synthetic.slow', 10);
+      expect(summary).toMatchObject({ leased: 2, done: 1, deferred: 1 });
+      expect(worked).toEqual(['slow']);
+      // Once its lease ends it is leased again and runs.
+      now.ms += 60_000;
+      expect(await jobs.runBatch('synthetic.slow', 10)).toMatchObject({ leased: 1, done: 1, deferred: 0 });
+      expect(worked).toEqual(['slow', 'next']);
+    });
+
     it('never marks done work failed because its record could not be written, and keeps going', async () => {
       await enqueue('first', 'synthetic.record');
       await enqueue('second', 'synthetic.record');

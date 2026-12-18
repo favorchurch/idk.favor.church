@@ -23,7 +23,15 @@ export interface BatchSummary {
   readonly stale: number;
   /** Ran, but its outcome could not be written. The job runs again once its lease ends. */
   readonly unrecorded: number;
+  /** Not started: the batch ran so long that too little of the lease was left. It runs again once its lease ends. */
+  readonly deferred: number;
 }
+
+/**
+ * A job is started only with at least this much of its lease left. The batch shares one lease, so
+ * a slow batch could otherwise start a job after its lease ran out, while the next run leases it too.
+ */
+const MIN_LEASE_LEFT_MS = 30_000;
 
 /** One bounded batch of something scheduled. The internal cron route runs these by name. */
 export type Batch = () => Promise<Readonly<Record<string, unknown>>>;
@@ -66,7 +74,12 @@ export class JobRunner {
     let dead = 0;
     let stale = 0;
     let unrecorded = 0;
+    let deferred = 0;
     for (const lease of leases) {
+      if (lease.leaseUntil - queue.now() < MIN_LEASE_LEFT_MS) {
+        deferred += 1;
+        continue;
+      }
       let failure: unknown = null;
       try {
         await handler(lease);
@@ -90,7 +103,7 @@ export class JobRunner {
         unrecorded += 1;
       }
     }
-    return { kind, leased: leases.length, done, retried, dead, stale, unrecorded };
+    return { kind, leased: leases.length, done, retried, dead, stale, unrecorded, deferred };
   }
 
   /** The registered kinds as named batches, for the internal cron route. */
