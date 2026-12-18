@@ -157,6 +157,12 @@ describe('conversations are durable and belong to one person', () => {
     expect(lock).toBeGreaterThanOrEqual(0);
     expect(lock).toBeLessThan(seen.findIndex((t) => t.includes('client_key = $3')));
     expect(lock).toBeLessThan(seen.findIndex((t) => t.includes("status = 'streaming'")));
+    // The turn updates the conversation's own row, so it locks it for writing, before the turn lock:
+    // a share lock held while waiting would deadlock with another turn's update.
+    const row = seen.findIndex((t) => t.includes('FROM idk.conversations') && t.includes('FOR NO KEY UPDATE'));
+    expect(row).toBeGreaterThanOrEqual(0);
+    expect(row).toBeLessThan(lock);
+    expect(seen.some((t) => t.includes('FROM idk.conversations') && t.includes('FOR SHARE'))).toBe(false);
   });
 
   it('treats the same clientKey as one message, and never runs the turn twice', async () => {

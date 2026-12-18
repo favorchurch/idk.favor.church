@@ -245,7 +245,7 @@ export class GapIntake {
         [owner, at(now - 24 * 3_600_000)]);
       if (Number(recent.rows[0]?.n ?? 0) >= config.gapSendsPerDay) fail(429, 'too_many');
 
-      const built = await this.#build(tx, person, conversationId, choice);
+      const built = await this.#build(tx, person, conversationId, choice, true);
       if (built.digest !== choice.digest) fail(409, 'preview_changed', ['What would be sent has changed. Look at it again.']);
       const { payload } = built;
       const receiptId = randomUUID();
@@ -347,12 +347,16 @@ export class GapIntake {
     if (!person.capabilities.has('ask')) fail(403, 'forbidden');
   }
 
-  async #build(tx: Queryable, person: PersonContext, conversationId: string, choice: GapChoice): Promise<GapPreview & { device: boolean }> {
+  async #build(tx: Queryable, person: PersonContext, conversationId: string, choice: GapChoice, forSend = false):
+  Promise<GapPreview & { device: boolean }> {
     const owner = person.principal.id;
     const now = this.options.clock();
     // A deleted conversation kept only as an anchor for receipts or files takes no new question.
     const conversation = await tx.query<{ protection: string }>(
-      'SELECT protection FROM idk.conversations WHERE owner_id = $1 AND id = $2 AND deleted_at IS NULL FOR SHARE', [owner, conversationId]);
+      // A send updates the conversation's row afterwards, so it locks it for writing from the start;
+      // a share lock held by two writers at once ends with one of them aborted.
+      `SELECT protection FROM idk.conversations WHERE owner_id = $1 AND id = $2 AND deleted_at IS NULL
+       ${forSend ? 'FOR NO KEY UPDATE' : 'FOR SHARE'}`, [owner, conversationId]);
     if (conversation.rows.length === 0) fail(404, 'not_found');
     const device = conversation.rows[0]?.protection === 'device';
     // Only a device-protected conversation's own browser supplies its messages; a standard one never does.

@@ -41,6 +41,25 @@ describe('the operator’s view of questions sent to B3', () => {
       expect(third.gaps.map((g) => g.id)).toEqual([a]);
     });
 
+  it('locks the case for writing before it counts answers, so two answers at once wait instead of deadlocking', async () => {
+    // PGlite has one connection, so two answers cannot race here: check the statements instead.
+    const { caseId } = await sendSummary(w);
+    const seen: string[] = [];
+    const original = w.db.transaction.bind(w.db);
+    w.db.transaction = ((scope, work) => original(scope, (tx) => work({
+      query: (text: string, values?: readonly unknown[]) => { seen.push(text); return tx.query(text, values); },
+    } as typeof tx))) as typeof w.db.transaction;
+    try {
+      expect((await answer(caseId)).status).toBe(201);
+    } finally {
+      w.db.transaction = original;
+    }
+    const row = seen.findIndex((t) => t.includes('FROM idk.gap_cases') && t.includes('FOR NO KEY UPDATE'));
+    expect(row).toBeGreaterThanOrEqual(0);
+    expect(row).toBeLessThan(seen.findIndex((t) => t.includes('idk.gap-answer:')));
+    expect(seen.some((t) => t.includes('FROM idk.gap_cases') && t.includes('FOR SHARE'))).toBe(false);
+  });
+
   it('does not exist for anyone without the operate capability', async () => {
     const { caseId } = await sendSummary(w);
     for (const person of [ANA, BEN]) {

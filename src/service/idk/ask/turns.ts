@@ -317,7 +317,7 @@ export class TurnEngine {
     const sentAt = new Date(this.now());
     const nowIso = sentAt.toISOString();
     return this.deps.db.transaction(scopeOf(person), async (tx) => {
-      const conversation = await ownedConversation(tx, this.deps.sealer, owner, conversationId, 'share');
+      const conversation = await ownedConversation(tx, this.deps.sealer, owner, conversationId, 'write');
       if (conversation === null) return { kind: 'error' as const, status: 404, error: 'not_found' };
       await lockTurns(tx, owner, conversationId);
       const again = await tx.query<{ id: string }>(
@@ -397,7 +397,9 @@ export class TurnEngine {
   async retry(person: PersonContext, conversationId: string, replyId: string, body?: RetryBody): Promise<StartOutcome> {
     const owner = person.principal.id;
     return this.deps.db.transaction(scopeOf(person), async (tx) => {
-      const conversation = await ownedConversation(tx, this.deps.sealer, owner, conversationId, 'share');
+      // Write-locked like start: a start in flight updates this row, so a share lock held while
+      // waiting for the turn lock would deadlock with it.
+      const conversation = await ownedConversation(tx, this.deps.sealer, owner, conversationId, 'write');
       if (conversation === null || !/^[0-9a-f-]{36}$/i.test(replyId)) return { kind: 'error' as const, status: 404, error: 'not_found' };
       await lockTurns(tx, owner, conversationId);
       const device = conversation.protection === 'device';
