@@ -1,9 +1,10 @@
+import { createHash } from 'node:crypto';
 import type { PersonContext, RequestAuthenticator } from '../../../ports/idk/request-context.js';
 import { jsonResponse, type RouteDefinition, type RouteHandler } from '../../router.js';
 import type { ClientDirectory } from './clients.js';
 import { BRIDGE_SCOPES, identityOfClient, identityScopes, OFFLINE_ACCESS, type DotsBridgeConfig } from './config.js';
 import { consentPage, messagePage } from './pages.js';
-import type { BridgeStore, IssuedTokens, TokenError } from './store.js';
+import { REQUEST_SECONDS, type BridgeStore, type IssuedTokens, type TokenError } from './store.js';
 import { CODE_CHALLENGE } from './tokens.js';
 
 /**
@@ -54,6 +55,31 @@ function parseScope(raw: string | undefined): string[] | null {
 
 const redirect = (location: string) =>
   new Response(null, { status: 302, headers: { location, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } });
+
+/**
+ * Ties a link request to the browser that started it. A request id leaks (it rides in the sign-in
+ * return address), and without this anyone could start a request and send its consent page to an
+ * operator, whose approval would hand the code to the starter's client session, and supersede the
+ * operator's own live link.
+ */
+export const OAUTH_REQUEST_COOKIE = '__Host-idk_oauthreq';
+const requestTag = (requestId: string) => createHash('sha256').update(requestId).digest('base64url');
+
+function startedHere(request: Request, requestId: string): boolean {
+  const found = (request.headers.get('cookie') ?? '').split(';').map((part) => part.trim())
+    .filter((part) => part.startsWith(`${OAUTH_REQUEST_COOKIE}=`));
+  return found.length === 1 && found[0] === `${OAUTH_REQUEST_COOKIE}=${requestTag(requestId)}`;
+}
+
+function bindTo(response: Response, requestId: string): Response {
+  const headers = new Headers(response.headers);
+  headers.append('set-cookie',
+    `${OAUTH_REQUEST_COOKIE}=${requestTag(requestId)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${String(REQUEST_SECONDS)}`);
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
+const notStartedHere = () =>
+  messagePage(400, 'Start connecting again', 'This link request was started in another browser. Start connecting again from the dot.');
 
 export function createAuthorizationServerRoutes(deps: AuthorizationServerDependencies): RouteDefinition[] {
   const { config, store, clients, auth } = deps;
@@ -115,7 +141,10 @@ export function createAuthorizationServerRoutes(deps: AuthorizationServerDepende
     const params = single(new URL(request.url).searchParams);
     if (params === null) return messagePage(400, 'This link request is not valid', 'A parameter was given twice.');
     const resumed = params.get('request_id');
-    if (resumed !== undefined) return present(request, resumed, params.get('after_sign_in') === '1');
+    if (resumed !== undefined) {
+      if (!startedHere(request, resumed)) return notStartedHere();
+      return present(request, resumed, params.get('after_sign_in') === '1');
+    }
 
     const clientId = params.get('client_id') ?? '';
     const redirectUri = params.get('redirect_uri') ?? '';
@@ -150,7 +179,7 @@ export function createAuthorizationServerRoutes(deps: AuthorizationServerDepende
     } catch {
       return fail('server_error', 'Unavailable');
     }
-    return present(request, requestId, false);
+    return bindTo(await present(request, requestId, false), requestId);
   };
 
   const authorizePost: RouteHandler = async (request) => {
@@ -166,6 +195,7 @@ export function createAuthorizationServerRoutes(deps: AuthorizationServerDepende
     if (form === null || (decision !== 'approve' && decision !== 'deny')) {
       return messagePage(400, 'This decision is not valid', 'Start connecting again from the dot.');
     }
+    if (!startedHere(request, requestId)) return notStartedHere();
     const pending = await store.readRequest(requestId);
     if (pending === null) return messagePage(400, 'This link request has expired', 'Start connecting again from the dot.');
     const identity = identityOfClient(config, pending.clientId);

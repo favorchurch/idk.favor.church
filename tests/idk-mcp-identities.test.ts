@@ -8,7 +8,7 @@ import { TOOLS } from '../src/service/idk/mcp/tools.js';
 import { OPEN_ARTICLE, OPEN_REVISION } from './idk-steward-support.js';
 import {
   ALL_SCOPES, ARTICLE_TOOLS, authorizeUrl, BOT, bridgeConfig, CIMD_CLIENT, createBridgeWorld, EDITOR, EDITOR_CLIENT, EDITOR_REDIRECT, EDITOR_TOOLS,
-  engageKillSwitch, form, link, mcp, OPERATOR_ROCK_ID, ORIGIN, pkce, REDIRECT, requestIdOf, resetBridge, sessionCookie, STATIC_CLIENT,
+  engageKillSwitch, form, link, mcp, OPERATOR_ROCK_ID, ORIGIN, pkce, REDIRECT, requestIdOf, withRequestCookie, resetBridge, sessionCookie, STATIC_CLIENT,
   type Bridge,
 } from './idk-oauth-support.js';
 
@@ -35,7 +35,7 @@ async function consent(clientId: string, redirectUri: string, scope = ALL_SCOPES
   const cookie = await sessionCookie(w, OPERATOR_ROCK_ID);
   const page = await w.handler(new Request(authorizeUrl({ response_type: 'code', client_id: clientId, redirect_uri: redirectUri,
     code_challenge: pkce().challenge, code_challenge_method: 'S256', state: 's', scope }), { headers: { cookie } }));
-  return { page, cookie };
+  return { page, cookie: withRequestCookie(page, cookie) };
 }
 
 describe('a limited bot', () => {
