@@ -2,7 +2,9 @@
 // rotation and reuse detection, revocation, the kill switch and environment binding.
 // Synthetic people, clients and hosts; keys per run; no network.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Database, Queryable } from '../src/ports/idk/database.js';
 import { dotsBridgeConfigFromEnv, DotsBridgeConfigError } from '../src/service/idk/oauth/config.js';
+import { BridgeStore } from '../src/service/idk/oauth/store.js';
 import {
   ALL_SCOPES, authorizeUrl, CIMD_CLIENT, createBridgeWorld, engageKillSwitch, form, link, mcp, OPERATOR_ROCK_ID, ORIGIN,
   OTHER_REDIRECT, pkce, PROD_ORIGIN, READER_ROCK_ID, REDIRECT, requestIdOf, resetBridge, sessionCookie, STATIC_CLIENT,
@@ -186,6 +188,28 @@ describe('the authorization code flow', () => {
     const replay = await w.handler(form('/oauth/authorize', { request_id: requestId, decision: 'approve', scope: 'health:read' },
       { cookie, origin: ORIGIN }));
     expect(replay.status).toBe(400);
+  });
+
+  it('serialises approvals for the same client and bot before superseding, so two at once leave one live link', async () => {
+    const page = await consentPage(OPERATOR_ROCK_ID);
+    const requestId = requestIdOf(await page.text());
+    const seen: string[] = [];
+    const recording: Database = {
+      transaction: (scope, work) => w.db.transaction(scope, (tx) => work({
+        query: (text: string, values?: readonly unknown[]) => {
+          seen.push(text);
+          return tx.query(text, values);
+        },
+      } as Queryable)),
+      close: () => w.db.close(),
+    };
+    const store = new BridgeStore(recording, w.bridge.config, () => w.clock.ms);
+    const decided = await store.decide(`person:preview:${OPERATOR_ROCK_ID}`, requestId, ['health:read']);
+    expect(decided?.code).not.toBeNull();
+    const lock = seen.findIndex((text) => text.includes('pg_advisory_xact_lock') && text.includes('idk.oauth-grant:'));
+    const supersede = seen.findIndex((text) => text.includes('UPDATE idk.oauth_grants'));
+    expect(lock).toBeGreaterThanOrEqual(0);
+    expect(lock).toBeLessThan(supersede);
   });
 
   it('lets the operator narrow the scopes, never widen them', async () => {
