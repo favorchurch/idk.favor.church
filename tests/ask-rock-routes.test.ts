@@ -463,6 +463,54 @@ describe('submitting', () => {
     expect(h.filer.calls).toBe(1);
   });
 
+  it('tells the model a sent request cannot change, instead of showing it as the draft to edit', async () => {
+    const base = createModelGateway({
+      env: { RI_ENVIRONMENT: 'test' },
+      mockProvider: new MockModelProvider({ [SCOPE_PURPOSE]: '{"kind":"in_scope"}', [DRAFT_PURPOSE]: DRAFT_ANSWER }),
+    });
+    const drafting: string[][] = [];
+    const gateway: ModelGateway = {
+      ...base,
+      complete(request) {
+        if (request.purpose === DRAFT_PURPOSE) drafting.push(request.input.map((part) => part.text));
+        return base.complete(request);
+      },
+    };
+    const h = harness({ gateway });
+    const first = await events(await turn(h, 'The team page shows last week'));
+    const conversationId = first[0]?.event === 'turn.started' ? first[0].data.conversationId : '';
+    const created = first.find((e) => e.event === 'artifact.updated');
+    if (created?.event !== 'artifact.updated') throw new Error('no artifact');
+    const ready = AskRockDraftResponseSchema.parse(
+      await (await edit(h, created.data.artifact, 'link', 'https://site.example.test/team')).json(),
+    ).artifact;
+    expect((await submit(h, ready)).status).toBe(200);
+
+    const next = await events(await turn(h, 'Also the date is wrong', 'turn-2', conversationId));
+    expect(next.at(-1)?.event).toBe('turn.completed');
+    expect(next.some((e) => e.event === 'artifact.updated')).toBe(false);
+    const seen = drafting.at(-1) ?? [];
+    expect(seen.some((text) => text.includes('already been sent'))).toBe(true);
+    expect(seen.some((text) => text.startsWith('The current draft'))).toBe(false);
+    expect(h.filer.calls).toBe(1);
+  });
+
+  it('keeps only the turns it reads back in a stored conversation', async () => {
+    const store = new InMemoryStateStore();
+    const h = harness({ store });
+    const first = await events(await turn(h, 'The team page shows last week'));
+    const conversationId = first[0]?.event === 'turn.started' ? first[0].data.conversationId : '';
+    for (let i = 2; i <= 15; i += 1) {
+      const list = await events(await turn(h, `More detail, part ${String(i)}`, `turn-${String(i)}`, conversationId));
+      expect(list.at(-1)?.event).toBe('turn.completed');
+    }
+    const raw = await store.get(`ask-rock:conversation:${conversationId}`);
+    const stored = JSON.parse(raw ?? '{}') as { messages: { role: string; text: string }[] };
+    expect(stored.messages).toHaveLength(24);
+    expect(stored.messages[0]).toEqual({ role: 'staff', text: 'More detail, part 4' });
+    expect(stored.messages.at(-2)).toEqual({ role: 'staff', text: 'More detail, part 15' });
+  });
+
   it('keeps a filing whose outcome is unclear unresolved until it is older than any filing call, so an edit cannot file twice', async () => {
     let t = Date.parse('2026-12-02T08:00:00Z');
     const h = harness({ now: () => t });
