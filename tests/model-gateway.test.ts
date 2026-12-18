@@ -206,6 +206,20 @@ describe('a live gateway in a deployed preview', () => {
 });
 
 describe('usage records', () => {
+  it('keep the known usage of a whole answer whose hand-over failed, and pass the failure on', async () => {
+    const records: UsageRecord[] = [];
+    const whole: ModelProvider = {
+      kind: 'mock',
+      complete: () => Promise.resolve({ text: 'whole answer', stopReason: 'end' as const, usage: { inputTokens: 10, outputTokens: 5 } }),
+    };
+    const gateway = createModelGateway({ env: { RI_ENVIRONMENT: 'test' }, mockProvider: whole, recordUsage: (record) => { records.push(record); } });
+    const stopped = new Error('synthetic: the reply was stopped');
+    if (gateway.stream === undefined) throw new Error('The gateway always streams.');
+    await expect(gateway.stream(request, { onDelta: () => Promise.reject(stopped) })).rejects.toBe(stopped);
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({ outcome: 'failed', failure: 'unknown', inputTokens: 10, outputTokens: 5 });
+  });
+
   it('carry metadata and never content', async () => {
     const records: UsageRecord[] = [];
     let clock = 1_000;
