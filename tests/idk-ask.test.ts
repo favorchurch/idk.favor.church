@@ -55,6 +55,16 @@ describe('conversations are durable and belong to one person', () => {
     }
   });
 
+  it('answers an address that only looks like an id as nothing there (404), not as an outage', async () => {
+    h = await harness();
+    const id = await newConversation(h);
+    const fake = '-'.repeat(36);
+    expect((await h.call('ana', 'GET', `/v1/conversations/${fake}`)).status).toBe(404);
+    expect((await h.call('ana', 'DELETE', `/v1/attachments/${fake}`)).status).toBe(404);
+    expect((await h.call('ana', 'POST', `/v1/conversations/${id}/turns/${fake}/stop`)).status).toBe(404);
+    expect((await h.call('ana', 'POST', `/v1/conversations/${id}/turns/${fake}/retry`)).status).toBe(404);
+  });
+
   it('shows another person nothing: 404 for the conversation, its turns and its request, and no list entry', async () => {
     h = await harness();
     const id = await newConversation(h);
