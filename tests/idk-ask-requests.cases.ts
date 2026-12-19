@@ -321,6 +321,16 @@ describe('the delegated connection', () => {
     expect(h.secrets.values.has(grant[0]?.secret_ref ?? '')).toBe(false);
   });
 
+  it('shows the connection as not connected once its token is gone, so the person connects again', async () => {
+    h = await harness();
+    await connect(h);
+    expect((await json(await h.call('ana', 'GET', '/v1/connections/basecamp'))).status).toBe('connected');
+    const grant = await h.db.admin<{ secret_ref: string }>(`SELECT secret_ref FROM idk.delegated_grants WHERE owner_id = 'person:synthetic-ana'`);
+    // The token ran out and was purged; the grant row is still there.
+    h.secrets.values.delete(grant[0]?.secret_ref ?? '');
+    expect((await json(await h.call('ana', 'GET', '/v1/connections/basecamp'))).status).toBe('not_connected');
+  });
+
   it('returns only to same-origin paths', () => {
     expect(safeReturnPath('/ask?x=1')).toBe('/ask?x=1');
     expect(safeReturnPath('//evil.example.test')).toBe('/');

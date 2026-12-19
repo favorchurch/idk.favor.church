@@ -20,6 +20,21 @@ export type ConnectionStatus =
   | { readonly status: 'not_connected' }
   | { readonly status: 'unavailable'; readonly detail: string };
 
+/** A stored Basecamp token that is there, well formed and not past its expiry. */
+function tokenUsable(raw: string | null, now: number): boolean {
+  if (raw === null) return false;
+  let tokens: unknown;
+  try {
+    tokens = JSON.parse(raw);
+  } catch {
+    return false;
+  }
+  if (typeof tokens !== 'object' || tokens === null || !('accessToken' in tokens) ||
+    typeof tokens.accessToken !== 'string' || tokens.accessToken === '') return false;
+  return !('expiresAt' in tokens) || tokens.expiresAt === null ||
+    (typeof tokens.expiresAt === 'string' && Date.parse(tokens.expiresAt) > now);
+}
+
 export function basecampMembership(
   db: Database, secrets: SecretStore, settings: ConnectionSettings, now: () => number,
 ): (ownerId: string) => Promise<boolean> {
@@ -32,12 +47,8 @@ export function basecampMembership(
       [ownerId, settings.accountRef]))).rows[0];
     if (grant === undefined) return false;
     const raw = await secrets.get(grant.secret_ref, ownerId);
-    if (raw === null) return false;
-    const tokens: unknown = JSON.parse(raw);
-    if (typeof tokens !== 'object' || tokens === null || !('accessToken' in tokens) ||
-      typeof tokens.accessToken !== 'string' || tokens.accessToken === '') return false;
-    if ('expiresAt' in tokens && tokens.expiresAt !== null &&
-      (typeof tokens.expiresAt !== 'string' || !(Date.parse(tokens.expiresAt) > now()))) return false;
+    if (!tokenUsable(raw, now())) return false;
+    const tokens = JSON.parse(raw ?? '') as { accessToken: string };
     const key = `${ownerId}/${grant.secret_ref}`;
     const previous = cache.get(key);
     const start = now();
@@ -64,12 +75,18 @@ export class ConnectionService {
     if (this.deps.connections === undefined) {
       return { status: 'unavailable', detail: 'Connecting Basecamp is not set up here yet.' };
     }
-    const rows = await this.deps.db.transaction(scopeOf(person), (tx) => tx.query<{ display_name: string }>(
-      `SELECT display_name FROM idk.delegated_grants WHERE owner_id = $1 AND provider = 'basecamp' AND revoked_at IS NULL
+    const rows = await this.deps.db.transaction(scopeOf(person), (tx) => tx.query<{ display_name: string; secret_ref: string }>(
+      `SELECT display_name, secret_ref FROM idk.delegated_grants WHERE owner_id = $1 AND provider = 'basecamp' AND revoked_at IS NULL
          AND ($2::text IS NULL OR account_ref = $2)`, [person.principal.id, this.deps.connections?.accountRef ?? null]));
     const grant = rows.rows[0];
-    return grant === undefined || (this.deps.connections.accountRef !== undefined && !person.capabilities.has('request'))
-      ? { status: 'not_connected' } : { status: 'connected', account: grant.display_name };
+    if (grant === undefined || (this.deps.connections.accountRef !== undefined && !person.capabilities.has('request'))) {
+      return { status: 'not_connected' };
+    }
+    // The grant row outlives the token it points to: once the token has run out or been purged, the
+    // connection no longer works, so it is not shown as connected and the person is asked to connect
+    // again, rather than finding out when a filing fails.
+    const raw = await this.deps.secrets.get(grant.secret_ref, person.principal.id);
+    return tokenUsable(raw, this.now()) ? { status: 'connected', account: grant.display_name } : { status: 'not_connected' };
   }
 
   async start(person: PersonContext, returnPath: string): Promise<{ authorizeUrl: string } | null> {
