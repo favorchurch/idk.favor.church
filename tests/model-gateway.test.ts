@@ -119,10 +119,11 @@ describe('a deployed environment must be explicit', () => {
     ).toThrow(/RI_MODEL_ALLOWLIST/);
   });
 
-  it('does not authorize live calls in production', () => {
-    expect(() =>
-      decideModelAccess({ ...fullyEnabled, RI_ENVIRONMENT: 'deployed-production' }),
-    ).toThrow(/not authorized in the deployed-production environment/);
+  it('authorizes live calls in production only when it says so and names the allowlist', () => {
+    expect(decideModelAccess({ ...fullyEnabled, RI_ENVIRONMENT: 'deployed-production' }).mode).toBe('live');
+    expect(decideModelAccess({ ...fullyEnabled, RI_ENVIRONMENT: 'deployed-production', RI_MODEL_CALLS: 'mock' }).mode).toBe('mock');
+    expect(() => decideModelAccess({ ...fullyEnabled, RI_ENVIRONMENT: 'deployed-production', RI_MODEL_ALLOWLIST: '' }))
+      .toThrow(/RI_MODEL_ALLOWLIST/);
   });
 
   it('fails closed when live is enabled but no live provider exists', () => {
