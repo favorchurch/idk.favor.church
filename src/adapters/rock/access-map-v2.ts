@@ -10,6 +10,9 @@ const Value = z.object({ Id: z.number().int().positive(), Value: z.unknown(), Is
 const Attribute = z.object({ Id: z.number().int().positive(), Key: z.string() });
 const AttributeValue = z.object({ AttributeId: z.number().int().positive(), EntityId: z.number().int().positive(), Value: z.unknown() });
 const MAX_AGE = 300_000;
+/** Rows read in one request, and the most rows the map may have. */
+const PAGE = 100;
+const MAX_ROWS = 2_000;
 
 /** Reads the Rock-owned map; successful results are cached for five minutes, failures are not cached. */
 export function createRockAccessMapV2(options: RockReaderOptions & {
@@ -42,9 +45,22 @@ export function createRockAccessMapV2(options: RockReaderOptions & {
     const guidId = guids[0].Id;
     const campusId = campuses[0].Id;
     const groupId = groups[0].Id;
-    const values = await get('DefinedValues', { $filter: `DefinedTypeId eq ${typeId}`, $select: 'Id,Value,IsActive', $top: '101' }, Value);
-    if (values.length >= 101) throw new Error('access map exceeds limit');
-    const active = values.filter((v) => v.IsActive);
+    // Read a page at a time, active rows only, in a fixed order. A full page means there may be more.
+    // A map larger than MAX_ROWS is refused as a whole rather than read in part.
+    const seen = new Map<number, z.infer<typeof Value>>();
+    for (let skip = 0; ; skip += PAGE) {
+      const page = await get('DefinedValues', {
+        $filter: `DefinedTypeId eq ${typeId} and IsActive eq true`, $select: 'Id,Value,IsActive', $orderby: 'Id',
+        $top: String(PAGE), $skip: String(skip),
+      }, Value);
+      const before = seen.size;
+      for (const value of page) seen.set(value.Id, value);
+      if (seen.size > MAX_ROWS) throw new Error('access map exceeds limit');
+      if (page.length < PAGE) break;
+      // A full page with nothing new means the pages are not moving on: stop rather than loop.
+      if (seen.size === before) throw new Error('access map paging did not advance');
+    }
+    const active = [...seen.values()].filter((v) => v.IsActive);
     const attributes = (await Promise.all(idBatches(active.map((v) => v.Id)).map(async (ids) => {
       const entityFilter = ids.map((id) => `EntityId eq ${id}`).join(' or ');
       const rows = await get('AttributeValues', {
