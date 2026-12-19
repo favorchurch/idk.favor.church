@@ -27,11 +27,12 @@ export type ModelAccess =
 export type LiveModelAccess = Extract<ModelAccess, { readonly mode: 'live' }>;
 
 /**
- * Environments that may reach a live model. Production is deliberately absent:
- * a production release is not authorized, and adding it here is a reviewed
- * change that needs a decision record.
+ * Environments that may reach a live model: the two deployed ones. Local, test and CI never do,
+ * whatever is set. Production was added on the operator's instruction (2026-12-20) so the model page
+ * can turn live answers on there; it still needs every deployed setting (`RI_MODEL_CALLS=enabled`,
+ * an allowlist, the spend limit) and a stored key switched on by an operator.
  */
-const LIVE_ENVIRONMENTS: readonly RuntimeEnvironment[] = ['deployed-preview'];
+const LIVE_ENVIRONMENTS: readonly RuntimeEnvironment[] = ['deployed-preview', 'deployed-production'];
 
 /**
  * Every live decision this module has issued. A live provider factory checks
