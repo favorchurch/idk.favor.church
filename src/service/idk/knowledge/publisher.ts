@@ -362,6 +362,12 @@ export class PostgresKnowledgePublisher implements KnowledgePublisher {
           !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(input.create.slug) || /^kb-[0-9]+$/.test(input.create.slug)) {
           return refuse('invalid', 'Choose a valid slug and settings for the new variant.');
         }
+        // An address is the article's for good: a slug shaped like an id is read as an id, and one
+        // that is another article's old address would split its links between the two.
+        if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(input.create.slug) ||
+            (await tx.query('SELECT 1 FROM idk.article_slug_aliases WHERE slug = $1', [input.create.slug])).rows.length > 0) {
+          return refuse('invalid', 'That address belongs to another article. Choose another slug.');
+        }
         const family = input.create.familyOf === undefined ? undefined : (await tx.query<{ family_id: string; node_id: string | null }>(
           'SELECT family_id, node_id FROM idk.articles WHERE id = $1', [input.create.familyOf])).rows[0];
         if (input.create.familyOf !== undefined && family === undefined) return refuse('not-found', 'There is no such article family.');
