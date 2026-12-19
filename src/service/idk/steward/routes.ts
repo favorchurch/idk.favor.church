@@ -198,6 +198,9 @@ export function stewardRoutes({ auth, plane }: { auth: RequestAuthenticator; pla
         POST: workerRoute(auth, null, async (worker, request) => {
           const input = await body(request, Chat);
           requireScope(worker, input.recipient.kind === 'space' ? S.ask : S.gapsWrite);
+          // Naming a question means reading it to check the message against it, so a space
+          // message that names one needs the questions scope too.
+          if (input.recipient.kind === 'space' && input.recipient.caseId !== undefined) requireScope(worker, S.gapsWrite);
           const result = await plane.chat(worker, input);
           return jsonResponse(result.created ? 201 : 200, result);
         }),

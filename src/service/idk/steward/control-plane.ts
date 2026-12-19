@@ -408,6 +408,21 @@ export class StewardControlPlane {
         if (carriesSharedText(input.text, shared)) {
           fail(422, 'carries_conversation', ['A message from B3 is in its own words. It does not pass on what a person shared.']);
         }
+      } else if (recipient.kind === 'space') {
+        // A message to a space that names no question can still carry one: it is checked against
+        // every question whose words are still kept. A space is read by people the asker never chose.
+        type Shared = { summary?: string; messages?: { text: string }[] };
+        const kept = await tx.query<{ id: string; payload_enc: Uint8Array | null; asker_id: string | null }>(
+          `SELECT c.id, c.payload_enc, r.owner_id AS asker_id
+           FROM idk.gap_cases c LEFT JOIN idk.gap_receipts r ON r.id = c.receipt_id
+           WHERE c.cleared_at IS NULL AND c.payload_enc IS NOT NULL`);
+        for (const row of kept.rows) {
+          const payload = await openPayload<Shared>(this.options.sealer, row);
+          if (payload === null) continue;
+          if (carriesSharedText(input.text, [payload.summary ?? '', ...(payload.messages ?? []).map((m) => m.text)])) {
+            fail(422, 'carries_conversation', ['A message from B3 is in its own words. It does not pass on what a person shared.']);
+          }
+        }
       }
       const recent = await tx.query<{ n: number | string }>(
         `SELECT count(*) AS n FROM idk.steward_outbox WHERE kind = $2 AND created_at > $1::timestamptz`,
