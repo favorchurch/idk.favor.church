@@ -1,7 +1,6 @@
 import Anthropic, { APIError } from '@anthropic-ai/sdk';
-import { assertStoredKeyConfiguration, CLAUDE_API_BASE_URL } from './claude-client.js';
+import { assertAdminReadConfiguration, CLAUDE_API_BASE_URL } from './claude-client.js';
 import { ModelAccessError } from './errors.js';
-import { isIssuedLiveAccess, type LiveModelAccess } from './gateway.js';
 import type { EnvSource } from '../config/environment.js';
 
 /** A cost reading, before credits, and the vendor's freshness watermark. */
@@ -12,13 +11,13 @@ export interface AdminCostReading {
 }
 
 /**
- * The credential is supplied only by the sealed store. The same issued live decision and hosted
- * preview gate used for answering are required before constructing an SDK client. No fallback to
- * ambient credentials or custom hosts, and no retries that could hide request counts.
+ * The credential is supplied only by the sealed store. It reads cost and never answers, so it needs
+ * no live model decision: only a hosted Vercel runtime, where it works in production too even while
+ * answers there are the mock. No fallback to ambient credentials or custom hosts, and no retries
+ * that could hide request counts.
  */
-export function createAdminAnalytics(env: EnvSource, access: LiveModelAccess, apiKey: string, transport?: typeof fetch) {
-  if (!isIssuedLiveAccess(access)) throw new ModelAccessError('A live model access decision is required.');
-  assertStoredKeyConfiguration(env);
+export function createAdminAnalytics(env: EnvSource, apiKey: string, transport?: typeof fetch) {
+  assertAdminReadConfiguration(env);
   if (!/^sk-ant-admin[\x21-\x7e]{1,500}$/.test(apiKey)) throw new ModelAccessError('An admin credential is required.');
   const client = new Anthropic({
     apiKey, baseURL: CLAUDE_API_BASE_URL, fetch: transport, logLevel: 'off', openTelemetry: false,

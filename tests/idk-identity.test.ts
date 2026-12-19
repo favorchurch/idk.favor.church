@@ -284,6 +284,16 @@ describe('person sessions', () => {
     expect(callback.headers.getSetCookie().find((c) => c.startsWith(IDK_SESSION_COOKIE))).toContain('Max-Age=28800');
   });
 
+  it('keeps a person signed in for about a year when idk is told to, however soon the sign-in proof ends', async () => {
+    const s = setup({ signIn: fakeSignIn(PERSON, 3600_000), staySignedIn: true });
+    const { callback, cookie } = await signIn(s);
+    expect(callback.headers.getSetCookie().find((c) => c.startsWith(IDK_SESSION_COOKIE))).toContain('Max-Age=34560000');
+    clock.now += 399 * 24 * 3600_000;
+    expect(await s.identity.authenticator.person(asPerson(cookie))).not.toBeNull();
+    clock.now += 2 * 24 * 3600_000;
+    expect(await s.identity.authenticator.person(asPerson(cookie))).toBeNull();
+  });
+
   it('signs out only from idk’s own origin, and the session stops working at once', async () => {
     const s = setup();
     const { cookie } = await signIn(s);
