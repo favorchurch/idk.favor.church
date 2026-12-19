@@ -79,7 +79,8 @@ function match(route: CompiledRoute, segments: readonly string[]): RouteParams |
       } catch {
         return null;
       }
-      if (decoded === '' || decoded.includes('/')) {
+      // A NUL cannot be stored or compared in Postgres text: such an address names nothing.
+      if (decoded === '' || decoded.includes('/') || decoded.includes('\u0000')) {
         return null;
       }
       params[expected.slice(1)] = decoded;
@@ -91,6 +92,11 @@ function match(route: CompiledRoute, segments: readonly string[]): RouteParams |
 }
 
 const UNSAFE = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+function hasNul(query: URLSearchParams): boolean {
+  for (const [name, value] of query) if (name.includes('\u0000') || value.includes('\u0000')) return true;
+  return false;
+}
 
 function corsHeaders(policy: CorsPolicy, methods: string): Record<string, string> {
   return {
@@ -170,7 +176,11 @@ export function createService(options: ServiceOptions): ServiceHandler {
     if (handle === undefined) {
       return jsonResponse(405, { error: 'method_not_allowed' }, { allow: allowed });
     }
-    const response = await handle(request, found.params);
+    // A query value with a NUL in it would reach Postgres, which refuses it with an error that
+    // routes report as an outage. It is the request that is wrong, so it is answered as such.
+    const response = hasNul(new URL(request.url).searchParams)
+      ? jsonResponse(400, { error: 'bad_request', detail: ['The address has a character idk does not accept.'] })
+      : await handle(request, found.params);
     return policy === undefined ? response : withHeaders(response, corsHeaders(policy, allowed));
   };
 }
