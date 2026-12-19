@@ -105,6 +105,18 @@ describe('attachments', () => {
     expect(another.status).toBe(422);
   });
 
+  it('takes a file named twice in one message as that file once', async () => {
+    h = await harness();
+    const id = await newConversation(h);
+    const file = await upload(id);
+    const sent = await h.call('ana', 'POST', `/v1/conversations/${id}/turns`,
+      { clientKey: 'client-key-twice', text: 'Here is the log', attachmentIds: [file, file.toUpperCase()] });
+    expect(sent.status).toBe(200);
+    await readSse(sent);
+    const mine = (await json(await h.call('ana', 'GET', `/v1/conversations/${id}`))).conversation.messages[0];
+    expect(mine.attachments.map((a: { id: string }) => a.id)).toEqual([file]);
+  });
+
   it('rechecks expiry on the server at the moment of filing: an expired file is not sent, the draft says so, the confirmation is void', async () => {
     h = await harness();
     const id = await newConversation(h);

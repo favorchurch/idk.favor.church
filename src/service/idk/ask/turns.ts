@@ -58,7 +58,8 @@ export type TurnContext = z.infer<typeof ContextSchema>;
 export const TurnBodySchema = z.object({
   clientKey: z.string().trim().min(8).max(120),
   text: z.string().trim().min(1).max(8000),
-  attachmentIds: z.array(z.uuid()).max(10).default([]),
+  // The same file named twice is the same file once. Ids are compared as the database does, ignoring case.
+  attachmentIds: z.array(z.uuid()).max(10).default([]).transform((ids) => [...new Set(ids.map((value) => value.toLowerCase()))]),
   context: ContextSchema.optional(),
 }).strict();
 export type TurnBody = z.infer<typeof TurnBodySchema>;
