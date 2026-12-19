@@ -399,18 +399,30 @@ export function EscalationPage({ id }: { id: string }) {
   useEffect(() => setCorner({ context: 'knowledge', slot: null, inset: 0, pose: null }), []);
   useEffect(() => void loadEscalations().catch(() => {}), []);
   // If the article changes while the owner is deciding, what they ticked was about another version.
+  // So was a tick given before the comparison was there to look at.
   const onScreen = e ? state.articles[e.slug]?.version : undefined;
-  useEffect(() => setChecked(false), [onScreen]);
-  // The comparison is against the article's full published text.
+  const readInFull = e ? Boolean(state.full[e.slug]) : false;
+  useEffect(() => setChecked(false), [onScreen, readInFull]);
+  // The comparison is against the article's full published text. Until that has been read, the
+  // article held is only its summary, with no body, so no comparison is shown and nothing can be
+  // published from one.
   const slugHere = e?.slug;
+  const [unread, setUnread] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    if (slugHere) void loadArticle(slugHere).catch(() => {});
-  }, [slugHere]);
+    let live = true;
+    setUnread(false);
+    if (slugHere) loadArticle(slugHere).catch(() => live && setUnread(true));
+    return () => {
+      live = false;
+    };
+  }, [slugHere, attempt]);
 
   if (!e) return <NotFound />;
   const article = state.articles[e.slug];
+  const comparable = !article || Boolean(state.full[e.slug]);
   const diff =
-    article && e.proposal
+    article && comparable && e.proposal
       ? diffLines(
           plainLines(article.title, article.summary, article.blocks),
           plainLines(e.proposal.title, e.proposal.summary, e.proposal.blocks),
@@ -498,7 +510,18 @@ export function EscalationPage({ id }: { id: string }) {
           <p className="quiet">
             Written by <Byline id={e.proposal.writtenBy} />.
           </p>
-          {article && diff.some((d) => d.kind !== 'same') ? (
+          {!comparable ? (
+            unread ? (
+              <p className="callout callout--warn" role="alert">
+                idk could not read the published version to compare it with.{' '}
+                <button type="button" className="textbtn" onClick={() => setAttempt((n) => n + 1)}>
+                  try again
+                </button>
+              </p>
+            ) : (
+              <div className="loading" aria-busy="true" />
+            )
+          ) : article && diff.some((d) => d.kind !== 'same') ? (
             <ul className="diff" aria-label="Changes, line by line">
               {diff.map((line, i) => (
                 <li key={i} data-kind={line.kind}>
@@ -544,8 +567,9 @@ export function EscalationPage({ id }: { id: string }) {
           className="decide"
           onSubmit={(ev) => {
             ev.preventDefault();
-            // Once at a time, and a refusal is said, such as the article having moved on since.
-            if (deciding) return;
+            // Once at a time, and a refusal is said, such as the article having moved on since. A
+            // publish goes only once the owner has looked at the comparison, which has to be there.
+            if (deciding || (choice === 'publish' && (!checked || !comparable))) return;
             setDeciding(true);
             setFailed('');
             void actions.decide(e.id, viewer.id, choice, note.trim(), article?.revisionId)
@@ -591,7 +615,7 @@ export function EscalationPage({ id }: { id: string }) {
           {failed && <p className="callout callout--warn" role="alert">{failed}</p>}
           <div className="acts">
             {choice === 'publish' ? (
-              <button className="btn btn--go" disabled={!checked || deciding}>
+              <button className="btn btn--go" disabled={!checked || deciding || !comparable}>
                 {article ? 'publish the new version' : 'publish this article'}
               </button>
             ) : (
