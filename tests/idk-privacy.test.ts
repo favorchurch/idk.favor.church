@@ -488,6 +488,15 @@ describe('WebAuthn verification, without a dependency', () => {
         { ...stored, signCount: 2 }, expected(challenge))).toThrow(/counter/);
       expect(() => verifyAssertion(decode({ clientDataJSON: a.clientDataJSON, authenticatorData: a.authenticatorData, signature: a.signature }) as never,
         stored, expected(Buffer.alloc(32, 8)))).toThrow(/wrong_challenge/);
+      // A counter that drops back to zero after counting is going backwards too.
+      passkey.counter = -1;
+      const zero = passkey.assert(challenge.toString('base64url'));
+      expect(() => verifyAssertion(decode({ clientDataJSON: zero.clientDataJSON, authenticatorData: zero.authenticatorData, signature: zero.signature }) as never,
+        { ...stored, signCount: 2 }, expected(challenge))).toThrow(/counter/);
+      // One that has always answered zero keeps no counter, and is accepted.
+      expect(verifyAssertion(decode({ clientDataJSON: zero.clientDataJSON, authenticatorData: zero.authenticatorData, signature: zero.signature }) as never,
+        { ...stored, signCount: 0 }, expected(challenge)).signCount).toBe(0);
+      passkey.counter = 2;
       passkey.flags = 0x00;
       const absent = passkey.assert(challenge.toString('base64url'));
       expect(() => verifyAssertion(decode({ clientDataJSON: absent.clientDataJSON, authenticatorData: absent.authenticatorData, signature: absent.signature }) as never,
