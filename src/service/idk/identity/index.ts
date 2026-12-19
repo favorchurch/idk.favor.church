@@ -53,6 +53,8 @@ export interface IdentityDependencies {
   readonly sessions: StateStore;
   /** Where a signed-in person's name is recorded for bylines (`idk.people`). Absent: not recorded. */
   readonly names?: PeopleNames;
+  /** Keep people signed in for about a year, not for the sign-in proof. Auth0 sign-in only. */
+  readonly staySignedIn?: boolean;
   readonly grants: CapabilityGrants;
   readonly memberships: RockGroupMemberships;
   /**
@@ -131,6 +133,7 @@ export function createIdentity(deps: IdentityDependencies): Identity {
     now,
     ...(deps.random === undefined ? {} : { random: deps.random }),
     ...(deps.names === undefined ? {} : { names: deps.names }),
+    ...(deps.staySignedIn === undefined ? {} : { staySignedIn: deps.staySignedIn }),
   });
 
   async function resolve(request: Request): Promise<Resolution> {

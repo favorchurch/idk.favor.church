@@ -213,6 +213,24 @@ export function createClaudeProviderFactory(deps: ClaudeClientDependencies = {})
   };
 }
 
+/**
+ * Reading the organisation's spend with an admin key. It makes no model call and spends nothing, so
+ * it is allowed on the hosted Vercel runtime of both deployed environments, and in no other place,
+ * whatever the model mode is. Answering with a stored key stays preview-only
+ * (`assertStoredKeyConfiguration`).
+ */
+export function assertAdminReadConfiguration(env: EnvSource): void {
+  if (env['VERCEL'] !== '1' || (env['VERCEL_ENV'] !== 'preview' && env['VERCEL_ENV'] !== 'production') ||
+      !env['VERCEL_REGION'] || env['NODE_ENV'] === 'test') {
+    throw new ModelAccessError('Reading organisation spend requires a hosted Vercel runtime.');
+  }
+  refuseIfPresent(
+    env,
+    [CLAUDE_ENV.credential, CLAUDE_ENV.apiKey, CLAUDE_ENV.authToken, CLAUDE_ENV.profile, ...FEDERATION_NAMES, 'ANTHROPIC_CUSTOM_HEADERS'],
+    "idk uses only its stored model credential and does not accept SDK header overrides",
+  );
+}
+
 /** Also checked at startup, before asking the database for a credential. */
 export function assertStoredKeyConfiguration(env: EnvSource): void {
   // A copied set of RI_* variables is not sufficient, and Vercel CLI dev uses "development".
