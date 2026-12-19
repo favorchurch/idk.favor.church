@@ -12,6 +12,7 @@ import {
   clientKey as turnKey,
   emptyDatabase,
   harness as makeHarness,
+  PEOPLE,
   json,
   readSse,
   readUntil,
@@ -327,6 +328,25 @@ describe('device protection: the service keeps nothing it can read', () => {
 // ------------------------------------------------------------------ passkeys
 
 describe('passkeys for device protection', () => {
+  it('lets a person who can no longer ask still see their privacy settings and turn a passkey off', async () => {
+    const h = await makeHarness({ db });
+    const { deviceKeyId } = await enrol(h);
+    const ana = PEOPLE['ana'];
+    if (!ana) throw new Error('missing synthetic person');
+    const capabilities = ana.capabilities as Set<string>;
+    capabilities.delete('ask');
+    try {
+      const settings = await h.call('ana', 'GET', '/v1/me/privacy');
+      expect(settings.status).toBe(200);
+      expect((await json(settings)).deviceKeys).toHaveLength(1);
+      expect((await h.call('ana', 'DELETE', `/v1/me/device-keys/${deviceKeyId}`)).status).toBe(200);
+      // Adding a passkey still needs Ask.
+      expect((await h.call('ana', 'POST', '/v1/me/device-keys/challenge', { purpose: 'register' })).status).toBe(403);
+    } finally {
+      capabilities.add('ask');
+    }
+  });
+
   it('registers once per challenge, checks an assertion, and turns a key off', async () => {
     const h = await makeHarness({ db });
     const passkey = new FakePasskey('EdDSA');
