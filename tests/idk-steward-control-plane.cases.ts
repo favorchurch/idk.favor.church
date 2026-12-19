@@ -474,6 +474,24 @@ describe('the control plane', () => {
       expect((await upload({ id: 'synthetic-other' })).status).toBe(422);
       expect(stored.size).toBe(1);
     });
+
+    it('answers two uploads of the same asset at once as one upload, keeping one stored copy', async () => {
+      const stored = new Map<string, Uint8Array>();
+      const objects: ObjectStore = {
+        async put(key, bytes) { stored.set(key, bytes); }, async get(key) { return stored.get(key) ?? null; },
+        async remove(key) { stored.delete(key); }, async absenceVerified(key) { return !stored.has(key); },
+      };
+      // Both scans wait until both uploads have passed the existence check.
+      let waiting = 0;
+      let release: () => void = () => undefined;
+      const both = new Promise<void>((done) => { release = done; });
+      const scanner: UploadScanner = { scan: async () => { waiting += 1; if (waiting === 2) release(); await both; return 'clean'; } };
+      configure(w, { objects, scanner });
+      const [one, two] = await Promise.all([upload({ id: 'synthetic-twice' }), upload({ id: 'synthetic-twice' })]);
+      expect([one.status, two.status].sort()).toEqual([200, 201]);
+      expect(stored.size).toBe(1);
+      expect(await w.db.admin(`SELECT id FROM idk.assets WHERE id = 'synthetic-twice'`)).toHaveLength(1);
+    });
   });
 
   describe('signals', () => {
