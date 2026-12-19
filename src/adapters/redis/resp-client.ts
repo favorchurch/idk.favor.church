@@ -29,6 +29,15 @@ export interface RedisProtocolOptions {
   readonly connector?: RedisConnector;
   /** Give up on a command after this long. Defaults to 5 seconds. */
   readonly timeoutMs?: number;
+  /**
+   * A connection unused for this long is closed and a new one opened before the next command.
+   * A serverless instance that slept, or a network that drops idle connections, leaves a socket
+   * that only fails once a command is sent; opening afresh first means no command is ever sent
+   * twice. Defaults to 30 seconds.
+   */
+  readonly idleMs?: number;
+  /** Tests pass a clock. */
+  readonly now?: () => number;
 }
 
 type Reply = string | number | null | Reply[] | RedisError;
@@ -125,6 +134,9 @@ export class RedisProtocolClient implements RedisCommandClient {
   private buffer = Buffer.alloc(0);
   private readonly pending: Pending[] = [];
   private queue: Promise<unknown> = Promise.resolve();
+  private readonly idleMs: number;
+  private readonly now: () => number;
+  private lastUsed = 0;
 
   constructor(options: RedisProtocolOptions) {
     this.target = parseRedisUrl(options.url);
@@ -132,6 +144,8 @@ export class RedisProtocolClient implements RedisCommandClient {
       options.connector ??
       (({ host, port }) => tlsConnect({ host, port, servername: host, rejectUnauthorized: true }));
     this.timeoutMs = options.timeoutMs ?? 5_000;
+    this.idleMs = options.idleMs ?? 30_000;
+    this.now = options.now ?? Date.now;
   }
 
   /** Runs one command. Commands from concurrent callers are sent one after another. */
@@ -148,8 +162,13 @@ export class RedisProtocolClient implements RedisCommandClient {
 
   private async send(args: readonly string[]): Promise<unknown> {
     const name = args[0] ?? 'command';
+    // Commands run one at a time, so nothing is in flight here when an idle connection is closed.
+    if (this.ready !== null && this.now() - this.lastUsed > this.idleMs) {
+      this.drop(new RedisError('The Redis connection was idle, so a new one is opened.'));
+    }
     await this.open();
     const reply = await this.roundTrip(encodeCommand(args), name);
+    this.lastUsed = this.now();
     if (reply instanceof RedisError) throw reply;
     return reply;
   }
