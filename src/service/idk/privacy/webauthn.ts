@@ -242,7 +242,9 @@ export function verifyAssertion(
     ? verify('sha256', signed, { key, dsaEncoding: 'der' }, input.signature)
     : verify(null, signed, key, input.signature);
   if (!ok) refuse('bad_signature');
-  // A counter that goes backwards means a copied authenticator. Zero means it keeps none.
-  if (auth.signCount !== 0 && stored.signCount !== 0 && auth.signCount <= stored.signCount) refuse('counter');
+  // A counter that goes backwards means a copied authenticator. Zero means it keeps none, but only
+  // an authenticator that has always answered zero keeps none: one that counted before and now
+  // answers zero has gone backwards too, and taking that zero would turn the check off for good.
+  if (stored.signCount !== 0 && auth.signCount <= stored.signCount) refuse('counter');
   return { signCount: auth.signCount, userVerified: auth.userVerified };
 }
