@@ -19,6 +19,18 @@ export const anchor = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g
 /** A heading's section anchor: the id the service gave it when it was published, kept when reworded. */
 export const headingId = (b: { text: string; id?: string }) => b.id ?? anchor(b.text);
 
+/**
+ * The words of the section a reader stopped at. Reading history keeps the heading's anchor, not
+ * its words: they come from the article when its text is held, and otherwise from the anchor
+ * itself ("first-steps" reads "First steps").
+ */
+export function sectionName(blocks: readonly Block[], key: string): string {
+  const heading = blocks.find((b) => (b.t === 'h2' || b.t === 'h3') && headingId(b) === key);
+  if (heading && 'text' in heading && typeof heading.text === 'string') return heading.text.replace(/[.?!]$/, '');
+  const words = key.replace(/-/g, ' ').trim();
+  return words ? `${words[0]?.toUpperCase() ?? ''}${words.slice(1)}` : key;
+}
+
 interface Props {
   blocks: Block[];
   sources?: Source[];
