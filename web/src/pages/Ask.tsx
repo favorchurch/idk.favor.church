@@ -65,20 +65,36 @@ export function HomePage() {
 
   // A file added before anything is sent needs a conversation to belong to, so the first one
   // starts it. Sending then continues that same conversation.
+  // A start that failed is forgotten, so the next file or send tries again rather than failing at
+  // once on the same refusal.
   const started = useRef<Promise<string> | null>(null);
-  const conversationFor = () => (started.current ??= startConversation(text));
+  const conversationFor = () => {
+    if (started.current) return started.current;
+    const starting = startConversation(text);
+    started.current = starting;
+    starting.catch(() => {
+      if (started.current === starting) started.current = null;
+    });
+    return starting;
+  };
+  // While a send is starting its conversation, a second send would start another one.
+  const [sending, setSending] = useState(false);
 
   function send(message: string, files: Attachment[]) {
+    if (sending) return;
+    setSending(true);
     const id = started.current ?? startConversation(message, files);
     started.current = null;
     setTrouble('');
     id.then(
       (cid) => {
+        setSending(false);
         navigate(`/ask/${cid}`);
         void runTurn(cid, message, files);
       },
       // The passkey did not open: nothing was started, and it never falls back to standard quietly.
       (error: unknown) => {
+        setSending(false);
         setText(message);
         setTrouble(error instanceof PrivacyUnknownError ? PRIVACY.unknown : PRIVACY.notSent);
       },
@@ -127,6 +143,7 @@ export function HomePage() {
           value={text}
           onChange={setText}
           onSend={send}
+          busy={sending}
           autoFocus
           templates={viewer.idkRock}
           conversationFor={conversationFor}
