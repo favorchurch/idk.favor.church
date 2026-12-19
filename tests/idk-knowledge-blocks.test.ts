@@ -59,6 +59,12 @@ describe('the closed block registry', () => {
     expect(blockProblem(JSON.parse('{"t":"p","text":"x","__proto__":{"t":"p"}}'), ctx)).toMatch(/field idk does not know/);
   });
 
+  it('refuses a block that nests deeper than any block can, instead of running out of stack', () => {
+    let items: unknown = 'x';
+    for (let i = 0; i < 5000; i += 1) items = [items];
+    expect(blockProblem({ t: 'ul', items }, ctx)).toMatch(/nests deeper/);
+  });
+
   it('refuses a field the component does not have, instead of ignoring it', () => {
     expect(blockProblem({ t: 'p', text: 'x', onclick: 'go()' }, ctx)).toMatch(/field idk does not know/);
     expect(blockProblem({ t: 'figure', ...figure, src: 'https://example.test/a.png' }, ctx)).toMatch(/field idk does not know/);
