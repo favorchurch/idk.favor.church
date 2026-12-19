@@ -134,6 +134,34 @@ describe('Ask before Basecamp is connected', () => {
   });
 });
 
+describe('copying an answer', () => {
+  const copyButton = (el: HTMLElement) =>
+    [...el.querySelectorAll<HTMLButtonElement>('.msg__tools button')].find((b) => b.textContent?.trim() === 'copy');
+  const clip = (writeText: () => Promise<void>) =>
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+
+  it('says copied only once the browser has taken the text', async () => {
+    clip(() => Promise.resolve());
+    const { el, unmount } = await open('/ask/c-email');
+    const button = copyButton(el);
+    expect(button).toBeDefined();
+    await act(async () => button?.click());
+    expect(button?.textContent?.trim()).toBe('copied');
+    await unmount();
+  });
+
+  it('says it could not copy when the browser refuses', async () => {
+    clip(() => Promise.reject(new Error('refused')));
+    const { el, unmount } = await open('/ask/c-email');
+    const button = copyButton(el);
+    await act(async () => button?.click());
+    expect(button?.textContent?.trim()).toBe('couldn’t copy');
+    expect(el.querySelector('.msg__tools [role="status"]')?.textContent).toContain('did not let idk copy');
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+    await unmount();
+  });
+});
+
 describe('filing a request', () => {
   it('asks a second yes in a labelled, described dialog that names what the service said would be filed', async () => {
     const { el, unmount, calls } = await open('/ask/c-email');
