@@ -14,16 +14,23 @@ import { ago, Icon } from './ui';
 
 /** Results for what was typed, from the service, a moment after typing stops. */
 function useFound(query: string) {
-  const [found, setFound] = useState<{ q: string; talks: ConversationItem[]; articles: ArticleSummary[] }>({ q: '', talks: [], articles: [] });
+  // A place that did not answer is said, not shown as "nothing matches".
+  const [found, setFound] = useState<{ q: string; talks: ConversationItem[]; articles: ArticleSummary[]; unsearched: string[] }>({ q: '', talks: [], articles: [], unsearched: [] });
   useEffect(() => {
     if (!query) return;
     const controller = new AbortController();
     const t = setTimeout(() => {
       void Promise.all([
-        api.conversations(getState().viewerId, query, controller.signal).catch(() => ({ conversations: [] as ConversationItem[] })),
-        api.search(query, 20, controller.signal).catch(() => ({ hits: [] as ArticleSummary[] })),
+        api.conversations(getState().viewerId, query, controller.signal).catch(() => null),
+        api.search(query, 20, controller.signal).catch(() => null),
       ]).then(([c, k]) => {
-        if (!controller.signal.aborted) setFound({ q: query, talks: c.conversations, articles: k.hits.map((a) => ({ ...a, topic: topicName(a.topic) })) });
+        if (controller.signal.aborted) return;
+        setFound({
+          q: query,
+          talks: c?.conversations ?? [],
+          articles: (k?.hits ?? []).map((a) => ({ ...a, topic: topicName(a.topic) })),
+          unsearched: [...(c ? [] : ['your conversations']), ...(k ? [] : ['the knowledge base'])],
+        });
       });
     }, 160);
     return () => {
@@ -182,10 +189,21 @@ export function Search() {
         <div className="find__results" id="find-results" role="listbox" aria-label="Results">
           {list(query ? 'Your conversations' : 'Recent conversations', talks, 0)}
           {list(query ? 'Knowledge' : 'Your starred articles', articles, talks.length)}
+          {query && found && found.unsearched.length > 0 && (
+            <p className="find__hint" role="status">
+              idk could not search {found.unsearched.join(' or ')} this time. Try again in a moment.
+            </p>
+          )}
           {query && found && all.length === 0 && (
             <div className="find__none">
               <p className="title title--m">idk.</p>
-              <p>Nothing of yours, and nothing in the knowledge base, matches “{query}”.</p>
+              <p>
+                {found.unsearched.length === 0
+                  ? `Nothing of yours, and nothing in the knowledge base, matches “${query}”.`
+                  : found.unsearched.length === 1
+                    ? `Nothing in ${found.unsearched[0] === 'your conversations' ? 'the knowledge base' : 'your conversations'} matches “${query}”.`
+                    : `Nothing could be searched for “${query}”.`}
+              </p>
               <button className="btn btn--ink" onClick={ask}>
                 ask idk instead
               </button>
