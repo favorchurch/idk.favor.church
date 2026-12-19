@@ -497,7 +497,9 @@ describe('WebAuthn verification, without a dependency', () => {
 
   it('refuses malformed CBOR without crashing', async () => {
     const { readCbor } = await import('../src/service/idk/privacy/webauthn.js');
-    for (const bytes of [[], [0x5f], [0x59, 0xff], [0xbf], [0x9b, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]]) {
+    for (const bytes of [[], [0x5f], [0x59, 0xff], [0xbf], [0x9b, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff],
+      // A text string that is not UTF-8.
+      [0xa1, 0x62, 0xff, 0xfe, 0x00]]) {
       expect(() => readCbor(Buffer.from(bytes))).toThrow(/malformed/);
     }
   });

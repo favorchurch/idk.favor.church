@@ -63,7 +63,13 @@ export function readCbor(bytes: Buffer, at = 0, depth = 0): { value: Cbor; end: 
     case 2: need(length); return { value: Buffer.from(bytes.subarray(offset, offset + length)), end: offset + length };
     case 3: {
       need(length);
-      const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(offset, offset + length));
+      // Text that is not UTF-8 is a malformed message, refused as one, not a fault in the service.
+      let text: string;
+      try {
+        text = new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(offset, offset + length));
+      } catch {
+        return refuse('malformed');
+      }
       return { value: text, end: offset + length };
     }
     case 4: {
