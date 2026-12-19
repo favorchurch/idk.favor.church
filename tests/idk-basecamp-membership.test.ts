@@ -36,3 +36,26 @@ it('requires a live delegated grant for the configured account, with immediate d
   clock += 120_000;
   expect(await membership(owner)).toBe(false);
 });
+
+it('remembers a failed check for a short while, so an outage is not asked again on every request', async () => {
+  const owner = 'person:preview:5555';
+  let clock = Date.now();
+  const secrets = new EncryptedDelegatedSecrets(db, testSealer(), () => clock);
+  let down = true;
+  const member = vi.fn(() => (down ? Promise.reject(new Error('synthetic outage')) : Promise.resolve(true)));
+  const membership = basecampMembership(db, secrets, {
+    accountRef: '123',
+    redirectUri: 'https://idk.example.test/v1/connections/basecamp/callback',
+    authorizer: { authorizationUrl: () => '', exchange: () => Promise.reject(new Error('unused')), member },
+  }, () => clock);
+  const reference = await secrets.put(JSON.stringify({ accessToken: 'synthetic-token', expiresAt: null }), owner, clock + 3_600_000);
+  await db.admin(`INSERT INTO idk.delegated_grants (owner_id, provider, account_ref, display_name, secret_ref, granted_at)
+    VALUES ($1,'basecamp','123','Synthetic account',$2,now())`, [owner, reference]);
+  expect(await membership(owner)).toBe(false);
+  expect(await membership(owner)).toBe(false);
+  expect(member).toHaveBeenCalledTimes(1);
+  down = false;
+  clock += 10_000;
+  expect(await membership(owner)).toBe(true);
+  expect(member).toHaveBeenCalledTimes(2);
+});
