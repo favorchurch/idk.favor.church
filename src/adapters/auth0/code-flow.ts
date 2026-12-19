@@ -37,9 +37,10 @@ export function createAuth0SignInProvider(options: Auth0SignInOptions): SignInPr
   }
 
   return {
-    authorizeUrl({ state, codeChallenge, redirectUri }) {
+    authorizeUrl({ state, codeChallenge, redirectUri, fresh = false }) {
       const url = new URL('authorize', issuer);
       url.search = new URLSearchParams({
+        ...(fresh ? { prompt: 'login' } : {}),
         response_type: 'code',
         client_id: options.clientId,
         redirect_uri: redirectUri,
