@@ -283,6 +283,72 @@ describe('a search that could not reach the knowledge base', () => {
   });
 });
 
+describe('starting a conversation from the home page', () => {
+  async function home(answer: (n: number) => Promise<Response | void> | null) {
+    const { setFetch } = await import('../src/api/http');
+    const got = useFake('staff', 0.02);
+    let starts = 0;
+    setFetch(async (input, init) => {
+      if (input === '/v1/conversations' && (init?.method ?? 'GET').toUpperCase() === 'POST') {
+        starts += 1;
+        const held = answer(starts);
+        const early = held ? await held : undefined;
+        if (early) return early;
+      }
+      return got.fake.fetch(input, init);
+    });
+    update((s) => ({ ...s, phase: 'booting' }));
+    await act(async () => navigate('/'));
+    const view = await render(<App />);
+    await until(() => getState().phase !== 'booting');
+    await settle(6);
+    return { ...view, starts: () => starts };
+  }
+  const typeIn = async (el: HTMLElement, value: string) => {
+    const box = el.querySelector<HTMLTextAreaElement>('#ask-input');
+    await act(async () => {
+      if (!box) return;
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(box, value);
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  };
+  const sendButton = (el: HTMLElement) => el.querySelector<HTMLButtonElement>('button.send');
+
+  it('starts one conversation when send is pressed twice while the first is starting', async () => {
+    let release: () => void = () => undefined;
+    const { el, unmount, starts } = await home((n) => (n === 1 ? new Promise<void>((done) => (release = done)) : null));
+    await typeIn(el, 'How do requests work at Favor?');
+    await act(async () => sendButton(el)?.click());
+    await typeIn(el, 'And who is B3?');
+    await act(async () => sendButton(el)?.click());
+    await act(async () => release());
+    await settle(8);
+    expect(starts()).toBe(1);
+    await unmount();
+  });
+
+  it('tries the start again for a file whose first start failed', async () => {
+    const { el, unmount, starts } = await home((n) =>
+      n === 1 ? Promise.resolve(new Response(JSON.stringify({ error: 'unavailable' }), { status: 503, headers: { 'content-type': 'application/json' } })) : null);
+    await typeIn(el, 'See the picture.');
+    const pick = el.querySelector<HTMLInputElement>('input[type="file"]');
+    expect(pick).not.toBeNull();
+    await act(async () => {
+      if (!pick) return;
+      Object.defineProperty(pick, 'files', { configurable: true, value: [new File(['hello'], 'notes.txt', { type: 'text/plain' })] });
+      pick.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await settle(6);
+    expect(starts()).toBe(1);
+    const retry = el.querySelector<HTMLButtonElement>('button[aria-label="Try notes.txt again"]') ?? undefined;
+    expect(retry).toBeDefined();
+    await act(async () => retry?.click());
+    await settle(8);
+    expect(starts()).toBe(2);
+    await unmount();
+  });
+});
+
 describe('an article that does not load', () => {
   it('says the service did not answer, not "idk that page", and opens it on try again', async () => {
     const { setFetch } = await import('../src/api/http');
