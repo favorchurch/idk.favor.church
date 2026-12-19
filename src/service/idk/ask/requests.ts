@@ -175,6 +175,10 @@ export class RequestService {
       // The same idempotency key is the same submission: answered with its state, never filed again.
       const same = await tx.query<AttemptRow>(`SELECT ${ATTEMPT_COLUMNS} FROM idk.filing_attempts WHERE idempotency_key = $1`, [key]);
       if (same.rows[0] !== undefined) {
+        // A key belongs to the one request it was first sent for. The same key on another request
+        // is a client mistake: answering with the first request's state would say this one was
+        // filed when it never was.
+        if (same.rows[0].draft_id !== draft.id) return answer(problem(409, 'idempotency_key_reused', { artifact: await current() }));
         return answer(ok({ filing: same.rows[0].state, artifact: await current() }));
       }
       const live = await this.#liveAttempt(tx, draft.id);
