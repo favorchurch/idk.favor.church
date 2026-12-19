@@ -509,6 +509,66 @@ describe('an owner deciding before the published version is read', () => {
   });
 });
 
+describe('what changed, a page at a time', () => {
+  it('reads older changes on asking, and keeps a filter honest while more are left', async () => {
+    const { setFetch } = await import('../src/api/http');
+    const got = useFake('staff', 0.02);
+    const asked: string[] = [];
+    setFetch(async (input, init) => {
+      const m = /\/v1\/knowledge\/changes(\?before=([^&]+))?$/.exec(input);
+      if (!m) return got.fake.fetch(input, init);
+      asked.push(m[2] ?? '');
+      const page = (await (await got.fake.fetch('/v1/knowledge/changes', init)).json()) as { entries: { at: string; action: string }[]; next: string | null };
+      if (!m[2]) return new Response(JSON.stringify({ ...page, entries: page.entries.filter((e) => e.action !== 'rolled-back'), next: 'page-2' }), { headers: { 'content-type': 'application/json' } });
+      // The older page: one roll-back, from a year ago.
+      const one = page.entries[0];
+      const older = { ...one, at: '2025-11-02T03:00:00.000Z', action: 'rolled-back', version: 1 };
+      return new Response(JSON.stringify({ ...page, entries: [older], next: null }), { headers: { 'content-type': 'application/json' } });
+    });
+    update((s) => ({ ...s, phase: 'booting', changes: [], changesBefore: null }));
+    await act(async () => navigate('/knowledge/record'));
+    const { el, unmount } = await render(<App />);
+    await until(() => getState().phase !== 'booting');
+    await settle(8);
+    const button = (words: RegExp) => [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => words.test(b.textContent ?? ''));
+    await act(async () => button(/^roll-backs$/)?.click());
+    // More of the record is left to read, so "nothing" is said about what was read.
+    expect(visibleText(el)).toMatch(/Nothing of that kind among the latest changes/);
+    await act(async () => button(/show older changes/)?.click());
+    await settle(6);
+    expect(asked).toEqual(['', 'page-2']);
+    expect(visibleText(el)).not.toMatch(/Nothing of that kind/);
+    expect(el.querySelectorAll('ol.record li').length).toBe(1);
+    // All of it is read: no more to ask for.
+    expect(button(/show older changes/)).toBeUndefined();
+    await unmount();
+  });
+
+  it('puts a change under the day it was where the person is', async () => {
+    const was = process.env.TZ;
+    process.env.TZ = 'Asia/Manila';
+    try {
+      const { setFetch } = await import('../src/api/http');
+      const got = useFake('staff', 0.02);
+      setFetch(async (input, init) => {
+        if (!/\/v1\/knowledge\/changes/.test(input)) return got.fake.fetch(input, init);
+        const page = (await (await got.fake.fetch('/v1/knowledge/changes', init)).json()) as { entries: { at: string }[] };
+        // 11:30pm UTC on Nov 1 is 7:30am on Nov 2 in Manila.
+        return new Response(JSON.stringify({ ...page, entries: [{ ...page.entries[0], at: '2025-11-01T23:30:00.000Z' }], next: null }), { headers: { 'content-type': 'application/json' } });
+      });
+      update((s) => ({ ...s, phase: 'booting', changes: [], changesBefore: null }));
+      await act(async () => navigate('/knowledge/record'));
+      const { el, unmount } = await render(<App />);
+      await until(() => getState().phase !== 'booting');
+      await settle(8);
+      expect([...el.querySelectorAll('.days h2')].map((h) => h.textContent)).toEqual(['Nov 2, 2025']);
+      await unmount();
+    } finally {
+      process.env.TZ = was;
+    }
+  });
+});
+
 describe('deleting every conversation', () => {
   it('says so when the service did not delete them, and keeps the ones it still has', async () => {
     const { el, unmount, fake } = await open('/you');
