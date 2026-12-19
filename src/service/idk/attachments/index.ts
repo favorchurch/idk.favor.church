@@ -237,6 +237,7 @@ export class AttachmentService {
 
   /** Remove now. The row is kept as inventory until the object's absence is verified. */
   async remove(person: PersonContext, id: string): Promise<boolean> {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return false;
     const removedAt = new Date(this.now()).toISOString();
     const row = await this.db.transaction(this.#scope(person), async (tx) => {
       const marked = await tx.query<{ id: string; object_key: string }>(
@@ -252,7 +253,7 @@ export class AttachmentService {
   }
 
   async #owned(person: PersonContext, id: string): Promise<AttachmentRow | null> {
-    if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null;
     return this.db.transaction(this.#scope(person), async (tx) => {
       const rows = await selectAttachments(tx, this.sealer,
         `SELECT ${ATTACHMENT_COLUMNS} FROM idk.attachments WHERE id = $1 AND owner_id = $2`, [id, person.principal.id]);

@@ -407,7 +407,7 @@ export class TurnEngine {
       // Write-locked like start: a start in flight updates this row, so a share lock held while
       // waiting for the turn lock would deadlock with it.
       const conversation = await ownedConversation(tx, this.deps.sealer, owner, conversationId, 'write');
-      if (conversation === null || !/^[0-9a-f-]{36}$/i.test(replyId)) return { kind: 'error' as const, status: 404, error: 'not_found' };
+      if (conversation === null || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(replyId)) return { kind: 'error' as const, status: 404, error: 'not_found' };
       await lockTurns(tx, owner, conversationId);
       const device = conversation.protection === 'device';
       if (device !== (body !== undefined)) return { kind: 'error' as const, status: 400, error: 'invalid_request' };
@@ -476,7 +476,7 @@ export class TurnEngine {
   async stop(person: PersonContext, conversationId: string, replyId: string): Promise<'stopped' | 'not_found' | 'not_streaming'> {
     const owner = person.principal.id;
     const outcome = await this.deps.db.transaction(scopeOf(person), async (tx) => {
-      if ((await ownedConversation(tx, this.deps.sealer, owner, conversationId)) === null || !/^[0-9a-f-]{36}$/i.test(replyId)) return 'not_found' as const;
+      if ((await ownedConversation(tx, this.deps.sealer, owner, conversationId)) === null || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(replyId)) return 'not_found' as const;
       const stopped = await tx.query(
         `UPDATE idk.messages SET status = 'stopped', updated_at = ${NEXT_STAMP('$4')}
          WHERE owner_id = $1 AND conversation_id = $2 AND id = $3 AND role = 'assistant' AND status = 'streaming'`,
