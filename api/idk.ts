@@ -102,6 +102,9 @@ export function createIdkFromEnv(
   // Auth0 is idk's sign-in. Until Favor's Auth0 client has idk's addresses, the preview may sign its
   // listed operators in with Vercel instead (founder, 2026-12-11). Auth0 wins when both are set.
   let signIn = createIdkSignInFromEnv(env, grantEnvironment, (url, init) => fetch(url, init));
+  // The Auth0 sign-in keeps a person signed in until they sign out. Sign in with Vercel (preview
+  // operators) stays tied to Vercel's one-hour proof.
+  const staySignedIn = signIn !== undefined;
   try {
     const vercel = createVercelSignInFromEnv(env, grantEnvironment, (url, init) => fetch(url, init),
       (subject) => log(`Sign in with Vercel refused an account that is not listed (subject ${subject}).`));
@@ -232,6 +235,7 @@ export function createIdkFromEnv(
         },
       },
       sessions,
+      staySignedIn,
       grants: { forEnvironment: () => Promise.resolve([]), killSwitchEngaged: (name, reader) => switches.killSwitchEngaged(name, reader) },
       accessMap,
       ...(favorSkillsUrl === undefined ? {} : { favorSkillsUrl }),
@@ -243,11 +247,10 @@ export function createIdkFromEnv(
     },
     gateway,
     modelSettings,
-    ...(gateway.access.mode === 'live' ? {
-      readAdminCost: (key: string, start: Date, end: Date) => {
-        if (gateway.access.mode !== 'live') throw new ModelAccessError('Live access is unavailable.');
-        return createAdminAnalytics(env, gateway.access, key).cost(start, end);
-      },
+    // Reading the organisation's spend is not answering: it works wherever idk is deployed, whether
+    // answers are live or the mock. Locally and in tests the runtime check inside refuses it.
+    ...(gateway.access.environment === 'deployed-preview' || gateway.access.environment === 'deployed-production' ? {
+      readAdminCost: (key: string, start: Date, end: Date) => createAdminAnalytics(env, key).cost(start, end),
     } : {}),
     model: NATIVE_ASK_SETTINGS.model,
     linkHosts: list(env['IDK_LINK_HOSTS']),
