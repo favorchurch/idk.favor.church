@@ -252,11 +252,17 @@ export class RequestService {
     // Read and re-checked at the moment of sending. A file that expired in between stops the filing, unsent.
     const files: FilingFile[] = [];
     let unsendable: string | null = token === null ? 'unauthorized' : null;
-    for (const file of attachments) {
-      if (unsendable !== null) break;
-      const bytes = attachmentUsable(file, this.now()) ? await readAttachmentBytes(this.deps.sealer, this.deps.objects, file) : null;
-      if (bytes === null || !attachmentUsable(file, this.now())) unsendable = 'attachment_expired';
-      else files.push({ name: file.name, mediaType: file.media_type, bytes });
+    try {
+      for (const file of attachments) {
+        if (unsendable !== null) break;
+        const bytes = attachmentUsable(file, this.now()) ? await readAttachmentBytes(this.deps.sealer, this.deps.objects, file) : null;
+        if (bytes === null || !attachmentUsable(file, this.now())) unsendable = 'attachment_expired';
+        else files.push({ name: file.name, mediaType: file.media_type, bytes });
+      }
+    } catch {
+      // The file store did not answer. Nothing has gone to Basecamp yet, so this attempt is a plain
+      // failure that can be filed again now, not a filing left pending and then held as uncertain.
+      unsendable = 'not_sent';
     }
     if (unsendable !== null || target === null || token === null) {
       await this.#settle(person, attempt, draft, { kind: 'failed', code: unsendable ?? 'not_sent' });
