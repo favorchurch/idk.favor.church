@@ -175,9 +175,11 @@ interface Props {
   setConfirming: (v: boolean) => void;
   open: boolean;
   onClose: () => void;
+  /** Shown as a sheet over the conversation (narrow screens), rather than beside it. */
+  sheet?: boolean;
 }
 
-export function RequestPanel({ conv, confirming, setConfirming, open, onClose }: Props) {
+export function RequestPanel({ conv, confirming, setConfirming, open, onClose, sheet = false }: Props) {
   const a = conv.artifact!;
   const connected = useStore((s) => s.basecampConnected);
   const [editingCount, setEditingCount] = useState(0);
@@ -187,6 +189,22 @@ export function RequestPanel({ conv, confirming, setConfirming, open, onClose }:
   const titleId = useId();
   const descId = useId();
   const submitBtn = useRef<HTMLButtonElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  // When the request moves on (filing starts, it is filed, or it needs something), the control that
+  // had focus is often gone with the old state. Focus then goes to the request's title, so a
+  // keyboard or screen reader user is still in the panel rather than back at the top of the page.
+  const lastState = useRef(conv.artifact?.state);
+  useEffect(() => {
+    const now = conv.artifact?.state;
+    if (lastState.current === now) return;
+    lastState.current = now;
+    if (!open) return;
+    const frame = requestAnimationFrame(() => {
+      const at = document.activeElement;
+      if (!at || at === document.body) titleRef.current?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [conv.artifact?.state, open]);
   // The question is withdrawn whenever the confirmation is: what is confirmed must be what is shown.
   useEffect(() => {
     if (!confirming) setAsked(null);
@@ -269,7 +287,19 @@ export function RequestPanel({ conv, confirming, setConfirming, open, onClose }:
   const askedWhere = asked ? `${asked.destination.project} › ${asked.destination.list}` : where;
 
   return (
-    <aside className="req" aria-label="Basecamp request" data-open={open || undefined}>
+    <aside
+      className="req"
+      aria-label="Basecamp request"
+      data-open={open || undefined}
+      onKeyDown={(e) => {
+        // As a sheet it covers the conversation, so Escape puts it away. A question inside it
+        // handles its own Escape first.
+        if (sheet && open && e.key === 'Escape' && !e.defaultPrevented) {
+          e.preventDefault();
+          onClose();
+        }
+      }}
+    >
       <header className="req__head">
         <span className="req__logo">
           <BasecampMark />
@@ -284,7 +314,9 @@ export function RequestPanel({ conv, confirming, setConfirming, open, onClose }:
       </header>
 
       <div className="req__body" ref={body}>
-        <h2 className="req__title">{a.title}</h2>
+        <h2 className="req__title" ref={titleRef} tabIndex={-1}>
+          {a.title}
+        </h2>
         <p className="req__count">
           {filled === required.length
             ? `All ${required.length} needed details are in`

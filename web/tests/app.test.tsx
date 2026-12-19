@@ -200,6 +200,31 @@ describe('editing a field of a request', () => {
   });
 });
 
+describe('the request as a sheet on a narrow screen', () => {
+  it('takes focus when opened, steps the conversation back, and gives focus back when closed', async () => {
+    const { el, unmount } = await open('/ask/c-email');
+    const toggle = [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'request')!;
+    if (toggle.getAttribute('aria-pressed') === 'true') {
+      await act(async () => toggle.click());
+      await settle(2);
+    }
+    toggle.focus();
+    await act(async () => toggle.click());
+    await settle(4);
+    expect(document.activeElement?.classList.contains('req__title')).toBe(true);
+    expect(el.querySelector('.talk')?.hasAttribute('inert')).toBe(true);
+    const sheet = el.querySelector('.req') as HTMLElement;
+    await act(async () => {
+      sheet.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    await settle(4);
+    expect(sheet.hasAttribute('data-open')).toBe(false);
+    expect(el.querySelector('.talk')?.hasAttribute('inert')).toBe(false);
+    expect(document.activeElement).toBe(toggle);
+    await unmount();
+  });
+});
+
 describe('filing a request', () => {
   it('asks a second yes in a labelled, described dialog that names what the service said would be filed', async () => {
     const { el, unmount, calls } = await open('/ask/c-email');
