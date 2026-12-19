@@ -7,7 +7,12 @@ import type { StaffIdentity, StaffIdentityResult } from './staff-identity.js';
  */
 export interface SignInProvider {
   /** Where to send the browser to sign in. `codeChallenge` is a PKCE S256 challenge. */
-  authorizeUrl(input: { readonly state: string; readonly codeChallenge: string; readonly redirectUri: string }): string;
+  /**
+   * `fresh` asks the provider to ask for the person's credentials again rather than reuse a sign-in
+   * it already holds: after someone signs out on a browser, the next person there must not be
+   * signed in as them.
+   */
+  authorizeUrl(input: { readonly state: string; readonly codeChallenge: string; readonly redirectUri: string; readonly fresh?: boolean }): string;
   /**
    * Exchange the code the provider returned for a proven identity. A refusal is
    * a returned value; it never carries the code or a token.

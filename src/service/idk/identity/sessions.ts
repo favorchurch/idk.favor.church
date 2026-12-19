@@ -17,6 +17,13 @@ import type { WebPolicy } from './web-policy.js';
  */
 export const IDK_SESSION_COOKIE = '__Host-idk_session';
 export const IDK_SIGN_IN_COOKIE = '__Host-idk_signin';
+/**
+ * Set when someone signs out. Signing out of idk does not sign the browser out of Auth0, so the next
+ * sign-in on that browser asks Auth0 for the password again instead of reusing its sign-in. Cleared
+ * once someone has signed in again.
+ */
+export const IDK_SIGNED_OUT_COOKIE = '__Host-idk_signed_out';
+const SIGNED_OUT_SECONDS = 30 * 24 * 60 * 60;
 const MAX_SESSION_SECONDS = 8 * 60 * 60;
 /**
  * How long a started sign-in waits for its callback. A first sign-in can include verifying an email
@@ -137,7 +144,8 @@ export function createPersonSessions(options: SessionOptions): PersonSessions {
       } catch {
         return json(503, { error: 'unavailable' });
       }
-      return redirect(options.signIn.authorizeUrl({ state, codeChallenge: challenge, redirectUri }), [
+      const fresh = cookieValue(request, IDK_SIGNED_OUT_COOKIE) === '1';
+      return redirect(options.signIn.authorizeUrl({ state, codeChallenge: challenge, redirectUri, fresh }), [
         cookie(IDK_SIGN_IN_COOKIE, hash(state), SIGN_IN_SECONDS),
       ]);
     },
@@ -201,6 +209,7 @@ export function createPersonSessions(options: SessionOptions): PersonSessions {
       return redirect(`${options.policy.serviceOrigin}${pending.returnTo}`, [
         cookie(IDK_SESSION_COOKIE, id, seconds),
         clear(IDK_SIGN_IN_COOKIE),
+        ...(cookieValue(request, IDK_SIGNED_OUT_COOKIE) === null ? [] : [clear(IDK_SIGNED_OUT_COOKIE)]),
       ]);
     },
 
@@ -211,10 +220,10 @@ export function createPersonSessions(options: SessionOptions): PersonSessions {
           await options.store.delete(sessionKey(id));
         } catch {
           // The cookie is still cleared below; the stored session expires on its own.
-          return json(503, { error: 'unavailable' }, [clear(IDK_SESSION_COOKIE)]);
+          return json(503, { error: 'unavailable' }, [clear(IDK_SESSION_COOKIE), cookie(IDK_SIGNED_OUT_COOKIE, '1', SIGNED_OUT_SECONDS)]);
         }
       }
-      return json(200, { signedOut: true }, [clear(IDK_SESSION_COOKIE)]);
+      return json(200, { signedOut: true }, [clear(IDK_SESSION_COOKIE), cookie(IDK_SIGNED_OUT_COOKIE, '1', SIGNED_OUT_SECONDS)]);
     },
   };
 }

@@ -91,6 +91,13 @@ const withCookie = (cookieHeader: string | null) =>
   new Request(`${SERVICE}/v1/ask-rock/readiness`, { headers: cookieHeader === null ? {} : { cookie: cookieHeader } });
 
 describe('signing in on the service host', () => {
+  it('asks Auth0 for the password again only when a fresh sign-in is asked for', () => {
+    const p = provider(() => Promise.resolve({}));
+    const base = { state: 'synthetic-state', codeChallenge: 'synthetic-challenge', redirectUri: `${SERVICE}/v1/auth/callback` };
+    expect(new URL(p.authorizeUrl(base)).searchParams.has('prompt')).toBe(false);
+    expect(new URL(p.authorizeUrl({ ...base, fresh: true })).searchParams.get('prompt')).toBe('login');
+  });
+
   it('sends the browser to the tenant with PKCE, the audience and this service’s callback', async () => {
     const { authorize } = await signInThrough(setup(provider(async () => ({ access_token: await accessToken() }))));
     expect(authorize.origin).toBe(`https://${DOMAIN}`);
