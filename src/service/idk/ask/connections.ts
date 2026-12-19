@@ -20,6 +20,9 @@ export type ConnectionStatus =
   | { readonly status: 'not_connected' }
   | { readonly status: 'unavailable'; readonly detail: string };
 
+/** A failed membership check is kept for 10 seconds rather than the 30 a real answer is kept. */
+const FAILED_CHECK_SHORTER_MS = 20_000;
+
 /** A stored Basecamp token that is there, well formed and not past its expiry. */
 function tokenUsable(raw: string | null, now: number): boolean {
   if (raw === null) return false;
@@ -53,13 +56,17 @@ export function basecampMembership(
     const previous = cache.get(key);
     const start = now();
     if (previous !== undefined && start >= previous.at && start - previous.at < 30_000) return previous.member;
-    const member = await settings.authorizer.member?.(tokens.accessToken) === true;
+    // A check that fails (Basecamp down, slow or limiting) answers "not a member", as before, and is
+    // remembered too, for a shorter time: without that, every request this person makes during an
+    // outage waits on another call to Basecamp, and adds to the load that is limiting it.
+    const member = await Promise.resolve(settings.authorizer.member?.(tokens.accessToken))
+      .then((answer) => answer === true, () => null);
     if (cache.size >= 2000) {
       const oldest = cache.keys().next();
       if (!oldest.done) cache.delete(oldest.value);
     }
-    cache.set(key, { at: start, member });
-    return member;
+    cache.set(key, member === null ? { at: start - FAILED_CHECK_SHORTER_MS, member: false } : { at: start, member });
+    return member === true;
   };
 }
 
