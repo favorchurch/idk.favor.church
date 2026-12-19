@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { App } from '../src/app/App';
 import { navigate } from '../src/app/router';
 import { setSearching } from '../src/store/layout';
-import { getState, update } from '../src/store/store';
+import { actions, getState, update } from '../src/store/store';
 import { render, settle, until, useFake } from './helpers';
 
 async function open(path: string, as: string | null = 'staff', pace = 0.02, more: Parameters<typeof useFake>[2] = {}) {
@@ -158,6 +158,44 @@ describe('copying an answer', () => {
     expect(button?.textContent?.trim()).toBe('couldn’t copy');
     expect(el.querySelector('.msg__tools [role="status"]')?.textContent).toContain('did not let idk copy');
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+    await unmount();
+  });
+});
+
+describe('editing a field of a request', () => {
+  async function editing() {
+    const view = await open('/ask/c-email');
+    const toggle = [...view.el.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'request')!;
+    if (toggle.getAttribute('aria-pressed') !== 'true') await act(async () => toggle.click());
+    const pencil = view.el.querySelector<HTMLButtonElement>('button[aria-label="Edit Request title"]')!;
+    await act(async () => pencil.click());
+    return view;
+  }
+  const setTitle = (fn: (fields: { key: string; value: string }[]) => { key: string; value: string }[]) =>
+    act(async () =>
+      actions.patchConversation('c-email', (c) =>
+        c.artifact ? { ...c, artifact: { ...c.artifact, fields: fn(c.artifact.fields) as typeof c.artifact.fields } } : c,
+      ),
+    );
+  const submitButton = (el: HTMLElement) =>
+    [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'submit to Basecamp');
+
+  it('keeps a newer value when the edit is saved untouched', async () => {
+    const { el, unmount } = await editing();
+    await setTitle((fields) => fields.map((f) => (f.key === 'title' ? { ...f, value: 'Synthetic newer title' } : f)));
+    const save = [...el.querySelectorAll<HTMLButtonElement>('.field__acts button')].find((b) => b.textContent?.trim() === 'save')!;
+    await act(async () => save.click());
+    await settle(4);
+    const title = getState().conversations.find((c) => c.id === 'c-email')?.artifact?.fields.find((f) => f.key === 'title');
+    expect(title?.value).toBe('Synthetic newer title');
+    await unmount();
+  });
+
+  it('lets the request be submitted when the field being edited goes away', async () => {
+    const { el, unmount } = await editing();
+    expect(submitButton(el)?.disabled).toBe(true);
+    await setTitle((fields) => fields.filter((f) => f.key !== 'title'));
+    expect(submitButton(el)?.disabled).toBe(false);
     await unmount();
   });
 });
