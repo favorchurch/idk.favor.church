@@ -660,6 +660,35 @@ function OpenConversation({ id }: { id: string }) {
 
   const open = hasArtifact && panel;
 
+  // Opening the request on a narrow screen covers the conversation, so focus goes into it. Closing
+  // it, on any screen, takes focus back to what opened it, or to the "request" button, rather than
+  // leaving it on a control that has just gone out of sight.
+  const requestToggle = useRef<HTMLButtonElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const showPanel = (on: boolean) => {
+    if (on && document.activeElement instanceof HTMLElement) opener.current = document.activeElement;
+    setPanel(on);
+  };
+  const wasOpen = useRef(open);
+  useEffect(() => {
+    const before = wasOpen.current;
+    wasOpen.current = open;
+    if (open === before) return;
+    const frame = requestAnimationFrame(() => {
+      const at = document.activeElement;
+      const req = document.querySelector<HTMLElement>('.req');
+      if (open) {
+        if (!beside && !(at && req?.contains(at))) req?.querySelector<HTMLElement>('.req__title')?.focus({ preventScroll: true });
+        return;
+      }
+      if (at && at !== document.body && !req?.contains(at)) return;
+      const back = opener.current;
+      const target = back?.isConnected && !req?.contains(back) ? back : requestToggle.current;
+      target?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [open, beside]);
+
   // Tell the shell what this page needs of the corner: which stream B3 listens to, how much of
   // the right edge the request takes, and the strip where B3's tab goes when it cannot stand.
   const slot = useRef<HTMLDivElement>(null);
@@ -683,11 +712,11 @@ function OpenConversation({ id }: { id: string }) {
 
   return (
     <div className="work" data-panel={open || undefined} data-confirming={stepBack || undefined}>
-      <section className="talk" aria-label="Conversation" inert={stepBack || undefined}>
+      <section className="talk" aria-label="Conversation" inert={stepBack || (open && !beside) || undefined}>
         <header className="talk__head">
           <h1 className="talk__title">{shownTitle(conv)}</h1>
           {conv.artifact && (
-            <button className="btn btn--line btn--s" aria-pressed={open} onClick={() => setPanel(!open)}>
+            <button ref={requestToggle} className="btn btn--line btn--s" aria-pressed={open} onClick={() => showPanel(!open)}>
               <BasecampMark size={15} /> request
             </button>
           )}
@@ -713,7 +742,7 @@ function OpenConversation({ id }: { id: string }) {
                 last={m === lastReply}
                 carriesCard={m === cardOn}
                 onFill={fill}
-                onOpenRequest={() => setPanel(true)}
+                onOpenRequest={() => showPanel(true)}
                 usageExhausted={availability?.reason != null}
               />
             ),
@@ -749,9 +778,9 @@ function OpenConversation({ id }: { id: string }) {
           <PrivacyLine device={conv.protection === 'device'} />
         </div>
       </section>
-      {open && !beside && <button className="scrim scrim--req" aria-label="Close the request" onClick={() => setPanel(false)} />}
+      {open && !beside && <button className="scrim scrim--req" aria-label="Close the request" onClick={() => showPanel(false)} />}
       {conv.artifact && (
-        <RequestPanel conv={conv} confirming={confirming} setConfirming={setConfirming} open={open} onClose={() => setPanel(false)} />
+        <RequestPanel conv={conv} confirming={confirming} setConfirming={setConfirming} open={open} sheet={!beside} onClose={() => showPanel(false)} />
       )}
     </div>
   );
