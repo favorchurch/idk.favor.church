@@ -254,7 +254,12 @@ export type StartOutcome =
   | { readonly kind: 'replay'; readonly messageId: string; readonly reply: MessageRow }
   | { readonly kind: 'error'; readonly status: number; readonly error: string; readonly detail?: string[] };
 
-export function sseResponse(run: (emit: Emit) => Promise<void>): Response {
+/**
+ * Streams a turn's events. `run` is expected to end with `done` or `error` itself; if it throws
+ * instead (a read for a replay that fails, say), the stream still ends with an `error` for the reply,
+ * rather than stopping mid-way and leaving the rejection unhandled in the process.
+ */
+export function sseResponse(run: (emit: Emit) => Promise<void>, replyId: string): Response {
   const encoder = new TextEncoder();
   let controller!: ReadableStreamDefaultController<Uint8Array>;
   let closed = false;
@@ -275,11 +280,13 @@ export function sseResponse(run: (emit: Emit) => Promise<void>): Response {
       closed = true;
     }
   };
-  void run(emit).finally(() => {
-    if (closed) return;
-    closed = true;
-    controller.close();
-  });
+  void run(emit)
+    .catch((error: unknown) => emit('error', { replyId, ...failureOf(error) }))
+    .finally(() => {
+      if (closed) return;
+      closed = true;
+      controller.close();
+    });
   return new Response(stream, {
     status: 200,
     headers: { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store' },
