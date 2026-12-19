@@ -256,6 +256,33 @@ describe('search', () => {
   });
 });
 
+describe('a search that could not reach the knowledge base', () => {
+  it('says so, instead of saying nothing in the knowledge base matches', async () => {
+    const { el, unmount, fake } = await open('/');
+    const { setFetch } = await import('../src/api/http');
+    setFetch(async (input, init) =>
+      /\/v1\/knowledge\/search/.test(input)
+        ? new Response(JSON.stringify({ error: 'unavailable' }), { status: 503, headers: { 'content-type': 'application/json' } })
+        : fake.fetch(input, init),
+    );
+    await act(async () => setSearching(true));
+    const input = document.querySelector<HTMLInputElement>('dialog input');
+    await act(async () => {
+      if (!input) return;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, 'zzq synthetic nothing matches');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await until(() => document.querySelector('.find__none') !== null);
+    const text = document.querySelector('.find__results')?.textContent ?? '';
+    expect(text).toMatch(/could not search the knowledge base this time/);
+    expect(text).not.toMatch(/nothing in the knowledge base, matches/);
+    expect(text).toMatch(/Nothing in your conversations matches/);
+    await act(async () => setSearching(false));
+    void el;
+    await unmount();
+  });
+});
+
 describe('an article that does not load', () => {
   it('says the service did not answer, not "idk that page", and opens it on try again', async () => {
     const { setFetch } = await import('../src/api/http');
