@@ -39,6 +39,7 @@ describe('the operator’s view of questions sent to B3', () => {
       expect(second.gaps.map((g) => g.id)).toEqual([b]);
       const third = await json<Page>(await asMarco('GET', `/v1/admin/gaps?limit=1&before=${encodeURIComponent(second.next ?? '')}`));
       expect(third.gaps.map((g) => g.id)).toEqual([a]);
+      expect((await asMarco('GET', '/v1/admin/gaps?before=0000-01-01T00:00:00Z')).status).toBe(400);
     });
 
   it('locks the case for writing before it counts answers, so two answers at once wait instead of deadlocking', async () => {

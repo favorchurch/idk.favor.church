@@ -35,7 +35,12 @@ const text = (max: number) => z.string().trim().min(1).max(max);
 const key = z.string().regex(/^[A-Za-z0-9:._-]{1,128}$/);
 const slugId = z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/).max(120);
 const audience = z.enum(['signed-in', 'leaders', 'staff']);
-const instant = z.string().datetime({ offset: true });
+/** A time Postgres can store: its UTC year is between 1 and 9999 (a year-0 date is refused there). */
+const storable = (value: string): boolean => {
+  const year = new Date(value).getUTCFullYear();
+  return Number.isFinite(year) && year >= 1 && year <= 9999;
+};
+const instant = z.string().datetime({ offset: true }).refine(storable, 'A date between the years 1 and 9999.');
 
 const Progress = z.object({
   status: z.literal('researching').optional(),
@@ -132,7 +137,7 @@ function gapFilter(url: URL) {
   const resolution = url.searchParams.get('resolution');
   if (resolution !== null && !(gapResolutions as readonly string[]).includes(resolution)) fail(400, 'invalid_request', ['resolution']);
   const after = url.searchParams.get('updatedAfter');
-  if (after !== null && Number.isNaN(Date.parse(after))) fail(400, 'invalid_request', ['updatedAfter']);
+  if (after !== null && (Number.isNaN(Date.parse(after)) || !storable(after))) fail(400, 'invalid_request', ['updatedAfter']);
   const answers = url.searchParams.get('hasAnswers');
   return {
     status: statuses.length === 0 ? undefined : statuses as typeof gapStatuses[number][],

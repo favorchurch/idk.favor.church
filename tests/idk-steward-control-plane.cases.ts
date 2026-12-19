@@ -122,6 +122,7 @@ describe('the control plane', () => {
       const received = await json<{ cases: { id: string }[] }>(await w.handler(asWorker('GET', '/v1/steward/gaps?status=received')));
       expect(received.cases.map((c) => c.id)).toEqual([second.caseId]);
       expect((await w.handler(asWorker('GET', '/v1/steward/gaps?status=nonsense'))).status).toBe(400);
+      expect((await w.handler(asWorker('GET', '/v1/steward/gaps?updatedAfter=0000-01-01T00:00:00Z'))).status).toBe(400);
     });
 
     it('reads the confirmed payload only', async () => {
