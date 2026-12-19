@@ -279,6 +279,8 @@ interface ArticleRow {
 /** An id, slug or old slug, to the article row, if this reader may read it and it is published. */
 export async function findReadable(tx: Queryable, key: string, includeProposed = false): Promise<ArticleRow | null> {
   const kb = /^kb-([1-9][0-9]{0,9})$/i.exec(key);
+  // By slug, an article's own slug comes before another's old address, whatever order the rows are read in.
+  const bySlug = !UUID.test(key) && !kb;
   const where = UUID.test(key) ? 'a.id = $1::uuid' : kb ? 'a.kb_number::text = $1' :
     `(a.slug = $1 OR a.id IN (SELECT article_id FROM idk.article_slug_aliases WHERE slug = $1))`;
   const rows = await tx.query<ArticleRow>(
@@ -287,7 +289,8 @@ export async function findReadable(tx: Queryable, key: string, includeProposed =
      FROM idk.articles a JOIN idk.revisions r ON r.article_id = a.id AND r.id = a.published_revision_id
      WHERE ${where} AND ((a.state IN ('active','outdated') AND idk.can_view(a.campuses, a.audiences)
        AND idk.can_view(r.campuses, r.audiences)) OR ($2::boolean AND a.state = 'proposed'
-       AND idk.article_view(a.campuses, a.audiences, a.state, a.proposer_id))) LIMIT 1`, [kb?.[1] ?? key, includeProposed]);
+       AND idk.article_view(a.campuses, a.audiences, a.state, a.proposer_id)))
+     ${bySlug ? 'ORDER BY (a.slug = $1) DESC' : ''} LIMIT 1`, [kb?.[1] ?? key, includeProposed]);
   return rows.rows[0] ?? null;
 }
 
