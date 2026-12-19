@@ -219,9 +219,9 @@ export function createAskRoutes(deps: AskDependencies): RouteDefinition[] {
               });
               if (message !== null && message.text !== '') emit('delta', { replyId: reply.id, text: message.text });
               emit('done', { replyId: reply.id, status: message?.streaming === true ? 'streaming' : message?.stopped === true ? 'stopped' : message?.failed === true ? 'failed' : 'complete', replay: true });
-            });
+            }, reply.id);
           }
-          return sseResponse((emit) => turns.run(started.plan, emit));
+          return sseResponse((emit) => turns.run(started.plan, emit), started.plan.replyId);
         }),
       },
     },
@@ -243,7 +243,7 @@ export function createAskRoutes(deps: AskDependencies): RouteDefinition[] {
           const started = await turns.retry(who, id(params, 'id'), id(params, 'replyId'), await retryBody(request));
           if (started.kind === 'error') return jsonResponse(started.status, { error: started.error });
           if (started.kind === 'replay') return jsonResponse(409, { error: 'not_interrupted' });
-          return sseResponse((emit) => turns.run(started.plan, emit));
+          return sseResponse((emit) => turns.run(started.plan, emit), started.plan.replyId);
         }),
       },
     },
