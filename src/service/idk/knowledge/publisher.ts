@@ -371,6 +371,10 @@ export class PostgresKnowledgePublisher implements KnowledgePublisher {
         const family = input.create.familyOf === undefined ? undefined : (await tx.query<{ family_id: string; node_id: string | null }>(
           'SELECT family_id, node_id FROM idk.articles WHERE id = $1', [input.create.familyOf])).rows[0];
         if (input.create.familyOf !== undefined && family === undefined) return refuse('not-found', 'There is no such article family.');
+        if (input.create.nodeId !== undefined &&
+            (await tx.query('SELECT 1 FROM idk.taxonomy_nodes WHERE id = $1', [input.create.nodeId])).rows.length === 0) {
+          return refuse('not-found', 'There is no such place in the taxonomy.');
+        }
         const inserted = await tx.query(
           `INSERT INTO idk.articles (id, slug, family_id, node_id, category, section, audiences, campuses, kind, state, proposer_id)
            VALUES ($1, $2, coalesce($3::uuid, $1), $4, '', '', $5, $6, $7, $8, $9)
@@ -424,6 +428,12 @@ export class PostgresKnowledgePublisher implements KnowledgePublisher {
       if (row.state === 'inactive') return refuse('invalid', 'The article is already retired.');
       if (row.published_revision_id !== input.expectedRevisionId) return refuse('stale', 'The article changed. Nothing was retired.');
       if (input.replacementId === input.articleId) return refuse('invalid', 'An article cannot replace itself.');
+      // Readers of a retired article are pointed at its replacement, so it must be one they can go to.
+      if (input.replacementId !== null) {
+        const replacement = (await tx.query<{ state: string }>('SELECT state FROM idk.articles WHERE id = $1', [input.replacementId])).rows[0];
+        if (replacement === undefined) return refuse('not-found', 'There is no such replacement article.');
+        if (replacement.state === 'inactive') return refuse('invalid', 'The replacement is retired too. Choose a live article.');
+      }
       if (input.replacementId !== null) await tx.query(
         `INSERT INTO idk.article_related (article_id, related_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
         [input.articleId, input.replacementId]);
