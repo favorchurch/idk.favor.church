@@ -14,7 +14,11 @@ const KEY = `sk-synthetic-${crypto.randomUUID()}`;
 
 interface Sent { method: string; path: string; body: unknown }
 
-function service(initial: Partial<ModelSettings> = {}) {
+/** How the usage routes answer: read 'fail' answers 503; save is the status a PUT answers with. */
+interface UsageAnswers { read?: 'ok' | 'fail'; save?: number }
+const USAGE_SETTINGS = { limitUsd: 300, resetDay: 5, resetHour: 9, resetMinute: 30 };
+
+function service(initial: Partial<ModelSettings> = {}, usage: UsageAnswers = {}) {
   let state: ModelSettings = {
     credential: { set: false, setAt: null, setBy: null }, adminCredential: { set: false, setAt: null, setBy: null }, providerExhausted: false, live: false, stopped: null, available: true,
     budget: { limitUsd: 120, spentUsd: 12.5, resetsOn: '2026-12-23' }, model: 'claude-sonnet-5-5', effort: 'medium', ...initial,
@@ -52,6 +56,15 @@ function service(initial: Partial<ModelSettings> = {}) {
       if (on && stored === null) return answer(409, { error: 'key_not_set' });
       state = { ...state, live: on, stopped: null };
       return answer(200, state);
+    }
+    if (input === '/v1/admin/model/usage' && method === 'GET') {
+      if (usage.read !== 'ok') return answer(503, { error: 'unavailable' });
+      return answer(200, { source: 'ledger', spentUsd: 10, limitUsd: 300, failed: false, percent: 3, resetsAt: '2027-01-05T09:30:00.000Z', updatedAt: null, settings: USAGE_SETTINGS });
+    }
+    if (input === '/v1/admin/model/usage' && method === 'PUT') {
+      const status = usage.save ?? 200;
+      if (status !== 200) return answer(status, { error: 'invalid_request', detail: ['The reset day must be between 1 and 28.'] });
+      return answer(200, { source: 'ledger', spentUsd: 10, limitUsd: 300, failed: false, percent: 3, resetsAt: null, updatedAt: null, settings: body });
     }
     return answer(404, { error: 'not_found' });
   });
@@ -216,5 +229,33 @@ describe('the model page', () => {
     expect(stopped.el.textContent).toContain('idk stopped itself and answers nobody');
     expect(stopped.el.querySelector<HTMLButtonElement>('[role="switch"]')?.disabled).toBe(false);
     await stopped.unmount();
+  });
+});
+
+describe('the usage settings', () => {
+  it('offers no form, so nothing made up can be saved, until the service has said what they are', async () => {
+    const { sent } = service({ adminCredential: { set: true, setAt: null, setBy: null } }, { read: 'fail' });
+    asOperator(true);
+    const { el, unmount } = await render(<ModelPage />);
+    await settle();
+    expect(buttonNamed(el, /save usage settings/)).toBeUndefined();
+    expect(el.textContent).toContain('can be changed once idk has read them');
+    expect(sent.filter((entry) => entry.method === 'PUT' && entry.path.endsWith('/usage'))).toEqual([]);
+    await unmount();
+  });
+
+  it('shows the settings the service has, and says why a save was refused', async () => {
+    const { sent } = service({ adminCredential: { set: true, setAt: null, setBy: null } }, { read: 'ok', save: 400 });
+    asOperator(true);
+    const { el, unmount } = await render(<ModelPage />);
+    await settle();
+    const limit = [...el.querySelectorAll('label')].find((l) => /Monthly organisation limit/.test(l.textContent ?? ''))?.querySelector('input');
+    expect(limit?.value).toBe('300');
+    await click(buttonNamed(el, /save usage settings/));
+    await settle();
+    expect(sent.find((entry) => entry.method === 'PUT' && entry.path.endsWith('/usage'))?.body).toEqual(USAGE_SETTINGS);
+    expect(el.querySelector('[role="alert"]')?.textContent).toBe('The reset day must be between 1 and 28.');
+    expect(el.textContent).not.toContain('Usage is not available right now');
+    await unmount();
   });
 });
