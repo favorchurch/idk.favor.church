@@ -473,6 +473,42 @@ describe('an owner deciding what B3 raised', () => {
   });
 });
 
+describe('an owner deciding before the published version is read', () => {
+  it('shows no comparison and cannot publish until the article is read in full', async () => {
+    const { setFetch } = await import('../src/api/http');
+    const got = useFake('owner', 0.02);
+    let down = true;
+    setFetch(async (input, init) => {
+      if (down && /\/v1\/knowledge\/articles\/email-cut-offs$/.test(input)) {
+        return new Response(JSON.stringify({ error: 'unavailable' }), { status: 503, headers: { 'content-type': 'application/json' } });
+      }
+      return got.fake.fetch(input, init);
+    });
+    // Only the index summary is held, with no body.
+    update((s) => ({ ...s, phase: 'booting', full: { ...s.full, 'email-cut-offs': false } }));
+    await act(async () => navigate('/knowledge/needs-a-person/esc-1'));
+    const { el, unmount } = await render(<App />);
+    await until(() => getState().phase !== 'booting');
+    await settle(8);
+    expect(el.querySelector('ul.diff')).toBeNull();
+    expect(visibleText(el)).toMatch(/could not read the published version/);
+    const box = el.querySelector<HTMLInputElement>('form.decide input[type="checkbox"]');
+    await act(async () => box?.click());
+    const publish = el.querySelector<HTMLButtonElement>('form.decide button.btn--go');
+    expect(publish?.disabled).toBe(true);
+    down = false;
+    const again = [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => /try again/.test(b.textContent ?? ''));
+    await act(async () => again?.click());
+    await settle(8);
+    expect(el.querySelector('ul.diff')).not.toBeNull();
+    // The tick given before the comparison was there does not count.
+    expect(el.querySelector<HTMLInputElement>('form.decide input[type="checkbox"]')?.checked).toBe(false);
+    await act(async () => el.querySelector<HTMLInputElement>('form.decide input[type="checkbox"]')?.click());
+    expect(el.querySelector<HTMLButtonElement>('form.decide button.btn--go')?.disabled).toBe(false);
+    await unmount();
+  });
+});
+
 describe('deleting every conversation', () => {
   it('says so when the service did not delete them, and keeps the ones it still has', async () => {
     const { el, unmount, fake } = await open('/you');
