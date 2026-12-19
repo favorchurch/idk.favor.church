@@ -102,7 +102,10 @@ export function knowledgeForAsk(db: Database): {
     retriever: {
       async retrieve({ person, question, limit }) {
         return db.transaction(personScope(person), async (tx) => {
-          const hits = await search(tx, question, {}, limit, false);
+          // A question is a sentence, not search syntax: every word is not required. Every word
+          // is tried first, so a question that matches whole keeps its best articles.
+          const all = await search(tx, question, {}, limit, false);
+          const hits = all.length > 0 ? all : await search(tx, question, {}, limit, false, 'most');
           return hits.map((hit) => ({
             articleId: hit.article.id,
             revisionId: hit.revisionId,

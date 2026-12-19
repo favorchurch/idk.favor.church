@@ -104,6 +104,19 @@ describe('ask, grounded in knowledge', () => {
     for (const hit of forBen) expect(hit.revisionId).toBe(await h.current(hit.articleId));
   });
 
+  it('finds an article from a question asked in a sentence, not only from its exact words', async () => {
+    const { retriever } = knowledgeForAsk(h.db);
+    await h.publish(A.staff, [paragraph('Payroll closes on the twentieth.')], { title: 'Payroll dates', summary: 'When payroll closes.' });
+    // "Favor" and "month" are not in the article; every other word of the question is.
+    const asked = await retriever.retrieve({ person: people.ben, question: 'When does payroll close at Favor this month?', limit: 4 });
+    expect(asked.map((hit) => hit.articleId)).toContain(A.staff);
+    // Still only what the person may read, and not an article that shares one word of many.
+    const forAna = await retriever.retrieve({ person: people.ana, question: 'When does payroll close at Favor this month?', limit: 4 });
+    expect(forAna.map((hit) => hit.articleId)).not.toContain(A.staff);
+    const loose = await retriever.retrieve({ person: people.ben, question: 'Which hymns, rooms, budgets and payroll forms changed?', limit: 4 });
+    expect(loose.map((hit) => hit.articleId)).not.toContain(A.staff);
+  });
+
   it('withholds a saved answer when its source is replaced or no longer readable', async () => {
     const { savedAnswers } = knowledgeForAsk(h.db);
     const revision = await h.current(A.email);
