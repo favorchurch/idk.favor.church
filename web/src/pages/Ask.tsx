@@ -139,7 +139,7 @@ export function HomePage() {
               <BasecampMark size={18} /> {lapsed ? 'reconnect Basecamp' : 'connect your Basecamp'}
             </button>
           ) : null}
-        /> : availability?.reason ? <OutOfUsage reason={availability.reason} resetsAt={availability.resetsAt} action={<OwnAIButton className="btn btn--ink" label="use your own AI" question={text} />} /> : <Composer
+        /> : <>{availability?.reason && <OutOfUsage reason={availability.reason} resetsAt={availability.resetsAt} action={<OwnAIButton className="btn btn--ink" label="use your own AI" question={text} />} />}<HeldWhileOut out={Boolean(availability?.reason)}><Composer
           value={text}
           onChange={setText}
           onSend={send}
@@ -150,7 +150,7 @@ export function HomePage() {
           placeholder={viewer.idkRock ? 'Say what you need, or ask a question' : 'Ask how something works at Favor'}
           hint={trouble || (viewer.idkRock ? 'Nothing is filed until you confirm it.' : 'idk says so when it does not know.')}
           {...(protectedNew ? { noFiles: PRIVACY.noFiles } : {})}
-        />}
+        /></HeldWhileOut></>}
         {!locked && <PrivacyLine device={protectedNew} />}
         <div className="starts" data-locked={locked || undefined}>
           <div className="starts__req" role="group" aria-labelledby="starts-req">
@@ -721,7 +721,8 @@ function OpenConversation({ id }: { id: string }) {
         </ol>
         <div className="talk__dock">
           <div className="talk__slot" ref={slot} />
-          {availability?.reason && !conv.busy ? <OutOfUsage reason={availability.reason} resetsAt={availability.resetsAt} action={<OwnAIButton className="btn btn--ink" label="use your own AI" question={text || conv.messages.findLast((message) => message.from === 'you')?.text || ''} />} /> : <Composer
+          {availability?.reason && !conv.busy && <OutOfUsage reason={availability.reason} resetsAt={availability.resetsAt} action={<OwnAIButton className="btn btn--ink" label="use your own AI" question={text || conv.messages.findLast((message) => message.from === 'you')?.text || ''} />} />}
+          <HeldWhileOut out={Boolean(availability?.reason && !conv.busy)}><Composer
             value={text}
             onChange={setText}
             onSend={(t, files) => void runTurn(conv.id, t, files)}
@@ -739,7 +740,7 @@ function OpenConversation({ id }: { id: string }) {
                   : 'idk says so when it does not know.'
             }
             {...(conv.protection === 'device' ? { noFiles: PRIVACY.noFiles } : {})}
-          />}
+          /></HeldWhileOut>
           {unsaved && (
             <p className="composer__privacy" role="alert">
               <strong>{PRIVACY.unsaved}</strong>
@@ -754,4 +755,13 @@ function OpenConversation({ id }: { id: string }) {
       )}
     </div>
   );
+}
+
+/**
+ * Keeps the composer mounted while usage has run out, only out of sight. Taking it off the page
+ * would end its files: a composer that leaves deletes what was attached but never sent. When usage
+ * comes back, the message and its files are where the person left them.
+ */
+function HeldWhileOut({ out, children }: { out: boolean; children: ReactNode }) {
+  return <div style={{ display: out ? 'none' : 'contents' }}>{children}</div>;
 }

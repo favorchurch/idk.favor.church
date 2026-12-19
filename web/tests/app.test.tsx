@@ -793,6 +793,38 @@ describe('the Basecamp connection on your page', () => {
   });
 });
 
+describe('usage running out with a file attached', () => {
+  it('keeps the file, so it is still there when usage comes back', async () => {
+    const { el, unmount, fake, calls } = await open('/ask/c-email');
+    let out = false;
+    const { setFetch } = await import('../src/api/http');
+    setFetch(async (input, init) =>
+      input === '/v1/usage/availability'
+        ? new Response(JSON.stringify({ reason: out ? 'budget' : null, resetsAt: '2026-12-23T00:00:00.000Z' }), { status: 200, headers: { 'content-type': 'application/json' } })
+        : fake.fetch(input, init),
+    );
+    const pick = el.querySelector<HTMLInputElement>('.talk__dock input[type="file"]');
+    expect(pick).not.toBeNull();
+    await act(async () => {
+      if (!pick) return;
+      Object.defineProperty(pick, 'files', { configurable: true, value: [new File(['hello'], 'notes.txt', { type: 'text/plain' })] });
+      pick.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await settle(6);
+    const chip = () => [...el.querySelectorAll('.talk__dock .att__name')].map((n) => n.textContent);
+    expect(chip()).toContain('notes.txt');
+    out = true;
+    await act(async () => window.dispatchEvent(new Event('idk:usage-changed')));
+    await settle(6);
+    out = false;
+    await act(async () => window.dispatchEvent(new Event('idk:usage-changed')));
+    await settle(6);
+    expect(chip()).toContain('notes.txt');
+    expect(calls.some((c) => c.method === 'DELETE' && c.path.includes('/attachments/'))).toBe(false);
+    await unmount();
+  });
+});
+
 describe('deleting every conversation', () => {
   it('says so when the service did not delete them, and keeps the ones it still has', async () => {
     const { el, unmount, fake } = await open('/you');
