@@ -4,6 +4,7 @@
 //   the ROW, the same question in the person's own list.
 // Nothing is shared by opening the sheet. The only thing that sends is its last button.
 import { useEffect, useId, useRef, useState } from 'react';
+import { ApiError } from '../api/http';
 import type { GapPreview } from '../api/types';
 import { Link } from '../app/router';
 import { person } from '../data/people';
@@ -18,21 +19,48 @@ import { useStore, useViewer } from '../store/store';
  * preview for the choice now on screen counts: a late answer for an older choice is dropped.
  */
 function usePreview(conversationId: string, choice: Choice) {
-  const key = JSON.stringify(choice);
-  const [got, setGot] = useState<{ key: string; preview: GapPreview | null; failed: boolean }>({ key: '', preview: null, failed: false });
+  // The choice, and how many times the person asked to try again: either reads the preview anew.
+  const [attempt, setAttempt] = useState(0);
+  const key = JSON.stringify([choice, attempt]);
+  const [got, setGot] = useState<{ key: string; preview: GapPreview | null; failed: string }>({ key: '', preview: null, failed: '' });
   useEffect(() => {
     const controller = new AbortController();
     const t = setTimeout(() => {
-      preview(conversationId, JSON.parse(key) as Choice, controller.signal)
-        .then((p) => !controller.signal.aborted && setGot({ key, preview: p, failed: false }))
-        .catch(() => !controller.signal.aborted && setGot({ key, preview: null, failed: true }));
+      preview(conversationId, (JSON.parse(key) as [Choice, number])[0], controller.signal)
+        .then((p) => !controller.signal.aborted && setGot({ key, preview: p, failed: '' }))
+        .catch((e: unknown) => !controller.signal.aborted && setGot({ key, preview: null, failed: previewFailure(e) }));
     }, 250);
     return () => {
       clearTimeout(t);
       controller.abort();
     };
   }, [conversationId, key]);
-  return got.key === key ? got : { key, preview: null, failed: false };
+  const retry = () => setAttempt((n) => n + 1);
+  return got.key === key ? { ...got, retry } : { key, preview: null, failed: '', retry };
+}
+
+/**
+ * Why the preview did not come back, in words the person can act on. The service says when a
+ * conversation is too long to send whole; anything else is it not answering this time.
+ */
+export function previewFailure(e: unknown): string {
+  if (e instanceof ApiError && e.status === 413) return 'This conversation is too long to send whole. Send a summary instead.';
+  if (e instanceof ApiError && e.status === 400 && e.detail.length) return e.detail.join(' ');
+  return 'idk could not put together what would go. Nothing was sent.';
+}
+
+/** Why a send was refused. Only a changed preview is fixed by reading it again. */
+export function sendFailure(e: unknown): string {
+  if (e instanceof ApiError) {
+    if (e.status === 409 && e.code === 'already_sent') {
+      return ['Nothing was sent. You have already sent this to B3.', ...e.detail].join(' ');
+    }
+    if (e.status === 409) return 'Nothing was sent. What would go changed while you were reading. Read it again, then send.';
+    if (e.status === 429) return 'Nothing was sent. You have sent B3 as many questions as idk takes in a day. Try again tomorrow.';
+    if (e.status === 413) return 'Nothing was sent. This conversation is too long to send whole. Send a summary instead.';
+    if (e.status === 400 && e.detail.length) return ['Nothing was sent.', ...e.detail].join(' ');
+  }
+  return 'Nothing was sent. idk did not answer this time. Try again in a moment.';
 }
 import { ago, Confirm, fmtDate, Icon, Stripe } from './ui';
 import { PRIVACY } from '../data/privacy';
@@ -107,7 +135,11 @@ export function GapSheet({ conv, onClose }: { conv: Conversation; onClose: () =>
           // changed since, nothing is sent and the sheet says so.
           sendToB3(conv.id, choice, shown.digest)
             .then(() => ref.current?.close())
-            .catch(() => setRefused('Nothing was sent. What would go changed while you were reading. Read it again, then send.'))
+            .catch((e: unknown) => {
+              setRefused(sendFailure(e));
+              // What would go changed: the sheet reads it again, so what the person sends next is current.
+              if (e instanceof ApiError && e.code === 'preview_changed') got.retry();
+            })
             .finally(() => setSending(false));
         }}
       >
@@ -198,7 +230,14 @@ export function GapSheet({ conv, onClose }: { conv: Conversation; onClose: () =>
                 <dd>{shown ? (shown.files.length ? shown.files.map((f) => f.name).join(', ') : 'None') : '…'}</dd>
               </div>
             </dl>
-            {got.failed && <p className="quiet">idk could not put together what would go. Nothing was sent. Try again in a moment.</p>}
+            {got.failed && (
+              <p className="quiet">
+                {got.failed}{' '}
+                <button type="button" className="textbtn" onClick={got.retry}>
+                  try again
+                </button>
+              </p>
+            )}
           </div>
 
           <ul className="gapsheet__terms">
