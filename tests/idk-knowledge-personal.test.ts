@@ -254,9 +254,18 @@ describe('escalations', () => {
     expect((await h.json<{ version: number }>('olu', '/v1/knowledge/articles/leader-notes')).body.version).toBe(2);
   });
 
-  it('runs the same validation for an owner publishing a proposal, and publishes it as a new version', async () => {
-    await h.db.admin(`UPDATE idk.revisions SET blocks = '[{"t":"p","text":"<i>bad</i>"}]'::jsonb WHERE id = $1`, [PROPOSAL]);
+  it('refuses to publish a proposal written against an older version, which would undo what came after', async () => {
     const seen = await h.current(A.leaders);
+    const stale = await h.json('olu', `/v1/knowledge/escalations/${ESC}/decide`, { method: 'POST', body: { choice: 'publish', sawRevisionId: seen } });
+    expect(stale.status).toBe(409);
+    expect((await h.json<{ version: number }>('olu', '/v1/knowledge/articles/leader-notes')).body.version).toBe(2);
+  });
+
+  it('runs the same validation for an owner publishing a proposal, and publishes it as a new version', async () => {
+    const seen = await h.current(A.leaders);
+    // The proposal, written again on the current version.
+    await h.db.admin(`UPDATE idk.revisions SET base_revision_id = $2 WHERE id = $1`, [PROPOSAL, seen]);
+    await h.db.admin(`UPDATE idk.revisions SET blocks = '[{"t":"p","text":"<i>bad</i>"}]'::jsonb WHERE id = $1`, [PROPOSAL]);
     const refused = await h.json('olu', `/v1/knowledge/escalations/${ESC}/decide`, { method: 'POST', body: { choice: 'publish', sawRevisionId: seen } });
     expect(refused.status).toBe(422);
     await h.db.admin(`UPDATE idk.revisions SET blocks = $2::jsonb WHERE id = $1`, [PROPOSAL, JSON.stringify([paragraph('The decided synthetic text.')])]);
