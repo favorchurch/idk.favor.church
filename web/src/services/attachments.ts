@@ -105,6 +105,12 @@ export function play(a: Attachment, change: Change, conversationFor: () => Promi
       const conversationId = await conversationFor();
       if (controller.signal.aborted) return;
       const r = await api.reserve({ conversationId, name: a.name, type: a.type, size: a.size });
+      // Taken off while the reservation was on its way: nothing in this tab knows its id any more,
+      // so it is deleted here rather than kept on the service for 30 days.
+      if (controller.signal.aborted) {
+        void api.removeAttachment(r.id).catch(() => {});
+        return;
+      }
       h.serverId = r.id;
       change(a.id, { progress: 0.18, keptUntil: r.keptUntil });
       const done = await api.upload(r, h.file, controller.signal);
@@ -140,9 +146,13 @@ const REFUSED: Record<string, string> = {
   invalid: 'idk can’t use a file with that name.',
 };
 
-/** A second try at a failed upload, from the start. */
+/**
+ * A second try at a failed upload, from the start. The first try's copy is deleted: if its upload
+ * did finish and only the answer was lost, it would otherwise stay on the service, never sent.
+ */
 export function again(a: Attachment): Attachment {
   const h = held.get(a.id);
+  if (h?.serverId) void api.removeAttachment(h.serverId).catch(() => {});
   if (h) h.serverId = undefined;
   return { ...a, status: 'uploading', progress: 0, error: undefined };
 }
