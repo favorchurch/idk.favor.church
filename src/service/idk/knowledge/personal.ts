@@ -397,10 +397,15 @@ export async function decideEscalation(tx: Queryable, reader: Reader, person: Pe
   let version = row.current_version;
   if (choice === 'publish') {
     if (row.proposal_revision_id === null) return fail('invalid', 'There is no proposal to publish.');
-    const proposal = (await tx.query<{ title: string; summary: string; blocks: unknown; author_kind: 'person' | 'worker'; author_id: string; authorship: string | null; note: string }>(
-      'SELECT title, summary, blocks, author_kind, author_id, authorship, note FROM idk.revisions WHERE article_id = $1 AND id = $2',
+    const proposal = (await tx.query<{ title: string; summary: string; blocks: unknown; author_kind: 'person' | 'worker'; author_id: string; authorship: string | null; note: string; base_revision_id: string | null }>(
+      'SELECT title, summary, blocks, author_kind, author_id, authorship, note, base_revision_id FROM idk.revisions WHERE article_id = $1 AND id = $2',
       [row.article_id, row.proposal_revision_id])).rows[0];
     if (proposal === undefined) return fail('not_found');
+    // A proposal written against an older version would undo whatever was published since. The
+    // owner seeing the current version is not enough: the proposal must have been written on it too.
+    if (proposal.base_revision_id !== row.published_revision_id) {
+      return fail('stale', 'This proposal was written against an older version. Ask for it to be written again on the current one.');
+    }
     const outcome = await publishInTx(tx, {
       actor: person,
       author: person,
