@@ -40,16 +40,36 @@ export const useOperator = () => useStore((s) => s.capabilities.includes('operat
 
 export function QuestionsPage() {
   const operator = useOperator();
-  const [got, setGot] = useState<{ gaps: AdminGap[]; failed: boolean; loaded: boolean }>({ gaps: [], failed: false, loaded: false });
+  // The service sends the questions a page at a time, newest first; `next` is where the older ones start.
+  const [got, setGot] = useState<{ gaps: AdminGap[]; next: string | null; failed: boolean; loaded: boolean }>({ gaps: [], next: null, failed: false, loaded: false });
+  const [older, setOlder] = useState<'idle' | 'reading' | 'failed'>('idle');
   useEffect(() => setCorner({ context: 'knowledge', slot: null, inset: 0, pose: null }), []);
   useEffect(() => {
     if (!operator) return;
+    let live = true;
     api
       .adminGaps()
-      .then((r) => setGot({ gaps: r.gaps, failed: false, loaded: true }))
-      .catch(() => setGot({ gaps: [], failed: true, loaded: true }));
+      .then((r) => live && setGot({ gaps: r.gaps, next: r.next, failed: false, loaded: true }))
+      .catch(() => live && setGot({ gaps: [], next: null, failed: true, loaded: true }));
+    return () => {
+      live = false;
+    };
   }, [operator]);
   if (!operator) return <NotFound />;
+
+  const readOlder = () => {
+    const before = got.next;
+    if (!before || older === 'reading') return;
+    setOlder('reading');
+    api
+      .adminGaps(before)
+      .then((r) => {
+        // A question can appear on both pages if the list moved between reads: it is shown once.
+        setGot((g) => (g.next === before ? { ...g, gaps: [...g.gaps, ...r.gaps.filter((x) => !g.gaps.some((y) => y.id === x.id))], next: r.next } : g));
+        setOlder('idle');
+      })
+      .catch(() => setOlder('failed'));
+  };
 
   const waiting = got.gaps.filter((g) => g.kept && g.status !== 'answered');
   const rest = got.gaps.filter((g) => !waiting.includes(g));
@@ -92,7 +112,13 @@ export function QuestionsPage() {
             <Title as="h2" className="title--m" id="q-open">
               still open
             </Title>
-            {waiting.length ? <ul className="rows">{waiting.map(row)}</ul> : <p className="empty">Nothing is waiting. B3 has the rest.</p>}
+            {waiting.length ? (
+              <ul className="rows">{waiting.map(row)}</ul>
+            ) : got.next ? (
+              <p className="empty">Nothing is waiting among the newest questions. Older ones may still be open.</p>
+            ) : (
+              <p className="empty">Nothing is waiting. B3 has the rest.</p>
+            )}
           </section>
           {rest.length > 0 && (
             <section aria-labelledby="q-rest">
@@ -101,6 +127,16 @@ export function QuestionsPage() {
               </Title>
               <ul className="rows rows--tight">{rest.map(row)}</ul>
             </section>
+          )}
+          {got.next && (
+            <button className="btn btn--line more" onClick={readOlder} disabled={older === 'reading'} aria-busy={older === 'reading'}>
+              show older questions
+            </button>
+          )}
+          {older === 'failed' && (
+            <p className="quiet" role="alert">
+              idk could not read the older questions this time. Try again in a moment.
+            </p>
           )}
         </>
       )}
