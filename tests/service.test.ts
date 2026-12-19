@@ -114,14 +114,21 @@ describe('starting a deployed service', () => {
     expect(() => startDeployedService({ RI_ENVIRONMENT: 'deployed-preview' })).toThrow(ModelAccessError);
   });
 
-  it('refuses live model calls in production, which is not authorized', () => {
+  it('refuses live model calls in production without an allowlist, as it does everywhere', () => {
     expect(() =>
-      startDeployedService({
-        RI_ENVIRONMENT: 'deployed-production',
-        RI_MODEL_CALLS: 'enabled',
-        RI_MODEL_ALLOWLIST: 'synthetic-model',
-      }),
+      startDeployedService({ RI_ENVIRONMENT: 'deployed-production', RI_MODEL_CALLS: 'enabled' }),
     ).toThrow(ModelAccessError);
+  });
+
+  it('reports a live model in production only when it says enabled and names an allowlist', async () => {
+    const live = startDeployedService({
+      RI_ENVIRONMENT: 'deployed-production',
+      RI_MODEL_CALLS: 'enabled',
+      RI_MODEL_ALLOWLIST: 'synthetic-model',
+    });
+    expect(await (await call(live, '/health')).json()).toMatchObject({ environment: 'deployed-production', modelMode: 'live' });
+    const mock = startDeployedService({ RI_ENVIRONMENT: 'deployed-production', RI_MODEL_CALLS: 'mock' });
+    expect(await (await call(mock, '/health')).json()).toMatchObject({ modelMode: 'mock' });
   });
 
   it('refuses live model calls without an allowlist', () => {

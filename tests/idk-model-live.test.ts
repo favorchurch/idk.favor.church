@@ -90,17 +90,24 @@ describe('nothing outside a live deployment can build the live provider', () => 
     const spendReservations = vi.fn();
     const { fetch } = fakeApi();
     expect(() => createStoredCredentialGateway({ env: { ...DEPLOYED, ...override }, source, fetch, spendReservations }))
-      .toThrow(/hosted Vercel Preview runtime/);
+      .toThrow(/hosted Vercel runtime that matches RI_ENVIRONMENT/);
     expect(source.read).not.toHaveBeenCalled();
     expect(spendReservations).not.toHaveBeenCalled();
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it('production is refused too, as the gateway refuses it until a decision record says otherwise', () => {
-    expect(() => createStoredCredentialGateway({
-      env: { ...DEPLOYED, RI_ENVIRONMENT: 'deployed-production' },
-      source: { read: () => Promise.resolve({ on: false as const }) }, spendReservations: () => { throw new Error('unreachable'); },
-    })).toThrow(/not authorized/);
+  it('production answers only in its own Vercel production runtime, never a preview one carrying its settings', () => {
+    const source = { read: () => Promise.resolve({ on: false as const }) };
+    const spendReservations = () => { throw new Error('the ledger was built'); };
+    const production = { ...DEPLOYED, RI_ENVIRONMENT: 'deployed-production' };
+    // The environment check comes first: a refusal never gets as far as the ledger.
+    expect(() => createStoredCredentialGateway({ env: production, source, spendReservations }))
+      .toThrow(/hosted Vercel runtime that matches RI_ENVIRONMENT/);
+    expect(() => createStoredCredentialGateway({ env: { ...DEPLOYED, VERCEL_ENV: 'production' }, source, spendReservations }))
+      .toThrow(/matches RI_ENVIRONMENT/);
+    // Matching production gets past the check and on to building the ledger.
+    expect(() => createStoredCredentialGateway({ env: { ...production, VERCEL_ENV: 'production' }, source, spendReservations }))
+      .toThrow(/the ledger was built/);
   });
 
   it('the key provider factory accepts only a live decision the gateway issued', () => {
@@ -111,7 +118,7 @@ describe('nothing outside a live deployment can build the live provider', () => 
     const real = decideModelAccess(DEPLOYED);
     if (real.mode !== 'live') throw new Error('expected live');
     expect(() => createStoredKeyProviderFactory(KEY)({ ...DEPLOYED, VERCEL_REGION: undefined }, real))
-      .toThrow(/hosted Vercel Preview runtime/);
+      .toThrow(/hosted Vercel runtime that matches RI_ENVIRONMENT/);
     expect(createStoredKeyProviderFactory(KEY)(DEPLOYED, real).kind).toBe('live');
     // The stored-key client gives up before the function does, so its spend reservation settles.
     const provider = createStoredKeyProviderFactory(KEY)(DEPLOYED, real) as unknown as { client: { timeout: number } };
