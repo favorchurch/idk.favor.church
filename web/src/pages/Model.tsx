@@ -40,7 +40,12 @@ export function ModelPage() {
   const [got, setGot] = useState<{ settings: ModelSettings | null; failed: boolean }>({ settings: null, failed: false });
   const [usage, setUsage] = useState<OperatorUsage | null>(null);
   const [usageError, setUsageError] = useState(false);
-  const [usageConfig, setUsageConfig] = useState({ limitUsd: 120, resetDay: 23, resetHour: 0, resetMinute: 0 });
+  // The usage settings as the service last said them. Until it has, there is nothing to change: a
+  // form filled with made-up values could save them. Once the operator starts typing, a later
+  // reading does not overwrite what they typed.
+  const [usageConfig, setUsageConfig] = useState<OperatorUsage['settings'] | null>(null);
+  const [usageTyped, setUsageTyped] = useState(false);
+  const [usageSaved, setUsageSaved] = useState<{ ok: boolean; said: string } | null>(null);
   const [hasInput, setHasInput] = useState(false);
   const [hasAdminInput, setHasAdminInput] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -62,9 +67,23 @@ export function ModelPage() {
   }, [operator]);
   useEffect(() => {
     if (!operator) return;
-    api.adminUsage().then((value) => { setUsage(value); setUsageConfig(value.settings); }).catch(() => setUsageError(true));
-    const timer = window.setInterval(() => { void api.adminUsage().then(setUsage).catch(() => setUsageError(true)); }, 60_000);
-    return () => window.clearInterval(timer);
+    let live = true;
+    const read = () =>
+      api
+        .adminUsage()
+        .then((value) => {
+          if (!live) return;
+          setUsage(value);
+          setUsageError(false);
+          setUsageConfig((had) => had ?? value.settings);
+        })
+        .catch(() => live && setUsageError(true));
+    void read();
+    const timer = window.setInterval(() => void read(), 60_000);
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+    };
   }, [operator]);
   if (!operator) return <NotFound />;
 
@@ -250,16 +269,40 @@ export function ModelPage() {
               {usage.failed && <p className="quiet" role="status">The latest update failed. Showing the last available reading.</p>}
             </>}
             {usageError && <p role="status">Usage is not available right now.</p>}
-            <button type="button" className="btn btn--line" onClick={() => void api.adminUsage().then((value) => { setUsage(value); setUsageError(false); }).catch(() => setUsageError(true))}>refresh usage</button>
+            <button type="button" className="btn btn--line" onClick={() => void api.adminUsage().then((value) => { setUsage(value); setUsageError(false); if (!usageTyped) setUsageConfig(value.settings); }).catch(() => setUsageError(true))}>refresh usage</button>
+            {usageConfig === null ? (
+              <p className="quiet">The usage settings can be changed once idk has read them.</p>
+            ) : (
             <form className="form" onSubmit={(event) => {
               event.preventDefault();
-              void api.configureUsage(usageConfig).then((value) => { setUsage(value); setUsageConfig(value.settings); setUsageError(false); }).catch(() => setUsageError(true));
-            }}>
+              setUsageSaved(null);
+              void api
+                .configureUsage(usageConfig)
+                .then((value) => {
+                  setUsage(value);
+                  setUsageConfig(value.settings);
+                  setUsageTyped(false);
+                  setUsageError(false);
+                  setUsageSaved({ ok: true, said: 'Usage settings saved.' });
+                })
+                .catch((error: unknown) =>
+                  setUsageSaved({
+                    ok: false,
+                    said: error instanceof ApiError && error.detail.length
+                      ? error.detail.join(' ')
+                      : error instanceof ApiError && error.status === 400
+                        ? 'idk did not take those settings. Check the limit, day and time.'
+                        : 'The usage settings did not save. Try again.',
+                  }),
+                );
+            }} onChange={() => setUsageTyped(true)}>
               <label>Monthly organisation limit (US$)<input type="number" min="0.01" max="1000000" step="0.01" value={usageConfig.limitUsd} onChange={(event) => setUsageConfig({ ...usageConfig, limitUsd: Number(event.target.value) })} /></label>
               <label>Reset day (UTC)<input type="number" min="1" max="31" step="1" value={usageConfig.resetDay} onChange={(event) => setUsageConfig({ ...usageConfig, resetDay: Number(event.target.value) })} /></label>
               <label>Reset time (UTC)<input type="time" value={`${String(usageConfig.resetHour).padStart(2, '0')}:${String(usageConfig.resetMinute).padStart(2, '0')}`} onChange={(event) => { const [hour, minute] = event.target.value.split(':').map(Number); if (hour !== undefined && minute !== undefined) setUsageConfig({ ...usageConfig, resetHour: hour, resetMinute: minute }); }} /></label>
               <button className="btn btn--line">save usage settings</button>
+              {usageSaved && <p className={usageSaved.ok ? 'quiet' : 'callout callout--warn'} role={usageSaved.ok ? 'status' : 'alert'}>{usageSaved.said}</p>}
             </form>
+            )}
           </section>
 
           <section aria-labelledby="model-budget">
