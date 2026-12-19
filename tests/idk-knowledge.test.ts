@@ -329,6 +329,12 @@ describe('the publisher', () => {
     expect(nothing).toMatchObject({ ok: false, reason: 'invalid' });
   });
 
+  it('refuses a replacement that does not exist, as not found rather than an outage', async () => {
+    const missing = await h.publisher.deprecate({ worker: steward, articleId: A.guide, expectedRevisionId: await h.current(A.guide),
+      replacementId: '00000000-0000-4000-8000-00000000dead', reason: 'x' });
+    expect(missing).toMatchObject({ ok: false, reason: 'not-found' });
+  });
+
   it('keeps the related link when the replaced variant becomes Inactive', async () => {
     const stale = await h.publisher.deprecate({ worker: steward, articleId: A.guide, expectedRevisionId: A.email, replacementId: A.email, reason: 'x' });
     expect(stale).toMatchObject({ ok: false, reason: 'stale' });
