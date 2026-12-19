@@ -10,8 +10,12 @@ import type { WebPolicy } from './web-policy.js';
 /**
  * Person sessions on idk's own host: Auth0's code flow with PKCE (PR 43's provider, unchanged),
  * then a random session id in a host-only, script-proof, `SameSite=Lax` cookie. The store holds a
- * hash of the id, never the id. A session is bound to the environment that issued it, and lasts no
- * longer than the sign-in proof or eight hours.
+ * hash of the id, never the id. A session is bound to the environment that issued it. By default it
+ * lasts no longer than the sign-in proof or eight hours. With `staySignedIn` (the Auth0 sign-in
+ * people use every day) it lasts about a year, the longest a browser keeps a cookie: a person signs
+ * in once on a browser and stays signed in until they sign out. What a person may see is not decided
+ * by the session. It is asked of Rock again on the requests that follow, so removing someone's
+ * access takes effect without waiting for the session to end.
  *
  * Separate from Ask Rock's `__Host-ri_session` and its `/v1/auth/*` routes, which are untouched.
  */
@@ -25,6 +29,8 @@ export const IDK_SIGN_IN_COOKIE = '__Host-idk_signin';
 export const IDK_SIGNED_OUT_COOKIE = '__Host-idk_signed_out';
 const SIGNED_OUT_SECONDS = 30 * 24 * 60 * 60;
 const MAX_SESSION_SECONDS = 8 * 60 * 60;
+/** The sign-in proof is a token that lives hours. It says who someone is when they sign in, not how long they stay. */
+const STAY_SIGNED_IN_SECONDS = 400 * 24 * 60 * 60;
 /**
  * How long a started sign-in waits for its callback. A first sign-in can include verifying an email
  * and registering with Rock, which can take longer than ten minutes. The state is still single-use
@@ -59,6 +65,8 @@ export interface SessionOptions {
   readonly random?: (bytes: number) => Buffer;
   /** Where the name a person signed in with is recorded, for bylines. Absent: not recorded. */
   readonly names?: PeopleNames;
+  /** Keep a person signed in for about a year instead of for the sign-in proof or eight hours. */
+  readonly staySignedIn?: boolean;
 }
 
 export interface PersonSessions {
@@ -181,7 +189,9 @@ export function createPersonSessions(options: SessionOptions): PersonSessions {
       if (!result.ok) return failed('reason' in result && result.reason === 'missing-rock-person' ? 'not-in-rock' : 'refused');
 
       const now = options.now();
-      const expiresAt = Math.min(result.identity.expiresAt.getTime(), now + MAX_SESSION_SECONDS * 1000);
+      const expiresAt = options.staySignedIn === true
+        ? now + STAY_SIGNED_IN_SECONDS * 1000
+        : Math.min(result.identity.expiresAt.getTime(), now + MAX_SESSION_SECONDS * 1000);
       const seconds = Math.floor((expiresAt - now) / 1000);
       if (seconds <= 0) return failed('refused');
       const id = token(32);
