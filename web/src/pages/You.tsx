@@ -24,6 +24,23 @@ export function YouPage() {
   const [asking, setAsking] = useState<Asking>(null);
   const [deleteTrouble, setDeleteTrouble] = useState('');
   const [passkey, setPasskey] = useState<{ busy: boolean; trouble: string }>({ busy: false, trouble: '' });
+  const [basecamp, setBasecampState] = useState<{ busy: boolean; trouble: string }>({ busy: false, trouble: '' });
+  // Connecting leaves for Basecamp, and disconnecting reloads, so only a refusal comes back here.
+  // It is said next to the button rather than lost, and the button stays put for another try.
+  function basecampTo(on: boolean) {
+    if (basecamp.busy) return;
+    setBasecampState({ busy: true, trouble: '' });
+    actions.setBasecamp(on).then(
+      () => setBasecampState({ busy: false, trouble: '' }),
+      () =>
+        setBasecampState({
+          busy: false,
+          trouble: on
+            ? 'Basecamp didn’t open. Try connecting again.'
+            : 'idk couldn’t confirm the disconnect. Try again.',
+        }),
+    );
+  }
   const privacy = state.privacy;
   const protectedOn = devicePreferred(state);
   const canAsk = state.capabilities.includes('ask');
@@ -403,14 +420,30 @@ export function YouPage() {
                 <span className="switch__note">
                   Requests are filed as you, through your own connection, and only after you confirm each one. B3 never files
                   anything for you. <Link to="/connect-basecamp">How the connection works</Link>
+                  {basecamp.trouble && (
+                    <strong role="alert">
+                      {' '}
+                      {basecamp.trouble}
+                    </strong>
+                  )}
                 </span>
               </div>
               {state.basecampConnected ? (
-                <button className="btn btn--line btn--s" onClick={() => setAsking('basecamp')}>
+                <button
+                  className="btn btn--line btn--s"
+                  aria-busy={basecamp.busy || undefined}
+                  disabled={basecamp.busy}
+                  onClick={() => setAsking('basecamp')}
+                >
                   disconnect
                 </button>
               ) : (
-                <button className="btn btn--ink btn--s" onClick={() => void actions.setBasecamp(true)}>
+                <button
+                  className="btn btn--ink btn--s"
+                  aria-busy={basecamp.busy || undefined}
+                  disabled={basecamp.busy}
+                  onClick={() => basecampTo(true)}
+                >
                   connect
                 </button>
               )}
@@ -505,7 +538,7 @@ export function YouPage() {
           yes="disconnect"
           no="stay connected"
           onClose={() => setAsking(null)}
-          onYes={() => void actions.setBasecamp(false)}
+          onYes={() => basecampTo(false)}
         >
           <p>
             idk will not be able to file requests as you until you connect again. Your drafts stay here, and you can still
