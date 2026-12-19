@@ -168,6 +168,17 @@ describe('attachments', () => {
     expect(h.filing.requests).toHaveLength(1);
   });
 
+  it('takes the key off every file past its 30 days, even ones a run has no time to delete', async () => {
+    h = await harness();
+    const id = await newConversation(h);
+    const files = [await upload(id), await upload(id), await upload(id)];
+    expect(await purgeExpiredAttachments(h.db, h.objects, START + KEPT_FOR_MS, 1)).toEqual({ verified: 1, retry: 0 });
+    const keys = await h.db.admin<{ bytes_header: unknown }>('SELECT bytes_header FROM idk.attachments WHERE id = ANY($1::uuid[])', [files]);
+    expect(keys).toHaveLength(3);
+    expect(keys.every((row) => row.bytes_header === null)).toBe(true);
+    expect(await purgeExpiredAttachments(h.db, h.objects, START + KEPT_FOR_MS, 5)).toEqual({ verified: 2, retry: 0 });
+  });
+
   it('purges expired files and their derivatives, records verified cleanup, and retries what it could not verify', async () => {
     h = await harness();
     const id = await newConversation(h);

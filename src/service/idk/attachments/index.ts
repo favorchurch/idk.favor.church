@@ -335,22 +335,29 @@ export async function purgeExpiredAttachments(
   const system = { role: 'system' as const, actorId: null, audiences: [] };
   const dueAt = new Date(now).toISOString();
   const due = await db.transaction(system, async (tx) => {
+    // Crypto-shredding: at 30 days the key goes, for every file that is due, not only the ones this
+    // run has time to delete. Taking off a key is one cheap update, and a file past its 30 days must
+    // not stay readable because others are ahead of it in the queue.
+    const shredded = await tx.query<{ id: string; expires_at: Date }>(
+      `UPDATE idk.attachments SET bytes_header = NULL, ${FORGET_REMOVED_NAME}
+       WHERE cleanup_verified_at IS NULL AND (expires_at <= $1 OR delete_requested_at IS NOT NULL)
+         AND (bytes_header IS NOT NULL OR (delete_requested_at IS NOT NULL AND name_enc IS NOT NULL))
+       RETURNING id, expires_at`, [dueAt]);
+    await dropFromOpenDrafts(tx, shredded.rows.filter((row) => now >= time(row.expires_at)).map((row) => row.id), 'expired');
+    // A file whose deletion the store keeps failing would come first every day in date order and,
+    // fifty of them, hold up every other file for good. A random pick gets through all of them.
     const rows = await tx.query<{ id: string; object_key: string; expires_at: Date }>(
       `SELECT id, object_key, expires_at FROM idk.attachments
        WHERE cleanup_verified_at IS NULL AND (expires_at <= $1 OR delete_requested_at IS NOT NULL)
-       ORDER BY expires_at LIMIT $2 FOR UPDATE SKIP LOCKED`, [dueAt, limit]);
-    const expired = rows.rows.filter((row) => now >= time(row.expires_at)).map((row) => row.id);
-    // Crypto-shredding: at 30 days the key goes in this transaction, before anything else is tried.
-    await tx.query(`UPDATE idk.attachments SET bytes_header = NULL, ${FORGET_REMOVED_NAME}
-      WHERE id = ANY($1::uuid[]) AND (bytes_header IS NOT NULL OR (delete_requested_at IS NOT NULL AND name_enc IS NOT NULL))`,
-      [rows.rows.map((row) => row.id)]);
-    await dropFromOpenDrafts(tx, expired, 'expired');
+       ORDER BY random() LIMIT $2 FOR UPDATE SKIP LOCKED`, [dueAt, limit]);
     return rows.rows;
   });
   let verified = 0;
   let retry = 0;
   for (const row of due) {
-    if (await finishRemoval(db, objects, system, row, now)) verified += 1;
+    // One file the database or the store fails on is tried again next run; the rest still go.
+    const done = await finishRemoval(db, objects, system, row, now).catch(() => false);
+    if (done) verified += 1;
     else retry += 1;
   }
   return { verified, retry };
