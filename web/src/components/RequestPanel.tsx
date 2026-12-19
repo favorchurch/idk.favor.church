@@ -87,13 +87,32 @@ function Field({
   // A help link is offered only when the requester may read the article it points to.
   const help = f.help ? readable(getState(), viewer, f.help) : null;
 
+  // What the field held when the edit opened. If idk changes the field while it is open and the
+  // person saves without touching it, the older value is not written back over the newer one.
+  const openedWith = useRef(f.value);
+  const editingNow = useRef(false);
+  editingNow.current = editing;
+  const tell = useRef(onEditing);
+  tell.current = onEditing;
+  // A field that goes away while open (the request was rewritten) is no longer being edited, so
+  // the panel's count must not stay up and hold "submit" disabled with nothing left to save.
+  useEffect(
+    () => () => {
+      if (editingNow.current) tell.current(false);
+    },
+    [],
+  );
+
   function open() {
+    openedWith.current = f.value;
     setValue(f.value);
     setEditing(true);
     onEditing(true);
   }
   function close(save: boolean) {
-    if (save) editField(convId, f.key, value.trim());
+    const untouched = value === openedWith.current;
+    const changedUnderneath = f.value !== openedWith.current;
+    if (save && !(untouched && changedUnderneath)) editField(convId, f.key, value.trim());
     setEditing(false);
     onEditing(false);
   }
