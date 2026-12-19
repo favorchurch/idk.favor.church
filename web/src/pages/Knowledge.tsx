@@ -9,7 +9,7 @@ import { Link, navigate } from '../app/router';
 import { isB3, SIGNAL_KIND } from '../data/people';
 import { CAMPUSES, CATEGORIES, kindDetails, subName } from '../data/taxonomy';
 import type { Article } from '../data/types';
-import { ArticleBody, anchor, outline } from '../components/ArticleBody';
+import { ArticleBody, anchor, outline, sectionName } from '../components/ArticleBody';
 import { GapRow } from '../components/Gap';
 import { ArticleRow, Crumbs, KnowBand, trailTo } from '../components/Know';
 import { checkWords, Provenance } from '../components/Provenance';
@@ -206,7 +206,7 @@ export function MyKnowledgePage() {
                             {updated
                               ? `Updated since you read it ${ago(r.at)}. You read version ${r.version}; this is version ${a.version}.`
                               : r.section
-                                ? `You stopped at “${r.section}”, ${ago(r.at)}.`
+                                ? `You stopped at “${sectionName(a.blocks, r.section)}”, ${ago(r.at)}.`
                                 : `You started this ${ago(r.at)}.`}
                           </span>
                         </span>

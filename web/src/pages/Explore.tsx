@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { Link, navigate, useRoute } from '../app/router';
 import { CAMPUSES, CATEGORIES, category, COLLECTIONS, kindDetails, sectionIn, type Category, type Section } from '../data/taxonomy';
 import type { Article, ArticleKind, Revision } from '../data/types';
-import { anchor } from '../components/ArticleBody';
+import { anchor, sectionName } from '../components/ArticleBody';
 import { GapRow } from '../components/Gap';
 import { ArticleRow, Crumbs, KnowBand } from '../components/Know';
 import { ago, Byline, fmtDate, Icon, Seal, Title } from '../components/ui';
@@ -599,7 +599,7 @@ export function CollectionPage({ id }: { id: string }) {
                 </span>
                 <span className="row__meta">
                   <span>{kindDetails(a.kind).name}</span>
-                  <span>{done ? `read ${ago(r!.at)}` : r?.section ? `you stopped at “${r.section}”` : 'not read yet'}</span>
+                  <span>{done ? `read ${ago(r!.at)}` : r?.section ? `you stopped at “${sectionName(a.blocks, r.section)}”` : 'not read yet'}</span>
                 </span>
               </Link>
             </li>
