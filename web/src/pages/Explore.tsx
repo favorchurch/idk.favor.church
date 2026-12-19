@@ -12,7 +12,7 @@ import { ArticleRow, Crumbs, KnowBand } from '../components/Know';
 import { ago, Byline, fmtDate, Icon, Seal, Title } from '../components/ui';
 import { gapsOf, isNew, narrow, readable, recordFor, search, visibleArticles, type RecordEntry } from '../store/access';
 import { setCorner } from '../store/layout';
-import { actions, loadChanges, personalOf, useStore, useViewer } from '../store/store';
+import { actions, loadChanges, loadOlderChanges, localDate, personalOf, useStore, useViewer } from '../store/store';
 import { NotFound } from './States';
 
 const useCorner = (context: string) => useEffect(() => setCorner({ context, slot: null, inset: 0, pose: null }), [context]);
@@ -619,17 +619,31 @@ const RECORD_VIEWS: { id: string; label: string; actions: Revision['action'][] }
   { id: 'stamps', label: 'stamps', actions: ['stamped'] },
 ];
 
+/** The person's own calendar day for a change: a change at 7am in Manila is today there, not yesterday in UTC. */
+const dayOf = (at: string) => (at.length > 10 ? localDate(Date.parse(at)) : at.slice(0, 10));
+
 export function RecordPage() {
   const viewer = useViewer();
   const state = useStore((s) => s);
   const [view, setView] = useState('all');
   const [more, setMore] = useState(false);
+  const [older, setOlder] = useState<'idle' | 'reading' | 'failed'>('idle');
   useCorner('record');
   useChanges();
   const picked = RECORD_VIEWS.find((v) => v.id === view)!;
   const all = recordFor(state, viewer).filter((r) => !picked.actions.length || picked.actions.includes(r.entry.action));
   const shown = more ? all : all.slice(0, 30);
-  const days = [...new Set(shown.map((r) => r.entry.at.slice(0, 10)))];
+  const days = [...new Set(shown.map((r) => dayOf(r.entry.at)))];
+  // The service sends the record a page at a time, newest first. Older pages are read on asking.
+  const hasOlder = Boolean(state.changesBefore);
+  const readOlder = () => {
+    setMore(true);
+    setOlder('reading');
+    loadOlderChanges().then(
+      () => setOlder('idle'),
+      () => setOlder('failed'),
+    );
+  };
 
   return (
     <div className="page__in page cat">
@@ -654,7 +668,7 @@ export function RecordPage() {
       </div>
       {all.length === 0 && (
         <p className="empty" role="status">
-          Nothing of that kind yet.
+          {hasOlder ? 'Nothing of that kind among the latest changes.' : 'Nothing of that kind yet.'}
         </p>
       )}
       <div className="days">
@@ -665,7 +679,7 @@ export function RecordPage() {
             </h2>
             <ol className="record">
               {shown
-                .filter((r) => r.entry.at.slice(0, 10) === d)
+                .filter((r) => dayOf(r.entry.at) === d)
                 .map((r, i) => (
                   <RecordLine key={i} r={r} />
                 ))}
@@ -673,10 +687,20 @@ export function RecordPage() {
           </section>
         ))}
       </div>
-      {all.length > 30 && (
+      {all.length > 30 && !(more && hasOlder) && (
         <button className="btn btn--line more" onClick={() => setMore(!more)} aria-expanded={more}>
-          {more ? 'show the latest 30' : `show all ${all.length}`}
+          {more ? 'show the latest 30' : hasOlder ? `show all ${all.length} read so far` : `show all ${all.length}`}
         </button>
+      )}
+      {hasOlder && (more || all.length <= 30) && (
+        <button className="btn btn--line more" onClick={readOlder} disabled={older === 'reading'} aria-busy={older === 'reading'}>
+          show older changes
+        </button>
+      )}
+      {older === 'failed' && (
+        <p className="quiet" role="alert">
+          idk could not read the older changes this time. Try again in a moment.
+        </p>
       )}
     </div>
   );

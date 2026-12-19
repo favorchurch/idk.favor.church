@@ -41,6 +41,8 @@ export interface State {
   /** An old slug the service answered with an article's current one: old slug to current slug. */
   aliasOf: Record<string, string>;
   changes: ChangeEntry[];
+  /** Where the record of changes goes on: older entries come before this. Null once it has all of them. */
+  changesBefore: string | null;
   flags: Flag[];
   contributions: Contribution[];
   escalations: StewardEscalation[];
@@ -122,6 +124,7 @@ function blank(phase: Phase): State {
     slugOf: {},
     aliasOf: {},
     changes: [],
+    changesBefore: null,
     flags: [],
     contributions: [],
     escalations: [],
@@ -892,7 +895,21 @@ export function loadChanges(): Promise<void> {
   return once('changes', async () => {
     const r = await api.changes();
     remember(r.people);
-    update((s) => ({ ...s, changes: r.changes }));
+    update((s) => ({ ...s, changes: r.changes, changesBefore: r.before ?? null }));
+  });
+}
+
+/** Reads the next page of the record, older than what is held, and adds it on. */
+export function loadOlderChanges(): Promise<void> {
+  const before = state.changesBefore;
+  if (!before) return Promise.resolve();
+  const started = session;
+  return once(`changes:${before}`, async () => {
+    const r = await api.changes(before);
+    // Signed out meanwhile, or the record was read afresh from the top: this page no longer follows on.
+    if (started !== session || state.changesBefore !== before) return;
+    remember(r.people);
+    update((s) => ({ ...s, changes: [...s.changes, ...r.changes], changesBefore: r.before ?? null }));
   });
 }
 
