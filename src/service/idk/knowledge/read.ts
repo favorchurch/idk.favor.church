@@ -200,8 +200,11 @@ export async function search(tx: Queryable, query: string, f: Narrow, limit: num
      ), indexable AS (
        SELECT r.*, readable.family_id,
          CASE WHEN r.blocks @> '[{"t":"campus"}]'::jsonb THEN '' ELSE r.search_text END AS view_text,
+         -- Only the title and summary of an article with campus guidance are searched, weighted as
+         -- the published search document weights them, so its title ranks like any other title.
          CASE WHEN r.blocks @> '[{"t":"campus"}]'::jsonb THEN
-           to_tsvector('english', r.title || ' ' || r.summary) ELSE r.search_document END AS view_document
+           setweight(to_tsvector('english', r.title), 'A') || setweight(to_tsvector('english', r.summary), 'B')
+           ELSE r.search_document END AS view_document
        FROM readable JOIN idk.revisions r ON r.article_id = readable.article_id AND r.id = readable.revision_id
        WHERE r.change <> 'contribution' AND idk.can_view(r.campuses, r.audiences)
      ), q AS (SELECT websearch_to_tsquery('english', $3) AS q), ranked AS (
