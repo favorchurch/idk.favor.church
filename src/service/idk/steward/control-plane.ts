@@ -635,21 +635,39 @@ export class StewardControlPlane {
     if ((await scanner.scan({ bytes, declaredType: input.mediaType })) !== 'clean') fail(422, 'rejected');
     const key = `assets/${randomUUID()}`;
     await objects.put(key, bytes, input.mediaType);
+    let written: { id: string; state: string; created: true } | { raced: { sha256: string; state: string; same: boolean } };
     try {
-      return await this.#write(worker, async (tx) => {
+      written = await this.#write(worker, async (tx) => {
         const now = at(clock());
-        await tx.query(`INSERT INTO idk.assets (id, kind, media_type, size_bytes, sha256, object_key, audiences, width, height,
+        // Two uploads of the same id at once both pass the check above. The second one to get here
+        // finds the first's row and is answered as the first was, not with a unique-key failure.
+        const inserted = await tx.query(`INSERT INTO idk.assets (id, kind, media_type, size_bytes, sha256, object_key, audiences, width, height,
             created_by_kind, created_by_id, created_at, state)
-          VALUES ($1, $2, $3, $4, $5, $6, coalesce($7::text[], idk.expand_audience($12::text), '{}'), $8, $9, 'worker', $10, $11::timestamptz, 'approved')`,
+          VALUES ($1, $2, $3, $4, $5, $6, coalesce($7::text[], idk.expand_audience($12::text), '{}'), $8, $9, 'worker', $10, $11::timestamptz, 'approved')
+          ON CONFLICT (id) DO NOTHING`,
         [input.id, input.kind, input.mediaType, bytes.length, sha256, key, input.audiences ?? null, input.width ?? null,
           input.height ?? null, worker.principal.id, now, input.audience ?? null]);
+        if (inserted.rowCount === 0) {
+          const raced = (await tx.query<{ sha256: string; state: string; same: boolean }>(
+            `SELECT sha256, state, (kind = $2 AND media_type = $3
+                AND audiences @> coalesce($4::text[], idk.expand_audience($5::text), '{}')
+                AND audiences <@ coalesce($4::text[], idk.expand_audience($5::text), '{}')) AS same
+             FROM idk.assets WHERE id = $1`,
+            [input.id, input.kind, input.mediaType, input.audiences ?? null, input.audience ?? null])).rows[0];
+          return { raced: raced ?? { sha256: '', state: '', same: false } };
+        }
         await audit(tx, worker, now, 'asset.upload', 'asset', input.id, { sha256, audiences: input.audiences ?? [] });
-        return { id: input.id, state: 'approved', created: true };
+        return { id: input.id, state: 'approved', created: true as const };
       });
     } catch (error) {
       await objects.remove(key).catch(() => undefined);
       throw error;
     }
+    if (!('raced' in written)) return written;
+    // The stored copy is the other upload's; this one's bytes are not kept.
+    await objects.remove(key).catch(() => undefined);
+    if (written.raced.sha256 !== sha256 || !written.raced.same) fail(409, 'asset_exists');
+    return { id: input.id, state: written.raced.state, created: false };
   }
 
   // ------------------------------------------------------------------ signals
