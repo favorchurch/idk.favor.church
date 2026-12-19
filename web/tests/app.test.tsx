@@ -768,6 +768,31 @@ describe('questions sent to B3, a page at a time', () => {
   });
 });
 
+describe('the Basecamp connection on your page', () => {
+  it('says so when disconnecting did not go through, and keeps the button for another try', async () => {
+    const { el, unmount, fake } = await open('/you');
+    update((s) => ({ ...s, basecampConnected: true }));
+    await settle(2);
+    const { setFetch } = await import('../src/api/http');
+    setFetch(async (input, init) =>
+      input.startsWith('/v1/connections/basecamp') && (init?.method ?? 'GET').toUpperCase() === 'DELETE'
+        ? new Response('{}', { status: 503, headers: { 'content-type': 'application/json' } })
+        : fake.fetch(input, init),
+    );
+    const section = el.querySelector('section[aria-labelledby="basecamp"]') as HTMLElement;
+    expect(section).not.toBeNull();
+    const off = [...section.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'disconnect')!;
+    await act(async () => off.click());
+    const yes = [...document.querySelectorAll<HTMLButtonElement>('dialog button')].find((b) => b.textContent?.trim() === 'disconnect')!;
+    await act(async () => yes.click());
+    await settle(6);
+    expect(section.querySelector('[role="alert"]')?.textContent).toContain('couldn’t confirm the disconnect');
+    const again = [...section.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'disconnect');
+    expect(again?.disabled).toBe(false);
+    await unmount();
+  });
+});
+
 describe('deleting every conversation', () => {
   it('says so when the service did not delete them, and keeps the ones it still has', async () => {
     const { el, unmount, fake } = await open('/you');

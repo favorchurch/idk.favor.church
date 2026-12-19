@@ -181,6 +181,7 @@ export function RequestPanel({ conv, confirming, setConfirming, open, onClose }:
   const a = conv.artifact!;
   const connected = useStore((s) => s.basecampConnected);
   const [editingCount, setEditingCount] = useState(0);
+  const [reconnectTrouble, setReconnectTrouble] = useState('');
   const [asked, setAsked] = useState<Confirmation | null>(null);
   const [asking, setAsking] = useState(false);
   const titleId = useId();
@@ -422,10 +423,17 @@ export function RequestPanel({ conv, confirming, setConfirming, open, onClose }:
           <div className="problem" role="alert">
             <p>{a.problem.message}</p>
             {a.problem.action === 'reconnect' && (
-              <button className="btn btn--ink" onClick={() => void actions.setBasecamp(true)}>
+              <button
+                className="btn btn--ink"
+                onClick={() => {
+                  setReconnectTrouble('');
+                  void actions.setBasecamp(true).catch(() => setReconnectTrouble('Basecamp didn’t open. Try connecting again.'));
+                }}
+              >
                 connect Basecamp
               </button>
             )}
+            {a.problem.action === 'reconnect' && reconnectTrouble && <p>{reconnectTrouble}</p>}
             {a.problem.action === 'check_status' && (
               <button className="btn btn--ink" onClick={() => void checkStatus(conv.id)}>
                 check status
