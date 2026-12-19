@@ -216,7 +216,7 @@ export function createClaudeProviderFactory(deps: ClaudeClientDependencies = {})
 /**
  * Reading the organisation's spend with an admin key. It makes no model call and spends nothing, so
  * it is allowed on the hosted Vercel runtime of both deployed environments, and in no other place,
- * whatever the model mode is. Answering with a stored key stays preview-only
+ * whatever the model mode is. Answering with a stored key has its own, stricter check
  * (`assertStoredKeyConfiguration`).
  */
 export function assertAdminReadConfiguration(env: EnvSource): void {
@@ -233,10 +233,14 @@ export function assertAdminReadConfiguration(env: EnvSource): void {
 
 /** Also checked at startup, before asking the database for a credential. */
 export function assertStoredKeyConfiguration(env: EnvSource): void {
-  // A copied set of RI_* variables is not sufficient, and Vercel CLI dev uses "development".
-  if (env['VERCEL'] !== '1' || env['VERCEL_ENV'] !== 'preview' ||
+  // A copied set of RI_* variables is not sufficient, and Vercel CLI dev uses "development". The
+  // Vercel environment must be the one RI_ENVIRONMENT names: a preview deployment carrying
+  // production's settings (or the reverse) is refused, not trusted.
+  const expected = env['RI_ENVIRONMENT'] === 'deployed-production' ? 'production'
+    : env['RI_ENVIRONMENT'] === 'deployed-preview' ? 'preview' : null;
+  if (env['VERCEL'] !== '1' || expected === null || env['VERCEL_ENV'] !== expected ||
       !env['VERCEL_REGION'] || env['NODE_ENV'] === 'test') {
-    throw new ModelAccessError('Stored model credentials require the hosted Vercel Preview runtime.');
+    throw new ModelAccessError('Stored model credentials require the hosted Vercel runtime that matches RI_ENVIRONMENT.');
   }
   refuseIfPresent(
     env,
