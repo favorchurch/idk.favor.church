@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PgliteDatabase } from '../src/adapters/postgres/pglite-database.js';
 import type { KnowledgeAccess } from '../src/domain/idk/access-v2.js';
-import { search } from '../src/service/idk/knowledge/read.js';
+import { search, typedPrefix } from '../src/service/idk/knowledge/read.js';
 
 // An article with campus guidance is searched by its title and summary only. Its title must rank as
 // a title, above an article that only mentions the word in its body.
@@ -39,5 +39,25 @@ describe('search ranking', () => {
       const hits = await search(tx, 'parking', {}, 5);
       expect(hits.map((h) => h.article.slug)).toEqual(['synthetic-parking', 'synthetic-roster']);
     });
+  });
+
+  it('matches the last word as the start of a word while it is being typed, in the search box only', async () => {
+    const actorId = 'person:preview:654';
+    await db.transaction({ role: 'app', actorId, audiences: ['staff'], knowledge: staff }, async (tx) => {
+      expect(await search(tx, 'rost', {}, 5)).toEqual([]);
+      expect((await search(tx, 'rost', {}, 5, true, 'typed')).map((h) => h.article.slug)).toEqual(['synthetic-roster']);
+      expect((await search(tx, 'team ros', {}, 5, true, 'typed')).map((h) => h.article.slug)).toEqual(['synthetic-roster']);
+      expect(await search(tx, 'hymn ros', {}, 5, true, 'typed')).toEqual([]);
+    });
+  });
+});
+
+describe('the word still being typed', () => {
+  it('is the last plain word, and never search syntax', () => {
+    expect(typedPrefix('team ros')).toEqual({ rest: 'team ', prefix: 'ros' });
+    expect(typedPrefix('requ')).toEqual({ rest: '', prefix: 'requ' });
+    expect(typedPrefix('team -ros')).toBeNull();
+    expect(typedPrefix('"team ros')).toBeNull();
+    expect(typedPrefix('team ')).toBeNull();
   });
 });

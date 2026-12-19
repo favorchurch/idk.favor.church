@@ -182,23 +182,36 @@ export function narrow<T extends Placed>(list: readonly T[], f: Narrow): T[] {
 }
 
 /**
+ * How the words of a query must match. `all` is a search box: every word, with the search syntax
+ * people type ("quoted phrases", -excluded, or). `typed` is the same while someone is still
+ * typing: the last word also matches as the start of a word, so "requ" finds "request". `most`
+ * is a question asked in a sentence: an article matches when it holds at least half of the
+ * question's words, so "How do I request leave at Favor?" finds the leave article though it
+ * never says "Favor".
+ */
+export type SearchMatch = 'all' | 'typed' | 'most';
+
+/** The last word of what is being typed, when it is a plain word still being typed: else null. */
+export function typedPrefix(query: string): { rest: string; prefix: string } | null {
+  const found = /^(.*?)([\p{L}\p{N}]+)$/u.exec(query);
+  if (found === null) return null;
+  const [, rest = '', prefix = ''] = found;
+  // A word after a minus or inside an open quote is search syntax, left as it is typed.
+  if (/-$/.test(rest) || ((rest.match(/"/g) ?? []).length % 2) === 1) return null;
+  return { rest, prefix };
+}
+
+/**
  * Full-text search over the published revisions of articles this reader may read, and nothing
  * else. The readable set is fixed first; ranking, the limit and snippets only ever see it.
  */
-/**
- * How the words of a query must match. `all` is a search box: every word, with the search syntax
- * people type ("quoted phrases", -excluded, or). `most` is a question asked in a sentence: an
- * article matches when it holds at least half of the question's words, so "How do I request leave
- * at Favor?" finds the leave article though it never says "Favor".
- */
-export type SearchMatch = 'all' | 'most';
-
 export async function search(
   tx: Queryable, query: string, f: Narrow, limit: number, groupFamilies = true, match: SearchMatch = 'all',
 ): Promise<SearchHit[]> {
   const readable = await readableArticles(tx);
   const allowed = narrow(readable, f);
   if (allowed.length === 0) return [];
+  const typed = match === 'typed' ? typedPrefix(query) : null;
   const keyOf = (articleId: string, revisionId: string) => `${articleId}:${revisionId}`;
   const byRevision = new Map(allowed.map((a) => [keyOf(a.id, a.revisionId), a]));
   const rows = await tx.query<{ article_id: string; revision_id: string; snippet: string }>(
@@ -222,6 +235,8 @@ export async function search(
      ), q AS (
        SELECT CASE WHEN $6::boolean
          THEN replace(plainto_tsquery('english', $3)::text, ' & ', ' | ')::tsquery
+         WHEN $7::text <> ''
+         THEN websearch_to_tsquery('english', $8) && to_tsquery('english', $7 || ':*')
          ELSE websearch_to_tsquery('english', $3) END AS q
      ), ranked AS (
      SELECT r.article_id, r.id AS revision_id, r.family_id, r.title,
@@ -237,7 +252,8 @@ export async function search(
      )
      SELECT article_id, revision_id, snippet FROM numbered WHERE NOT $5::boolean OR family_rank = 1
      ORDER BY rank DESC, title, revision_id LIMIT $4`,
-    [allowed.map((a) => a.id), allowed.map((a) => a.revisionId), query, limit, groupFamilies, match === 'most']);
+    [allowed.map((a) => a.id), allowed.map((a) => a.revisionId), query, limit, groupFamilies, match === 'most',
+      typed?.prefix ?? '', typed?.rest ?? '']);
   const hits: SearchHit[] = [];
   for (const row of rows.rows) {
     const article = byRevision.get(keyOf(row.article_id, row.revision_id));

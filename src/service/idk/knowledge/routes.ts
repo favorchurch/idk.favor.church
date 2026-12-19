@@ -137,7 +137,8 @@ export function createKnowledgeRoutes(deps: KnowledgeRouteDeps): RouteDefinition
             return badRequest(['q is at most 300 characters; limit is 1 to 25.']);
           }
           if (q === '') return ok({ hits: [] });
-          return ok({ hits: await inScope(person, (tx) => search(tx, q, filter, limitRaw)) });
+          // The search box asks as the person types: the last word may be only its start.
+          return ok({ hits: await inScope(person, (tx) => search(tx, q, filter, limitRaw, true, 'typed')) });
         }),
       },
     },
