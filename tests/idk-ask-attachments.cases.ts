@@ -131,6 +131,31 @@ describe('attachments', () => {
       { revision: ready.revision, fingerprint: ready.fingerprint, idempotencyKey: 'idempotency-key-file2' })).status).toBe(409);
   });
 
+  it('a file store that fails at the moment of filing leaves a plain failure that can be filed again now', async () => {
+    h = await harness();
+    const id = await newConversation(h);
+    const file = await upload(id);
+    await turn(h, id, 'The check-in page is broken', [file]);
+    await turn(h, id, 'It shows an error on load');
+    await connect(h);
+    const ready = (await json(await h.call('ana', 'GET', `/v1/conversations/${id}`))).conversation.artifact;
+    await h.call('ana', 'POST', `/v1/conversations/${id}/request/confirm`, { revision: ready.revision, fingerprint: ready.fingerprint });
+    const get = h.objects.get.bind(h.objects);
+    h.objects.get = () => Promise.reject(new Error('synthetic store outage'));
+    const sent = await h.call('ana', 'POST', `/v1/conversations/${id}/request/submit`,
+      { revision: ready.revision, fingerprint: ready.fingerprint, idempotencyKey: 'idempotency-key-store-1' });
+    h.objects.get = get;
+    expect(sent.status).toBe(200);
+    const body = await json(sent);
+    expect(body.filing).toBe('failed');
+    expect(body.artifact).toMatchObject({ state: 'action_required', problem: { action: 'retry' } });
+    expect(h.filing.requests).toHaveLength(0);
+    const again = await json(await h.call('ana', 'POST', `/v1/conversations/${id}/request/submit`,
+      { revision: ready.revision, fingerprint: ready.fingerprint, idempotencyKey: 'idempotency-key-store-2' }));
+    expect(again.artifact.state).toBe('submitted');
+    expect(h.filing.requests).toHaveLength(1);
+  });
+
   it('purges expired files and their derivatives, records verified cleanup, and retries what it could not verify', async () => {
     h = await harness();
     const id = await newConversation(h);
