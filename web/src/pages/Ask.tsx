@@ -390,7 +390,7 @@ function Reply({
 }) {
   const viewer = useViewer();
   const state = useStore((s) => s);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<'yes' | 'no' | null>(null);
   const [sending, setSending] = useState(false);
   const running = m.steps?.find((s) => s.status === 'running');
   const working = Boolean(m.streaming) && !m.text;
@@ -399,10 +399,18 @@ function Reply({
   const help = (m.help ?? []).map((slug) => readable(state, viewer, slug)).filter((a) => a !== null);
   const done = !m.streaming;
 
-  function copy() {
-    void navigator.clipboard?.writeText(m.text.replace(/\*\*/g, ''));
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1600);
+  // Says copied only once the browser has taken the text. Some browsers and settings refuse a page
+  // the clipboard, and then the answer says so rather than leaving the person to paste nothing.
+  async function copy() {
+    let ok = false;
+    try {
+      await navigator.clipboard.writeText(m.text.replace(/\*\*/g, ''));
+      ok = true;
+    } catch {
+      ok = false;
+    }
+    setCopied(ok ? 'yes' : 'no');
+    setTimeout(() => setCopied(null), ok ? 1600 : 4000);
   }
 
   // A receipt is not a reply. It is the record of what the person chose to send, and where it is.
@@ -542,9 +550,9 @@ function Reply({
       {done && (m.text || m.failed || m.stopped) && (
         <div className="msg__tools">
           {m.text && (
-            <button className="tool" onClick={copy}>
-              <Icon name={copied ? 'check' : 'copy'} size={15} />
-              {copied ? 'copied' : 'copy'}
+            <button className="tool" onClick={() => void copy()}>
+              <Icon name={copied === 'yes' ? 'check' : 'copy'} size={15} />
+              {copied === 'yes' ? 'copied' : copied === 'no' ? 'couldn’t copy' : 'copy'}
             </button>
           )}
           {last && !conv.busy && !usageExhausted && (
@@ -554,7 +562,7 @@ function Reply({
             </button>
           )}
           <span className="sr" role="status">
-            {copied ? 'Copied' : ''}
+            {copied === 'yes' ? 'Copied' : copied === 'no' ? 'This browser did not let idk copy. Select the answer to copy it.' : ''}
           </span>
         </div>
       )}

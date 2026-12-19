@@ -201,20 +201,27 @@ function RequestBlock({ kind, text, inert }: { kind: RequestKind; text: string; 
 }
 
 function Code({ lang, label, text }: { lang: string; label?: string; text: string }) {
-  const [copied, setCopied] = useState(false);
-  function copy() {
-    void navigator.clipboard?.writeText(text).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
-    });
+  const [copied, setCopied] = useState<'yes' | 'no' | null>(null);
+  // A refused clipboard is said out loud too, so nobody pastes a command that was never copied.
+  async function copy() {
+    let ok = false;
+    try {
+      await navigator.clipboard.writeText(text);
+      ok = true;
+    } catch {
+      ok = false;
+    }
+    setCopied(ok ? 'yes' : 'no');
+    setTimeout(() => setCopied(null), ok ? 1800 : 4000);
   }
   return (
     <figure className="ab-code">
       <figcaption>
         <span>{label ?? 'Code'}</span>
         <span className="ab-code__lang">{lang}</span>
-        <button className="textbtn" onClick={copy} aria-live="polite">
-          <Icon name={copied ? 'check' : 'copy'} size={16} /> {copied ? 'copied' : 'copy'}
+        <button className="textbtn" onClick={() => void copy()} aria-live="polite">
+          <Icon name={copied === 'yes' ? 'check' : 'copy'} size={16} />{' '}
+          {copied === 'yes' ? 'copied' : copied === 'no' ? 'couldn’t copy, select it instead' : 'copy'}
         </button>
       </figcaption>
       {/* Shown character for character. It is never run, and never read for links or marks. */}
