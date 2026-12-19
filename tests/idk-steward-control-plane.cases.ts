@@ -240,6 +240,10 @@ describe('the control plane', () => {
       expect((await message({ key: 'p3', recipient: { kind: 'space', space: 'elsewhere' }, text: 'Synthetic.' })).status).toBe(400);
       expect((await message({ key: 'p4', recipient: { kind: 'space', space: 'synthetic-tech' }, text: 'Synthetic.' }, 'gaps:write')).status).toBe(403);
       expect((await message({ key: 'p5', recipient: { kind: 'asker', caseId: kase?.id }, text: 'Synthetic.' }, 'escalations:write')).status).toBe(403);
+      // A space message carries no one's words, named question or not.
+      expect((await message({ key: 'p6', recipient: { kind: 'space', space: 'synthetic-tech' }, text: pasted })).status).toBe(422);
+      // Naming a question needs the questions scope, since the message is checked against it.
+      expect((await message({ key: 'p7', recipient: { kind: 'space', space: 'synthetic-tech', caseId: kase?.id }, text: 'Synthetic.' }, 'escalations:write')).status).toBe(403);
       expect(await w.db.admin('SELECT * FROM idk.steward_outbox')).toEqual([]);
     });
 
