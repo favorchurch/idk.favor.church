@@ -267,6 +267,19 @@ describe('filing', () => {
     expect(h.filing.requests).toHaveLength(2);
   });
 
+  it('refuses a key already used for another request, instead of answering with that request’s filing', async () => {
+    h = await harness();
+    const first = await confirmedDraft(h);
+    expect((await json(await submit(first.id, first.artifact, 'idempotency-key-shared'))).artifact.state).toBe('submitted');
+    const second = await confirmedDraft(h);
+    const reused = await submit(second.id, second.artifact, 'idempotency-key-shared');
+    expect(reused.status).toBe(409);
+    expect((await json(reused)).error).toBe('idempotency_key_reused');
+    expect(h.filing.requests).toHaveLength(1);
+    expect((await json(await submit(second.id, second.artifact, 'idempotency-key-own'))).artifact.state).toBe('submitted');
+    expect(h.filing.requests).toHaveLength(2);
+  });
+
   it('a definitive failure can be filed again with the same content', async () => {
     h = await harness();
     const { id, artifact } = await confirmedDraft(h);
