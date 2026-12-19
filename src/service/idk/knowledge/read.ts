@@ -185,7 +185,17 @@ export function narrow<T extends Placed>(list: readonly T[], f: Narrow): T[] {
  * Full-text search over the published revisions of articles this reader may read, and nothing
  * else. The readable set is fixed first; ranking, the limit and snippets only ever see it.
  */
-export async function search(tx: Queryable, query: string, f: Narrow, limit: number, groupFamilies = true): Promise<SearchHit[]> {
+/**
+ * How the words of a query must match. `all` is a search box: every word, with the search syntax
+ * people type ("quoted phrases", -excluded, or). `most` is a question asked in a sentence: an
+ * article matches when it holds at least half of the question's words, so "How do I request leave
+ * at Favor?" finds the leave article though it never says "Favor".
+ */
+export type SearchMatch = 'all' | 'most';
+
+export async function search(
+  tx: Queryable, query: string, f: Narrow, limit: number, groupFamilies = true, match: SearchMatch = 'all',
+): Promise<SearchHit[]> {
   const readable = await readableArticles(tx);
   const allowed = narrow(readable, f);
   if (allowed.length === 0) return [];
@@ -207,19 +217,27 @@ export async function search(tx: Queryable, query: string, f: Narrow, limit: num
            ELSE r.search_document END AS view_document
        FROM readable JOIN idk.revisions r ON r.article_id = readable.article_id AND r.id = readable.revision_id
        WHERE r.change <> 'contribution' AND idk.can_view(r.campuses, r.audiences)
-     ), q AS (SELECT websearch_to_tsquery('english', $3) AS q), ranked AS (
+     ), words AS (
+       SELECT coalesce(array_agg(DISTINCT w), '{}') AS w FROM unnest(tsvector_to_array(to_tsvector('english', $3))) AS w
+     ), q AS (
+       SELECT CASE WHEN $6::boolean
+         THEN replace(plainto_tsquery('english', $3)::text, ' & ', ' | ')::tsquery
+         ELSE websearch_to_tsquery('english', $3) END AS q
+     ), ranked AS (
      SELECT r.article_id, r.id AS revision_id, r.family_id, r.title,
             ts_headline('english', r.summary || ' ' || r.view_text, q.q,
               'StartSel=**, StopSel=**, MaxWords=28, MinWords=10, ShortWord=2, MaxFragments=1, FragmentDelimiter=" … "') AS snippet,
             ts_rank(r.view_document, q.q) AS rank
-     FROM indexable r, q WHERE r.view_document @@ q.q
+     FROM indexable r, q, words WHERE r.view_document @@ q.q AND (NOT $6::boolean OR
+       cardinality(ARRAY(SELECT unnest(tsvector_to_array(r.view_document)) INTERSECT SELECT unnest(words.w)))
+         >= greatest(1, ceil(cardinality(words.w) / 2.0)))
      ), numbered AS (
        SELECT *, row_number() OVER (PARTITION BY family_id ORDER BY rank DESC, title, revision_id) AS family_rank
        FROM ranked
      )
      SELECT article_id, revision_id, snippet FROM numbered WHERE NOT $5::boolean OR family_rank = 1
      ORDER BY rank DESC, title, revision_id LIMIT $4`,
-    [allowed.map((a) => a.id), allowed.map((a) => a.revisionId), query, limit, groupFamilies]);
+    [allowed.map((a) => a.id), allowed.map((a) => a.revisionId), query, limit, groupFamilies, match === 'most']);
   const hits: SearchHit[] = [];
   for (const row of rows.rows) {
     const article = byRevision.get(keyOf(row.article_id, row.revision_id));
