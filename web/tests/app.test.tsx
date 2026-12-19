@@ -569,6 +569,46 @@ describe('what changed, a page at a time', () => {
   });
 });
 
+describe('questions sent to B3, a page at a time', () => {
+  it('reads older questions on asking, and does not say nothing is waiting while some are unread', async () => {
+    const { setFetch } = await import('../src/api/http');
+    const got = useFake('staff', 0.02);
+    const gap = (id: string, status: string, kept: boolean) => ({
+      id, status, resolution: null, triage: 'knowledge', kept, sentAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-01T00:00:00.000Z',
+      expectedBy: null, answers: 0, shared: { kind: 'summary', summary: `Question ${id}`, messages: [], files: [] },
+    });
+    const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
+    const asked: string[] = [];
+    setFetch(async (input, init) => {
+      if (/\/v1\/me$/.test(input)) {
+        const me = (await (await got.fake.fetch(input, init)).json()) as { capabilities: string[] };
+        return json({ ...me, capabilities: [...me.capabilities, 'operate'] });
+      }
+      const m = /\/v1\/admin\/gaps(\?before=([^&]+))?$/.exec(input);
+      if (m) {
+        asked.push(m[2] ?? '');
+        // The newest page is all answered; an open one is on the older page.
+        return m[2] ? json({ gaps: [gap('g-old', 'received', true)], next: null }) : json({ gaps: [gap('g-new', 'answered', true)], next: 'page-2' });
+      }
+      return got.fake.fetch(input, init);
+    });
+    update((s) => ({ ...s, phase: 'booting' }));
+    await act(async () => navigate('/knowledge/b3-questions'));
+    const { el, unmount } = await render(<App />);
+    await until(() => getState().phase !== 'booting');
+    await settle(8);
+    expect(visibleText(el)).not.toMatch(/Nothing is waiting\. B3 has the rest/);
+    expect(visibleText(el)).toMatch(/Older ones may still be open/);
+    const older = () => [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => /show older questions/.test(b.textContent ?? ''));
+    await act(async () => older()?.click());
+    await settle(6);
+    expect(asked).toEqual(['', 'page-2']);
+    expect(visibleText(el)).toMatch(/Question g-old/);
+    expect(older()).toBeUndefined();
+    await unmount();
+  });
+});
+
 describe('deleting every conversation', () => {
   it('says so when the service did not delete them, and keeps the ones it still has', async () => {
     const { el, unmount, fake } = await open('/you');
