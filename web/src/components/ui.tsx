@@ -250,9 +250,16 @@ export function Avatar({ name }: { name: string }) {
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+/** The person's own calendar day: a full timestamp is turned into local time; a bare date is kept. */
+function localDay(iso: string): string {
+  if (iso.length <= 10) return iso;
+  const at = new Date(iso);
+  return new Date(at.getTime() - at.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+}
+
 /** Favor date style: "Dec 3", with the year only when it is not this one. */
 export function fmtDate(iso: string): string {
-  const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
+  const [y, m, d] = localDay(iso).split('-').map(Number);
   const label = `${MONTHS[(m ?? 1) - 1]} ${d}`;
   return y === new Date().getFullYear() ? label : `${label}, ${y}`;
 }
@@ -261,7 +268,7 @@ export function daysAgo(iso: string): number {
   const now = Date.now();
   const today = new Date(now - new Date(now).getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   // A full timestamp is turned into the person's own calendar day first.
-  const then = iso.length > 10 ? new Date(new Date(iso).getTime() - new Date(iso).getTimezoneOffset() * 60000).toISOString().slice(0, 10) : iso;
+  const then = localDay(iso);
   return Math.round((new Date(today).getTime() - new Date(then).getTime()) / 86400000);
 }
 
