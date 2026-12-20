@@ -73,6 +73,18 @@ jobs:
         shell: bash
         run: pnpm run check
 
+      # The web client has its own package and lockfile, so the root check above does not cover it.
+      # It installs after the root, because its type checks also read the root's Node types.
+      - name: Install the web client's frozen dependencies
+        shell: bash
+        working-directory: web
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Web client typecheck, tests, build and bundle check
+        shell: bash
+        working-directory: web
+        run: pnpm run check
+
       - name: Lint workflows with SHA256-pinned actionlint
         shell: bash
         run: |
