@@ -140,6 +140,22 @@ describe('the durable usage ledger', () => {
     expect(record?.failure).toBeNull();
   });
 
+  it('reads a record from a newer build, with a failure kind and a field it does not know, and still counts it', async () => {
+    const fake = new FakeUpstashTransport({ token: TOKEN });
+    const newer: Record<string, unknown> = {
+      id: 'new-1', ...liveCall('2026-12-02T01:00:00.000Z', { inputTokens: 10, outputTokens: 20 }),
+      outcome: 'failed', failure: 'a-kind-from-later', stopReason: 'a-reason-from-later', laterField: true,
+    };
+    await fake.transport(URL_, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${TOKEN}` },
+      body: JSON.stringify(['ZADD', 'ri:deployed-preview:model-usage', String(Date.parse('2026-12-02T01:00:00Z')), JSON.stringify(newer)]),
+    });
+    const [record] = await ledgerOver(fake).recordsBetween(new Date('2026-12-01T00:00:00Z'), new Date('2026-12-03T00:00:00Z'));
+    expect(record).toMatchObject({ failure: 'unknown', stopReason: null, inputTokens: 10, outputTokens: 20 });
+    expect(record).not.toHaveProperty('laterField');
+  });
+
   it('throws on a stored record it cannot read, and the spend guard then refuses the call', async () => {
     const fake = new FakeUpstashTransport({ token: TOKEN });
     await fake.transport(URL_, {
