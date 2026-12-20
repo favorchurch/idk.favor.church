@@ -45,7 +45,12 @@ const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-
 const text = (max: number) => z.string().min(1).max(max);
 const key = z.string().regex(/^[A-Za-z0-9:._-]{1,128}$/).describe('Your idempotency key: the same key returns the first result');
 const slug = z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/).max(120);
-const instant = z.string().datetime({ offset: true });
+/** A time Postgres can store: its UTC year is between 1 and 9999 (a year-0 date is refused there). */
+const storable = (value: string): boolean => {
+  const year = new Date(value).getUTCFullYear();
+  return Number.isFinite(year) && year >= 1 && year <= 9999;
+};
+const instant = z.string().datetime({ offset: true }).refine(storable, 'A date between the years 1 and 9999.');
 
 const pick = (args: Record<string, unknown>, ...names: string[]): Record<string, unknown> =>
   Object.fromEntries(Object.entries(args).filter(([name, value]) => !names.includes(name) && value !== undefined));
