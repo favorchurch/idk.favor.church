@@ -728,6 +728,33 @@ describe('what changed, a page at a time', () => {
     await unmount();
   });
 
+  it('says when the record could not be read, offers to try again, and does not call it empty', async () => {
+    const { setFetch } = await import('../src/api/http');
+    const got = useFake('staff', 0.02);
+    let fails = 1;
+    setFetch(async (input, init) => {
+      if (!/\/v1\/knowledge\/changes/.test(input)) return got.fake.fetch(input, init);
+      if (fails > 0) {
+        fails -= 1;
+        return new Response(JSON.stringify({ error: 'unavailable' }), { status: 503, headers: { 'content-type': 'application/json' } });
+      }
+      return got.fake.fetch(input, init);
+    });
+    update((s) => ({ ...s, phase: 'booting', changes: [], changesBefore: null }));
+    await act(async () => navigate('/knowledge/record'));
+    const { el, unmount } = await render(<App />);
+    await until(() => getState().phase !== 'booting');
+    await settle(8);
+    expect(visibleText(el)).not.toMatch(/Nothing of that kind/);
+    expect(el.querySelector('[role="alert"]')?.textContent).toMatch(/could not read the record/);
+    const again = [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => /^try again$/.test(b.textContent ?? ''));
+    await act(async () => again?.click());
+    await settle(8);
+    expect(el.querySelector('[role="alert"]')).toBeNull();
+    expect(el.querySelectorAll('ol.record li').length).toBeGreaterThan(0);
+    await unmount();
+  });
+
   it('puts a change under the day it was where the person is', async () => {
     const was = process.env.TZ;
     process.env.TZ = 'Asia/Manila';
