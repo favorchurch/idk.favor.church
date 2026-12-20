@@ -68,6 +68,7 @@ export function ModelPage() {
   const [asking, setAsking] = useState<Asking>(null);
   const field = useRef<HTMLInputElement>(null);
   const adminField = useRef<HTMLInputElement>(null);
+  const noteLine = useRef<HTMLParagraphElement>(null);
   const adminId = useId();
   const keyId = useId();
   const helpId = useId();
@@ -117,6 +118,12 @@ export function ModelPage() {
       setNote(said(error));
     } finally {
       setBusy(false);
+      // The control that was pressed may be gone now (the billing stop section) or was disabled
+      // while it ran: keep keyboard and screen reader users at the result rather than the top.
+      requestAnimationFrame(() => {
+        const at = document.activeElement;
+        if (!at || at === document.body) noteLine.current?.focus();
+      });
     }
   }
 
@@ -347,7 +354,7 @@ export function ModelPage() {
         </>
       )}
 
-      <p className="quiet" role="status">
+      <p className="quiet" role="status" ref={noteLine} tabIndex={-1}>
         {note}
       </p>
 

@@ -5,7 +5,7 @@
 // answer; B3 reads it, and the asker sees it only if B3 publishes or follows up with it.
 //
 // Anyone else gets the same page as an address that does not exist, and the service answers 404.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import * as api from '../api/client';
 import { ApiError } from '../api/http';
 import type { AdminAnswer, AdminGap } from '../api/types';
@@ -151,6 +151,7 @@ export function QuestionPage({ id }: { id: string }) {
   const [links, setLinks] = useState('');
   const [sending, setSending] = useState(false);
   const [said, setSaid] = useState('');
+  const saidLine = useRef<HTMLParagraphElement>(null);
   useEffect(() => setCorner({ context: 'knowledge', slot: null, inset: 0, pose: null }), []);
   const load = () =>
     api
@@ -291,7 +292,14 @@ export function QuestionPage({ id }: { id: string }) {
                       : 'That answer was not added. Try again.',
                 ),
               )
-              .finally(() => setSending(false));
+              .finally(() => {
+                setSending(false);
+                // The button was disabled while it ran, which can drop focus: keep it at the result.
+                requestAnimationFrame(() => {
+                  const at = document.activeElement;
+                  if (!at || at === document.body) saidLine.current?.focus();
+                });
+              });
           }}
         >
           <Title as="h2" className="title--s">
@@ -308,7 +316,7 @@ export function QuestionPage({ id }: { id: string }) {
               add the answer
             </button>
           </div>
-          <p className="quiet" role="status">
+          <p className="quiet" role="status" ref={saidLine} tabIndex={-1}>
             {said}
           </p>
         </form>
