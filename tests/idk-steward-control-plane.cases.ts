@@ -99,6 +99,7 @@ describe('the control plane', () => {
       for (const text of ['one', 'two', 'three']) ids.push((await sendSummary(w, `Synthetic summary ${text}.`)).caseId);
       const instant = new Date(w.now.ms).toISOString();
       await w.db.admin('UPDATE idk.gap_cases SET updated_at = $1::timestamptz', [instant]);
+      w.now.ms += 31_000; // Past the list's settling margin.
       const page = await json<{ cases: { id: string }[]; next: string | null }>(
         await w.handler(asWorker('GET', '/v1/steward/gaps?limit=1')));
       expect(page.cases.map((c) => c.id).sort()).toEqual([...ids].sort());
@@ -108,10 +109,29 @@ describe('the control plane', () => {
       expect(rest).toEqual({ cases: [], next: null });
     });
 
+    it('leaves out changes newer than its settling margin, so a change still committing with an earlier time is not skipped', async () => {
+      const first = await sendSummary(w, 'Synthetic summary one.');
+      w.now.ms += 31_000;
+      const second = await sendSummary(w, 'Synthetic summary two.');
+      type Page = { cases: { id: string; updatedAt: string }[]; next: string | null };
+      const page = await json<Page>(await w.handler(asWorker('GET', '/v1/steward/gaps?limit=2')));
+      // The second case changed just now, so it waits for a later poll.
+      expect(page.cases.map((c) => c.id)).toEqual([first.caseId]);
+      const cursor = page.cases[0]?.updatedAt ?? '';
+      // A change whose transaction began before the second case's but committed after this list.
+      const late = await sendSummary(w, 'Synthetic summary three.');
+      await w.db.admin('UPDATE idk.gap_cases SET updated_at = $1::timestamptz WHERE id = $2',
+        [new Date(w.now.ms - 5_000).toISOString(), late.caseId]);
+      w.now.ms += 31_000;
+      const rest = await json<Page>(await w.handler(asWorker('GET', `/v1/steward/gaps?updatedAfter=${encodeURIComponent(cursor)}`)));
+      expect(rest.cases.map((c) => c.id)).toEqual([late.caseId, second.caseId]);
+    });
+
     it('lists cases without their content, filtered and paged by last change', async () => {
       const first = await sendSummary(w, 'Synthetic summary one.');
       const second = await sendSummary(w, 'Synthetic summary two.');
       await w.handler(asWorker('POST', `/v1/steward/gaps/${first.caseId}/status`, { status: 'researching' }));
+      w.now.ms += 31_000; // Past the list's settling margin.
       const all = await json<{ cases: { id: string; status: string; updatedAt: string }[]; next: string | null }>(
         await w.handler(asWorker('GET', '/v1/steward/gaps?limit=1')));
       expect(all.cases.map((c) => c.id)).toEqual([second.caseId]);

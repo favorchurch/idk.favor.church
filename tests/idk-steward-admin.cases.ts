@@ -127,6 +127,7 @@ describe('the operator’s view of questions sent to B3', () => {
       await w.handler(asWorker('GET', `/v1/steward/gaps/${caseId}`)));
     expect(bananabot.operatorAnswers).toEqual([expect.objectContaining({ contributorId: MARCO,
       links: ['https://example.test/synthetic-folder'] })]);
+    w.now.ms += 31_000; // Past the list's settling margin.
     const withAnswers = await json<{ cases: { id: string; answers: number }[] }>(
       await w.handler(asWorker('GET', '/v1/steward/gaps?hasAnswers=true')));
     expect(withAnswers.cases).toEqual([expect.objectContaining({ id: caseId, answers: 1 })]);

@@ -227,6 +227,7 @@ describe('questions sent to Bananabot', () => {
       expect(kase?.cleared_at).not.toBeNull();
       // Bananabot can no longer read, list the content of, or change anything about it.
       expect((await w.handler(asWorker('GET', `/v1/steward/gaps/${caseId}`))).status).toBe(404);
+      w.now.ms += 31_000; // Past the list's settling margin.
       const listed = await json<{ cases: { kept: boolean; status: string }[] }>(await w.handler(asWorker('GET', '/v1/steward/gaps')));
       expect(listed.cases).toEqual([expect.objectContaining({ status: 'withdrawn', kept: false })]);
       const update = await w.handler(asWorker('POST', `/v1/steward/gaps/${caseId}/outcome`, { resolution: 'closed' }));

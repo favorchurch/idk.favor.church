@@ -35,6 +35,13 @@ export const KILL_SWITCH = 'steward';
 
 /** At most this many more cases changed at the same instant as a full page's last one join that page. */
 const TIED_MAX = 1000;
+/**
+ * A change takes its time from the clock when its transaction starts, but becomes visible only when
+ * it commits. A list that showed changes right up to now could hand out a cursor past a change still
+ * committing with an earlier time, and the next page would skip it. So the list shows only changes
+ * at least this old: anything newer appears on a later poll, after the cursor.
+ */
+const SETTLE_MS = 30_000;
 
 export interface ControlPlaneOptions {
   readonly db: Database;
@@ -201,6 +208,7 @@ export class StewardControlPlane {
    * next page, asked for with `updatedAfter` set to `next`, misses none.
    */
   async listGaps(worker: WorkerContext, filter: GapFilter) {
+    const settled = at(this.options.clock() - SETTLE_MS);
     return this.#read(worker, async (tx) => {
       type Row = { id: string; status: GapStatus; resolution: GapResolution | null; triage: GapTriage | null;
         cleared: boolean; created_at: string | Date; updated_at: string | Date; expected_by: string | Date | null;
@@ -212,15 +220,16 @@ export class StewardControlPlane {
          WHERE ($1::text[] IS NULL OR c.status = ANY ($1::text[]))
            AND ($2::text IS NULL OR c.resolution = $2)
            AND ($3::boolean IS NULL OR EXISTS (SELECT 1 FROM idk.gap_answers a WHERE a.case_id = c.id) = $3)
+           AND c.updated_at <= $4::timestamptz
            AND ${where}
          ORDER BY c.updated_at, c.id LIMIT ${limit}`,
-        [filter.status === undefined ? null : [...filter.status], filter.resolution ?? null, filter.hasAnswers ?? null, ...values]);
-      const page = (await select('($4::timestamptz IS NULL OR c.updated_at > $4::timestamptz)', filter.limit,
+        [filter.status === undefined ? null : [...filter.status], filter.resolution ?? null, filter.hasAnswers ?? null, settled, ...values]);
+      const page = (await select('($5::timestamptz IS NULL OR c.updated_at > $5::timestamptz)', filter.limit,
         [filter.updatedAfter ?? null])).rows;
       const full = page.length === filter.limit;
       const last = page.at(-1);
       if (full && last !== undefined) {
-        const tied = await select('c.updated_at = $4::timestamptz AND c.id > $5', TIED_MAX, [last.updated_at, last.id]);
+        const tied = await select('c.updated_at = $5::timestamptz AND c.id > $6', TIED_MAX, [last.updated_at, last.id]);
         page.push(...tied.rows);
       }
       const cases = page.map((r) => ({
