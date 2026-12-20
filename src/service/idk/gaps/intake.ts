@@ -151,25 +151,27 @@ const RECEIPT_SELECT = `SELECT r.id, r.owner_id, r.conversation_id, r.sent_at, r
   FROM idk.gap_receipts r LEFT JOIN idk.articles a ON a.id = r.article_id AND a.state IN ('active','outdated')
     AND idk.can_view(a.campuses, a.audiences) AND idk.revision_visible(a.id, a.published_revision_id)`;
 
-/** The receipt opened, or null when its sealed parts will not open: then it is withheld. */
-async function openReceipt(sealer: Sealer, row: StoredReceipt): Promise<ReceiptRow | null> {
-  return unlessWithheld(async () => {
-    const { question_enc: question, shared_files_enc: files, ...rest } = row;
-    return {
-      ...rest,
-      question: await sealer.openText(question, sealedAt.receipt('question', row.owner_id, row.id)),
-      shared_files: await sealer.openJson<string[]>(files, sealedAt.receipt('shared_files', row.owner_id, row.id)),
-    };
-  });
+/** Shown in place of a question whose sealed words will not open (a retired key, damage). */
+export const WITHHELD_QUESTION = 'idk can no longer show the words of this question.';
+
+/**
+ * The receipt opened. When its sealed parts will not open, the receipt is still the person's: it
+ * comes back without the words, so they can still see it and take it back.
+ */
+async function openReceipt(sealer: Sealer, row: StoredReceipt): Promise<ReceiptRow> {
+  const { question_enc: question, shared_files_enc: files, ...rest } = row;
+  const opened = await unlessWithheld(async () => ({
+    ...rest,
+    question: await sealer.openText(question, sealedAt.receipt('question', row.owner_id, row.id)),
+    shared_files: await sealer.openJson<string[]>(files, sealedAt.receipt('shared_files', row.owner_id, row.id)),
+  }));
+  return opened ?? { ...rest, question: WITHHELD_QUESTION, shared_files: [] };
 }
 
 async function selectReceipts(tx: Queryable, sealer: Sealer, sql: string, params: readonly unknown[]): Promise<ReceiptRow[]> {
   const rows = await tx.query<StoredReceipt>(sql, params);
   const opened: ReceiptRow[] = [];
-  for (const row of rows.rows) {
-    const receipt = await openReceipt(sealer, row);
-    if (receipt !== null) opened.push(receipt);
-  }
+  for (const row of rows.rows) opened.push(await openReceipt(sealer, row));
   return opened;
 }
 

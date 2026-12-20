@@ -235,6 +235,20 @@ describe('questions sent to Bananabot', () => {
       expect(await w.db.admin('SELECT * FROM idk.jobs WHERE kind = $1', ['gap.follow-up'])).toEqual([]);
     });
 
+    it('can take back a question whose sealed words will not open, and still lists it', async () => {
+      const { receipt, caseId } = await sendSummary(w, 'Synthetic summary one.');
+      const other = await sendSummary(w, 'Synthetic summary two.');
+      // Another receipt's sealed words, bound to that receipt, will not open as this one's.
+      await w.db.admin(`UPDATE idk.gap_receipts SET question_enc = (SELECT question_enc FROM idk.gap_receipts WHERE id = $2) WHERE id = $1`,
+        [receipt.id, other.receipt.id]);
+      const mine = await json<{ gaps: { id: string; question: string }[] }>(await w.handler(asPerson(ANA, 'GET', '/v1/me/gaps')));
+      expect(mine.gaps.find((g) => g.id === receipt.id)?.question).toBe('idk can no longer show the words of this question.');
+      const response = await w.handler(asPerson(ANA, 'POST', `/v1/me/gaps/${receipt.id}/withdraw`));
+      expect(response.status).toBe(200);
+      expect(await json(response)).toMatchObject({ receipt: { status: 'withdrawn', retention: { kept: false } } });
+      expect(await caseRow(caseId)).toMatchObject({ payload: null, status: 'withdrawn' });
+    });
+
     it('can take back a question that was answered, deleting the submission; the article stays', async () => {
       const { receipt, caseId } = await sendSummary(w);
       await w.handler(asWorker('POST', `/v1/steward/gaps/${caseId}/outcome`, { resolution: 'resolved', articleId: OPEN_ARTICLE }));
