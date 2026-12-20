@@ -53,6 +53,10 @@ function service(initial: Partial<ModelSettings> = {}, usage: UsageAnswers = {})
       state = { ...state, adminCredential: { set: false, setAt: null, setBy: null } };
       return answer(200, state);
     }
+    if (input === '/v1/admin/model/provider-exhaustion' && method === 'DELETE') {
+      state = { ...state, providerExhausted: false };
+      return answer(200, state);
+    }
     if (input === '/v1/admin/model/live') {
       const on = (body as { on: boolean }).on;
       if (on && !state.available) return answer(409, { error: 'live_not_available' });
@@ -233,6 +237,22 @@ describe('the model page', () => {
     await settle();
     expect(el.querySelector('[role="alert"]')).toBeNull();
     expect(buttonNamed(el, /^save admin key$/)).toBeDefined();
+    await unmount();
+  });
+
+  it('keeps focus at the result when the button pressed goes away', async () => {
+    service({ providerExhausted: true });
+    asOperator(true);
+    const { el, unmount } = await render(<ModelPage />);
+    await settle();
+    const clear = buttonNamed(el, /^clear billing stop$/) as HTMLButtonElement | undefined;
+    if (!clear) throw new Error('no billing stop button');
+    clear.focus();
+    await click(clear);
+    await settle();
+    expect(buttonNamed(el, /^clear billing stop$/)).toBeUndefined();
+    expect(document.activeElement?.getAttribute('role')).toBe('status');
+    expect(document.activeElement?.textContent).toContain('billing stop is cleared');
     await unmount();
   });
 
