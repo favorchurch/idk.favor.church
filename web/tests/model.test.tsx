@@ -15,7 +15,7 @@ const KEY = `sk-synthetic-${crypto.randomUUID()}`;
 interface Sent { method: string; path: string; body: unknown }
 
 /** How the usage routes answer: read 'fail' answers 503; save is the status a PUT answers with. */
-interface UsageAnswers { read?: 'ok' | 'fail'; save?: number }
+interface UsageAnswers { read?: 'ok' | 'fail'; save?: number; settingsFailures?: number }
 const USAGE_SETTINGS = { limitUsd: 300, resetDay: 5, resetHour: 9, resetMinute: 30 };
 
 function service(initial: Partial<ModelSettings> = {}, usage: UsageAnswers = {}) {
@@ -31,7 +31,10 @@ function service(initial: Partial<ModelSettings> = {}, usage: UsageAnswers = {})
     sent.push({ method, path: input, body });
     const answer = (status: number, value: unknown) =>
       Promise.resolve(new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } }));
-    if (input === '/v1/admin/model') return answer(200, state);
+    if (input === '/v1/admin/model') {
+      if ((usage.settingsFailures ?? 0) > 0) { usage.settingsFailures = (usage.settingsFailures ?? 0) - 1; return answer(503, { error: 'unavailable' }); }
+      return answer(200, state);
+    }
     if (input === '/v1/admin/model/credential' && method === 'PUT') {
       stored = (body as { apiKey: string }).apiKey;
       state = { ...state, credential: { set: true, setAt: '2026-12-10T08:00:00.000Z', setBy: 'person:synthetic-oli' } };
@@ -210,6 +213,19 @@ describe('the model page', () => {
     await settle(4);
     expect(el.textContent).toContain('No key is saved yet.');
     expect(el.querySelector('[role="switch"]')?.getAttribute('aria-checked')).toBe('false');
+    await unmount();
+  });
+
+  it('offers to try again when the settings did not load, and shows them once they do', async () => {
+    service({}, { settingsFailures: 1 });
+    asOperator(true);
+    const { el, unmount } = await render(<ModelPage />);
+    await settle();
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain('could not load the model settings');
+    await click(buttonNamed(el, /^try again$/));
+    await settle();
+    expect(el.querySelector('[role="alert"]')).toBeNull();
+    expect(buttonNamed(el, /^save admin key$/)).toBeDefined();
     await unmount();
   });
 
