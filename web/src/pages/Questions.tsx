@@ -273,7 +273,14 @@ export function QuestionPage({ id }: { id: string }) {
                 setBody('');
                 setLinks('');
                 setSaid('Added. B3 reads it next time it works on this question.');
-                return load();
+                // A refresh that fails keeps the page as it is: the answer was added, so it must not
+                // look as if it was not, or be sent twice.
+                return api
+                  .adminGap(g.id)
+                  .then((r) => setGot({ gap: r.gap, answers: r.answers, missing: false }))
+                  .catch(() =>
+                    setSaid('Added. B3 reads it next time it works on this question. The list did not refresh; reload the page to see it.'),
+                  );
               })
               .catch((error: unknown) =>
                 setSaid(
