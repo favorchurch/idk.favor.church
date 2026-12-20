@@ -38,6 +38,7 @@ export function ModelPage() {
   const operator = useStore((s) => s.capabilities.includes('operate'));
   const viewer = useViewer();
   const [got, setGot] = useState<{ settings: ModelSettings | null; failed: boolean }>({ settings: null, failed: false });
+  const [attempt, setAttempt] = useState(0);
   const [usage, setUsage] = useState<OperatorUsage | null>(null);
   const [usageError, setUsageError] = useState(false);
   // The usage settings as the service last said them. Until it has, there is nothing to change: a
@@ -64,7 +65,7 @@ export function ModelPage() {
       .adminModel()
       .then((settings) => setGot({ settings, failed: false }))
       .catch(() => setGot({ settings: null, failed: true }));
-  }, [operator]);
+  }, [operator, attempt]);
   useEffect(() => {
     if (!operator) return;
     let live = true;
@@ -142,9 +143,16 @@ export function ModelPage() {
       </p>
 
       {got.failed ? (
-        <p className="quiet" role="alert">
-          idk could not load the model settings. Try again in a moment.
-        </p>
+        <>
+          <p className="quiet" role="alert">
+            idk could not load the model settings. The service did not answer this time.
+          </p>
+          <div className="acts">
+            <button type="button" className="btn btn--line" onClick={() => { setGot({ settings: null, failed: false }); setAttempt((n) => n + 1); }}>
+              try again
+            </button>
+          </div>
+        </>
       ) : s === null ? (
         <p className="quiet loading" aria-busy="true">
           Getting the settings…
