@@ -47,6 +47,20 @@ export function ModelPage() {
   const [usageConfig, setUsageConfig] = useState<OperatorUsage['settings'] | null>(null);
   const [usageTyped, setUsageTyped] = useState(false);
   const [usageSaved, setUsageSaved] = useState<{ ok: boolean; said: string } | null>(null);
+  const [savingUsage, setSavingUsage] = useState(false);
+  // Usage is read on a timer, on asking and after a save. An answer to a read that started before
+  // the newest read, or before a save, is older than what is on screen, so it is dropped.
+  const usageReads = useRef(0);
+  const usageWrites = useRef(0);
+  const readUsage = (apply: (value: OperatorUsage) => void, failed: () => void) => {
+    const read = ++usageReads.current;
+    const writes = usageWrites.current;
+    const current = () => read === usageReads.current && writes === usageWrites.current;
+    return api.adminUsage().then(
+      (value) => { if (current()) apply(value); },
+      () => { if (current()) failed(); },
+    );
+  };
   const [hasInput, setHasInput] = useState(false);
   const [hasAdminInput, setHasAdminInput] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -70,15 +84,15 @@ export function ModelPage() {
     if (!operator) return;
     let live = true;
     const read = () =>
-      api
-        .adminUsage()
-        .then((value) => {
+      readUsage(
+        (value) => {
           if (!live) return;
           setUsage(value);
           setUsageError(false);
           setUsageConfig((had) => had ?? value.settings);
-        })
-        .catch(() => live && setUsageError(true));
+        },
+        () => live && setUsageError(true),
+      );
     void read();
     const timer = window.setInterval(() => void read(), 60_000);
     return () => {
@@ -87,6 +101,8 @@ export function ModelPage() {
     };
   }, [operator]);
   if (!operator) return <NotFound />;
+  // An emptied number field is held as NaN, so it stays empty on screen instead of turning into 0.
+  const usageComplete = usageConfig !== null && !Number.isNaN(usageConfig.limitUsd) && !Number.isNaN(usageConfig.resetDay);
 
   const s = got.settings;
 
@@ -277,13 +293,16 @@ export function ModelPage() {
               {usage.failed && <p className="quiet" role="status">The latest update failed. Showing the last available reading.</p>}
             </>}
             {usageError && <p role="status">Usage is not available right now.</p>}
-            <button type="button" className="btn btn--line" onClick={() => void api.adminUsage().then((value) => { setUsage(value); setUsageError(false); if (!usageTyped) setUsageConfig(value.settings); }).catch(() => setUsageError(true))}>refresh usage</button>
+            <button type="button" className="btn btn--line" onClick={() => void readUsage((value) => { setUsage(value); setUsageError(false); if (!usageTyped) setUsageConfig(value.settings); }, () => setUsageError(true))}>refresh usage</button>
             {usageConfig === null ? (
               <p className="quiet">The usage settings can be changed once idk has read them.</p>
             ) : (
             <form className="form" onSubmit={(event) => {
               event.preventDefault();
+              if (savingUsage || !usageComplete) return;
               setUsageSaved(null);
+              setSavingUsage(true);
+              usageWrites.current += 1;
               void api
                 .configureUsage(usageConfig)
                 .then((value) => {
@@ -302,12 +321,13 @@ export function ModelPage() {
                         ? 'idk did not take those settings. Check the limit, day and time.'
                         : 'The usage settings did not save. Try again.',
                   }),
-                );
+                )
+                .finally(() => setSavingUsage(false));
             }} onChange={() => setUsageTyped(true)}>
-              <label>Monthly organisation limit (US$)<input type="number" min="0.01" max="1000000" step="0.01" value={usageConfig.limitUsd} onChange={(event) => setUsageConfig({ ...usageConfig, limitUsd: Number(event.target.value) })} /></label>
-              <label>Reset day (UTC)<input type="number" min="1" max="31" step="1" value={usageConfig.resetDay} onChange={(event) => setUsageConfig({ ...usageConfig, resetDay: Number(event.target.value) })} /></label>
+              <label>Monthly organisation limit (US$)<input type="number" min="0.01" max="1000000" step="0.01" value={Number.isNaN(usageConfig.limitUsd) ? '' : usageConfig.limitUsd} onChange={(event) => setUsageConfig({ ...usageConfig, limitUsd: event.target.value === '' ? Number.NaN : Number(event.target.value) })} /></label>
+              <label>Reset day (UTC)<input type="number" min="1" max="31" step="1" value={Number.isNaN(usageConfig.resetDay) ? '' : usageConfig.resetDay} onChange={(event) => setUsageConfig({ ...usageConfig, resetDay: event.target.value === '' ? Number.NaN : Number(event.target.value) })} /></label>
               <label>Reset time (UTC)<input type="time" value={`${String(usageConfig.resetHour).padStart(2, '0')}:${String(usageConfig.resetMinute).padStart(2, '0')}`} onChange={(event) => { const [hour, minute] = event.target.value.split(':').map(Number); if (hour !== undefined && minute !== undefined) setUsageConfig({ ...usageConfig, resetHour: hour, resetMinute: minute }); }} /></label>
-              <button className="btn btn--line">save usage settings</button>
+              <button className="btn btn--line" disabled={savingUsage || !usageComplete} aria-busy={savingUsage}>save usage settings</button>
               {usageSaved && <p className={usageSaved.ok ? 'quiet' : 'callout callout--warn'} role={usageSaved.ok ? 'status' : 'alert'}>{usageSaved.said}</p>}
             </form>
             )}

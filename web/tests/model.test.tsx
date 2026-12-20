@@ -15,7 +15,7 @@ const KEY = `sk-synthetic-${crypto.randomUUID()}`;
 interface Sent { method: string; path: string; body: unknown }
 
 /** How the usage routes answer: read 'fail' answers 503; save is the status a PUT answers with. */
-interface UsageAnswers { read?: 'ok' | 'fail'; save?: number; settingsFailures?: number }
+interface UsageAnswers { read?: 'ok' | 'fail'; save?: number; settingsFailures?: number; hold?: { on: boolean; letGo?: () => void } }
 const USAGE_SETTINGS = { limitUsd: 300, resetDay: 5, resetHour: 9, resetMinute: 30 };
 
 function service(initial: Partial<ModelSettings> = {}, usage: UsageAnswers = {}) {
@@ -62,6 +62,13 @@ function service(initial: Partial<ModelSettings> = {}, usage: UsageAnswers = {})
     }
     if (input === '/v1/admin/model/usage' && method === 'GET') {
       if (usage.read !== 'ok') return answer(503, { error: 'unavailable' });
+      const hold = usage.hold;
+      if (hold?.on) {
+        // Held until the test lets it go, then answers with an old reading.
+        return new Promise<Response>((resolve) => {
+          hold.letGo = () => resolve(new Response(JSON.stringify({ source: 'ledger', spentUsd: 999, limitUsd: 300, failed: false, percent: 3, resetsAt: null, updatedAt: null, settings: USAGE_SETTINGS }), { status: 200, headers: { 'content-type': 'application/json' } }));
+        });
+      }
       return answer(200, { source: 'ledger', spentUsd: 10, limitUsd: 300, failed: false, percent: 3, resetsAt: '2027-01-05T09:30:00.000Z', updatedAt: null, settings: USAGE_SETTINGS });
     }
     if (input === '/v1/admin/model/usage' && method === 'PUT') {
@@ -272,6 +279,40 @@ describe('the usage settings', () => {
     expect(sent.find((entry) => entry.method === 'PUT' && entry.path.endsWith('/usage'))?.body).toEqual(USAGE_SETTINGS);
     expect(el.querySelector('[role="alert"]')?.textContent).toBe('The reset day must be between 1 and 28.');
     expect(el.textContent).not.toContain('Usage is not available right now');
+    await unmount();
+  });
+
+  it('keeps an emptied limit empty, and will not save it', async () => {
+    const { sent } = service({ adminCredential: { set: true, setAt: null, setBy: null } }, { read: 'ok' });
+    asOperator(true);
+    const { el, unmount } = await render(<ModelPage />);
+    await settle();
+    const limit = [...el.querySelectorAll('label')].find((l) => /Monthly organisation limit/.test(l.textContent ?? ''))?.querySelector('input');
+    if (!limit) throw new Error('no limit field');
+    await type(el, limit, '');
+    expect(limit.value).toBe('');
+    const save = buttonNamed(el, /save usage settings/) as HTMLButtonElement | undefined;
+    expect(save?.disabled).toBe(true);
+    expect(sent.filter((entry) => entry.method === 'PUT' && entry.path.endsWith('/usage'))).toEqual([]);
+    await unmount();
+  });
+
+  it('does not let a reading that started before a save overwrite what the save returned', async () => {
+    const hold: { on: boolean; letGo?: () => void } = { on: false };
+    service({ adminCredential: { set: true, setAt: null, setBy: null } }, { read: 'ok', hold });
+    asOperator(true);
+    const { el, unmount } = await render(<ModelPage />);
+    await settle();
+    hold.on = true;
+    await click(buttonNamed(el, /^refresh usage$/));
+    hold.on = false;
+    await click(buttonNamed(el, /save usage settings/));
+    await settle();
+    expect(el.textContent).toContain('US$10 of');
+    await act(async () => hold.letGo?.());
+    await settle();
+    expect(el.textContent).toContain('US$10 of');
+    expect(el.textContent).not.toContain('US$999');
     await unmount();
   });
 });
