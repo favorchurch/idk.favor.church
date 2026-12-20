@@ -289,6 +289,28 @@ describe('a turn', () => {
     expect(retried.at(-1)?.event).toBe('turn.completed');
   });
 
+  it('goes on with a turn whose claim was stored though the store timed out answering', async () => {
+    const inner = new InMemoryStateStore();
+    let timeOutOnce = true;
+    const store: StateStore = {
+      get: (key) => inner.get(key),
+      set: (key, value, options) => inner.set(key, value, options),
+      setIfAbsent: async (key, value, options) => {
+        const stored = await inner.setIfAbsent(key, value, options);
+        if (timeOutOnce && key.startsWith('ask-rock:turn:')) {
+          timeOutOnce = false;
+          throw new Error('store timed out');
+        }
+        return stored;
+      },
+      delete: (key) => inner.delete(key),
+      applyIfUnchanged: (change) => inner.applyIfUnchanged(change),
+    };
+    const h = harness({ store });
+    const list = await events(await turn(h, 'The team page shows last week'));
+    expect(list.at(-1)?.event).toBe('turn.completed');
+  });
+
   it('answers 422, not a crash, for a draft whose template has been retired', async () => {
     const h = harness();
     const artifact = await startDraft(h);
