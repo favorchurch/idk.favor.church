@@ -16,8 +16,21 @@ import { actions, loadChanges, loadOlderChanges, localDate, personalOf, useStore
 import { NotFound } from './States';
 
 const useCorner = (context: string) => useEffect(() => setCorner({ context, slot: null, inset: 0, pose: null }), [context]);
-/** The record of what changed is read when a page that shows it opens. */
-const useChanges = () => useEffect(() => void loadChanges().catch(() => {}), []);
+/** The record of what changed is read when a page that shows it opens. Says how that read went. */
+function useChanges() {
+  const [status, setStatus] = useState<'reading' | 'failed' | 'ok'>('reading');
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let live = true;
+    setStatus('reading');
+    loadChanges().then(
+      () => live && setStatus('ok'),
+      () => live && setStatus('failed'),
+    );
+    return () => { live = false; };
+  }, [attempt]);
+  return { status, retry: () => setAttempt((n) => n + 1) };
+}
 
 /** Filters live in the address, so a filtered view can be shared, and Back undoes it. */
 function useFilters() {
@@ -629,7 +642,7 @@ export function RecordPage() {
   const [more, setMore] = useState(false);
   const [older, setOlder] = useState<'idle' | 'reading' | 'failed'>('idle');
   useCorner('record');
-  useChanges();
+  const latest = useChanges();
   const picked = RECORD_VIEWS.find((v) => v.id === view)!;
   const all = recordFor(state, viewer).filter((r) => !picked.actions.length || picked.actions.includes(r.entry.action));
   const shown = more ? all : all.slice(0, 30);
@@ -666,7 +679,26 @@ export function RecordPage() {
           </button>
         ))}
       </div>
-      {all.length === 0 && (
+      {latest.status === 'failed' && (
+        <>
+          <p className="quiet" role="alert">
+            {all.length === 0
+              ? 'idk could not read the record of changes this time.'
+              : 'idk could not read the latest changes this time, so newer ones may be missing.'}
+          </p>
+          <div className="acts">
+            <button type="button" className="btn btn--line" onClick={latest.retry}>
+              try again
+            </button>
+          </div>
+        </>
+      )}
+      {all.length === 0 && latest.status === 'reading' && (
+        <p className="quiet loading" aria-busy="true">
+          Getting the record…
+        </p>
+      )}
+      {all.length === 0 && latest.status === 'ok' && (
         <p className="empty" role="status">
           {hasOlder ? 'Nothing of that kind among the latest changes.' : 'Nothing of that kind yet.'}
         </p>
@@ -693,7 +725,13 @@ export function RecordPage() {
         </button>
       )}
       {hasOlder && (more || all.length <= 30) && (
-        <button className="btn btn--line more" onClick={readOlder} disabled={older === 'reading'} aria-busy={older === 'reading'}>
+        <button
+          className="btn btn--line more"
+          onClick={readOlder}
+          // The newest page is still being read, and replaces what is held when it comes: an older page read now could be lost.
+          disabled={older === 'reading' || latest.status === 'reading'}
+          aria-busy={older === 'reading'}
+        >
           show older changes
         </button>
       )}
