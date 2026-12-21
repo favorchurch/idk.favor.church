@@ -133,8 +133,30 @@ describe('device protection with a passkey PRF', () => {
       get: () => Promise.resolve(null),
     };
     await expect(enable({ credentials: closed, api: service })).rejects.toMatchObject({ code: 'cancelled' });
+    expect(keys).toEqual([]);
     // No key turned on: there is nothing to unlock.
     await expect(unlock(undefined, { credentials: closed, api: service })).rejects.toMatchObject({ code: 'no_key' });
+  });
+
+  it('says protection is on when the passkey was registered but its second prompt was closed', async () => {
+    const { service, keys } = fakeService();
+    // Some passkeys give a PRF only when used, not when made, so turning on takes a second prompt.
+    const passkey = new FakeAuthenticator(bytes(32, 42));
+    const made = passkey.container.create;
+    const firstUse: Env['credentials'] = {
+      create: async (options) => {
+        const c = (await made(options)) as unknown as { getClientExtensionResults: () => unknown };
+        return { ...c, getClientExtensionResults: () => ({ prf: { enabled: true } }) } as unknown as Credential;
+      },
+      get: () => Promise.reject(Object.assign(new Error('closed'), { name: 'NotAllowedError' })),
+    };
+    const deviceKey = await enable({ credentials: firstUse, api: service });
+    expect(deviceKey).toMatchObject({ id: 'key-1', unlocked: false });
+    expect(keys).toHaveLength(1);
+    expect(keyFor(deviceKey.id)).toBeUndefined();
+    // It unlocks later, when a conversation asks.
+    expect(await unlock(deviceKey.id, { credentials: passkey.container, api: service })).toBe(deviceKey.id);
+    expect(keyFor(deviceKey.id)).toBeDefined();
   });
 
   it('binds each value to its place: a sealed message moved to another record or conversation does not open', async () => {
