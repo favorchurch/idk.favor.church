@@ -76,7 +76,10 @@ describe('ticks, reading history and preferences', () => {
   it('keeps checklist ticks per person, only for items the checklist has', async () => {
     const ok = await h.json<{ items: number[] }>('ana', `/v1/me/ticks/${A.email}/email-brief`, { method: 'PUT', body: { items: [2, 0, 0] } });
     expect(ok).toEqual({ status: 200, body: { items: [0, 2] } });
-    expect((await h.json('ana', `/v1/me/ticks/${A.email}/email-brief`, { method: 'PUT', body: { items: [3] } })).status).toBe(400);
+    // A tick kept from a longer version of the list is let go, and the rest are kept: refusing the
+    // whole list would make every later tick on it spring back.
+    expect(await h.json('ana', `/v1/me/ticks/${A.email}/email-brief`, { method: 'PUT', body: { items: [0, 2, 3] } }))
+      .toEqual({ status: 200, body: { items: [0, 2] } });
     expect((await h.json('ana', `/v1/me/ticks/${A.email}/no-such-list`, { method: 'PUT', body: { items: [0] } })).status).toBe(404);
     expect((await h.json('ana', `/v1/me/ticks/${A.staff}/email-brief`, { method: 'PUT', body: { items: [0] } })).status).toBe(404);
     // Keyed by article, then checklist: two articles may share a checklist id.

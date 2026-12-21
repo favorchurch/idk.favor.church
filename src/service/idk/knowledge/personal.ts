@@ -83,8 +83,9 @@ export async function setTicks(tx: Queryable, reader: Reader, articleKey: string
   const revision = await loadRevision(tx, article.id, article.published_revision_id);
   const list = revision === null ? null : checklistOf(Array.isArray(revision.blocks) ? revision.blocks : [], checklistId);
   if (list === null) return fail('not_found');
-  const ticked = [...new Set(items as number[])].sort((a, b) => a - b);
-  if (ticked.some((n) => n >= list.items)) return fail('bad_request', 'A tick is on an item the checklist does not have.');
+  // A newer version may have shortened the list: ticks kept for items it no longer has are let go,
+  // rather than refusing every later tick on it.
+  const ticked = [...new Set(items as number[])].filter((n) => n < list.items).sort((a, b) => a - b);
   // Two quick taps on the same checklist would both delete and then both insert, and the second
   // insert would hit the first one's rows. One at a time, per person and checklist.
   await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended('idk.ticks:' || $1 || ':' || $2 || ':' || $3, 0))`,
