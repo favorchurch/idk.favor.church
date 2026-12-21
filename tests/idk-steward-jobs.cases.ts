@@ -133,6 +133,22 @@ describe('the job queue and cron', () => {
       expect([...worked].sort()).toEqual(['one', 'two']);
     });
 
+    it('gives a job set aside for lack of lease its attempt back, so one on its last attempt still runs', async () => {
+      await enqueue('first', 'synthetic.last', 1);
+      await enqueue('second', 'synthetic.last', 1);
+      const worked: unknown[] = [];
+      const jobs = new JobRunner({ db, queue, scope: runner }).register('synthetic.last', async (job) => {
+        worked.push(job.payload['n']);
+        if (worked.length === 1) now.ms += 40_000;
+      });
+      expect(await jobs.runBatch('synthetic.last', 10)).toMatchObject({ leased: 2, done: 1, deferred: 1 });
+      // Due again at once, with its one attempt unspent.
+      expect(await jobs.runBatch('synthetic.last', 10)).toMatchObject({ leased: 1, done: 1, deferred: 0 });
+      const states = await db.admin<{ dedupe_key: string; state: string }>(
+        `SELECT dedupe_key, state FROM idk.jobs WHERE kind = 'synthetic.last' ORDER BY dedupe_key`);
+      expect(states).toEqual([{ dedupe_key: 'first', state: 'done' }, { dedupe_key: 'second', state: 'done' }]);
+    });
+
     it('never marks done work failed because its record could not be written, and keeps going', async () => {
       await enqueue('first', 'synthetic.record');
       await enqueue('second', 'synthetic.record');
