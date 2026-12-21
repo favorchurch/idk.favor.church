@@ -3,7 +3,7 @@
 // beside them when one is needed.
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ApiError } from '../api/http';
-import { Link, navigate, useRoute } from '../app/router';
+import { Link, navigate, parse, useRoute } from '../app/router';
 import type { Attachment, Conversation, Message } from '../data/types';
 import { AttachmentChip, Composer } from '../components/Composer';
 import { RequestPanel, STATE_LABEL, STATE_TONE } from '../components/RequestPanel';
@@ -15,7 +15,7 @@ import { ago, BasecampMark, Dots, Icon, Prose, Stripe } from '../components/ui';
 import { contextOf, followWriting, PrivacyUnknownError, replyToRetry, REQUEST_OPENER, retry, runTurn, startConversation, STARTERS, stopTurn, takeOffer } from '../services/ask';
 import { conversationsOf, readable, stampState } from '../store/access';
 import { setCorner, setSearching } from '../store/layout';
-import { actions, devicePreferred, isLocked, loadConversation, refreshConversations, shownTitle, useStore, useViewer } from '../store/store';
+import { actions, devicePreferred, getState, isLocked, loadConversation, refreshConversations, shownTitle, useStore, useViewer } from '../store/store';
 import { PASSKEY_TROUBLE, PRIVACY } from '../data/privacy';
 import { DeviceError, unlock } from '../services/device';
 import { Confirm } from '../components/ui';
@@ -77,6 +77,26 @@ export function HomePage() {
     });
     return starting;
   };
+  // Leaving the page without sending: a conversation started only to hold files has nothing in it,
+  // and the files go with the composer, so it goes too rather than sitting empty in the list.
+  // Leaving for that very conversation keeps it.
+  useEffect(
+    () => () => {
+      const pending = started.current;
+      if (!pending) return;
+      void pending
+        .then((cid) => {
+          const there = parse(location.href);
+          if (there.name === 'conversation' && there.id === cid) return;
+          const c = getState().conversations.find((x) => x.id === cid);
+          if (!c || c.messages.length || c.busy || c.artifact) return;
+          return actions.deleteConversation(viewer.id, cid);
+        })
+        .catch(() => {});
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once, when the page goes
+    [],
+  );
   // While a send is starting its conversation, a second send would start another one.
   const [sending, setSending] = useState(false);
 
