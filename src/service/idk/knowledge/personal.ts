@@ -10,7 +10,7 @@ import type { Person } from '../../../ports/idk/access.js';
 import type { Queryable } from '../../../ports/idk/database.js';
 import { iso, SLUG } from './http.js';
 import { checkPublishable, publishInTx, revisionSources, validScope } from './publisher.js';
-import { findActive, legacyVisibility, loadRevision, readableArticles, summaryOf, type Reader } from './read.js';
+import { campusNames, findActive, legacyVisibility, loadRevision, readableArticles, summaryOf, type Reader } from './read.js';
 import { AudienceSettings, CampusSettings } from './settings.js';
 import { B3, type ContributionView, type EscalationView, type MyKnowledge, type Preferences } from './types.js';
 
@@ -163,10 +163,15 @@ export async function updatePreferences(tx: Queryable, reader: Reader, body: Rec
   await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended('idk.preferences:' || $1, 0))`, [reader.actorId]);
   const next = { ...await preferences(tx, reader) };
   if ('campus' in body) {
-    if (body.campus !== null && (typeof body.campus !== 'string' || !SLUG.test(body.campus) || body.campus.length > 60)) {
-      return fail('bad_request', 'A campus is a campus id, or null for none.');
+    // Articles name their campus as people read it ("Manila"), and the page offers those names, so
+    // a campus is one of those names. An id is still taken, as before.
+    const campus = body.campus;
+    if (campus !== null) {
+      if (typeof campus !== 'string') return fail('bad_request', 'A campus is a campus name, or null for none.');
+      const named = Object.values(campusNames).includes(campus);
+      if (!named && (!SLUG.test(campus) || campus.length > 60)) return fail('bad_request', 'A campus is a campus name, or null for none.');
     }
-    next.campus = body.campus;
+    next.campus = campus;
   }
   for (const key of ['historyPaused', 'suggestions', 'rockUsage'] as const) {
     if (key in body) {
