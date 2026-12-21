@@ -53,7 +53,9 @@ export function YouPage() {
     setPasskey({ busy: true, trouble: '' });
     let unlocked = true;
     try {
-      ({ unlocked } = await enable());
+      const { unlocked: opened, ...key } = await enable();
+      unlocked = opened;
+      actions.keyAdded(key);
     } catch (error) {
       setPasskey({ busy: false, trouble: PASSKEY_TROUBLE[error instanceof DeviceError ? error.code : 'refused'] ?? PASSKEY_TROUBLE.refused! });
       return;
