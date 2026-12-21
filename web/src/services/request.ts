@@ -83,6 +83,9 @@ export async function confirm(id: string): Promise<Confirmation | null> {
     } else if (error instanceof ApiError && error.code === 'not_ready') {
       setArtifact(id, (x) => ({ ...x, problem: { message: 'idk can’t file this kind of request from here yet. Copy it into Basecamp the usual way.', action: 'none' } }));
     } else if (error instanceof ApiError && error.status === 409) {
+      // Show the request as the service now holds it, so the next confirmation is for that one, not the old.
+      const fresh = await api.conversation(id).then((c) => c.artifact).catch(() => null);
+      if (fresh) setArtifact(id, () => fresh);
       setArtifact(id, (x) => ({ ...x, problem: { message: 'The request changed. Read it again before you file it.', action: 'none' } }));
     } else if (!(error instanceof ApiError && error.signedOut)) {
       // Anything else is said too, so the button never just stops with nothing on the page.

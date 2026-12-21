@@ -51,8 +51,9 @@ export function YouPage() {
 
   async function turnOn() {
     setPasskey({ busy: true, trouble: '' });
+    let unlocked = true;
     try {
-      await enable();
+      ({ unlocked } = await enable());
     } catch (error) {
       setPasskey({ busy: false, trouble: PASSKEY_TROUBLE[error instanceof DeviceError ? error.code : 'refused'] ?? PASSKEY_TROUBLE.refused! });
       return;
@@ -61,7 +62,7 @@ export function YouPage() {
     // changed" would lead the person to register a second passkey.
     await loadPrivacy().catch(() => {});
     await refreshConversations().catch(() => {});
-    setPasskey({ busy: false, trouble: '' });
+    setPasskey({ busy: false, trouble: unlocked ? '' : PASSKEY_TROUBLE.not_unlocked! });
   }
 
   async function turnOff() {

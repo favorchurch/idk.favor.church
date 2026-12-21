@@ -139,7 +139,7 @@ async function ceremony<T>(run: () => Promise<T | null>): Promise<T> {
  * Turns device protection on: makes a passkey for idk on this device (or the person's synced
  * keychain), checks it gives a PRF result, registers it, and unlocks it in this tab.
  */
-export async function enable(env: Env = browser()): Promise<DeviceKey> {
+export async function enable(env: Env = browser()): Promise<DeviceKey & { readonly unlocked: boolean }> {
   if (env === undefined || !env.credentials) throw new DeviceError('unsupported');
   const ch = await env.api.deviceChallenge('register');
   const credential = await ceremony(async () =>
@@ -171,9 +171,18 @@ export async function enable(env: Env = browser()): Promise<DeviceKey> {
     attestationObject: toB64url(response.attestationObject),
     prf: true,
   });
-  if (prf.results?.first) keys.set(deviceKey.id, await keyFromPrf(prf.results.first));
-  else await unlock(deviceKey.id, env);
-  return deviceKey;
+  if (prf.results?.first) {
+    keys.set(deviceKey.id, await keyFromPrf(prf.results.first));
+    return { ...deviceKey, unlocked: true };
+  }
+  // The passkey is registered, so protection is on whatever happens next. If the second prompt is
+  // closed, the key is simply not unlocked in this tab yet; a protected conversation asks for it.
+  try {
+    await unlock(deviceKey.id, env);
+    return { ...deviceKey, unlocked: true };
+  } catch {
+    return { ...deviceKey, unlocked: false };
+  }
 }
 
 /**

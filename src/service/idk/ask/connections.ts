@@ -155,6 +155,8 @@ export class ConnectionService {
          ON CONFLICT (owner_id, provider) DO UPDATE SET account_ref = EXCLUDED.account_ref, display_name = EXCLUDED.display_name,
            secret_ref = EXCLUDED.secret_ref, scopes = EXCLUDED.scopes, granted_at = EXCLUDED.granted_at, revoked_at = NULL`,
         [owner, exchanged.account.ref, exchanged.account.displayName, secretRef, [...exchanged.scopes], new Date(this.now()).toISOString()]);
+      // A request that waited for this connection can be filed now.
+      await tx.query(`UPDATE idk.request_drafts SET problem = NULL WHERE owner_id = $1 AND problem->>'action' = 'reconnect' AND state <> 'submitted'`, [owner]);
       return old.rows[0]?.secret_ref ?? null;
     });
     if (replaced !== null && replaced !== secretRef) await this.deps.secrets.remove(replaced, owner).catch(() => undefined);
