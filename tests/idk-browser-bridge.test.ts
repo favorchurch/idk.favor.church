@@ -597,4 +597,48 @@ describe('IDK_WORKER_TOOLS direct worker route scoping', () => {
     });
     expect(override.status).toBe(403);
   });
+
+  it('holds a restricted worker JWT to the same chat limits over HTTP as through MCP', async () => {
+    const { publicKey, privateKey } = await generateKeyPair('EdDSA', { crv: 'Ed25519', extractable: true });
+    const pubJwk = { ...(await exportJWK(publicKey)), kid: 'synthetic-chat-1' };
+    const subject = 'worker:synthetic-chat';
+    const issuer = 'https://chat-worker.example.test';
+    const audience = 'idk-preview:steward';
+    const verifier = createWorkerTokenVerifier({ issuer, audience, publicKeys: [pubJwk], subjects: [subject], now: () => w.clock.ms });
+    const jwt = await new SignJWT({ scope: 'health:read gaps:read gaps:write escalations:write' })
+      .setProtectedHeader({ alg: 'EdDSA', typ: WORKER_TOKEN_TYPE, kid: 'synthetic-chat-1' })
+      .setIssuer(issuer).setAudience(audience).setSubject(subject).setJti(randomUUID())
+      .setIssuedAt(Math.floor(w.clock.ms / 1000)).setExpirationTime(Math.floor(w.clock.ms / 1000) + 120)
+      .sign(privateKey);
+    const auth = {
+      person: async () => null,
+      worker: async (request: Request) => {
+        const raw = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ?? '';
+        const verified = await verifier.verify(raw);
+        return verified === null ? null : { kind: 'worker' as const, principal: { kind: 'worker' as const, id: verified.subject }, scopes: verified.scopes };
+      },
+    };
+    const steward = createSteward({
+      db: w.db, auth,
+      publisher: new PostgresKnowledgePublisher({ db: w.db, now: () => (w.clock.ms += 1000), linkHosts: [] }),
+      people: new FakePeople(), cronSecret: undefined, clock: () => w.clock.ms, sealer: testSealer(),
+      config: {
+        serviceOrigin: ORIGIN, gapSendsPerDay: 10, gapMaxPayloadBytes: 131_072, chatMessagesPerDay: 5,
+        followUpsPerQuestion: 10, operatorAnswersPerDay: 50, deliveryEnabled: false, chatSpaces: ['synthetic-space'],
+        stewardSubject: BOT, runnerActor: 'runner:steward',
+        workerToolLimits: { subjects: new Set([subject]), tools: new Set([...ALLOWED_TOOLS, 'chat_queue_message']), forbidAudienceChange: true },
+      },
+    });
+    const svc = createService({ environment: 'test', modelMode: 'mock', routes: steward.routes });
+    const chat = (recipient: unknown) => svc(new Request(`${ORIGIN}/v1/steward/chat-messages`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${jwt}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ key: `synthetic-${randomUUID()}`, text: 'Synthetic note from B3.', recipient }),
+    }));
+    // Without the follow-up tool, no message to an asker; without the questions tool, no question named.
+    expect((await chat({ kind: 'asker', caseId: randomUUID() })).status).toBe(403);
+    expect((await chat({ kind: 'space', space: 'synthetic-space', caseId: randomUUID() })).status).toBe(403);
+    // A space message naming no question is what the chat tool alone allows.
+    expect((await chat({ kind: 'space', space: 'synthetic-space' })).status).toBe(201);
+  });
 });

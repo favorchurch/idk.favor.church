@@ -12,7 +12,7 @@ import type { Conversation, Gap, GapStatus } from '../data/types';
 import { fmtSize } from '../services/attachments';
 import { offerFor, preview, sendToB3, withdraw, type Choice } from '../services/gaps';
 import { readable } from '../store/access';
-import { useStore, useViewer } from '../store/store';
+import { refreshGaps, useStore, useViewer } from '../store/store';
 
 /**
  * The service's own preview of a choice. Asked again a moment after the choice changes, and only the
@@ -52,7 +52,17 @@ const REFUSED: Record<string, string> = {
   summary_too_long: 'The summary is too long. Keep it to 2,000 characters.',
   payload_too_large: 'This is more than B3 takes in one question. Send a shorter summary instead.',
   nothing_to_send: 'There is nothing you wrote in this conversation to send yet.',
+  not_found: 'This conversation is no longer here, so there is nothing to send from it.',
+  forbidden: 'Your account can’t send questions to B3.',
 };
+
+/** Why a question was not taken back. Only an outage is worth trying again. */
+export function takeBackFailure(e: unknown): string {
+  if (e instanceof ApiError && (e.code === 'not_open' || e.status === 404)) {
+    return 'B3 has already closed this question, so there is nothing to take back.';
+  }
+  return 'Your question wasn’t taken back. B3 still has it, so you can try again.';
+}
 
 export function previewFailure(e: unknown): string {
   const refused = e instanceof ApiError ? REFUSED[e.code] : undefined;
@@ -371,7 +381,7 @@ function Outcome({ gap }: { gap: Gap }) {
 
 function TakeBack({ gap }: { gap: Gap }) {
   const [asking, setAsking] = useState(false);
-  const [trouble, setTrouble] = useState(false);
+  const [trouble, setTrouble] = useState('');
   if (!open(gap)) return null;
   return (
     <>
@@ -379,7 +389,7 @@ function TakeBack({ gap }: { gap: Gap }) {
         take it back
       </button>
       {/* The dialog closes at once, so a refusal is said here, never left looking like it worked. */}
-      {trouble && <p role="alert">Your question wasn’t taken back. B3 still has it, so you can try again.</p>}
+      {trouble && <p role="alert">{trouble}</p>}
       {asking && (
         <Confirm
           title="take this question back?"
@@ -387,8 +397,12 @@ function TakeBack({ gap }: { gap: Gap }) {
           no="leave it with B3"
           onClose={() => setAsking(false)}
           onYes={() => {
-            setTrouble(false);
-            void withdraw(gap.id).catch(() => setTrouble(true));
+            setTrouble('');
+            void withdraw(gap.id).catch((e: unknown) => {
+              setTrouble(takeBackFailure(e));
+              // Closed by B3 meanwhile: read the questions again, so the receipt says how it ended.
+              if (e instanceof ApiError && (e.code === 'not_open' || e.status === 404)) void refreshGaps().catch(() => {});
+            });
           }}
         >
           <p>B3 stops working on it and deletes what you shared. Your conversation stays here.</p>
