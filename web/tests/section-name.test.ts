@@ -13,3 +13,19 @@ describe('the section a reader stopped at', () => {
     expect(sectionName([], 'first-steps')).toBe('First steps');
   });
 });
+
+describe('ids for symptoms and terms on one page', () => {
+  it('gives a non-Latin or repeated symptom its own working id', async () => {
+    const { outline } = await import('../src/components/ArticleBody');
+    const [section] = outline([
+      { t: 'h2', text: 'When it goes wrong', id: 'when-it-goes-wrong' },
+      { t: 'trouble', items: [
+        { symptom: '로그인', cause: 'a', fix: 'b' },
+        { symptom: '로그인', cause: 'a', fix: 'b' },
+        { symptom: 'Café closed', cause: 'a', fix: 'b' },
+      ] },
+    ] as never);
+    const ids = section?.subs.map((s) => s.id) ?? [];
+    expect(ids).toEqual(['issue', 'issue-2', 'cafe-closed']);
+  });
+});
