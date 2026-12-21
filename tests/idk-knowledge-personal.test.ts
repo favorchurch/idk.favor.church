@@ -204,6 +204,7 @@ describe('contributions', () => {
     expect(mine.body.contributions.find((c) => c.id === sent.body.id)).toMatchObject({ status: 'returned' });
     expect((await h.json<{ version: number }>('ana', '/v1/knowledge/articles/weekend-email')).body.version).toBe(4);
   });
+
   it('takes a correction to a long article, as large as a direct edit may be', async () => {
     // Within the 200-block limit, and over the 64 KiB this route used to read.
     const long = Array.from({ length: 180 }, (_, i) => paragraph(`Synthetic paragraph ${i}: ${'words that make the article long. '.repeat(13)}`));
@@ -215,6 +216,28 @@ describe('contributions', () => {
       },
     });
     expect(sent.status).toBe(201);
+  });
+
+  it('takes the same correction sent twice as one, by the id the page made for it', async () => {
+    const clientId = '00000000-0000-4000-8000-00000000c0de';
+    const send = async () => h.json<{ id: string }>('ben', '/v1/knowledge/contributions', {
+      method: 'POST',
+      body: {
+        articleId: A.email, baseRevisionId: await h.current(A.email), title: 'The weekend email', summary: 'How the weekend email request works.',
+        blocks: [{ t: 'answer', text: 'Send the brief by **Monday noon**.[^1]' }, paragraph('Sent twice by a synthetic writer.')], note: 'Twice.', clientId,
+      },
+    });
+    const [first, second] = await Promise.all([send(), send()]);
+    expect([first.status, second.status]).toEqual([201, 201]);
+    expect(second.body.id).toBe(first.body.id);
+    const mine = await h.json<{ contributions: { id: string }[] }>('ben', '/v1/me/knowledge');
+    expect(mine.body.contributions.filter((c) => c.id === first.body.id)).toHaveLength(1);
+    // Another writer using the same page id gets a correction of their own, not ben's.
+    const taken = await h.json('ana', '/v1/knowledge/contributions', {
+      method: 'POST',
+      body: { articleId: A.email, baseRevisionId: await h.current(A.email), title: 'x', summary: 'y', blocks: [paragraph('z')], clientId },
+    });
+    expect(taken.body).not.toMatchObject({ id: first.body.id });
   });
 });
 

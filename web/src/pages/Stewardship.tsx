@@ -174,6 +174,8 @@ function Editor({ slug }: { slug: string }) {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
   const [opened] = useState(article?.revisionId);
+  // One id for this correction, so sending it twice (a retry after a lost answer) is taken as one.
+  const [clientId] = useState(() => crypto.randomUUID());
   useEffect(() => setCorner({ context: `article:${slug}`, slot: null, inset: 0, pose: null }), [slug]);
 
   if (!article) return <NotFound />;
@@ -203,7 +205,7 @@ function Editor({ slug }: { slug: string }) {
         await editVariant(slug, { ...text, baseRevisionId: opened,
           settings: { audiences, campuses, kind: kind.trim(), state: articleState, authorship } });
       } else {
-        await contribute({ ...text, articleId: article.id, baseRevisionId: opened, ...(moved ? { audiences, campuses } : {}) }, viewer.id);
+        await contribute({ ...text, articleId: article.id, baseRevisionId: opened, clientId, ...(moved ? { audiences, campuses } : {}) }, viewer.id);
       }
     } catch (failure) {
       setError(shownFailure(failure, 'The change did not save. Try again.'));
