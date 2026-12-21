@@ -120,6 +120,10 @@ export interface ContributionView {
   /** The version the writer had open. */
   readonly from: number | null;
   readonly at: string;
+  /** Only on a correction B3 returned, and only to its writer: what they sent, to fix and send again. */
+  readonly summary?: string;
+  readonly blocks?: unknown[];
+  readonly note?: string;
 }
 
 export interface Preferences {
