@@ -2,7 +2,8 @@
 // reading it again, so each other refusal says what it is.
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../src/api/http';
-import { previewFailure, sendFailure } from '../src/components/Gap';
+import { previewFailure, sendFailure, whereItStands } from '../src/components/Gap';
+import type { Gap } from '../src/data/types';
 
 describe('a refused send', () => {
   it('names the reason the service gave', () => {
@@ -28,5 +29,19 @@ describe('a preview that did not come back', () => {
   it('says a long conversation needs a summary, and anything else is the service', () => {
     expect(previewFailure(new ApiError(413, 'conversation_too_long', ['Send a summary instead.']))).toMatch(/Send a summary instead/);
     expect(previewFailure(new ApiError(503, 'unavailable'))).toMatch(/could not put together what would go/);
+  });
+});
+
+describe('a sent question’s line', () => {
+  const gap = (status: Gap['status'], outcome?: string): Gap => ({
+    id: 'g-synthetic', owner: 'staff', conversationId: 'c-synthetic', sentAt: '2026-12-01T08:00:00.000Z', updatedAt: '2026-12-01T08:00:00.000Z', question: 'A synthetic question?',
+    shared: 'summary', summary: 'A synthetic summary.', messages: 0, files: [], status, triage: null, ...(outcome === undefined ? {} : { outcome }),
+  });
+
+  it('does not say B3 has it once the question was taken back', () => {
+    expect(whereItStands(gap('withdrawn'))).not.toMatch(/has not started/);
+    expect(whereItStands(gap('withdrawn', 'B3 is looking into it.'))).not.toMatch(/looking into it/);
+    expect(whereItStands(gap('received'))).toBe('B3 has it, and has not started yet.');
+    expect(whereItStands(gap('answered', 'B3 added a section.'))).toBe('B3 added a section.');
   });
 });
