@@ -126,11 +126,18 @@ async function connectBrowser(handler: (request: Request) => Promise<Response>):
   const operatorCookie = await sessionCookie(w, OPERATOR_ROCK_ID);
   jar.setRaw(operatorCookie);
 
+  const connectPage = await handler(new Request(`${ORIGIN}/oauth/browser`));
+  expect(connectPage.status).toBe(200);
+  const csp = connectPage.headers.get('content-security-policy') ?? '';
+  expect(csp).toContain("default-src 'none'");
+  expect(csp).toContain("frame-ancestors 'none'");
+  expect(csp).not.toContain('form-action');
+
   const started = await handler(form('/oauth/browser/connect', { client_id: BROWSER_CLIENT }, {
     origin: ORIGIN,
     cookie: jar.header(),
   }));
-  expect(started.status).toBe(302);
+  expect(started.status).toBe(303);
   jar.absorb(started);
   expect(jar.has(BROWSER_PKCE_COOKIE)).toBe(true);
 

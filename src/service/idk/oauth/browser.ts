@@ -98,7 +98,9 @@ button.secondary{background:#fff;color:#111;border-color:#888}
     'referrer-policy': 'same-origin',
     'x-frame-options': 'DENY',
     'x-content-type-options': 'nosniff',
-    'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
+    // Omit `form-action`: Chromium enforces `form-action 'self'` across redirect chains, which blocks
+    // `/oauth/browser/connect` -> `/oauth/authorize` -> `/auth/sign-in` -> Auth0 cross-origin sign-in.
+    'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
   });
   for (const c of cookies) headers.append('set-cookie', c);
   return new Response(html, { status, headers });
@@ -341,7 +343,7 @@ export function createBrowserBridgeRoutes(deps: BrowserBridgeDependencies): Rout
     authorize.searchParams.set('state', state);
     authorize.searchParams.set('resource', config.resource);
     authorize.searchParams.set('scope', [...identityScopes(identity), OFFLINE_ACCESS].join(' '));
-    return redirect(authorize.href, 302, [cookie(BROWSER_PKCE_COOKIE, pkceCookie, PKCE_SECONDS)]);
+    return redirect(authorize.href, 303, [cookie(BROWSER_PKCE_COOKIE, pkceCookie, PKCE_SECONDS)]);
   };
 
   const callback: RouteHandler = async (request) => {
