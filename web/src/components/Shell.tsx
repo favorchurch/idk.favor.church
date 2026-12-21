@@ -167,7 +167,7 @@ function ConversationItem({ c, current }: { c: Conversation; current: boolean })
           }}
         >
           <p>
-            “{c.title}” goes for good, with its messages{c.artifact && !filed ? ', its request draft' : ''}, and anything
+            “{title}” goes for good, with its messages{c.artifact && !filed ? ', its request draft' : ''}, and anything
             you attached.
           </p>
           {filed && <p>The request you filed from it stays in Basecamp. Deleting here does not touch it.</p>}

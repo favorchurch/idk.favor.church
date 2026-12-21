@@ -1102,4 +1102,19 @@ describe('deleting one conversation from the sidebar', () => {
     expect(getState().conversations).toHaveLength(before);
     await unmount();
   });
+
+  it('names a conversation with no title as the list does, not with empty quotes', async () => {
+    const { el, unmount } = await open('/');
+    const now = new Date().toISOString();
+    await act(async () =>
+      actions.putConversation({ id: 'c-untitled', owner: getState().viewerId, title: '', startedAt: now, updatedAt: now, busy: false, artifact: null, messages: [{ id: 'm-untitled', from: 'you', text: 'Synthetic question.' }] }),
+    );
+    const row = [...el.querySelectorAll<HTMLLIElement>('li.conv')].find((r) => r.textContent?.includes('New conversation'));
+    expect(row).toBeDefined();
+    await act(async () => row!.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!.click());
+    const remove = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent === 'Delete')!;
+    await act(async () => remove.click());
+    expect(document.querySelector('dialog')?.textContent).toContain('“New conversation” goes for good');
+    await unmount();
+  });
 });
