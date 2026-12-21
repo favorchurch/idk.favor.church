@@ -722,12 +722,25 @@ export const actions = {
     update((s) => ({ ...s, conversations: s.conversations.filter((c) => c.id !== id) }));
     return r;
   },
+  /**
+   * One that the service no longer has (deleted in another tab) counts as deleted. One that fails
+   * does not stop the rest: they are all tried, and the failure is said once at the end.
+   */
   async deleteAllConversations(_who: string) {
+    let failure: unknown = null;
     for (const c of [...state.conversations]) {
-      await api.deleteConversation(c.id);
+      try {
+        await api.deleteConversation(c.id);
+      } catch (error) {
+        if (!(error instanceof ApiError && error.notFound)) {
+          failure ??= error;
+          continue;
+        }
+      }
       deleted.add(c.id);
       update((s) => ({ ...s, conversations: s.conversations.filter((x) => x.id !== c.id) }));
     }
+    if (failure) throw new Error('Some conversations were not deleted.', { cause: failure });
   },
 
   // ----- Shared knowledge -----
