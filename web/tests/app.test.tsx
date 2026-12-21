@@ -832,6 +832,25 @@ describe('an owner deciding what B3 raised', () => {
     await one.unmount();
   });
 
+  it('offers only keeping a proposal written on an older version, which the service will not publish', async () => {
+    const { el, unmount } = await open('/knowledge/needs-a-person/esc-1', 'owner');
+    await act(async () =>
+      update((s) => ({
+        ...s,
+        // Written on version 1; readers see version 2.
+        escalations: s.escalations.map((x) => (x.id === 'esc-1' && x.proposal ? { ...x, proposal: { ...x.proposal, from: 1 } } : x)),
+        articles: { ...s.articles, 'email-cut-offs': { ...s.articles['email-cut-offs']!, version: 2 } },
+      })),
+    );
+    await settle(4);
+    expect(visibleText(el)).toMatch(/can’t be published as it is/);
+    const [publish, keep] = [...el.querySelectorAll<HTMLInputElement>('input[name="choice"]')];
+    expect(publish?.disabled).toBe(true);
+    expect(keep?.checked).toBe(true);
+    expect([...el.querySelectorAll('button')].some((b) => b.textContent === 'publish the new version')).toBe(false);
+    await unmount();
+  });
+
   it('reads the article again after a stale refusal, so the next try names the current revision', async () => {
     const { el, unmount, fake, calls } = await open('/knowledge/needs-a-person/esc-1', 'owner');
     const { setFetch } = await import('../src/api/http');

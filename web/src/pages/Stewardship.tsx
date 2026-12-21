@@ -508,6 +508,9 @@ export function EscalationPage({ id }: { id: string }) {
   const decided = e.status === 'decided';
   // The article can change while a proposal waits. The owner decides knowing that.
   const movedOn = !decided && article && e.proposal?.from !== undefined && article.version !== e.proposal.from ? e.proposal.from : null;
+  // The service publishes a proposal only on the version it was written against, so one written on
+  // an older version can only be kept or written again.
+  const decision = movedOn !== null ? 'keep' : choice;
 
   return (
     <div className="page__in page page--narrow">
@@ -522,8 +525,8 @@ export function EscalationPage({ id }: { id: string }) {
           <Icon name="retry" size={18} />
           <span>
             <strong>This article has changed since this was proposed.</strong> It was version {movedOn} then, and readers see
-            version {article.version} now. The comparison below is against what readers see today, so publishing this replaces
-            that version.
+            version {article.version} now. It can’t be published as it is: ask for it to be written again on the current
+            version, or keep the current version.
           </span>
         </p>
       )}
@@ -565,8 +568,8 @@ export function EscalationPage({ id }: { id: string }) {
               </tr>
             </thead>
             <tbody>
-              {e.evidence.map((ev) => (
-                <tr key={ev.source}>
+              {e.evidence.map((ev, n) => (
+                <tr key={n}>
                   <th scope="row">{ev.source}</th>
                   <td>
                     <span className="tag">{ev.kind}</span>
@@ -646,10 +649,10 @@ export function EscalationPage({ id }: { id: string }) {
             ev.preventDefault();
             // Once at a time, and a refusal is said, such as the article having moved on since. A
             // publish goes only once the owner has looked at the comparison, which has to be there.
-            if (deciding || (choice === 'publish' && (!checked || !comparable))) return;
+            if (deciding || (decision === 'publish' && (!checked || !comparable))) return;
             setDeciding(true);
             setFailed('');
-            void actions.decide(e.id, viewer.id, choice, note.trim(), article?.revisionId)
+            void actions.decide(e.id, viewer.id, decision, note.trim(), article?.revisionId)
               .catch((failure: unknown) => setFailed(shownFailure(failure, 'That decision did not save. Try again.')))
               .finally(() => setDeciding(false));
           }}
@@ -660,14 +663,14 @@ export function EscalationPage({ id }: { id: string }) {
           <fieldset className="choices">
             <legend className="sr">What should happen</legend>
             <label className="choice">
-              <input type="radio" name="choice" checked={choice === 'publish'} onChange={() => setChoice('publish')} />
+              <input type="radio" name="choice" checked={decision === 'publish'} disabled={movedOn !== null} onChange={() => setChoice('publish')} />
               <span>
                 <strong>{article ? 'Publish the new version' : 'Publish this article'}</strong>
                 <small>It goes out under your decision, with {person(e.proposal?.writtenBy ?? 'b3').name} as its writer.</small>
               </span>
             </label>
             <label className="choice">
-              <input type="radio" name="choice" checked={choice === 'keep'} onChange={() => setChoice('keep')} />
+              <input type="radio" name="choice" checked={decision === 'keep'} onChange={() => setChoice('keep')} />
               <span>
                 <strong>{article ? 'Keep the current version' : 'Do not publish it'}</strong>
                 <small>{article ? 'Nothing changes for readers. B3 stops raising this.' : 'It stays unpublished.'}</small>
@@ -678,7 +681,7 @@ export function EscalationPage({ id }: { id: string }) {
           <label htmlFor="d-note">A note for the history (optional)</label>
           <input id="d-note" value={note} onChange={(ev) => setNote(ev.target.value)} />
 
-          {choice === 'publish' && (
+          {decision === 'publish' && (
             <>
               <label className="check">
                 <input type="checkbox" checked={checked} onChange={(ev) => setChecked(ev.target.checked)} />
@@ -691,7 +694,7 @@ export function EscalationPage({ id }: { id: string }) {
 
           {failed && <p className="callout callout--warn" role="alert">{failed}</p>}
           <div className="acts">
-            {choice === 'publish' ? (
+            {decision === 'publish' ? (
               <button className="btn btn--go" disabled={!checked || deciding || !comparable}>
                 {article ? 'publish the new version' : 'publish this article'}
               </button>

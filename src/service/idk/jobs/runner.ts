@@ -78,6 +78,9 @@ export class JobRunner {
     for (const lease of leases) {
       if (lease.leaseUntil - queue.now() < MIN_LEASE_LEFT_MS) {
         deferred += 1;
+        // Handed back unrun, so it does not wait out the lease or lose an attempt it never made.
+        // If that cannot be written, the lease ends on its own as before.
+        await db.transaction(scope, (tx) => queue.release(tx, lease)).catch(() => false);
         continue;
       }
       let failure: unknown = null;

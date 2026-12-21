@@ -43,7 +43,20 @@ function usePreview(conversationId: string, choice: Choice) {
  * Why the preview did not come back, in words the person can act on. The service says when a
  * conversation is too long to send whole; anything else is it not answering this time.
  */
+/**
+ * Refusals the service sends as a code alone. Each says what to change: asking again would only be
+ * refused again.
+ */
+const REFUSED: Record<string, string> = {
+  summary_required: 'Write a summary to send, or send the conversation instead.',
+  summary_too_long: 'The summary is too long. Keep it to 2,000 characters.',
+  payload_too_large: 'This is more than B3 takes in one question. Send a shorter summary instead.',
+  nothing_to_send: 'There is nothing you wrote in this conversation to send yet.',
+};
+
 export function previewFailure(e: unknown): string {
+  const refused = e instanceof ApiError ? REFUSED[e.code] : undefined;
+  if (refused) return refused;
   if (e instanceof ApiError && e.status === 413) return 'This conversation is too long to send whole. Send a summary instead.';
   if (e instanceof ApiError && e.status === 400 && e.detail.length) return e.detail.join(' ');
   return 'idk could not put together what would go. Nothing was sent.';
@@ -57,6 +70,8 @@ export function sendFailure(e: unknown): string {
     }
     if (e.status === 409) return 'Nothing was sent. What would go changed while you were reading. Read it again, then send.';
     if (e.status === 429) return 'Nothing was sent. You have sent B3 as many questions as idk takes in a day. Try again tomorrow.';
+    const refused = REFUSED[e.code];
+    if (refused) return `Nothing was sent. ${refused}`;
     if (e.status === 413) return 'Nothing was sent. This conversation is too long to send whole. Send a summary instead.';
     if (e.status === 400 && e.detail.length) return ['Nothing was sent.', ...e.detail].join(' ');
   }
@@ -107,7 +122,10 @@ export function GapSheet({ conv, onClose }: { conv: Conversation; onClose: () =>
   }, []);
 
   const device = conv.protection === 'device';
-  const choice: Choice = { shared, summary, files, ...(device ? { messages: offer.messages } : {}) };
+  // A ticked file that has since expired is no longer offered, and has no box left to untick: it
+  // stops being part of the choice, rather than having every preview and send refused for it.
+  const chosen = files.filter((fid) => offer.files.some((f) => f.id === fid));
+  const choice: Choice = { shared, summary, files: chosen, ...(device ? { messages: offer.messages } : {}) };
   const got = usePreview(conv.id, choice);
   const shown = got.preview;
   const [sending, setSending] = useState(false);
@@ -211,7 +229,7 @@ export function GapSheet({ conv, onClose }: { conv: Conversation; onClose: () =>
                       <label className="sr" htmlFor={`${id}-sum`}>
                         Your summary
                       </label>
-                      <textarea id={`${id}-sum`} rows={3} value={summary} onChange={(e) => setSummary(e.target.value)} />
+                      <textarea id={`${id}-sum`} rows={3} maxLength={2000} value={summary} onChange={(e) => setSummary(e.target.value)} />
                     </>
                   ) : (
                     <ol className="gapsheet__log">
@@ -407,6 +425,15 @@ export function GapReceipt({ id }: { id: string }) {
 }
 
 /** The same question, in the person's own list. */
+/**
+ * One line on where a sent question stands. A question taken back keeps whatever B3 last said, so
+ * that is not shown as if B3 were still on it.
+ */
+export function whereItStands(gap: Gap): string {
+  if (gap.status === 'withdrawn') return 'B3 will not work on it now.';
+  return gap.outcome ?? (gap.status === 'received' ? 'B3 has it, and has not started yet.' : '');
+}
+
 export function GapRow({ gap, full }: { gap: Gap; full?: boolean }) {
   return (
     <li className="gaprow">
@@ -418,7 +445,7 @@ export function GapRow({ gap, full }: { gap: Gap; full?: boolean }) {
               {gap.question || (gap.status === 'withdrawn' ? 'A question you took back' : 'A question B3 closed')}
             </Link>
           </strong>
-          <span>{gap.outcome ?? 'B3 has it, and has not started yet.'}</span>
+          <span>{whereItStands(gap)}</span>
         </span>
         <span className="row__meta">
           <span className="pill" data-tone={statusOf(gap).tone}>

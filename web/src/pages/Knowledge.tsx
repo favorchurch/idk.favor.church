@@ -805,8 +805,8 @@ function ArticleView({ slug }: { slug: string }) {
           <nav className="toc" aria-label="On this page" id="toc">
             <h2 className="label">On this page</h2>
             <ol>
-              {sections.map((b) => (
-                <li key={b.text} data-here={here === b.text || undefined}>
+              {sections.map((b, n) => (
+                <li key={n} data-here={here === b.text || undefined}>
                   <span className="toc__line">
                     <a href={`#${b.id}`} aria-current={here === b.text ? 'location' : undefined}>
                       {b.text}
@@ -836,7 +836,7 @@ function ArticleView({ slug }: { slug: string }) {
           </Title>
           <ol className="sources">
             {article.sources.map((src, n) => (
-              <li key={src.title} id={`source-${n + 1}`} tabIndex={-1}>
+              <li key={n} id={`source-${n + 1}`} tabIndex={-1}>
                 <span>
                   <span className="ab-num" aria-hidden="true">
                     {n + 1}
