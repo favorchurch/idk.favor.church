@@ -285,7 +285,13 @@ describe('filing', () => {
     const { id, artifact } = await confirmedDraft(h);
     h.filing.next = 'fail';
     const failed = await json(await submit(id, artifact));
-    expect(failed.artifact).toMatchObject({ state: 'action_required', problem: { action: 'retry' } });
+    // Nothing was created, so the request is ready to file again, with the reason beside it.
+    expect(failed.artifact).toMatchObject({ state: 'ready_for_review', problem: { action: 'retry' } });
+    const read = await artifactOf(id);
+    expect(read).toMatchObject({ state: 'ready_for_review', problem: { action: 'retry' } });
+    // The page confirms again before filing, and that works.
+    const confirmed = await h.call('ana', 'POST', `/v1/conversations/${id}/request/confirm`, { revision: read.revision, fingerprint: read.fingerprint });
+    expect(confirmed.status).toBe(200);
     const again = await json(await submit(id, artifact, 'idempotency-key-0005'));
     expect(again.artifact.state).toBe('submitted');
   });
@@ -329,6 +335,19 @@ describe('the delegated connection', () => {
     // The token ran out and was purged; the grant row is still there.
     h.secrets.values.delete(grant[0]?.secret_ref ?? '');
     expect((await json(await h.call('ana', 'GET', '/v1/connections/basecamp'))).status).toBe('not_connected');
+  });
+
+  it('lets a request that waited for the connection be filed once the person connects again', async () => {
+    h = await harness();
+    const { id, artifact } = await confirmedDraft(h);
+    const grant = await h.db.admin<{ secret_ref: string }>(`SELECT secret_ref FROM idk.delegated_grants WHERE owner_id = 'person:synthetic-ana'`);
+    h.secrets.values.delete(grant[0]?.secret_ref ?? '');
+    const refused = await json(await submit(id, artifact));
+    expect(refused.artifact).toMatchObject({ state: 'action_required', problem: { action: 'reconnect' } });
+    await connect(h);
+    const after = await artifactOf(id);
+    expect(after).toMatchObject({ state: 'ready_for_review', problem: null });
+    expect((await json(await submit(id, artifact, 'idempotency-key-0006'))).artifact.state).toBe('submitted');
   });
 
   it('returns only to same-origin paths', () => {

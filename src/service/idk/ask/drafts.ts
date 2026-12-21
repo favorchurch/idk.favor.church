@@ -210,7 +210,9 @@ export function projectArtifact(input: {
   if (row.state === 'submitting' || row.state === 'submitted') state = row.state;
   if (row.problem !== null && state !== 'submitted') {
     problem = row.problem;
-    if (row.problem.action !== 'none' || row.state === 'action_required') state = 'action_required';
+    // Only a filing that may have landed, or a missing connection, holds the request back. After a refused
+    // filing (or a file that passed its 30 days) the request is shown as it now stands, so it can be filed again.
+    if (row.problem.action === 'check_status' || row.problem.action === 'reconnect') state = 'action_required';
   }
   if (state === 'submitted') problem = null;
   return {

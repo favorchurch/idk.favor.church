@@ -160,7 +160,7 @@ describe('attachments', () => {
     expect(sent.status).toBe(200);
     const body = await json(sent);
     expect(body.filing).toBe('failed');
-    expect(body.artifact).toMatchObject({ state: 'action_required', problem: { action: 'retry' } });
+    expect(body.artifact).toMatchObject({ state: 'ready_for_review', problem: { action: 'retry' } });
     expect(h.filing.requests).toHaveLength(0);
     const again = await json(await h.call('ana', 'POST', `/v1/conversations/${id}/request/submit`,
       { revision: ready.revision, fingerprint: ready.fingerprint, idempotencyKey: 'idempotency-key-store-2' }));
