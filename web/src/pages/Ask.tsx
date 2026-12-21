@@ -12,7 +12,7 @@ import { OwnAIButton } from '../components/OwnAI';
 import { OutOfUsage, UsageMeter } from '../components/Usage';
 import { useUsage } from '../services/usage';
 import { ago, BasecampMark, Dots, Icon, Prose, Stripe } from '../components/ui';
-import { contextOf, PrivacyUnknownError, REQUEST_OPENER, retry, runTurn, startConversation, STARTERS, stopTurn, takeOffer } from '../services/ask';
+import { contextOf, followWriting, PrivacyUnknownError, REQUEST_OPENER, retry, runTurn, startConversation, STARTERS, stopTurn, takeOffer } from '../services/ask';
 import { conversationsOf, readable, stampState } from '../store/access';
 import { setCorner, setSearching } from '../store/layout';
 import { actions, devicePreferred, isLocked, loadConversation, refreshConversations, shownTitle, useStore, useViewer } from '../store/store';
@@ -584,7 +584,9 @@ export function ConversationPage({ id }: { id: string }) {
   useEffect(() => {
     let live = true;
     setFailed(false);
-    loadConversation(id).catch((error: unknown) => {
+    loadConversation(id).then(() => {
+      if (live) void followWriting(id);
+    }, (error: unknown) => {
       if (!live) return;
       if (error instanceof ApiError && error.notFound) setMissing(true);
       else if (!(error instanceof ApiError && error.signedOut)) setFailed(true);

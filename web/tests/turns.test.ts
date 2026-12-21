@@ -1,9 +1,9 @@
 // A reply is written into its own message, found by its id. Stop and retry address it by id too.
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { TurnEvent } from '../src/api/types';
-import { applyTurnEvent, retry, runTurn, startConversation, stopTurn } from '../src/services/ask';
+import { applyTurnEvent, followWriting, retry, runTurn, startConversation, stopTurn } from '../src/services/ask';
 import { setFetch } from '../src/api/http';
-import { actions, getState } from '../src/store/store';
+import { actions, getState, loadConversation } from '../src/store/store';
 import { bootAs, until } from './helpers';
 
 const conv = (id: string) => getState().conversations.find((c) => c.id === id)!;
@@ -167,6 +167,60 @@ describe('a streamed reply', () => {
     const reply = conv(id).messages.find((m) => m.id === replyId);
     expect(reply).toMatchObject({ text: 'Synthetic half, then the rest.' });
     expect(reply?.streaming).toBeFalsy();
+  }, 15_000);
+
+  it('reads a reply cut off by a dropped connection back until the service finishes it', async () => {
+    const { fake } = await bootAs('staff');
+    const id = await startConversation('Synthetic question on a train');
+    const youId = '33333333-3333-4333-8333-333333333333';
+    const replyId = '44444444-4444-4444-8444-444444444444';
+    let reads = 0;
+    setFetch(async (input, init) => {
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (method === 'POST' && /\/turns$/.test(input)) {
+        // The connection drops after the first words: no done event.
+        const frames = [
+          `event: message\ndata: ${JSON.stringify({ messageId: youId, replyId })}\n\n`,
+          `event: delta\ndata: ${JSON.stringify({ replyId, text: 'Synthetic first' })}\n\n`,
+        ].join('');
+        return new Response(frames, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+      }
+      if (method === 'GET' && input.endsWith(`/v1/conversations/${id}`)) {
+        reads += 1;
+        const body = (await (await fake.fetch(input, init)).json()) as { conversation: { messages: unknown[] } };
+        body.conversation.messages.push({ id: youId, from: 'you', text: 'Synthetic question on a train' },
+          reads === 1 ? { id: replyId, from: 'idk', text: 'Synthetic first', streaming: true }
+            : { id: replyId, from: 'idk', text: 'Synthetic first words, and the rest.' });
+        return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return fake.fetch(input, init);
+    });
+    await runTurn(id, 'Synthetic question on a train');
+    expect(reads).toBe(2);
+    const reply = conv(id).messages.find((m) => m.id === replyId);
+    expect(reply).toMatchObject({ text: 'Synthetic first words, and the rest.' });
+    expect(reply?.streaming).toBeFalsy();
+  }, 15_000);
+
+  it('opened while the service is still writing a reply, reads it back until it settles', async () => {
+    const { fake } = await bootAs('staff');
+    const id = await startConversation('Synthetic question before a reload');
+    const replyId = '55555555-5555-4555-8555-555555555555';
+    let reads = 0;
+    setFetch(async (input, init) => {
+      if ((init?.method ?? 'GET').toUpperCase() === 'GET' && input.endsWith(`/v1/conversations/${id}`)) {
+        reads += 1;
+        const body = (await (await fake.fetch(input, init)).json()) as { conversation: { messages: unknown[] } };
+        body.conversation.messages.push(reads === 1 ? { id: replyId, from: 'idk', text: 'Synthetic part', streaming: true }
+          : { id: replyId, from: 'idk', text: 'Synthetic part, and the end.' });
+        return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return fake.fetch(input, init);
+    });
+    await loadConversation(id, true);
+    await followWriting(id);
+    expect(reads).toBe(2);
+    expect(conv(id).messages.find((m) => m.id === replyId)).toMatchObject({ text: 'Synthetic part, and the end.' });
   }, 15_000);
 
   it('sends a message that may not have arrived again with the same key, so the service never takes it twice', async () => {

@@ -241,21 +241,30 @@ async function stream(convId: string, turn: { pending: string; youPending?: stri
     // The first send is still being answered, by the service (or, with device protection, by the tab
     // that sent it, which seals and hands it back itself: nothing to seal or read back here).
     if (getState().conversations.find((c) => c.id === convId)?.protection === 'device') return;
-    // Read the saved reply until it settles, so the page does not stay on a half-written answer.
-    for (let i = 0; i < SETTLE_READS && !running.has(convId); i += 1) {
-      await pause(SETTLE_EVERY_MS);
-      if (running.has(convId)) return;
-      await loadConversation(convId, true).catch(() => {});
-      const reply = getState().conversations.find((c) => c.id === convId)?.messages.find((m) => m.id === turn.replyId);
-      if (!reply?.streaming) return;
-    }
+    await settle(convId, turn.replyId);
     return;
   }
   // Device protection: the service kept nothing of this turn it can read. Seal it here and hand it back.
   // If that fails, what this tab holds stays on screen: reading the service's copy now would blank it.
   if (!(await sealTurn(convId, turn))) return;
   // The reply as the service saved it (its sources, the request card, a decline) replaces what streamed.
-  if (!running.has(convId)) await loadConversation(convId, true).catch(() => {});
+  if (running.has(convId)) return;
+  await loadConversation(convId, true).catch(() => {});
+  // Cut off mid-reply, the service carries on writing it: read it back until it settles, so the page
+  // does not stay on a half-written answer that blocks the next message.
+  const saved = getState().conversations.find((c) => c.id === convId)?.messages.find((m) => m.id === turn.replyId);
+  if (saved?.streaming) await settle(convId, turn.replyId);
+}
+
+/** Reads the saved reply until it is no longer being written, so the page does not stay on a half-written answer. */
+async function settle(convId: string, replyId: string | null) {
+  for (let i = 0; i < SETTLE_READS && !running.has(convId); i += 1) {
+    await pause(SETTLE_EVERY_MS);
+    if (running.has(convId)) return;
+    await loadConversation(convId, true).catch(() => {});
+    const reply = getState().conversations.find((c) => c.id === convId)?.messages.find((m) => m.id === replyId);
+    if (!reply?.streaming) return;
+  }
 }
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -412,6 +421,19 @@ export async function retry(id: string) {
     }),
   );
   await stream(id, turn, (onEvent, signal) => api.retryTurn(id, reply.id, onEvent, signal, again));
+}
+
+/**
+ * Opened while a reply is still being written by the service (the page was reloaded, or left mid-reply):
+ * reads it back until it settles. Not while this tab runs a turn, and not for device protection, whose
+ * replies are written and sealed by the tab that sent them.
+ */
+export async function followWriting(id: string) {
+  if (running.has(id)) return;
+  const c = getState().conversations.find((x) => x.id === id);
+  if (!c || c.protection === 'device') return;
+  const writing = c.messages.find((m) => m.from === 'idk' && m.streaming);
+  if (writing) await settle(id, writing.id);
 }
 
 /** Reads the conversation again, for what B3 sent while the page was elsewhere. Never during a turn. */
