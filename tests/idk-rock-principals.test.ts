@@ -37,6 +37,28 @@ describe('Rock principal membership', () => {
     expect(decideCapabilities({ activePerson: true, seesInternalRock: false, memberOf: new Set(), principals: member }, grants).has('read-leaders')).toBe(false);
   });
 
+  it('answers for an access map naming more than 100 principals, asking Rock once per role', async () => {
+    const guid = (n: number) => `${n.toString(16).padStart(8, '0')}-0000-4000-8000-000000000000`;
+    const groupGuid = (n: number) => `${n.toString(16).padStart(8, '0')}-1111-4111-8111-111111111111`;
+    // 120 principals: 40 roles, each scoped to three groups.
+    const candidates = new Set<string>();
+    for (let r = 1; r <= 40; r += 1) for (let g = 1; g <= 3; g += 1) candidates.add(`GroupRole:${guid(r)}:${groupGuid(g)}`);
+    const asked: string[] = [];
+    const read = createRockPrincipalMemberships({ apiUrl: 'https://rock.example.test/api', apiKey: 'synthetic', transport: async (url) => {
+      const name = new URL(url).pathname.split('/').at(-1) ?? '';
+      asked.push(name);
+      const rows: Record<string, unknown[]> = {
+        GroupTypeRoles: [{ Id: 30, Guid: guid(1), GroupTypeId: 25 }],
+        GroupMembers: [{ GroupId: 20, GroupRoleId: 30, GroupMemberStatus: 1 }],
+        Groups: [{ Id: 20, Guid: groupGuid(2), GroupTypeId: 25, IsActive: true, IsSecurityRole: false }],
+      };
+      return new Response(JSON.stringify(rows[name] ?? []));
+    } });
+    expect([...await read('9001', candidates)]).toEqual([`GroupRole:${guid(1)}:${groupGuid(2)}`]);
+    // 40 distinct roles in batches of 12: four requests, not ten.
+    expect(asked.filter((n) => n === 'GroupTypeRoles')).toHaveLength(4);
+  });
+
   it('matches a group-scoped role only in the named active group, without broadening it', async () => {
     const group = '44444444-4444-4444-8444-444444444444';
     const other = '55555555-5555-4555-8555-555555555555';
