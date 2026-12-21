@@ -32,6 +32,7 @@ import {
   mcp,
   OPERATOR_ROCK_ID,
   ORIGIN,
+  READER_ROCK_ID,
   requestIdOf,
   resetBridge,
   sessionCookie,
@@ -385,6 +386,123 @@ describe('browser publisher bridge (/oauth/browser)', () => {
     const { access_token: siblingToken } = await siblingRenewed.json() as { access_token: string };
     const siblingHealth = await handler(mcp(siblingToken, 'tools/call', { name: 'idk_health', arguments: {} }));
     expect(siblingHealth.status).toBe(200);
+  });
+
+  it('pairs across two separate browsers: bot starts, operator approves in own browser, bot completes', async () => {
+    const handler = buildBrowserHandler(false);
+    const botJar = new Jar();
+    const operatorJar = new Jar();
+    const readerJar = new Jar();
+
+    // 1. Bot browser (unauthenticated as any Rock person) starts pairing.
+    const started = await handler(form('/oauth/browser/pair', { client_id: BROWSER_CLIENT }, { origin: ORIGIN }));
+    expect(started.status).toBe(200);
+    botJar.absorb(started);
+    expect(botJar.has(BROWSER_PKCE_COOKIE)).toBe(true);
+    const startHtml = await started.text();
+    const pairMatch = /id="pairing-code"[^>]*>([A-Z0-9]{4}-[A-Z0-9]{4})</.exec(startHtml);
+    expect(pairMatch).not.toBeNull();
+    const pairCode = pairMatch?.[1] ?? '';
+
+    // 2. Completing before operator approval stays pending and mints no tokens.
+    const early = await handler(form('/oauth/browser/complete', {}, { origin: ORIGIN, cookie: botJar.header() }));
+    expect(early.status).toBe(200);
+    expect(await early.text()).toContain('Waiting for operator approval');
+    expect(botJar.has(BROWSER_ACCESS_COOKIE)).toBe(false);
+
+    // 3. Unauthenticated /approve redirects to sign-in; non-operator gets 403.
+    const unauthApprove = await handler(new Request(`${ORIGIN}/oauth/browser/approve`));
+    expect(unauthApprove.status).toBe(302);
+    expect(unauthApprove.headers.get('location')).toBe(`${ORIGIN}/auth/sign-in?return=%2Foauth%2Fbrowser%2Fapprove`);
+
+    readerJar.setRaw(await sessionCookie(w, READER_ROCK_ID));
+    const readerGet = await handler(new Request(`${ORIGIN}/oauth/browser/approve`, { headers: { cookie: readerJar.header() } }));
+    expect(readerGet.status).toBe(403);
+    const readerPost = await handler(form('/oauth/browser/approve', {
+      action: 'decide', pair_code: pairCode, decision: 'approve', scope: ['health:read'],
+    }, { origin: ORIGIN, cookie: readerJar.header() }));
+    expect(readerPost.status).toBe(403);
+
+    // 4. Operator signs into their OWN separate browser and looks up the pairing code.
+    operatorJar.setRaw(await sessionCookie(w, OPERATOR_ROCK_ID));
+    const approveForm = await handler(new Request(`${ORIGIN}/oauth/browser/approve`, { headers: { cookie: operatorJar.header() } }));
+    expect(approveForm.status).toBe(200);
+
+    const review = await handler(form('/oauth/browser/approve', {
+      action: 'lookup', pair_code: pairCode.toLowerCase().replace('-', ' '),
+    }, { origin: ORIGIN, cookie: operatorJar.header() }));
+    expect(review.status).toBe(200);
+    const reviewHtml = await review.text();
+    expect(reviewHtml).toContain(BOT);
+    expect(reviewHtml).toContain(BROWSER_CLIENT);
+    expect(reviewHtml).toContain('preview');
+    expect(reviewHtml).not.toMatch(/roll back|deprecate|change sources/i);
+
+    // 5. Operator approves in their own browser; operator browser receives NO bot cookies.
+    const approved = await handler(form('/oauth/browser/approve', {
+      action: 'decide',
+      pair_code: pairCode,
+      decision: 'approve',
+      scope: ['health:read', 'knowledge:read', 'knowledge:publish', 'offline_access'],
+    }, { origin: ORIGIN, cookie: operatorJar.header() }));
+    expect(approved.status).toBe(200);
+    expect(await approved.text()).toContain('Pairing approved');
+    operatorJar.absorb(approved);
+    expect(operatorJar.has(BROWSER_ACCESS_COOKIE)).toBe(false);
+    expect(operatorJar.has(BROWSER_REFRESH_COOKIE)).toBe(false);
+
+    // 6. Another browser without the bot's PKCE cookie cannot steal the grant.
+    const stolen = await handler(form('/oauth/browser/complete', {}, { origin: ORIGIN }));
+    expect(stolen.status).toBe(200);
+    expect(stolen.headers.getSetCookie().some((c) => c.startsWith(`${BROWSER_ACCESS_COOKIE}=idk_`))).toBe(false);
+
+    // 7. Bot's own browser completes pairing and receives HttpOnly publisher cookies.
+    const completed = await handler(form('/oauth/browser/complete', {}, { origin: ORIGIN, cookie: botJar.header() }));
+    expect(completed.status).toBe(303);
+    expect(completed.headers.get('location')).toBe(`${ORIGIN}/oauth/browser`);
+    botJar.absorb(completed);
+    expect(botJar.has(BROWSER_PKCE_COOKIE)).toBe(false);
+    expect(botJar.has(BROWSER_ACCESS_COOKIE)).toBe(true);
+    expect(botJar.has(BROWSER_REFRESH_COOKIE)).toBe(true);
+
+    // 8. Bot browser is connected as worker:bananabot with only the 6 authorized tools.
+    const workspace = await handler(new Request(`${ORIGIN}/oauth/browser`, { headers: { cookie: botJar.header() } }));
+    expect(workspace.status).toBe(200);
+    const wsHtml = await workspace.text();
+    expect(wsHtml).toContain(BOT);
+    expect(wsHtml).toContain('data-tool="knowledge_publish"');
+    expect(wsHtml).not.toContain('data-tool="sources_update"');
+
+    const health = await handler(form('/oauth/browser/tool', { tool: 'idk_health' }, {
+      origin: ORIGIN, cookie: botJar.header(), accept: 'application/json',
+    }));
+    expect(health.status).toBe(200);
+    const denied = await handler(form('/oauth/browser/tool', { tool: 'knowledge_rollback' }, {
+      origin: ORIGIN, cookie: botJar.header(), accept: 'application/json',
+    }));
+    expect(denied.status).toBe(403);
+  });
+
+  it('denies cross-browser pairing cleanly without creating a grant', async () => {
+    const handler = buildBrowserHandler(false);
+    const botJar = new Jar();
+    const operatorJar = new Jar();
+    operatorJar.setRaw(await sessionCookie(w, OPERATOR_ROCK_ID));
+
+    const started = await handler(form('/oauth/browser/pair', { client_id: BROWSER_CLIENT }, { origin: ORIGIN }));
+    botJar.absorb(started);
+    const pairCode = /id="pairing-code"[^>]*>([A-Z0-9]{4}-[A-Z0-9]{4})</.exec(await started.text())?.[1] ?? '';
+
+    const denied = await handler(form('/oauth/browser/approve', {
+      action: 'decide', pair_code: pairCode, decision: 'deny',
+    }, { origin: ORIGIN, cookie: operatorJar.header() }));
+    expect(denied.status).toBe(200);
+    expect(await denied.text()).toContain('Pairing denied');
+
+    const completed = await handler(form('/oauth/browser/complete', {}, { origin: ORIGIN, cookie: botJar.header() }));
+    expect(completed.status).toBe(200);
+    expect(await completed.text()).toContain('Pairing expired, was denied, or was already used');
+    expect(await w.db.admin('SELECT 1 FROM idk.oauth_grants')).toHaveLength(0);
   });
 });
 

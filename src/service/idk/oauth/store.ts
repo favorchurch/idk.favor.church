@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { STEWARD_KILL_SWITCH } from '../../../domain/idk/authorization.js';
 import type { ActorScope, Database, Queryable } from '../../../ports/idk/database.js';
 import type { DotsBridgeConfig } from './config.js';
@@ -12,6 +12,8 @@ import { credentialFits, digest, newCredential, pkceMatches } from './tokens.js'
  */
 export const REQUEST_SECONDS = 600;
 export const CODE_SECONDS = 60;
+/** Cross-browser pairing gives the bot's browser up to two minutes (0014's schema ceiling) to claim the code. */
+export const PAIRING_CODE_SECONDS = 120;
 /** How long after a refresh token is spent a second use counts as the same client racing itself. */
 export const REFRESH_RACE_SECONDS = 10;
 
@@ -117,6 +119,24 @@ export class BridgeStore {
     });
   }
 
+  /** The undecided, unexpired pairing request for a hashed pairing code and exact browser callback, or null. */
+  async readPairingRequest(stateTag: string, redirectUri: string): Promise<(PendingRequest & { readonly idHash: string }) | null> {
+    return this.#db.transaction(this.#lookup, async (tx) => {
+      const found = await tx.query<{ id_hash: string; client_id: string; client_name: string; redirect_uri: string;
+        state: string | null; scopes: string[]; expires_at: string | Date; decided_at: unknown }>(
+        `SELECT id_hash, client_id, client_name, redirect_uri, state, scopes, expires_at, decided_at FROM idk.oauth_requests
+         WHERE environment = $1 AND state = $2 AND redirect_uri = $3 ORDER BY created_at DESC LIMIT 2`,
+        [this.#config.environment, stateTag, redirectUri]);
+      if (found.rows.length !== 1) return null;
+      const row = found.rows[0];
+      if (row === undefined || row.decided_at !== null || past(row.expires_at, this.#now())) return null;
+      return {
+        idHash: row.id_hash, clientId: row.client_id, clientName: row.client_name, redirectUri: row.redirect_uri,
+        state: row.state, scopes: row.scopes,
+      };
+    });
+  }
+
   /**
    * An operator's decision, made once. Approving creates the grant (superseding any live grant
    * for the same client and subject) and a one-minute code. Returns null when the request is
@@ -125,19 +145,37 @@ export class BridgeStore {
   async decide(operatorId: string, id: string, approved: readonly string[] | null):
     Promise<(PendingRequest & { readonly code: string | null; readonly grantId: string | null }) | null> {
     if (!credentialFits(id, 'request', this.#config.environment)) return null;
+    return this.#decideByHash(operatorId, digest(id), approved, CODE_SECONDS);
+  }
+
+  /** Operator decision for a cross-browser pairing request, looked up by its hashed pairing code. */
+  async decidePairing(operatorId: string, stateTag: string, redirectUri: string, approved: readonly string[] | null):
+    Promise<(PendingRequest & { readonly grantId: string | null }) | null> {
+    const found = await this.readPairingRequest(stateTag, redirectUri);
+    if (found === null) return null;
+    const decided = await this.#decideByHash(operatorId, found.idHash, approved, PAIRING_CODE_SECONDS);
+    if (decided === null) return null;
+    return {
+      clientId: decided.clientId, clientName: decided.clientName, redirectUri: decided.redirectUri,
+      state: decided.state, scopes: decided.scopes, grantId: decided.grantId,
+    };
+  }
+
+  async #decideByHash(operatorId: string, idHash: string, approved: readonly string[] | null, codeSeconds: number):
+    Promise<(PendingRequest & { readonly code: string | null; readonly grantId: string | null }) | null> {
     const now = this.#now();
     const scope: ActorScope = { role: 'worker', actorId: operatorId, audiences: [] };
     return this.#db.transaction(scope, async (tx) => {
       const found = await tx.query<{ client_id: string; client_name: string; redirect_uri: string; state: string | null;
         scopes: string[]; code_challenge: string; resource: string; expires_at: string | Date; decided_at: unknown }>(
         `SELECT client_id, client_name, redirect_uri, state, scopes, code_challenge, resource, expires_at, decided_at
-         FROM idk.oauth_requests WHERE id_hash = $1 AND environment = $2 FOR UPDATE`, [digest(id), this.#config.environment]);
+         FROM idk.oauth_requests WHERE id_hash = $1 AND environment = $2 FOR UPDATE`, [idHash, this.#config.environment]);
       const row = found.rows[0];
       if (row === undefined || row.decided_at !== null || past(row.expires_at, now)) return null;
       const subject = this.#subjectOf(row.client_id);
       if (subject === undefined) return null;
       await tx.query('UPDATE idk.oauth_requests SET decided_at = $2::timestamptz, decided_by = $3 WHERE id_hash = $1',
-        [digest(id), iso(now), operatorId]);
+        [idHash, iso(now), operatorId]);
       const base = { clientId: row.client_id, clientName: row.client_name, redirectUri: row.redirect_uri, state: row.state };
       if (approved === null) {
         await auditOperator(tx, operatorId, iso(now), 'admin.oauth.deny', row.client_id, {});
@@ -162,12 +200,63 @@ export class BridgeStore {
         `INSERT INTO idk.oauth_codes (code_hash, grant_id, environment, client_id, redirect_uri, code_challenge, created_at, expires_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7::timestamptz, $8::timestamptz)`,
         [digest(code), grantId, this.#config.environment, row.client_id, row.redirect_uri, row.code_challenge, iso(now),
-          iso(now + CODE_SECONDS * 1000)]);
+          iso(now + codeSeconds * 1000)]);
       await auditOperator(tx, operatorId, iso(now), 'admin.oauth.approve', grantId, {
         client: row.client_id, subject, scopes: approved, superseded: superseded.rowCount,
       });
       return { ...base, scopes: approved, code, grantId };
     });
+  }
+
+  /**
+   * Claims an operator-approved cross-browser pairing grant using the originating browser's PKCE
+   * verifier. Returns `'pending'` while the pairing request is still waiting for operator approval.
+   */
+  async claimPairedCode(input: { clientId: string; redirectUri: string; verifier: unknown; resource: string | null }):
+    Promise<IssuedTokens | 'pending' | TokenError> {
+    if (typeof input.verifier !== 'string' || input.verifier.length < 43 || input.verifier.length > 128) return 'invalid_grant';
+    const subject = this.#subjectOf(input.clientId);
+    if (subject === undefined) return 'invalid_grant';
+    const challenge = createHash('sha256').update(input.verifier, 'ascii').digest('base64url');
+    const now = this.#now();
+    const outcome = await this.#db.transaction(this.#as(subject), async (tx): Promise<IssuedTokens | 'pending' | TokenError | 'reused'> => {
+      const found = await tx.query<{ code_hash: string; grant_id: string; client_id: string; redirect_uri: string;
+        code_challenge: string; expires_at: string | Date; used_at: unknown }>(
+        `SELECT code_hash, grant_id, client_id, redirect_uri, code_challenge, expires_at, used_at
+         FROM idk.oauth_codes
+         WHERE environment = $1 AND client_id = $2 AND redirect_uri = $3 AND code_challenge = $4
+         ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
+        [this.#config.environment, input.clientId, input.redirectUri, challenge]);
+      const row = found.rows[0];
+      if (row === undefined) {
+        const req = await tx.query<{ expires_at: string | Date; decided_at: unknown }>(
+          `SELECT expires_at, decided_at FROM idk.oauth_requests
+           WHERE environment = $1 AND client_id = $2 AND redirect_uri = $3 AND code_challenge = $4
+           ORDER BY created_at DESC LIMIT 1`,
+          [this.#config.environment, input.clientId, input.redirectUri, challenge]);
+        const pending = req.rows[0];
+        if (pending !== undefined && pending.decided_at === null && !past(pending.expires_at, now)) {
+          return 'pending';
+        }
+        return 'invalid_grant';
+      }
+      if (row.used_at !== null) {
+        await this.#revokeGrant(tx, row.grant_id, 'code-reused', now);
+        await auditWorker(tx, subject, iso(now), 'oauth.code.reuse', row.grant_id, {});
+        return 'reused';
+      }
+      if (past(row.expires_at, now) || !pkceMatches(input.verifier, row.code_challenge)) {
+        return 'invalid_grant';
+      }
+      await tx.query('UPDATE idk.oauth_codes SET used_at = $2::timestamptz WHERE code_hash = $1', [row.code_hash, iso(now)]);
+      const grant = await this.#grant(tx, row.grant_id);
+      if (grant === null) return 'invalid_grant';
+      if (input.resource !== null && input.resource !== grant.resource) return 'invalid_target';
+      const issued = await this.#issue(tx, grant, grant.scopes, now);
+      await auditWorker(tx, subject, iso(now), 'oauth.token.issue', grant.id, { grant: 'browser_pairing' });
+      return issued;
+    });
+    return outcome === 'reused' ? 'invalid_grant' : outcome;
   }
 
   /** Authorization code grant (OAuth 2.1 section 4.1.3) with PKCE. A reused code revokes its grant. */
