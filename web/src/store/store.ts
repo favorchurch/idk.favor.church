@@ -571,7 +571,16 @@ export const actions = {
           const { [slug]: _old, ...rest } = p.useful;
           return { ...p, useful: value ? { ...rest, [slug]: { value, version, at: today() } } : rest };
         }),
-      () => api.helpfulness(articleIdOf(state, slug), { version, value, ...(note ? { note } : {}) }),
+      async () => {
+        try {
+          await api.helpfulness(articleIdOf(state, slug), { version, value, ...(note ? { note } : {}) });
+        } catch (error) {
+          // B3 published a newer version that this tab has not heard of yet. Read the article again,
+          // so the page says so and offers the new version, instead of refusing every try in silence.
+          if (error instanceof ApiError && error.code === 'stale') void loadArticle(slug, true).catch(() => {});
+          throw error;
+        }
+      },
     );
   },
   /** Where the reader is. Not sent at all while they have history paused. */
@@ -579,26 +588,25 @@ export const actions = {
     const article = state.articles[slug];
     if (!article || personalOf(state, state.viewerId).historyPaused) return;
     const version = shown ?? article.version;
+    // Finishing an article is remembered. Scrolling back up, or opening it again at the top, does
+    // not un-finish it: here or on the service, which keeps whatever it is sent.
+    const had = personalOf(state, state.viewerId).reading[slug];
+    const kept = Math.max(progress, had?.version === version ? (had.progress ?? 0) : 0);
+    const now = Date.now();
     update((s) =>
       mine(s, (p) => ({
         ...p,
         reading: {
           ...p.reading,
-          [slug]: {
-            at: today(),
-            // Finishing an article is remembered. Scrolling back up does not un-finish it.
-            progress: Math.max(progress, p.reading[slug]?.version === version ? (p.reading[slug]?.progress ?? 0) : 0),
-            section,
-            version,
-          },
+          // A full time, like the service's own records, so two reads on one day sort by when.
+          [slug]: { at: new Date(now).toISOString(), progress: kept, section, version },
         },
       })),
     );
     const last = lastRead.get(slug);
-    const now = Date.now();
-    if (last && last.section === section && Math.abs(last.progress - progress) < 0.1 && now - last.at < 5000) return;
-    lastRead.set(slug, { at: now, section, progress });
-    void api.reading({ articleId: articleIdOf(state, slug), version, section, progress }).catch(() => {});
+    if (last && last.section === section && Math.abs(last.progress - kept) < 0.1 && now - last.at < 5000) return;
+    lastRead.set(slug, { at: now, section, progress: kept });
+    void api.reading({ articleId: articleIdOf(state, slug), version, section, progress: kept }).catch(() => {});
   },
   clearReading(_who: string) {
     void optimistic((s) => mine(s, (p) => ({ ...p, reading: {} })), () => api.clearReading());
@@ -732,7 +740,16 @@ export const actions = {
     const e = state.escalations.find((x) => x.id === id);
     const sawRevisionId = saw ?? e?.currentRevisionId;
     if (!e || !sawRevisionId) throw new ApiError(409, 'stale', ['The article moved on while you were reading. Look again.']);
-    await api.decide(id, { choice, ...(note ? { note } : {}), sawRevisionId });
+    try {
+      await api.decide(id, { choice, ...(note ? { note } : {}), sawRevisionId });
+    } catch (error) {
+      // The article moved on: read it and the list again, so what is on screen is what a decision
+      // is now about, and the next try names the revision that is current, not the same old one.
+      if (error instanceof ApiError && error.code === 'stale') {
+        await Promise.all([loadArticle(e.slug, true).catch(() => {}), loadEscalations().catch(() => {})]);
+      }
+      throw error;
+    }
     const decided: StewardEscalation = { ...e, status: 'decided', decision: { by, at: new Date().toISOString(), choice, note } };
     update((s) => ({ ...s, escalations: s.escalations.map((x) => (x.id === id ? decided : x)) }));
     await loadArticle(e.slug, true).catch(() => {});

@@ -316,11 +316,29 @@ const REASON: Record<EscalationReason, string> = {
   'restricted-source': 'Restricted source',
 };
 
+/** What needs a person is read when a page that shows it opens. Says how that read went. */
+function useEscalations() {
+  const [status, setStatus] = useState<'reading' | 'failed' | 'ok'>('reading');
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let live = true;
+    setStatus('reading');
+    loadEscalations().then(
+      () => live && setStatus('ok'),
+      () => live && setStatus('failed'),
+    );
+    return () => {
+      live = false;
+    };
+  }, [attempt]);
+  return { status, retry: () => setAttempt((n) => n + 1) };
+}
+
 export function EscalationsPage() {
   const viewer = useViewer();
   const state = useStore((s) => s);
   useEffect(() => setCorner({ context: 'knowledge', slot: null, inset: 0, pose: null }), []);
-  useEffect(() => void loadEscalations().catch(() => {}), []);
+  const loaded = useEscalations();
   // Someone who owns no section gets the same page as an address that does not exist.
   if (!viewer.owns.length) return <NotFound />;
   const open = escalationsFor(state, viewer);
@@ -355,6 +373,21 @@ export function EscalationsPage() {
               </li>
             ))}
           </ul>
+        ) : loaded.status === 'failed' ? (
+          <>
+            <p className="quiet" role="alert">
+              idk could not read what is waiting on you this time.
+            </p>
+            <div className="acts">
+              <button type="button" className="btn btn--line" onClick={loaded.retry}>
+                try again
+              </button>
+            </div>
+          </>
+        ) : loaded.status === 'reading' ? (
+          <p className="quiet loading" aria-busy="true">
+            Getting what needs you…
+          </p>
         ) : (
           <p className="empty">Nothing is waiting on you, which is the usual state. B3 is handling the rest.</p>
         )}
@@ -397,7 +430,7 @@ export function EscalationPage({ id }: { id: string }) {
   const [deciding, setDeciding] = useState(false);
   const [failed, setFailed] = useState('');
   useEffect(() => setCorner({ context: 'knowledge', slot: null, inset: 0, pose: null }), []);
-  useEffect(() => void loadEscalations().catch(() => {}), []);
+  const loaded = useEscalations();
   // If the article changes while the owner is deciding, what they ticked was about another version.
   // So was a tick given before the comparison was there to look at.
   const onScreen = e ? state.articles[e.slug]?.version : undefined;
@@ -418,7 +451,20 @@ export function EscalationPage({ id }: { id: string }) {
     };
   }, [slugHere, attempt]);
 
-  if (!e) return <NotFound />;
+  if (!e) {
+    // Only a list that was read and lacks it makes this an address that does not exist.
+    if (loaded.status === 'failed') return <NotLoaded onRetry={loaded.retry} />;
+    if (loaded.status === 'reading') {
+      return (
+        <div className="page__in page page--narrow">
+          <p className="quiet loading" aria-busy="true">
+            Getting what needs you…
+          </p>
+        </div>
+      );
+    }
+    return <NotFound />;
+  }
   const article = state.articles[e.slug];
   const comparable = !article || Boolean(state.full[e.slug]);
   const diff =

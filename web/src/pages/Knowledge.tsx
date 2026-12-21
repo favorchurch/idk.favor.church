@@ -465,10 +465,21 @@ function Useful({ article, newer }: { article: Article; newer?: () => void }) {
   );
 }
 
+/**
+ * A note being written, kept by article while this tab is open. If B3 publishes a newer version
+ * while it is being written, the form gives way to "open the new version"; the words wait here.
+ */
+const noteDrafts = new Map<string, string>();
+
 function Flagging({ slug, version }: { slug: string; version: number }) {
   const viewer = useViewer();
-  const [mode, setMode] = useState<'ask' | 'form' | 'sent'>('ask');
-  const [note, setNote] = useState('');
+  const [mode, setMode] = useState<'ask' | 'form' | 'sent'>(() => (noteDrafts.get(slug) ? 'form' : 'ask'));
+  const [note, setNoteHere] = useState(() => noteDrafts.get(slug) ?? '');
+  const setNote = (value: string) => {
+    setNoteHere(value);
+    if (value) noteDrafts.set(slug, value);
+    else noteDrafts.delete(slug);
+  };
   const [sending, setSending] = useState(false);
   const [trouble, setTrouble] = useState('');
 
@@ -491,7 +502,10 @@ function Flagging({ slug, version }: { slug: string; version: number }) {
           // "Thanks" only once B3 has the note. A refused note keeps its words, to send again.
           void actions.flag(slug, viewer.id, note.trim(), version).then((took) => {
             setSending(false);
-            if (took) setMode('sent');
+            if (took) {
+              noteDrafts.delete(slug);
+              setMode('sent');
+            }
             else setTrouble('Your note didn’t reach B3. Nothing was lost here, so you can send it again.');
           });
         }}

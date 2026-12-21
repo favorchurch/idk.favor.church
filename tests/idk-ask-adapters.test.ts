@@ -80,6 +80,13 @@ describe('the Basecamp filing adapter', () => {
     const elsewhere = transport((r) => r.url.endsWith('/todos.json')
       ? { status: 200, body: [], headers: { Link: '<https://elsewhere.example.test/page2>; rel="next"' } } : { status: 200, body: [] });
     expect(await provider(elsewhere).find({ dedupeKey: KEY, target, accessToken: 't' })).toEqual({ kind: 'unknown' });
+    // A full page whose next link was lost: Basecamp counted more than were read, so it is not absent.
+    const cut = transport((r) => r.url.endsWith('/todos.json')
+      ? { status: 200, body: [todo(1, 'b'.repeat(64))], headers: { 'X-Total-Count': '51' } } : { status: 200, body: [] });
+    expect(await provider(cut).find({ dedupeKey: KEY, target, accessToken: 't' })).toEqual({ kind: 'unknown' });
+    const counted = transport((r) => r.url.includes('/todos.json')
+      ? { status: 200, body: [todo(1, 'b'.repeat(64))], headers: { 'X-Total-Count': '1' } } : { status: 200, body: [] });
+    expect(await provider(counted).find({ dedupeKey: KEY, target, accessToken: 't' })).toEqual({ kind: 'absent' });
     expect(elsewhere.seen.some((r) => r.url.startsWith('https://elsewhere.example.test'))).toBe(false);
   });
 

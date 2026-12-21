@@ -15,7 +15,23 @@ import { OwnAIButton } from './OwnAI';
 
 export { diffLines, fromText, plainLines, toText } from '../services/content';
 
-export const anchor = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+/** Lowercase words joined by hyphens, accents dropped first, as the service makes section ids. */
+export const anchor = (text: string) =>
+  text.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+/**
+ * Ids for a list of names on one page (trouble symptoms, glossary terms). A name with no Latin
+ * letters or digits still gets an id, and a repeated name gets its own, so every link lands.
+ */
+export function uniqueAnchors(names: readonly string[], fallback: string): string[] {
+  const seen = new Map<string, number>();
+  return names.map((name) => {
+    const base = anchor(name) || fallback;
+    const count = (seen.get(base) ?? 0) + 1;
+    seen.set(base, count);
+    return count === 1 ? base : `${base}-${count}`;
+  });
+}
 /** A heading's section anchor: the id the service gave it when it was published, kept when reworded. */
 export const headingId = (b: { text: string; id?: string }) => b.id ?? anchor(b.text);
 
@@ -439,14 +455,15 @@ export function ArticleBody({ blocks, sources = [], share, article, inert }: Pro
             );
           case 'checklist':
             return <Checklist key={i} id={b.id} article={article} title={b.title} items={b.items} inert={inert} />;
-          case 'trouble':
+          case 'trouble': {
+            const ids = uniqueAnchors(b.items.map((x) => x.symptom), 'issue');
             return (
               <div key={i} className="ab-trouble">
                 {b.items.map((x, j) => (
-                  <section key={j} aria-labelledby={anchor(x.symptom)}>
+                  <section key={j} aria-labelledby={ids[j]}>
                     <div className="ab-trouble__row">
                       <span className="ab-label">You see</span>
-                      <h3 id={anchor(x.symptom)} data-sub={x.symptom}>
+                      <h3 id={ids[j]} data-sub={x.symptom}>
                         {x.symptom}
                       </h3>
                     </div>
@@ -470,6 +487,7 @@ export function ArticleBody({ blocks, sources = [], share, article, inert }: Pro
                 ))}
               </div>
             );
+          }
           case 'request':
             return <RequestBlock key={i} kind={b.kind} text={b.text} inert={inert} />;
           case 'facts':
@@ -548,12 +566,13 @@ export function ArticleBody({ blocks, sources = [], share, article, inert }: Pro
                 </table>
               </div>
             );
-          case 'defs':
+          case 'defs': {
+            const ids = uniqueAnchors(b.items.map((d) => d.term), 'term');
             return (
               <dl key={i} className="ab-defs">
-                {b.items.map((d) => (
-                  <div key={d.term}>
-                    <dt id={`term-${anchor(d.term)}`}>{d.term}</dt>
+                {b.items.map((d, j) => (
+                  <div key={j}>
+                    <dt id={`term-${ids[j] ?? ''}`}>{d.term}</dt>
                     <dd>
                       <T text={d.text} />
                     </dd>
@@ -561,6 +580,7 @@ export function ArticleBody({ blocks, sources = [], share, article, inert }: Pro
                 ))}
               </dl>
             );
+          }
           case 'faq':
             return (
               <div key={i} className="ab-faq">
@@ -674,7 +694,10 @@ export function outline(blocks: Block[]): { text: string; id: string; subs: { te
   for (const b of blocks) {
     if (b.t === 'h2') out.push({ text: b.text, id: headingId(b), subs: [] });
     else if (b.t === 'h3' && out.length) out.at(-1)!.subs.push({ text: b.text, id: headingId(b) });
-    else if (b.t === 'trouble' && out.length) out.at(-1)!.subs.push(...b.items.map((x) => ({ text: x.symptom, id: anchor(x.symptom) })));
+    else if (b.t === 'trouble' && out.length) {
+      const ids = uniqueAnchors(b.items.map((x) => x.symptom), 'issue');
+      out.at(-1)!.subs.push(...b.items.map((x, j) => ({ text: x.symptom, id: ids[j] ?? 'issue' })));
+    }
   }
   return out;
 }

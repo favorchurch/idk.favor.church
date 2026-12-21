@@ -609,7 +609,17 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
       .update(JSON.stringify([parsed.data.conversationId, parsed.data.message]))
       .digest('base64url');
     const claimRaw = JSON.stringify({ state: 'running', token: newId(), request: requestDigest });
-    const claimed = await store.setIfAbsent(key, claimRaw, { ttlSeconds: RUNNING_TURN_SECONDS });
+    let claimed: boolean;
+    try {
+      claimed = await store.setIfAbsent(key, claimRaw, { ttlSeconds: RUNNING_TURN_SECONDS });
+    } catch (error) {
+      // A claim that timed out may still have been stored. Its token is this run's alone, so read
+      // it back: if it is there, the claim is this run's, and the turn goes on rather than being
+      // told it is "still answering" until the claim lapses.
+      const stored = await store.get(key).catch(() => null);
+      if (stored !== claimRaw) throw error;
+      claimed = true;
+    }
     if (!claimed) {
       // A retry of a turn the service already received is answered once: with what that turn said.
       const previous = await load(key, TurnRecordSchema);

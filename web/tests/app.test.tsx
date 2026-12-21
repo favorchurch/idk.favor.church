@@ -625,7 +625,115 @@ describe('saying whether an article was useful', () => {
   });
 });
 
+describe('an answer about a version B3 has since replaced', () => {
+  it('reads the article again and offers the new version', async () => {
+    const { el, unmount, fake } = await open('/connect-basecamp');
+    const shown = getState().articles['connect-basecamp']!.version;
+    const { setFetch } = await import('../src/api/http');
+    setFetch(async (input, init) => {
+      if (input.includes('/helpfulness') && (init?.method ?? 'GET').toUpperCase() === 'PUT') {
+        return new Response(JSON.stringify({ error: 'stale', detail: ['The article has changed.'] }), { status: 409, headers: { 'content-type': 'application/json' } });
+      }
+      const answer = await fake.fetch(input, init);
+      if (!/\/v1\/knowledge\/articles\/connect-basecamp$/.test(input)) return answer;
+      const article = (await answer.json()) as { version: number };
+      return new Response(JSON.stringify({ ...article, version: shown + 1 }), { headers: { 'content-type': 'application/json' } });
+    });
+    const buttons = () => [...el.querySelectorAll<HTMLButtonElement>('.useful button')];
+    await act(async () => buttons().find((b) => /Not useful/.test(b.textContent ?? ''))!.click());
+    await settle(6);
+    expect(el.querySelector('.useful')?.textContent).toMatch(/newer version/);
+    await unmount();
+  });
+
+  it('keeps a note being written when B3 publishes a newer version meanwhile', async () => {
+    const { el, unmount } = await open('/which-request-template');
+    const shown = getState().articles['which-request-template']!.version;
+    const buttons = () => [...el.querySelectorAll<HTMLButtonElement>('.useful button')];
+    await act(async () => buttons().find((b) => /Not useful/.test(b.textContent ?? ''))!.click());
+    await settle(3);
+    await act(async () => [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => /say what was missing/.test(b.textContent ?? ''))!.click());
+    const box = el.querySelector<HTMLTextAreaElement>('#wrong')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(box, 'A synthetic note.');
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () =>
+      update((s) => ({ ...s, articles: { ...s.articles, 'which-request-template': { ...s.articles['which-request-template']!, version: shown + 1 } } })),
+    );
+    await settle(2);
+    expect(el.querySelector('#wrong')).toBeNull();
+    await act(async () => buttons().find((b) => /open the new version/.test(b.textContent ?? ''))!.click());
+    await settle(2);
+    await act(async () => buttons().find((b) => /Not useful/.test(b.textContent ?? ''))!.click());
+    await settle(3);
+    expect(el.querySelector<HTMLTextAreaElement>('#wrong')?.value).toBe('A synthetic note.');
+    await unmount();
+  });
+});
+
 describe('an owner deciding what B3 raised', () => {
+  it('says when what needs a person could not be read, rather than nothing is waiting or no such page', async () => {
+    const { setFetch } = await import('../src/api/http');
+    const got = useFake('owner', 0.02);
+    let fails = 2;
+    setFetch(async (input, init) => {
+      if (/\/v1\/knowledge\/escalations$/.test(input) && fails > 0) {
+        fails -= 1;
+        return new Response(JSON.stringify({ error: 'unavailable' }), { status: 503, headers: { 'content-type': 'application/json' } });
+      }
+      return got.fake.fetch(input, init);
+    });
+    update((s) => ({ ...s, phase: 'booting', escalations: [] }));
+    await act(async () => navigate('/knowledge/needs-a-person'));
+    const list = await render(<App />);
+    await until(() => getState().phase !== 'booting');
+    await settle(8);
+    expect(visibleText(list.el)).not.toMatch(/Nothing is waiting on you/);
+    expect(list.el.querySelector('[role="alert"]')?.textContent).toMatch(/could not read what is waiting/);
+    await list.unmount();
+    await act(async () => navigate('/knowledge/needs-a-person/esc-1'));
+    const one = await render(<App />);
+    await settle(8);
+    expect(visibleText(one.el)).toMatch(/couldn’t open that page/);
+    const again = [...one.el.querySelectorAll<HTMLButtonElement>('button')].find((b) => /^try again$/.test(b.textContent ?? ''));
+    await act(async () => again?.click());
+    await settle(8);
+    expect(visibleText(one.el)).not.toMatch(/couldn’t open that page|idk that page/);
+    await one.unmount();
+  });
+
+  it('reads the article again after a stale refusal, so the next try names the current revision', async () => {
+    const { el, unmount, fake, calls } = await open('/knowledge/needs-a-person/esc-1', 'owner');
+    const { setFetch } = await import('../src/api/http');
+    let moved = false;
+    setFetch(async (input, init) => {
+      calls.push({ method: (init?.method ?? 'GET').toUpperCase(), path: input, body: init?.body });
+      if (input.endsWith('/decide')) {
+        moved = true;
+        return new Response(JSON.stringify({ error: 'stale', detail: ['The article has moved on since you looked.'] }), {
+          status: 409, headers: { 'content-type': 'application/json' },
+        });
+      }
+      const answer = await fake.fetch(input, init);
+      if (!moved || !/\/v1\/knowledge\/articles\/email-cut-offs$/.test(input)) return answer;
+      const article = (await answer.json()) as Record<string, unknown>;
+      return new Response(JSON.stringify({ ...article, revisionId: 'synthetic-newer-revision' }), { headers: { 'content-type': 'application/json' } });
+    });
+    const keep = el.querySelector<HTMLInputElement>('input[name="choice"]:not(:checked)')!;
+    await act(async () => keep.click());
+    const form = () => el.querySelector<HTMLFormElement>('form.decide')!;
+    await act(async () => form().requestSubmit());
+    await settle(6);
+    await act(async () => form().requestSubmit());
+    await settle(6);
+    const sent = calls.filter((c) => c.path.endsWith('/decide')).map((c) => (JSON.parse(String(c.body)) as { sawRevisionId: string }).sawRevisionId);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toBe('synthetic-newer-revision');
+    expect(sent[0]).not.toBe(sent[1]);
+    await unmount();
+  });
+
   it('says why a decision was refused, and sends it once while it is on its way', async () => {
     const { el, unmount, fake, calls } = await open('/knowledge/needs-a-person/esc-1', 'owner');
     const { setFetch } = await import('../src/api/http');
