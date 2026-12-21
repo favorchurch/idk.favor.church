@@ -242,6 +242,12 @@ export function stewardRoutes({ auth, plane, workerToolLimits }: {
           // Naming a question means reading it to check the message against it, so a space
           // message that names one needs the questions scope too.
           if (input.recipient.kind === 'space' && input.recipient.caseId !== undefined) requireScope(worker, S.gapsWrite);
+          // A worker held to a list of tools gets here the same limits as through MCP: writing to an
+          // asker is a follow-up, and naming a question reads it.
+          if (workerToolLimits !== undefined && workerToolLimits.subjects.has(worker.principal.id)) {
+            if (input.recipient.kind === 'asker' && !workerToolLimits.tools.has('questions_post_follow_up')) fail(403, 'forbidden');
+            if (input.recipient.kind === 'space' && input.recipient.caseId !== undefined && !workerToolLimits.tools.has('questions_read')) fail(403, 'forbidden');
+          }
           const result = await plane.chat(worker, input);
           return jsonResponse(result.created ? 201 : 200, result);
         }),
