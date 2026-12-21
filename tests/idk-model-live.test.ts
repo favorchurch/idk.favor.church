@@ -243,6 +243,17 @@ describe('answering with the stored key', () => {
     expect(api.fetch).not.toHaveBeenCalled();
   });
 
+  it('charges nothing for a request refused before it is sent', async () => {
+    const { api, gateway, settings } = live();
+    await settings.setCredential(BEN, KEY);
+    await settings.setLive(BEN, true);
+    await expect(gateway.complete({ ...request, input: [] })).rejects.toMatchObject({ failure: 'invalid_request' });
+    expect(api.fetch).not.toHaveBeenCalled();
+    const totals = await spent();
+    expect(Number(totals.settled)).toBe(0);
+    expect(Number(totals.reserved)).toBe(0);
+  });
+
   it('records only a live billing_error and refuses another call without hitting the provider', async () => {
     const failing = vi.fn((): Promise<Response> => Promise.resolve(new Response(JSON.stringify({
       type: 'error', error: { type: 'billing_error', message: 'synthetic billing failure' },

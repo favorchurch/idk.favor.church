@@ -284,13 +284,23 @@ describe('person sessions', () => {
     expect(callback.headers.getSetCookie().find((c) => c.startsWith(IDK_SESSION_COOKIE))).toContain('Max-Age=28800');
   });
 
-  it('keeps a person signed in for about a year when idk is told to, however soon the sign-in proof ends', async () => {
+  it('keeps a person signed in for about a year of use when idk is told to, however soon the sign-in proof ends', async () => {
     const s = setup({ signIn: fakeSignIn(PERSON, 3600_000), staySignedIn: true });
     const { callback, cookie } = await signIn(s);
     expect(callback.headers.getSetCookie().find((c) => c.startsWith(IDK_SESSION_COOKIE))).toContain('Max-Age=34560000');
-    clock.now += 399 * 24 * 3600_000;
-    expect(await s.identity.authenticator.person(asPerson(cookie))).not.toBeNull();
+    // Held a day at a time, carried on by each use: the session store keeps no entry longer.
+    for (let day = 1; day <= 399; day += 1) {
+      clock.now += 24 * 3600_000 - 60_000;
+      expect(await s.identity.authenticator.person(asPerson(cookie))).not.toBeNull();
+    }
     clock.now += 2 * 24 * 3600_000;
+    expect(await s.identity.authenticator.person(asPerson(cookie))).toBeNull();
+  });
+
+  it('signs a person out after more than a day away, as the store holds a session a day at a time', async () => {
+    const s = setup({ signIn: fakeSignIn(PERSON, 3600_000), staySignedIn: true });
+    const { cookie } = await signIn(s);
+    clock.now += 25 * 3600_000;
     expect(await s.identity.authenticator.person(asPerson(cookie))).toBeNull();
   });
 

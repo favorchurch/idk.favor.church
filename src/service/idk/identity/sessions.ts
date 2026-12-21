@@ -32,6 +32,12 @@ const MAX_SESSION_SECONDS = 8 * 60 * 60;
 /** The sign-in proof is a token that lives hours. It says who someone is when they sign in, not how long they stay. */
 const STAY_SIGNED_IN_SECONDS = 400 * 24 * 60 * 60;
 /**
+ * The session store holds an entry for a day at most (the Postgres store refuses longer, and its
+ * table checks it). A longer session is held a day at a time: each use in its second half holds it
+ * for another day, up to `expiresAt`. Someone away for more than a day signs in again.
+ */
+const HELD_SECONDS = 24 * 60 * 60;
+/**
  * How long a started sign-in waits for its callback. A first sign-in can include verifying an email
  * and registering with Rock, which can take longer than ten minutes. The state is still single-use
  * and bound to the browser that started it.
@@ -47,6 +53,8 @@ const SessionRecord = z.object({
   rockPersonId: z.string().regex(/^[1-9][0-9]{0,9}$/),
   displayName: z.string().min(1).max(120),
   expiresAt: z.number(),
+  /** Until when the store holds the entry, when that is sooner than `expiresAt`. */
+  heldUntil: z.number().optional(),
 }).strict();
 export type SessionRecord = z.infer<typeof SessionRecord>;
 
@@ -132,6 +140,19 @@ export function createPersonSessions(options: SessionOptions): PersonSessions {
         if (!parsed.success) return null;
         // A session from another environment never works here, whatever store it was found in.
         if (parsed.data.environment !== options.environment || parsed.data.expiresAt <= options.now()) return null;
+        const now = options.now();
+        const held = parsed.data.heldUntil ?? parsed.data.expiresAt;
+        if (parsed.data.expiresAt > held && held - now < (HELD_SECONDS * 1000) / 2) {
+          const heldUntil = Math.min(parsed.data.expiresAt, now + HELD_SECONDS * 1000);
+          const ttlSeconds = Math.floor((heldUntil - now) / 1000);
+          // Only if the entry is still this one: a sign-out meanwhile is never undone.
+          if (ttlSeconds > 0) {
+            await options.store.applyIfUnchanged({
+              expect: [{ key: sessionKey(id), value: raw }],
+              write: [{ key: sessionKey(id), value: JSON.stringify({ ...parsed.data, heldUntil }), ttlSeconds }],
+            }).catch(() => false);
+          }
+        }
         return parsed.data;
       } catch (error) {
         // An outage is not "signed out": the caller answers it as unavailable, so a blip in the
@@ -194,6 +215,7 @@ export function createPersonSessions(options: SessionOptions): PersonSessions {
         : Math.min(result.identity.expiresAt.getTime(), now + MAX_SESSION_SECONDS * 1000);
       const seconds = Math.floor((expiresAt - now) / 1000);
       if (seconds <= 0) return failed('refused');
+      const heldSeconds = Math.min(seconds, HELD_SECONDS);
       const id = token(32);
       const signedInAs = result.displayName.trim().slice(0, 120);
       const record: SessionRecord = {
@@ -202,9 +224,10 @@ export function createPersonSessions(options: SessionOptions): PersonSessions {
         rockPersonId: result.identity.rockPersonId,
         displayName: signedInAs || 'Signed in',
         expiresAt,
+        ...(heldSeconds < seconds ? { heldUntil: now + heldSeconds * 1000 } : {}),
       };
       try {
-        await options.store.set(sessionKey(id), JSON.stringify(SessionRecord.parse(record)), { ttlSeconds: seconds });
+        await options.store.set(sessionKey(id), JSON.stringify(SessionRecord.parse(record)), { ttlSeconds: heldSeconds });
       } catch {
         return json(503, { error: 'unavailable' }, [clear(IDK_SIGN_IN_COOKIE)]);
       }

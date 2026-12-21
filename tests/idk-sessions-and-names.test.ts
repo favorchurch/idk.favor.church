@@ -255,6 +255,27 @@ const sessionCookie = (response: Response) =>
   (response.headers.getSetCookie().find((c) => c.startsWith(`${IDK_SESSION_COOKIE}=`)) ?? '').split(';')[0] ?? '';
 
 describe('person sessions on the Postgres store', () => {
+  it('signs in with stay-signed-in, as the Auth0 sign-in does, and keeps the person signed in while they use idk', async () => {
+    clock.now = T0;
+    const { identity, handler } = identityOn(store(), { staySignedIn: true });
+    const { state, signInCookie } = await start(handler);
+    const done = await callback(handler, state, signInCookie);
+    expect(done.status).toBe(302);
+    expect(done.headers.getSetCookie().find((c) => c.startsWith(IDK_SESSION_COOKIE))).toContain('Max-Age=34560000');
+    const cookie = sessionCookie(done);
+    const me = () => handler(new Request(`${ORIGIN}/v1/me`, { headers: { cookie } }));
+    // Each day of use carries the session on, a day at a time.
+    for (let day = 0; day < 5; day += 1) {
+      clock.now += 20 * 3600_000;
+      expect((await me()).status).toBe(200);
+    }
+    // The store holds it a day at a time: away for longer, the person signs in again.
+    clock.now += 25 * 3600_000;
+    expect((await me()).status).toBe(401);
+    clock.now = T0;
+    void identity;
+  });
+
   it('signs in, reads, signs out and expires, with idk needing no Redis', async () => {
     clock.now = T0;
     const { identity, handler } = identityOn(store());
