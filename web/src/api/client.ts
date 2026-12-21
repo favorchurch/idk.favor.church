@@ -118,7 +118,9 @@ export const clearReading = () => api<void>('/v1/me/reading', { method: 'DELETE'
 export const myKnowledge = async (by: string): Promise<MyKnowledgeResponse> =>
   fromMyKnowledge(await api<WireMyKnowledge>('/v1/me/knowledge'), by);
 export const preferences = () => api<Preferences>('/v1/me/preferences');
-export const patchPreferences = (patch: Partial<Preferences>) => api<Preferences>('/v1/me/preferences', { method: 'PATCH', body: patch });
+/** `dismiss` adds one suggestion to those set aside, keeping what another tab set aside meanwhile. */
+export const patchPreferences = (patch: Partial<Preferences> & { dismiss?: string }) =>
+  api<Preferences>('/v1/me/preferences', { method: 'PATCH', body: patch });
 
 /**
  * A correction to an article, against the revision the writer had open. New articles are not

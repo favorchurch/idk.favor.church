@@ -155,7 +155,7 @@ const idList = (v: unknown, max: number): v is string[] =>
   Array.isArray(v) && v.length <= max && v.every((x) => typeof x === 'string' && x.length <= 120 && x.trim() !== '');
 
 export async function updatePreferences(tx: Queryable, reader: Reader, body: Record<string, unknown>, at: number): Promise<Result<Preferences>> {
-  const allowed = ['campus', 'historyPaused', 'suggestions', 'rockUsage', 'quickLinks', 'signalsOff', 'dismissed'];
+  const allowed = ['campus', 'historyPaused', 'suggestions', 'rockUsage', 'quickLinks', 'signalsOff', 'dismissed', 'dismiss'];
   const unknown = Object.keys(body).filter((k) => !allowed.includes(k));
   if (unknown.length > 0) return fail('bad_request', `Unknown preference: ${unknown.join(', ').slice(0, 80)}.`);
   // A change is merged into what is stored and written back whole, so two at once would each
@@ -190,6 +190,13 @@ export async function updatePreferences(tx: Queryable, reader: Reader, body: Rec
   if ('dismissed' in body) {
     if (!idList(body.dismissed, 500)) return fail('bad_request', 'dismissed is a list of ids.');
     next.dismissed = body.dismissed;
+  }
+  // One more suggestion set aside, added to what is stored rather than replacing it, so two tabs
+  // each keep theirs. The list keeps the newest 500; the oldest is forgotten first.
+  if ('dismiss' in body) {
+    const one = body.dismiss;
+    if (typeof one !== 'string' || one.trim() === '' || one.length > 120) return fail('bad_request', 'dismiss is one id.');
+    next.dismissed = [...next.dismissed.filter((id) => id !== one), one].slice(-500);
   }
   await tx.query(
     `INSERT INTO idk.preferences (owner_id, campus, history_paused, suggestions, rock_usage_personalization, quick_links,
