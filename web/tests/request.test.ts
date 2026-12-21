@@ -37,4 +37,21 @@ describe('checking a request before it is filed', () => {
     expect(await confirm('c-email')).toBeNull();
     expect(artifact()?.problem?.message).toMatch(/couldn’t check this request just now/);
   });
+
+  it('reads the request again when it changed elsewhere, so the next check is for what is now there', async () => {
+    const { fake } = await bootAs('staff');
+    await loadConversation('c-email', true);
+    const before = artifact()!;
+    const field = before.fields.find((f) => f.editable)!;
+    // Changed in another tab: the service moves on, this page does not know yet.
+    await fake.fetch('/v1/conversations/c-email/request', {
+      method: 'PATCH', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ revision: before.revision, fields: { [field.key]: 'Synthetic change elsewhere' } }),
+    });
+    expect(await confirm('c-email')).toBeNull();
+    expect(artifact()?.problem?.message).toMatch(/The request changed/);
+    expect(artifact()?.revision).toBe(before.revision + 1);
+    expect(artifact()?.fields.find((f) => f.key === field.key)?.value).toBe('Synthetic change elsewhere');
+    expect(await confirm('c-email')).not.toBeNull();
+  });
 });
