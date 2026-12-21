@@ -407,6 +407,15 @@ export function GapReceipt({ id }: { id: string }) {
 }
 
 /** The same question, in the person's own list. */
+/**
+ * One line on where a sent question stands. A question taken back keeps whatever B3 last said, so
+ * that is not shown as if B3 were still on it.
+ */
+export function whereItStands(gap: Gap): string {
+  if (gap.status === 'withdrawn') return 'B3 will not work on it now.';
+  return gap.outcome ?? (gap.status === 'received' ? 'B3 has it, and has not started yet.' : '');
+}
+
 export function GapRow({ gap, full }: { gap: Gap; full?: boolean }) {
   return (
     <li className="gaprow">
@@ -418,7 +427,7 @@ export function GapRow({ gap, full }: { gap: Gap; full?: boolean }) {
               {gap.question || (gap.status === 'withdrawn' ? 'A question you took back' : 'A question B3 closed')}
             </Link>
           </strong>
-          <span>{gap.outcome ?? 'B3 has it, and has not started yet.'}</span>
+          <span>{whereItStands(gap)}</span>
         </span>
         <span className="row__meta">
           <span className="pill" data-tone={statusOf(gap).tone}>
