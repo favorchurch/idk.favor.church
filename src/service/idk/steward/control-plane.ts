@@ -770,6 +770,11 @@ export class StewardControlPlane {
       await tx.query(`INSERT INTO idk.activity_events (event_id, kind, article_id, issued_at, expires_at)
         VALUES ($1, $2, $3, $4::timestamptz, $5::timestamptz)`,
       [input.eventId, input.kind, input.articleId, at(input.issuedAt), at(input.expiresAt)]);
+      // A newer event replaces the ones before it. Without this, once the newer one expires (a
+      // "published" lasts 5 seconds) the feed would show an older one that is still in its time.
+      await tx.query(`UPDATE idk.activity_events SET expires_at = greatest(issued_at + interval '1 microsecond', $3::timestamptz)
+        WHERE article_id = $1 AND event_id <> $2 AND expires_at > $3::timestamptz`,
+      [input.articleId, input.eventId, at(input.issuedAt)]);
       await tx.query(`INSERT INTO idk.activity_watermarks (article_id, sequence, issued_at, expires_at, kind)
         VALUES ($1, $2, $3::timestamptz, $4::timestamptz, $5)
         ON CONFLICT (article_id) DO UPDATE SET sequence = excluded.sequence, issued_at = excluded.issued_at,

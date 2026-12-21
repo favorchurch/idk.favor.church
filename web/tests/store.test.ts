@@ -2,7 +2,8 @@
 // and a star the service refuses does not stay on screen.
 import { describe, expect, it } from 'vitest';
 import { setFetch } from '../src/api/http';
-import { actions, getState, isLocked, loadArticle, loadConversation, personalOf, signedOut } from '../src/store/store';
+import { actions, getState, refreshGaps, isLocked, loadArticle, loadConversation, personalOf, signedOut } from '../src/store/store';
+import { withdraw } from '../src/services/gaps';
 import { bootAs } from './helpers';
 
 describe('the person’s own records', () => {
@@ -170,5 +171,27 @@ describe('a sign-out while a conversation is being read', () => {
     release();
     await reading;
     expect(getState().conversations).toEqual([]);
+  });
+});
+
+describe('questions sent to B3', () => {
+  it('keeps a question taken back while an older list of questions was still on its way', async () => {
+    const { fake } = await bootAs('staff');
+    const listed = await (await fake.fetch('/v1/me/gaps', { method: 'GET' })).json() as { gaps: { id: string; status: string }[] };
+    const open = listed.gaps.find((g) => g.status === 'received' || g.status === 'researching');
+    expect(open).toBeDefined();
+    actions.setGaps(listed.gaps as never);
+    let release: (r: Response) => void = () => {};
+    setFetch(async (input, init) => {
+      // The list read before the question was taken back, answering after it.
+      if (input.endsWith('/v1/me/gaps')) return new Promise<Response>((done) => { release = done; });
+      return fake.fetch(input, init);
+    });
+    const reading = refreshGaps();
+    await withdraw(open!.id);
+    expect(getState().gaps.find((g) => g.id === open!.id)?.status).toBe('withdrawn');
+    release(new Response(JSON.stringify(listed), { status: 200, headers: { 'content-type': 'application/json' } }));
+    await reading;
+    expect(getState().gaps.find((g) => g.id === open!.id)?.status).toBe('withdrawn');
   });
 });

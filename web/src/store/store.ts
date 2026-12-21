@@ -656,6 +656,7 @@ export const actions = {
   // ----- Questions a person chose to send to B3 -----
 
   putGap(gap: Gap) {
+    gapPuts.set(gap.id, ++gapWrites);
     update((s) => ({ ...s, gaps: s.gaps.some((g) => g.id === gap.id) ? s.gaps.map((g) => (g.id === gap.id ? gap : g)) : [gap, ...s.gaps] }));
   },
   setGaps(gaps: Gap[]) {
@@ -995,9 +996,26 @@ export function shownTitle(c: Pick<Conversation, 'title' | 'protection'>, locked
   return 'New conversation';
 }
 
+/** Each question this tab changed itself, and when (by count), so a list read before it lands cannot undo it. */
+let gapWrites = 0;
+const gapPuts = new Map<string, number>();
+
 export async function refreshGaps() {
+  const started = session;
+  const from = gapWrites;
   const r = await api.myGaps();
-  actions.setGaps(r.gaps);
+  if (started !== session) return;
+  const newer = (a: Gap, b: Gap) => Date.parse(a.updatedAt) > Date.parse(b.updatedAt);
+  update((s) => {
+    const mine = new Map(s.gaps.map((g) => [g.id, g]));
+    // What this tab changed while the list was being read stays, unless the list is newer still.
+    const gaps = r.gaps.map((g) => {
+      const local = mine.get(g.id);
+      return local && (gapPuts.get(g.id) ?? 0) > from && !newer(g, local) ? local : g;
+    });
+    const sentMeanwhile = s.gaps.filter((g) => (gapPuts.get(g.id) ?? 0) > from && !r.gaps.some((x) => x.id === g.id));
+    return { ...s, gaps: [...sentMeanwhile, ...gaps] };
+  });
 }
 
 export { uid, person };
