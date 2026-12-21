@@ -78,6 +78,23 @@ describe('shared usage cache', () => {
     const usage = new UsageService({ db, sealer: new Sealer(testCipher()), environment: 'preview', now: () => START });
     expect(await usage.read()).toMatchObject({ source: 'ledger', percent: 0, limitUsd: 120 });
   });
+  it('makes no percent of this period from a cost read before it began', async () => {
+    const sealer = new Sealer(testCipher());
+    const operator = PEOPLE['ben'];
+    if (!operator) throw new Error('missing synthetic operator');
+    const settings = new ModelSettings({ db, sealer, environment: 'preview', available: false, now: () => START });
+    await settings.setAdminCredential(operator, 'sk-ant-admin-synthetic-value');
+    const before = new UsageService({ db, sealer, environment: 'preview', now: () => START,
+      readCost: vi.fn().mockResolvedValue({ spentUsd: 116, refreshedAt: new Date(START).toISOString() }) });
+    expect(await before.read()).toMatchObject({ spentUsd: 116, percent: 97 });
+    // The next period, with the cost read failing every time.
+    const after = Date.parse('2026-12-24T00:00:00Z');
+    const next = new UsageService({ db, sealer, environment: 'preview', now: () => after,
+      readCost: vi.fn().mockRejectedValue(new Error('synthetic outage')) });
+    await next.read();
+    expect(await next.read()).toMatchObject({ percent: null, failed: true });
+  });
+
   it('releases the cache lock during refresh and preserves a stale reading after settings change', async () => {
     const sealer = new Sealer(testCipher());
     const operator = PEOPLE['ben'];
