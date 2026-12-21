@@ -137,6 +137,15 @@ describe('ticks, reading history and preferences', () => {
     expect(set.body).toMatchObject({ rockUsage: true, campus: 'synthetic-north', suggestions: true });
     expect((await h.json('ben', '/v1/me/preferences', { method: 'PATCH', body: { isAdmin: true } })).status).toBe(400);
     expect((await h.json('ben', '/v1/me/preferences', { method: 'PATCH', body: { campus: '<b>x</b>' } })).status).toBe(400);
+    // A suggestion set aside is added to the stored list, so two tabs each keep theirs, and the
+    // list keeps the newest 500 rather than refusing the 501st.
+    await h.json('ben', '/v1/me/preferences', { method: 'PATCH', body: { dismissed: Array.from({ length: 500 }, (_, i) => `old-${i}`) } });
+    await h.json('ben', '/v1/me/preferences', { method: 'PATCH', body: { dismiss: 'from-tab-a' } });
+    const both = await h.json<{ dismissed: string[] }>('ben', '/v1/me/preferences', { method: 'PATCH', body: { dismiss: 'from-tab-b' } });
+    expect(both.status).toBe(200);
+    expect(both.body.dismissed.slice(-2)).toEqual(['from-tab-a', 'from-tab-b']);
+    expect(both.body.dismissed).toHaveLength(500);
+    expect(both.body.dismissed).not.toContain('old-0');
     // The page offers campuses by the names articles carry, and those are what it sends.
     const named = await h.json('ben', '/v1/me/preferences', { method: 'PATCH', body: { campus: 'Manila' } });
     expect(named.status).toBe(200);
