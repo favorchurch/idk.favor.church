@@ -29,6 +29,13 @@ describe('stars', () => {
     expect((await h.json<{ personal: { stars: string[] } }>('ana', '/v1/me/knowledge')).body.personal.stars).toEqual([]);
   });
 
+  it('takes a star off by the same slug it was put on by', async () => {
+    expect((await h.call('ana', '/v1/me/stars/weekend-email', { method: 'PUT' })).status).toBe(204);
+    expect((await h.json<{ personal: { stars: string[] } }>('ana', '/v1/me/knowledge')).body.personal.stars).toEqual(['weekend-email']);
+    expect((await h.call('ana', '/v1/me/stars/weekend-email', { method: 'DELETE' })).status).toBe(204);
+    expect((await h.json<{ personal: { stars: string[] } }>('ana', '/v1/me/knowledge')).body.personal.stars).toEqual([]);
+  });
+
   it('drops an article from the corner without a trace once the person may no longer read it', async () => {
     expect((await h.call('olu', `/v1/me/stars/${A.leaders}`, { method: 'PUT' })).status).toBe(204);
     expect((await h.call('olu', '/v1/me/reading', { method: 'POST', body: { articleId: A.leaders, version: 1, section: null, progress: 0.5 } })).status).toBe(200);
@@ -394,5 +401,18 @@ describe('saved grounded answers', () => {
     // Another person never learns anything about these messages.
     const other = await savedAnswerVisibility(h.db, people.olu, all);
     expect([other.displayable.size, other.withheld.size]).toEqual([0, 0]);
+  });
+});
+
+describe('a source check', () => {
+  it('is shown only for the version it checked', async () => {
+    const checked = await h.current(A.email);
+    await h.db.admin(`INSERT INTO idk.article_checks (article_id, revision_id, checked_at, result) VALUES ($1, $2, now(), 'changed')`, [A.email, checked]);
+    const before = await h.json<{ check: { result: string } | null }>('ana', '/v1/knowledge/articles/weekend-email');
+    expect(before.body.check).toMatchObject({ result: 'changed' });
+    // B3 publishes the fix: nothing has checked the new version yet.
+    await h.publish(A.email, [paragraph('Synthetic fix after the source changed.')], { title: 'The weekend email' });
+    const after = await h.json<{ check: unknown }>('ana', '/v1/knowledge/articles/weekend-email');
+    expect(after.body.check).toBeNull();
   });
 });
