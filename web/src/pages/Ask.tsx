@@ -12,7 +12,7 @@ import { OwnAIButton } from '../components/OwnAI';
 import { OutOfUsage, UsageMeter } from '../components/Usage';
 import { useUsage } from '../services/usage';
 import { ago, BasecampMark, Dots, Icon, Prose, Stripe } from '../components/ui';
-import { contextOf, followWriting, PrivacyUnknownError, REQUEST_OPENER, retry, runTurn, startConversation, STARTERS, stopTurn, takeOffer } from '../services/ask';
+import { contextOf, followWriting, PrivacyUnknownError, replyToRetry, REQUEST_OPENER, retry, runTurn, startConversation, STARTERS, stopTurn, takeOffer } from '../services/ask';
 import { conversationsOf, readable, stampState } from '../store/access';
 import { setCorner, setSearching } from '../store/layout';
 import { actions, devicePreferred, isLocked, loadConversation, refreshConversations, shownTitle, useStore, useViewer } from '../store/store';
@@ -555,10 +555,12 @@ function Reply({
               {copied === 'yes' ? 'copied' : copied === 'no' ? 'couldn’t copy' : 'copy'}
             </button>
           )}
-          {last && !conv.busy && !usageExhausted && (
+          {(m.failed || m.stopped) && m === replyToRetry(conv) && !conv.busy && !usageExhausted && (
+            // Only a reply that stopped or failed can be tried again (the service refuses any other),
+            // and only the one that answers the last message, even when B3 wrote after it.
             <button className="tool" onClick={() => void retry(conv.id)}>
               <Icon name="retry" size={15} />
-              {m.failed || m.stopped ? 'try again' : 'retry'}
+              try again
             </button>
           )}
           <span className="sr" role="status">

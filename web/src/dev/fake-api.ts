@@ -1016,6 +1016,8 @@ export function createFakeApi(opts: FakeOptions = {}) {
       if (y === 'turns' && z && w === 'retry' && method === 'POST') {
         const reply = c.messages.find((m) => m.id === z && m.from === 'idk');
         if (!reply) return NOT_FOUND();
+        // As the service: only a reply that stopped or failed is tried again.
+        if (!reply.stopped && !reply.failed) return err(409, 'not_interrupted');
         const said = c.messages.findLast((m) => m.from === 'you');
         return turnStream(p, c, said?.text ?? '', (said?.attachments ?? []).map((a) => a.id), reply);
       }

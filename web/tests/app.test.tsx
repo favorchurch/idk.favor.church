@@ -162,6 +162,34 @@ describe('copying an answer', () => {
   });
 });
 
+describe('trying a reply again', () => {
+  const tryButtons = (el: HTMLElement) =>
+    [...el.querySelectorAll<HTMLButtonElement>('.msg__tools button')].filter((b) => /try again|retry/.test(b.textContent ?? ''));
+
+  it('offers no retry on a finished answer, which the service would refuse', async () => {
+    const { el, unmount } = await open('/ask/c-email');
+    expect(tryButtons(el)).toEqual([]);
+    await unmount();
+  });
+
+  it('offers it on a reply that failed, even after B3 wrote below it', async () => {
+    const { el, unmount } = await open('/ask/c-email');
+    const c = getState().conversations.find((x) => x.id === 'c-email')!;
+    const reply = c.messages.findLast((m) => m.from === 'idk')!;
+    await act(async () => actions.patchConversation('c-email', (x) => ({
+      ...x,
+      messages: [...x.messages.map((m) => (m.id === reply.id ? { ...m, failed: true } : m)),
+        { id: 'm-synthetic-follow-up', from: 'idk', text: 'Synthetic follow-up from B3.', followUp: 'gap-synthetic' }],
+    })));
+    await settle(4);
+    const buttons = tryButtons(el);
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]?.textContent?.trim()).toBe('try again');
+    expect(buttons[0]?.closest('li')?.textContent).not.toContain('Synthetic follow-up from B3.');
+    await unmount();
+  });
+});
+
 describe('editing a field of a request', () => {
   async function editing() {
     const view = await open('/ask/c-email');
