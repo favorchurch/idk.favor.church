@@ -626,6 +626,36 @@ describe('saying whether an article was useful', () => {
 });
 
 describe('an owner deciding what B3 raised', () => {
+  it('says when what needs a person could not be read, rather than nothing is waiting or no such page', async () => {
+    const { setFetch } = await import('../src/api/http');
+    const got = useFake('owner', 0.02);
+    let fails = 2;
+    setFetch(async (input, init) => {
+      if (/\/v1\/knowledge\/escalations$/.test(input) && fails > 0) {
+        fails -= 1;
+        return new Response(JSON.stringify({ error: 'unavailable' }), { status: 503, headers: { 'content-type': 'application/json' } });
+      }
+      return got.fake.fetch(input, init);
+    });
+    update((s) => ({ ...s, phase: 'booting', escalations: [] }));
+    await act(async () => navigate('/knowledge/needs-a-person'));
+    const list = await render(<App />);
+    await until(() => getState().phase !== 'booting');
+    await settle(8);
+    expect(visibleText(list.el)).not.toMatch(/Nothing is waiting on you/);
+    expect(list.el.querySelector('[role="alert"]')?.textContent).toMatch(/could not read what is waiting/);
+    await list.unmount();
+    await act(async () => navigate('/knowledge/needs-a-person/esc-1'));
+    const one = await render(<App />);
+    await settle(8);
+    expect(visibleText(one.el)).toMatch(/couldn’t open that page/);
+    const again = [...one.el.querySelectorAll<HTMLButtonElement>('button')].find((b) => /^try again$/.test(b.textContent ?? ''));
+    await act(async () => again?.click());
+    await settle(8);
+    expect(visibleText(one.el)).not.toMatch(/couldn’t open that page|idk that page/);
+    await one.unmount();
+  });
+
   it('says why a decision was refused, and sends it once while it is on its way', async () => {
     const { el, unmount, fake, calls } = await open('/knowledge/needs-a-person/esc-1', 'owner');
     const { setFetch } = await import('../src/api/http');
