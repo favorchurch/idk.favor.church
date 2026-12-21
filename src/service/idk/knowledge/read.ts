@@ -198,6 +198,9 @@ export function typedPrefix(query: string): { rest: string; prefix: string } | n
   const [, rest = '', prefix = ''] = found;
   // A word after a minus or inside an open quote is search syntax, left as it is typed.
   if (/-$/.test(rest) || ((rest.match(/"/g) ?? []).length % 2) === 1) return null;
+  // After "or" the last word is one side of a choice: searched whole, "vacation or leave" finds
+  // either word. Joined to the rest as a prefix, it would have to match as well.
+  if (/(^|\s)or\s+$/i.test(rest)) return null;
   return { rest, prefix };
 }
 
