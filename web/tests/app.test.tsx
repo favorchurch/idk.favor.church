@@ -394,6 +394,23 @@ describe('the search dialog’s own buttons', () => {
   });
 });
 
+describe('the sidebar as a drawer', () => {
+  it('takes focus when it opens, and gives it back to its button when Escape closes it', async () => {
+    const { el, unmount } = await open('/knowledge?embed=rock');
+    const button = el.querySelector<HTMLButtonElement>('[aria-label="Open the sidebar"]')!;
+    expect(button).not.toBeNull();
+    await act(async () => button.click());
+    await settle(2);
+    expect(document.activeElement?.closest('nav.side')).not.toBeNull();
+    await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+    await settle(2);
+    expect(document.activeElement).toBe(el.querySelector('[aria-label="Open the sidebar"]'));
+    await unmount();
+    // The embed parameter follows every later address: leave it behind for the next test.
+    history.replaceState(null, '', '/');
+  });
+});
+
 describe('a search that could not reach the knowledge base', () => {
   it('says so, instead of saying nothing in the knowledge base matches', async () => {
     const { el, unmount, fake } = await open('/');

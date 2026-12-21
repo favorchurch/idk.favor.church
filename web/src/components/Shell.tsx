@@ -346,6 +346,17 @@ export function Shell({ children }: { children: ReactNode }) {
 
   useEffect(() => setDrawer(false), [route.path, overlay]);
 
+  // The drawer is a place focus goes to and comes back from: opened, focus moves into it; closed,
+  // with focus left on nothing (it was inside the drawer), focus goes back to the button that opens it.
+  const opener = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(false);
+  const drawerOpen = overlay && open;
+  useEffect(() => {
+    if (drawerOpen && !wasOpen.current) document.querySelector<HTMLElement>('nav.side a, nav.side button')?.focus();
+    if (!drawerOpen && wasOpen.current && (document.activeElement === null || document.activeElement === document.body)) opener.current?.focus();
+    wasOpen.current = drawerOpen;
+  }, [drawerOpen]);
+
   useEffect(() => {
     const el = main.current;
     if (!el) return;
@@ -398,7 +409,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <div className="stagearea">
           {inside && (!open || overlay) && (
             <header className="topbar">
-              <button className="iconbtn" onClick={toggle} aria-label="Open the sidebar">
+              <button ref={opener} className="iconbtn" onClick={toggle} aria-label="Open the sidebar">
                 <Icon name="sidebar" size={20} />
               </button>
               <Link to="/" className="wordmark" aria-label="idk, new conversation">
