@@ -137,6 +137,10 @@ describe('ticks, reading history and preferences', () => {
     expect(set.body).toMatchObject({ rockUsage: true, campus: 'synthetic-north', suggestions: true });
     expect((await h.json('ben', '/v1/me/preferences', { method: 'PATCH', body: { isAdmin: true } })).status).toBe(400);
     expect((await h.json('ben', '/v1/me/preferences', { method: 'PATCH', body: { campus: '<b>x</b>' } })).status).toBe(400);
+    // The page offers campuses by the names articles carry, and those are what it sends.
+    const named = await h.json('ben', '/v1/me/preferences', { method: 'PATCH', body: { campus: 'Manila' } });
+    expect(named.status).toBe(200);
+    expect(named.body).toMatchObject({ campus: 'Manila' });
     expect((await h.json('ana', '/v1/me/preferences')).body).toMatchObject({ rockUsage: false, campus: null });
   });
 

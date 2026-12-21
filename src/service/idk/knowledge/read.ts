@@ -19,7 +19,7 @@ export interface Reader {
 
 export const isKind = (value: string): value is ArticleKind => /^[a-z][a-z0-9 -]{0,63}$/.test(value);
 
-const campusNames: Readonly<Record<Campus, string>> = { MNL: 'Manila', BNE: 'Brisbane', SEL: 'Seoul' };
+export const campusNames: Readonly<Record<Campus, string>> = { MNL: 'Manila', BNE: 'Brisbane', SEL: 'Seoul' };
 export const legacyVisibility = (audiences: readonly Tier[]): Visibility =>
   audiences.includes('signed-in') ? 'signed-in' : audiences.includes('leaders') ? 'leaders' : 'staff';
 
