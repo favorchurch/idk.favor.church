@@ -506,6 +506,24 @@ describe('a file attached on the home page and never sent', () => {
   });
 });
 
+describe('the access log', () => {
+  it('names a locked conversation as the sidebar does', async () => {
+    const { el, unmount } = await open('/you');
+    const now = new Date().toISOString();
+    await act(async () =>
+      update((s) => ({
+        ...s,
+        conversations: [{ id: 'c-sealed', owner: s.viewerId, title: '', startedAt: now, updatedAt: now, busy: false, artifact: null, protection: 'device', deviceKeyId: 'key-held-elsewhere', messages: [] }, ...s.conversations],
+        privacy: { deviceKeys: s.privacy?.deviceKeys ?? [], accessLog: [{ id: 'log-sealed', conversationId: 'c-sealed', at: now, reason: 'a synthetic review', outcome: 'device-locked' }] },
+      })),
+    );
+    await settle(2);
+    const line = [...el.querySelectorAll('ul.access li')].map((x) => x.textContent).join(' ');
+    expect(line).toContain('“Locked conversation”');
+    await unmount();
+  });
+});
+
 describe('an article that does not load', () => {
   it('says the service did not answer, not "idk that page", and opens it on try again', async () => {
     const { setFetch } = await import('../src/api/http');
