@@ -256,6 +256,24 @@ describe('contributions', () => {
     });
     expect(taken.body).not.toMatchObject({ id: first.body.id });
   });
+
+  it('gives back the correction already taken when it is sent again after the article changed', async () => {
+    const clientId = '00000000-0000-4000-8000-0000000c0de2';
+    const opened = await h.current(A.email);
+    const send = async () => h.json<{ id: string }>('ben', '/v1/knowledge/contributions', {
+      method: 'POST',
+      body: {
+        articleId: A.email, baseRevisionId: opened, title: 'The weekend email', summary: 'How the weekend email request works.',
+        blocks: [{ t: 'answer', text: 'Send the brief by **Monday noon**.[^1]' }, paragraph('Sent again after a lost answer.')], note: 'Again.', clientId,
+      },
+    });
+    const first = await send();
+    expect(first.status).toBe(201);
+    await h.publish(A.email, [paragraph('B3 updated it before the retry.')], { title: 'The weekend email' });
+    const again = await send();
+    expect(again.status).toBe(201);
+    expect(again.body.id).toBe(first.body.id);
+  });
 });
 
 describe('endorsements', () => {
