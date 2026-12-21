@@ -264,8 +264,8 @@ export class AttachmentService {
 
 /**
  * Take files off every unfiled draft that holds them, bump its revision and void its confirmation,
- * and say why on the draft. A draft that is being filed or was filed is not touched here: filing
- * rechecks expiry itself at the moment it sends.
+ * and say why on the draft. A draft that is being filed, was filed, or may have been filed is not
+ * touched here: filing rechecks expiry itself at the moment it sends.
  */
 export async function dropFromOpenDrafts(tx: Queryable, ids: readonly string[], why: 'expired' | 'removed'): Promise<number> {
   if (ids.length === 0) return 0;
@@ -277,7 +277,10 @@ export async function dropFromOpenDrafts(tx: Queryable, ids: readonly string[], 
        attachment_ids = ARRAY(SELECT unnest(attachment_ids) EXCEPT SELECT unnest($1::uuid[])),
        revision = revision + 1, confirmed_revision = NULL, confirmed_fingerprint = NULL, confirmed_at = NULL,
        problem = $2::jsonb, updated_at = now()
-     WHERE attachment_ids && $1::uuid[] AND state NOT IN ('submitting', 'submitted')`,
+     WHERE attachment_ids && $1::uuid[] AND state NOT IN ('submitting', 'submitted')
+       -- A filing that may have reached Basecamp keeps its request as sent, so its receipt and its
+       -- "check status" note stay true to what was filed.
+       AND (problem IS NULL OR problem->>'action' IS DISTINCT FROM 'check_status')`,
     [ids, JSON.stringify({ message, action: 'none' })]);
   return updated.rowCount;
 }
