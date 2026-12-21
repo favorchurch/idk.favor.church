@@ -141,3 +141,15 @@ describe('every request', () => {
     expect((s as ApiError).detail).toEqual(['The request changed.']);
   });
 });
+
+describe('questions sent to B3', () => {
+  it('keeps reading while B3 may still write, including the few minutes after it answers', async () => {
+    const { stillHearing, FOLLOW_UP_WINDOW } = await import('../src/services/live');
+    const now = Date.parse('2026-12-21T12:00:00Z');
+    const at = (ms: number) => new Date(now - ms).toISOString();
+    expect(stillHearing({ status: 'researching', updatedAt: at(3_600_000) }, now)).toBe(true);
+    // Answered a minute ago: the follow-up job has not run yet, so the conversation is read again.
+    expect(stillHearing({ status: 'answered', updatedAt: at(60_000) }, now)).toBe(true);
+    expect(stillHearing({ status: 'answered', updatedAt: at(FOLLOW_UP_WINDOW + 1) }, now)).toBe(false);
+  });
+});
