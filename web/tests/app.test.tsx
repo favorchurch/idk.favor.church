@@ -563,6 +563,51 @@ describe('a suggestion that saved, read back while the service is down', () => {
   });
 });
 
+describe('a suggestion refused because B3 published meanwhile', () => {
+  it('keeps the text and, once the writer chooses, sends it as a change to the new version', async () => {
+    const { setFetch } = await import('../src/api/http');
+    const got = useFake('writer', 0.02);
+    const bases: string[] = [];
+    let moved = false;
+    setFetch(async (input, init) => {
+      if (/\/v1\/knowledge\/contributions$/.test(input) && init?.method === 'POST') {
+        bases.push((JSON.parse(String(init.body)) as { baseRevisionId: string }).baseRevisionId);
+        if (!moved) {
+          moved = true;
+          return new Response(JSON.stringify({ error: 'stale', detail: ['The article changed since you opened it.'] }), { status: 409, headers: { 'content-type': 'application/json' } });
+        }
+        return got.fake.fetch(input, init);
+      }
+      const answer = await got.fake.fetch(input, init);
+      if (!moved || !/\/v1\/knowledge\/articles\/first-week$/.test(input)) return answer;
+      const article = (await answer.json()) as Record<string, unknown>;
+      return new Response(JSON.stringify({ ...article, revisionId: 'synthetic-newer-revision', version: Number(article.version) + 1 }), { headers: { 'content-type': 'application/json' } });
+    });
+    update((s) => ({ ...s, phase: 'booting' }));
+    await act(async () => navigate('/first-week/edit'));
+    const { el, unmount } = await render(<App />);
+    await until(() => getState().phase !== 'booting');
+    await settle(8);
+    const title = el.querySelector<HTMLInputElement>('#e-title')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(title, `${title.value} (clearer)`);
+      title.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const typed = title.value;
+    await act(async () => el.querySelector<HTMLFormElement>('form.form')?.requestSubmit());
+    await settle(8);
+    expect(el.querySelector<HTMLInputElement>('#e-title')?.value).toBe(typed);
+    const onNew = [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => /^write on version/.test(b.textContent ?? ''));
+    expect(onNew).toBeDefined();
+    await act(async () => onNew?.click());
+    await act(async () => el.querySelector<HTMLFormElement>('form.form')?.requestSubmit());
+    await settle(10);
+    expect(bases).toHaveLength(2);
+    expect(bases[1]).toBe('synthetic-newer-revision');
+    await unmount();
+  });
+});
+
 describe('saying what was missing or wrong', () => {
   it('says thanks only once B3 has the note, and keeps the words when it was refused', async () => {
     const { el, unmount, fake, calls } = await open('/connect-basecamp');

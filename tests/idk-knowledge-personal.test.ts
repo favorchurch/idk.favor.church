@@ -137,6 +137,19 @@ describe('ticks, reading history and preferences', () => {
     expect(set.body).toMatchObject({ rockUsage: true, campus: 'synthetic-north', suggestions: true });
     expect((await h.json('ben', '/v1/me/preferences', { method: 'PATCH', body: { isAdmin: true } })).status).toBe(400);
     expect((await h.json('ben', '/v1/me/preferences', { method: 'PATCH', body: { campus: '<b>x</b>' } })).status).toBe(400);
+    // A suggestion set aside is added to the stored list, so two tabs each keep theirs, and the
+    // list keeps the newest 500 rather than refusing the 501st.
+    await h.json('ben', '/v1/me/preferences', { method: 'PATCH', body: { dismissed: Array.from({ length: 500 }, (_, i) => `old-${i}`) } });
+    await h.json('ben', '/v1/me/preferences', { method: 'PATCH', body: { dismiss: 'from-tab-a' } });
+    const both = await h.json<{ dismissed: string[] }>('ben', '/v1/me/preferences', { method: 'PATCH', body: { dismiss: 'from-tab-b' } });
+    expect(both.status).toBe(200);
+    expect(both.body.dismissed.slice(-2)).toEqual(['from-tab-a', 'from-tab-b']);
+    expect(both.body.dismissed).toHaveLength(500);
+    expect(both.body.dismissed).not.toContain('old-0');
+    // The page offers campuses by the names articles carry, and those are what it sends.
+    const named = await h.json('ben', '/v1/me/preferences', { method: 'PATCH', body: { campus: 'Manila' } });
+    expect(named.status).toBe(200);
+    expect(named.body).toMatchObject({ campus: 'Manila' });
     expect((await h.json('ana', '/v1/me/preferences')).body).toMatchObject({ rockUsage: false, campus: null });
   });
 
@@ -199,6 +212,41 @@ describe('contributions', () => {
     const mine = await h.json<{ contributions: { id: string; status: string; outcome: string }[] }>('ana', '/v1/me/knowledge');
     expect(mine.body.contributions.find((c) => c.id === sent.body.id)).toMatchObject({ status: 'returned' });
     expect((await h.json<{ version: number }>('ana', '/v1/knowledge/articles/weekend-email')).body.version).toBe(4);
+  });
+
+  it('takes a correction to a long article, as large as a direct edit may be', async () => {
+    // Within the 200-block limit, and over the 64 KiB this route used to read.
+    const long = Array.from({ length: 180 }, (_, i) => paragraph(`Synthetic paragraph ${i}: ${'words that make the article long. '.repeat(13)}`));
+    const sent = await h.json('ben', '/v1/knowledge/contributions', {
+      method: 'POST',
+      body: {
+        articleId: A.email, baseRevisionId: await h.current(A.email), title: 'The weekend email', summary: 'How the weekend email request works.',
+        blocks: [{ t: 'answer', text: 'Send the brief by **Monday noon**.[^1]' }, ...long], note: 'A long correction.',
+      },
+    });
+    expect(sent.status).toBe(201);
+  });
+
+  it('takes the same correction sent twice as one, by the id the page made for it', async () => {
+    const clientId = '00000000-0000-4000-8000-00000000c0de';
+    const send = async () => h.json<{ id: string }>('ben', '/v1/knowledge/contributions', {
+      method: 'POST',
+      body: {
+        articleId: A.email, baseRevisionId: await h.current(A.email), title: 'The weekend email', summary: 'How the weekend email request works.',
+        blocks: [{ t: 'answer', text: 'Send the brief by **Monday noon**.[^1]' }, paragraph('Sent twice by a synthetic writer.')], note: 'Twice.', clientId,
+      },
+    });
+    const [first, second] = await Promise.all([send(), send()]);
+    expect([first.status, second.status]).toEqual([201, 201]);
+    expect(second.body.id).toBe(first.body.id);
+    const mine = await h.json<{ contributions: { id: string }[] }>('ben', '/v1/me/knowledge');
+    expect(mine.body.contributions.filter((c) => c.id === first.body.id)).toHaveLength(1);
+    // Another writer using the same page id gets a correction of their own, not ben's.
+    const taken = await h.json('ana', '/v1/knowledge/contributions', {
+      method: 'POST',
+      body: { articleId: A.email, baseRevisionId: await h.current(A.email), title: 'x', summary: 'y', blocks: [paragraph('z')], clientId },
+    });
+    expect(taken.body).not.toMatchObject({ id: first.body.id });
   });
 });
 

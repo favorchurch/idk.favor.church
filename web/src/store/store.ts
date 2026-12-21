@@ -615,8 +615,11 @@ export const actions = {
     void prefs({ historyPaused }, (p) => ({ ...p, historyPaused }));
   },
   dismissSuggestion(_who: string, slug: string) {
-    const dismissed = [...new Set([...personalOf(state, state.viewerId).dismissed, slug])];
-    void prefs({ dismissed }, (p) => ({ ...p, dismissed }));
+    // Sent as one more, not the whole list, so a dismissal made in another tab is not overwritten.
+    void optimistic(
+      (s) => mine(s, (p) => ({ ...p, dismissed: [...p.dismissed.filter((d) => d !== slug), slug].slice(-500) })),
+      () => api.patchPreferences({ dismiss: slug }),
+    );
   },
   restoreSuggestions(_who: string) {
     void prefs({ dismissed: [] }, (p) => ({ ...p, dismissed: [] }));
