@@ -17,6 +17,16 @@ describe('B3 activity', () => {
   const feed = (person: string, after = 0) => w.handler(asPerson(person, 'GET', `/v1/b3/activity?after=${after}`, undefined, null));
 
   describe('emitting B3 activity', () => {
+    it('ends an article\'s older event when a newer one comes, so it does not return once the newer one expires', async () => {
+      expect((await emit(event({ kind: 'drafting', expiresAt: w.now.ms + 20_000 }))).status).toBe(201);
+      expect((await emit(event({ kind: 'published', revisionId: OPEN_REVISION, expiresAt: w.now.ms + 300 }))).status).toBe(201);
+      // The row policy compares expiry with the database's own clock, so real time has to pass.
+      await new Promise((done) => setTimeout(done, 400));
+      w.now.ms += 400;
+      const ana = await json<{ items: unknown[]; idle: boolean }>(await feed(ANA));
+      expect(ana).toMatchObject({ items: [], idle: true });
+    });
+
     it('accepts an event once, and treats the same event id again as a duplicate', async () => {
       const body = event();
       expect((await emit(body)).status).toBe(201);
