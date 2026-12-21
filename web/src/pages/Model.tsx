@@ -108,12 +108,13 @@ export function ModelPage() {
   const s = got.settings;
 
   /** Run one change. Its answer is the new state; a refusal says why and changes nothing. */
-  async function run(change: () => Promise<ModelSettings>, done: string) {
+  async function run(change: () => Promise<ModelSettings>, done: string, after?: () => void) {
     setBusy(true);
     setNote('');
     try {
       setGot({ settings: await change(), failed: false });
       setNote(done);
+      after?.();
     } catch (error) {
       setNote(said(error));
     } finally {
@@ -142,6 +143,11 @@ export function ModelPage() {
     void run(() => api.saveModelKey(typed), 'Saved. idk keeps it sealed and will not show it again.');
   }
 
+  // Usage read now, rather than at the next minute: after the admin key changes, the service reads
+  // it from another source.
+  const refreshUsage = () =>
+    void readUsage((value) => { setUsage(value); setUsageError(false); if (!usageTyped) setUsageConfig(value.settings); }, () => setUsageError(true));
+
   function saveAdmin() {
     const input = adminField.current;
     if (!input || !input.value) return;
@@ -153,7 +159,7 @@ export function ModelPage() {
       input.focus();
       return;
     }
-    void run(() => api.saveAdminKey(typed), 'Admin key saved. idk will not show it again.');
+    void run(() => api.saveAdminKey(typed), 'Admin key saved. idk will not show it again.', refreshUsage);
   }
 
   const who = (by: string | null) => (by === null ? '' : by === viewer.id ? 'you' : 'another operator');
@@ -285,7 +291,7 @@ export function ModelPage() {
               <input id={adminId} ref={adminField} type="password" disabled={busy} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} data-1p-ignore="true" data-lpignore="true" className="mono" onChange={(event) => setHasAdminInput(event.target.value !== '')} />
               <div className="acts">
                 <button className="btn btn--ink" disabled={busy || !hasAdminInput}>save admin key</button>
-                {s.adminCredential.set && <button type="button" className="btn btn--line" disabled={busy} onClick={() => void run(() => api.clearAdminKey(), 'The admin key is cleared.')}>clear admin key</button>}
+                {s.adminCredential.set && <button type="button" className="btn btn--line" disabled={busy} onClick={() => void run(() => api.clearAdminKey(), 'The admin key is cleared.', refreshUsage)}>clear admin key</button>}
               </div>
             </form>
           </section>
@@ -300,7 +306,7 @@ export function ModelPage() {
               {usage.failed && <p className="quiet" role="status">The latest update failed. Showing the last available reading.</p>}
             </>}
             {usageError && <p role="status">Usage is not available right now.</p>}
-            <button type="button" className="btn btn--line" onClick={() => void readUsage((value) => { setUsage(value); setUsageError(false); if (!usageTyped) setUsageConfig(value.settings); }, () => setUsageError(true))}>refresh usage</button>
+            <button type="button" className="btn btn--line" onClick={refreshUsage}>refresh usage</button>
             {usageConfig === null ? (
               <p className="quiet">The usage settings can be changed once idk has read them.</p>
             ) : (
