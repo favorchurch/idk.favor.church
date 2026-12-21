@@ -269,8 +269,12 @@ export async function myKnowledge(tx: Queryable, reader: Reader): Promise<MyKnow
 
 async function contributionsOf(tx: Queryable, reader: Reader, readable: ReadonlyMap<string, { slug: string }>): Promise<ContributionView[]> {
   const rows = await tx.query<{ id: string; article_id: string; title: string; status: ContributionView['status']; outcome: string | null;
-    version: number | null; base: string | null; updated_at: unknown }>(
-    `SELECT c.id, c.article_id, r.title, c.status, c.outcome, b.version, r.base_revision_id AS base, c.updated_at
+    version: number | null; base: string | null; updated_at: unknown; summary: string | null; blocks: unknown; note: string | null }>(
+    // A correction B3 returned comes back with the writer's own words, so they fix it rather than start again.
+    `SELECT c.id, c.article_id, r.title, c.status, c.outcome, b.version, r.base_revision_id AS base, c.updated_at,
+       CASE WHEN c.status = 'returned' THEN r.summary END AS summary,
+       CASE WHEN c.status = 'returned' THEN r.blocks END AS blocks,
+       CASE WHEN c.status = 'returned' THEN r.note END AS note
      FROM idk.contributions c
      JOIN idk.revisions r ON r.article_id = c.article_id AND r.id = c.revision_id
      LEFT JOIN idk.revisions b ON b.article_id = r.article_id AND b.id = r.base_revision_id
@@ -278,6 +282,7 @@ async function contributionsOf(tx: Queryable, reader: Reader, readable: Readonly
   return rows.rows.map((r) => ({
     id: r.id, articleId: r.article_id, slug: readable.get(r.article_id)?.slug ?? null, title: r.title, status: r.status,
     outcome: r.outcome, from: r.version, at: iso(r.updated_at),
+    ...(r.status === 'returned' && Array.isArray(r.blocks) ? { summary: r.summary ?? '', blocks: r.blocks, note: r.note ?? '' } : {}),
   }));
 }
 

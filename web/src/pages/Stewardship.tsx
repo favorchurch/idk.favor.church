@@ -44,7 +44,7 @@ export function YoursPage() {
       <span className="row__main">
         <strong>{c.title}</strong>
         <span>{c.outcome ?? c.note}</span>
-        {(c.status === 'draft' || c.status === 'returned') && (
+        {(c.status === 'draft' || c.status === 'returned') && c.slug && (
           <span className="row__acts">
             <Link className="btn btn--line btn--s" to={`/${c.slug}/edit?draft=${c.id}`}>
               {c.status === 'returned' ? 'fix it and send again' : 'keep writing'}

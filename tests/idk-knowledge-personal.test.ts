@@ -209,8 +209,13 @@ describe('contributions', () => {
     await h.publish(A.email, [paragraph('B3 updated it meanwhile.')], { title: 'The weekend email' });
     const outcome = await h.publisher.publishContribution(steward, String(sent.body.id));
     expect(outcome).toMatchObject({ ok: false, reason: 'stale' });
-    const mine = await h.json<{ contributions: { id: string; status: string; outcome: string }[] }>('ana', '/v1/me/knowledge');
-    expect(mine.body.contributions.find((c) => c.id === sent.body.id)).toMatchObject({ status: 'returned' });
+    const mine = await h.json<{ contributions: { id: string; status: string; outcome: string; blocks?: unknown[]; note?: string }[] }>('ana', '/v1/me/knowledge');
+    // The writer gets back what they sent, so "fix it and send again" starts from their words, not the published text.
+    expect(mine.body.contributions.find((c) => c.id === sent.body.id)).toMatchObject({
+      status: 'returned', blocks: [paragraph('A second synthetic correction.')], summary: expect.any(String), note: expect.any(String),
+    });
+    // Corrections that are not returned stay as before: no text in the list.
+    expect(mine.body.contributions.filter((c) => c.status !== 'returned').every((c) => c.blocks === undefined)).toBe(true);
     expect((await h.json<{ version: number }>('ana', '/v1/knowledge/articles/weekend-email')).body.version).toBe(4);
   });
 

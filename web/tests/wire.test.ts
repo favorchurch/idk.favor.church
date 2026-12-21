@@ -6,6 +6,7 @@ import {
   fromChanges,
   fromConfirmation,
   fromConnection,
+  fromContribution,
   fromEscalations,
   fromFiling,
   fromGapPreview,
@@ -87,5 +88,16 @@ describe('questions sent to B3, and B3’s activity', () => {
       .toEqual({ cursor: '42', events: [{ articleId: 'a', sequence: 40, kind: 'reading', expiresAt: 5 }] });
     expect(fromActivity({ items: [{ articleId: 'a', kind: 'reading', expiresAt: 5 }], idle: false, cursor: 42 }))
       .toEqual({ cursor: '42', events: [{ articleId: 'a', sequence: 42, kind: 'reading', expiresAt: 5 }] });
+  });
+});
+
+describe('your writing', () => {
+  const base = { id: 'c1', articleId: 'a1', slug: 'synthetic-article', title: 'Synthetic', outcome: null, from: 2, at: '2026-12-01T00:00:00Z' };
+  it('keeps the writer’s own words on a returned correction, so fixing it starts from them', () => {
+    const c = fromContribution({ ...base, status: 'returned', summary: 'Mine.', blocks: [{ t: 'p', text: 'My synthetic fix.' }], note: 'Why.' }, 'me');
+    expect(c).toMatchObject({ summary: 'Mine.', blocks: [{ t: 'p', text: 'My synthetic fix.' }], note: 'Why.' });
+  });
+  it('leaves the words empty when the service sends none', () => {
+    expect(fromContribution({ ...base, status: 'published' }, 'me')).toMatchObject({ summary: '', blocks: [], note: '' });
   });
 });

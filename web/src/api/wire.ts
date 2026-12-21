@@ -124,6 +124,10 @@ export interface WireContribution {
   outcome: string | null;
   from: number | null;
   at: string;
+  /** Only on a correction B3 returned: what the writer sent. */
+  summary?: string;
+  blocks?: Contribution['blocks'];
+  note?: string;
 }
 
 /** GET /v1/me/knowledge. Keys are canonical slugs; ticks are by slug, then checklist id. */
@@ -312,10 +316,10 @@ export function fromContribution(w: WireContribution, by: string): Contribution 
     slug: w.slug ?? '',
     by,
     at: w.at,
-    note: '',
+    note: w.note ?? '',
     title: w.title,
-    summary: '',
-    blocks: [],
+    summary: w.summary ?? '',
+    blocks: w.blocks ?? [],
     sources: [] as Source[],
     visibility: 'signed-in',
     topic: '',
