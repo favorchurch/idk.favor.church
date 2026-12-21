@@ -20,7 +20,19 @@ interface Entry {
 export class InMemoryStateStore implements StateStore {
   private readonly entries = new Map<string, Entry>();
 
-  constructor(private readonly now: () => number = Date.now) {}
+  /**
+   * `maxTtlSeconds` makes it refuse what a real store refuses: an entry with no expiry, or one that
+   * outlives the limit (idk's Postgres session store holds an entry for a day at most).
+   */
+  constructor(private readonly now: () => number = Date.now, private readonly limits: { readonly maxTtlSeconds?: number } = {}) {}
+
+  private check(ttlSeconds: number | undefined): void {
+    assertValidTtlSeconds(ttlSeconds);
+    const max = this.limits.maxTtlSeconds;
+    if (max !== undefined && (ttlSeconds === undefined || ttlSeconds > max)) {
+      throw new RangeError(`Every entry expires, within ${String(max)} seconds.`);
+    }
+  }
 
   get size(): number {
     for (const key of [...this.entries.keys()]) {
@@ -35,12 +47,12 @@ export class InMemoryStateStore implements StateStore {
   }
 
   async set(key: string, value: string, options?: StateStoreWriteOptions): Promise<void> {
-    assertValidTtlSeconds(options?.ttlSeconds);
+    this.check(options?.ttlSeconds);
     this.entries.set(key, this.entry(value, options));
   }
 
   async setIfAbsent(key: string, value: string, options?: StateStoreWriteOptions): Promise<boolean> {
-    assertValidTtlSeconds(options?.ttlSeconds);
+    this.check(options?.ttlSeconds);
     if (this.live(key) !== undefined) {
       return false;
     }
@@ -55,6 +67,7 @@ export class InMemoryStateStore implements StateStore {
   // Runs without an await between the checks and the writes, so it is atomic, as the Lua script is on Redis.
   async applyIfUnchanged(change: ConditionalChange): Promise<boolean> {
     assertValidChange(change);
+    for (const write of change.write) if (write.value !== null) this.check(write.ttlSeconds);
     for (const expected of change.expect) {
       if ((this.live(expected.key)?.value ?? null) !== expected.value) return false;
     }
