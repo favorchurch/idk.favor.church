@@ -106,3 +106,24 @@ describe('an edit to a request waiting on a status check', () => {
     expect(artifact()?.problem?.action).toBe('check_status');
   });
 });
+
+describe('confirming a request while an edit is saving', () => {
+  it('waits for the edit, so what is confirmed is the request as edited', async () => {
+    const { fake } = await bootAs('staff');
+    await loadConversation('c-email', true);
+    const before = artifact()!;
+    const field = before.fields.find((f) => f.editable)!;
+    const confirmed: number[] = [];
+    setFetch(async (input, init) => {
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (method === 'PATCH' && input.endsWith('/request')) await new Promise((resolve) => setTimeout(resolve, 60));
+      if (input.endsWith('/request/confirm')) confirmed.push((JSON.parse(String(init?.body)) as { revision: number }).revision);
+      return fake.fetch(input, init);
+    });
+    const saving = editField('c-email', field.key, 'Synthetic edit on its way');
+    const confirmation = await confirm('c-email');
+    await saving;
+    expect(confirmed).toEqual([before.revision + 1]);
+    expect(confirmation).not.toBeNull();
+  });
+});
