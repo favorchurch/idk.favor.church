@@ -20,6 +20,7 @@ import {
 } from '../src/service/idk/identity/index.js';
 import { StateStoreUnavailableError } from '../src/ports/state-store.js';
 import { IdentityUnavailableError } from '../src/ports/idk/request-context.js';
+import { MAX_SESSION_STORE_TTL_SECONDS } from '../src/adapters/postgres/session-store.js';
 import { InMemoryStateStore } from '../src/testing/in-memory-state-store.js';
 
 // Everything here is invented: hosts, groups, people, subjects. Keys are generated per run.
@@ -127,7 +128,9 @@ beforeAll(async () => {
 
 function setup(overrides: Partial<IdentityDependencies> = {}) {
   clock.now = T0;
-  const store = new InMemoryStateStore(() => clock.now);
+  // The limit of the store idk's sign-in runs on in every deployment, so no flow here writes an
+  // entry the real store would refuse (as #268's year-long session did, failing every sign-in).
+  const store = new InMemoryStateStore(() => clock.now, { maxTtlSeconds: MAX_SESSION_STORE_TTL_SECONDS });
   const grants = new FakeGrants();
   const rock = new FakeRock();
   const standing = new FakeStanding();
@@ -596,7 +599,7 @@ describe('environments', () => {
     const { createHash } = await import('node:crypto');
     const key = `idk:session:preview:${createHash('sha256').update(id).digest('base64url')}`;
     const record = JSON.parse((await s.store.get(key)) ?? '{}') as Record<string, unknown>;
-    await s.store.set(key, JSON.stringify({ ...record, environment: 'production' }));
+    await s.store.set(key, JSON.stringify({ ...record, environment: 'production' }), { ttlSeconds: 3600 });
     expect(await s.identity.authenticator.person(asPerson(cookie))).toBeNull();
   });
 
