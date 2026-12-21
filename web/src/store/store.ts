@@ -571,7 +571,16 @@ export const actions = {
           const { [slug]: _old, ...rest } = p.useful;
           return { ...p, useful: value ? { ...rest, [slug]: { value, version, at: today() } } : rest };
         }),
-      () => api.helpfulness(articleIdOf(state, slug), { version, value, ...(note ? { note } : {}) }),
+      async () => {
+        try {
+          await api.helpfulness(articleIdOf(state, slug), { version, value, ...(note ? { note } : {}) });
+        } catch (error) {
+          // B3 published a newer version that this tab has not heard of yet. Read the article again,
+          // so the page says so and offers the new version, instead of refusing every try in silence.
+          if (error instanceof ApiError && error.code === 'stale') void loadArticle(slug, true).catch(() => {});
+          throw error;
+        }
+      },
     );
   },
   /** Where the reader is. Not sent at all while they have history paused. */

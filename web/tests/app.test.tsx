@@ -625,6 +625,53 @@ describe('saying whether an article was useful', () => {
   });
 });
 
+describe('an answer about a version B3 has since replaced', () => {
+  it('reads the article again and offers the new version', async () => {
+    const { el, unmount, fake } = await open('/connect-basecamp');
+    const shown = getState().articles['connect-basecamp']!.version;
+    const { setFetch } = await import('../src/api/http');
+    setFetch(async (input, init) => {
+      if (input.includes('/helpfulness') && (init?.method ?? 'GET').toUpperCase() === 'PUT') {
+        return new Response(JSON.stringify({ error: 'stale', detail: ['The article has changed.'] }), { status: 409, headers: { 'content-type': 'application/json' } });
+      }
+      const answer = await fake.fetch(input, init);
+      if (!/\/v1\/knowledge\/articles\/connect-basecamp$/.test(input)) return answer;
+      const article = (await answer.json()) as { version: number };
+      return new Response(JSON.stringify({ ...article, version: shown + 1 }), { headers: { 'content-type': 'application/json' } });
+    });
+    const buttons = () => [...el.querySelectorAll<HTMLButtonElement>('.useful button')];
+    await act(async () => buttons().find((b) => /Not useful/.test(b.textContent ?? ''))!.click());
+    await settle(6);
+    expect(el.querySelector('.useful')?.textContent).toMatch(/newer version/);
+    await unmount();
+  });
+
+  it('keeps a note being written when B3 publishes a newer version meanwhile', async () => {
+    const { el, unmount } = await open('/which-request-template');
+    const shown = getState().articles['which-request-template']!.version;
+    const buttons = () => [...el.querySelectorAll<HTMLButtonElement>('.useful button')];
+    await act(async () => buttons().find((b) => /Not useful/.test(b.textContent ?? ''))!.click());
+    await settle(3);
+    await act(async () => [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => /say what was missing/.test(b.textContent ?? ''))!.click());
+    const box = el.querySelector<HTMLTextAreaElement>('#wrong')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(box, 'A synthetic note.');
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () =>
+      update((s) => ({ ...s, articles: { ...s.articles, 'which-request-template': { ...s.articles['which-request-template']!, version: shown + 1 } } })),
+    );
+    await settle(2);
+    expect(el.querySelector('#wrong')).toBeNull();
+    await act(async () => buttons().find((b) => /open the new version/.test(b.textContent ?? ''))!.click());
+    await settle(2);
+    await act(async () => buttons().find((b) => /Not useful/.test(b.textContent ?? ''))!.click());
+    await settle(3);
+    expect(el.querySelector<HTMLTextAreaElement>('#wrong')?.value).toBe('A synthetic note.');
+    await unmount();
+  });
+});
+
 describe('an owner deciding what B3 raised', () => {
   it('says when what needs a person could not be read, rather than nothing is waiting or no such page', async () => {
     const { setFetch } = await import('../src/api/http');
