@@ -565,8 +565,8 @@ export function EscalationPage({ id }: { id: string }) {
               </tr>
             </thead>
             <tbody>
-              {e.evidence.map((ev) => (
-                <tr key={ev.source}>
+              {e.evidence.map((ev, n) => (
+                <tr key={n}>
                   <th scope="row">{ev.source}</th>
                   <td>
                     <span className="tag">{ev.kind}</span>
