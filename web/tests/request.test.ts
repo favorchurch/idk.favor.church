@@ -1,7 +1,7 @@
 // Edits to the request beside a conversation.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { setFetch } from '../src/api/http';
-import { confirm, editField } from '../src/services/request';
+import { confirm, editField, submit } from '../src/services/request';
 import { getState, loadConversation } from '../src/store/store';
 import { bootAs } from './helpers';
 
@@ -53,5 +53,77 @@ describe('checking a request before it is filed', () => {
     expect(artifact()?.revision).toBe(before.revision + 1);
     expect(artifact()?.fields.find((f) => f.key === field.key)?.value).toBe('Synthetic change elsewhere');
     expect(await confirm('c-email')).not.toBeNull();
+  });
+});
+
+describe('filing a request the service refuses', () => {
+  const refuse = async (code: string) => {
+    const { fake } = await bootAs('staff');
+    await loadConversation('c-email', true);
+    const confirmation = await confirm('c-email');
+    expect(confirmation).not.toBeNull();
+    setFetch(async (input, init) => input.endsWith('/request/submit')
+      ? new Response(JSON.stringify({ error: code }), { status: 409, headers: { 'content-type': 'application/json' } })
+      : fake.fetch(input, init));
+    await submit('c-email', confirmation!);
+  };
+
+  it('asks for a status check when an earlier filing has no answer yet, not to file again', async () => {
+    await refuse('filing_unresolved');
+    expect(artifact()?.problem?.action).toBe('check_status');
+    expect(artifact()?.problem?.message).not.toMatch(/not filed/);
+  });
+
+  it('offers to connect Basecamp when the connection is gone', async () => {
+    await refuse('not_connected');
+    expect(artifact()?.problem?.action).toBe('reconnect');
+  });
+
+  it('never says a request already filed was not filed', async () => {
+    await refuse('already_filed');
+    expect(artifact()?.problem?.message ?? '').not.toMatch(/not filed/);
+  });
+});
+
+describe('an edit to a request waiting on a status check', () => {
+  it('keeps the status check when the service refuses the edit', async () => {
+    const { fake } = await bootAs('staff');
+    await loadConversation('c-email', true);
+    const field = artifact()!.fields.find((f) => f.editable)!;
+    const json = (status: number, value: unknown) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
+    setFetch(async (input, init) => {
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (method === 'PATCH' && input.endsWith('/request')) return json(409, { error: 'locked' });
+      if (method === 'GET' && input.endsWith('/v1/conversations/c-email')) {
+        const body = (await (await fake.fetch(input, init)).json()) as { conversation: { artifact: Record<string, unknown> } };
+        body.conversation.artifact = { ...body.conversation.artifact, state: 'action_required',
+          problem: { message: 'idk could not tell whether Basecamp got this. Check its status before doing anything else.', action: 'check_status' } };
+        return json(200, body);
+      }
+      return fake.fetch(input, init);
+    });
+    await editField('c-email', field.key, 'Synthetic value');
+    expect(artifact()?.problem?.action).toBe('check_status');
+  });
+});
+
+describe('confirming a request while an edit is saving', () => {
+  it('waits for the edit, so what is confirmed is the request as edited', async () => {
+    const { fake } = await bootAs('staff');
+    await loadConversation('c-email', true);
+    const before = artifact()!;
+    const field = before.fields.find((f) => f.editable)!;
+    const confirmed: number[] = [];
+    setFetch(async (input, init) => {
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (method === 'PATCH' && input.endsWith('/request')) await new Promise((resolve) => setTimeout(resolve, 60));
+      if (input.endsWith('/request/confirm')) confirmed.push((JSON.parse(String(init?.body)) as { revision: number }).revision);
+      return fake.fetch(input, init);
+    });
+    const saving = editField('c-email', field.key, 'Synthetic edit on its way');
+    const confirmation = await confirm('c-email');
+    await saving;
+    expect(confirmed).toEqual([before.revision + 1]);
+    expect(confirmation).not.toBeNull();
   });
 });

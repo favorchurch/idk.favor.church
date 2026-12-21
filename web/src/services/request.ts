@@ -59,7 +59,11 @@ async function save(id: string, key: string, value: string, before: Artifact) {
     // Read the request as the service holds it, so the next edit is sent with the right revision.
     const fresh = await api.conversation(id).then((c) => c.artifact).catch(() => null);
     setArtifact(id, () => fresh ?? before);
-    setArtifact(id, (x) => ({ ...x, problem: { message: said(error, 'That change did not save. Try it again.'), action: 'none' } }));
+    // A step the service still asks for (a status check, connecting Basecamp) stays on the request:
+    // the refused edit is not what the person has to deal with first.
+    setArtifact(id, (x) => (x.problem && x.problem.action !== 'none' && x.problem.action !== 'retry'
+      ? x
+      : { ...x, problem: { message: said(error, 'That change did not save. Try it again.'), action: 'none' } }));
   }
 }
 
@@ -68,6 +72,8 @@ async function save(id: string, key: string, value: string, before: Artifact) {
  * confirmation shows word for word, or null if the request changed and must be read again.
  */
 export async function confirm(id: string): Promise<Confirmation | null> {
+  // An edit still on its way would move the revision on: confirm what it leaves, not what was before it.
+  await edits.get(id)?.catch(() => {});
   // A file that passed its 30 days comes off first; that is a change, and voids this.
   actions.sweepFiles();
   const a = artifactOf(id);
@@ -113,6 +119,25 @@ export async function submit(id: string, confirmation: Confirmation) {
     if (error instanceof ApiError && error.code === 'filing_disabled') {
       // Filing is switched off in this deployment. Nothing was sent; the request is kept as it was.
       setArtifact(id, () => ({ ...a, state: 'action_required', problem: { message: said(error, 'Filing to Basecamp is not switched on here. Your request is kept; you can file it by hand.'), action: 'none' } }));
+      return;
+    }
+    if (error instanceof ApiError && error.code === 'not_connected') {
+      // Filed as the person or not at all: their Basecamp connection is gone, so they connect it first.
+      setArtifact(id, (x) => ({ ...x, state: 'action_required', problem: { message: said(error, 'Connect your Basecamp account so the request is filed as you.'), action: 'reconnect' } }));
+      return;
+    }
+    if (error instanceof ApiError && error.code === 'filing_unresolved') {
+      // An earlier filing of this request has no answer yet: Basecamp may have it. Check before anything else.
+      setArtifact(id, (x) => ({
+        ...x,
+        state: 'action_required',
+        problem: { message: 'idk could not tell whether Basecamp got this. Check its status before doing anything else.', action: 'check_status' },
+      }));
+      return;
+    }
+    if (error instanceof ApiError && (error.code === 'already_filed' || error.code === 'locked')) {
+      // Filed already, or being filed: the request is shown as the service holds it, never as not filed.
+      await recover(id);
       return;
     }
     if (error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408) {
