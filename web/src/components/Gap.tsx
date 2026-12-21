@@ -107,7 +107,10 @@ export function GapSheet({ conv, onClose }: { conv: Conversation; onClose: () =>
   }, []);
 
   const device = conv.protection === 'device';
-  const choice: Choice = { shared, summary, files, ...(device ? { messages: offer.messages } : {}) };
+  // A ticked file that has since expired is no longer offered, and has no box left to untick: it
+  // stops being part of the choice, rather than having every preview and send refused for it.
+  const chosen = files.filter((fid) => offer.files.some((f) => f.id === fid));
+  const choice: Choice = { shared, summary, files: chosen, ...(device ? { messages: offer.messages } : {}) };
   const got = usePreview(conv.id, choice);
   const shown = got.preview;
   const [sending, setSending] = useState(false);
