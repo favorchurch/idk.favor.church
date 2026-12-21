@@ -88,7 +88,7 @@ export class UsageService {
     }
     if (result.source === 'admin') return {
       percent: result.cost === null ? null : Math.min(100, Math.max(0, Math.round(result.cost / (result.vendorLimit ?? result.configured.limitUsd) * 100))),
-      resetsAt: billingPeriodContaining(now, 23).end.toISOString(), updatedAt: result.updated, source: result.source,
+      resetsAt: result.period.end.toISOString(), updatedAt: result.updated, source: result.source,
       spentUsd: result.cost, limitUsd: result.vendorLimit ?? result.configured.limitUsd, failed: result.failed, settings: result.configured,
     };
     // The fallback is idk's ledger, not a guess at organization credit balance.

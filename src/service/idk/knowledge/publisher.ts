@@ -182,6 +182,11 @@ export async function publishInTx(tx: Queryable, input: CoreInput, now: number, 
     const declared = parseView(linked?.view_scope);
     if (declared === null || !withinView(declared, settings)) return refuse('forbidden', 'Keep the answer within the asker’s View.');
   }
+  // A person cannot see an inactive article, so the database refuses their write that makes one:
+  // said here instead of failing. Retiring an article is B3's (deprecate).
+  if (input.actor.kind === 'person' && settings.state === 'inactive') {
+    return refuse('forbidden', 'Only B3 can retire an article. Ask B3 to retire it, or mark it as out of date.');
+  }
   if (input.actor.kind === 'person' && (input.access === undefined || !edits(input.access, locked, settings) ||
       settings.state === 'proposed' || (settings.agentVersion !== undefined && input.rollbackOf === undefined))) {
     return refuse('forbidden', 'You do not have Edit for this change.');
@@ -357,9 +362,19 @@ export class PostgresKnowledgePublisher implements KnowledgePublisher {
           !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(input.create.slug) || /^kb-[0-9]+$/.test(input.create.slug)) {
           return refuse('invalid', 'Choose a valid slug and settings for the new variant.');
         }
+        // An address is the article's for good: a slug shaped like an id is read as an id, and one
+        // that is another article's old address would split its links between the two.
+        if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(input.create.slug) ||
+            (await tx.query('SELECT 1 FROM idk.article_slug_aliases WHERE slug = $1', [input.create.slug])).rows.length > 0) {
+          return refuse('invalid', 'That address belongs to another article. Choose another slug.');
+        }
         const family = input.create.familyOf === undefined ? undefined : (await tx.query<{ family_id: string; node_id: string | null }>(
           'SELECT family_id, node_id FROM idk.articles WHERE id = $1', [input.create.familyOf])).rows[0];
         if (input.create.familyOf !== undefined && family === undefined) return refuse('not-found', 'There is no such article family.');
+        if (input.create.nodeId !== undefined &&
+            (await tx.query('SELECT 1 FROM idk.taxonomy_nodes WHERE id = $1', [input.create.nodeId])).rows.length === 0) {
+          return refuse('not-found', 'There is no such place in the taxonomy.');
+        }
         const inserted = await tx.query(
           `INSERT INTO idk.articles (id, slug, family_id, node_id, category, section, audiences, campuses, kind, state, proposer_id)
            VALUES ($1, $2, coalesce($3::uuid, $1), $4, '', '', $5, $6, $7, $8, $9)
@@ -413,6 +428,12 @@ export class PostgresKnowledgePublisher implements KnowledgePublisher {
       if (row.state === 'inactive') return refuse('invalid', 'The article is already retired.');
       if (row.published_revision_id !== input.expectedRevisionId) return refuse('stale', 'The article changed. Nothing was retired.');
       if (input.replacementId === input.articleId) return refuse('invalid', 'An article cannot replace itself.');
+      // Readers of a retired article are pointed at its replacement, so it must be one they can go to.
+      if (input.replacementId !== null) {
+        const replacement = (await tx.query<{ state: string }>('SELECT state FROM idk.articles WHERE id = $1', [input.replacementId])).rows[0];
+        if (replacement === undefined) return refuse('not-found', 'There is no such replacement article.');
+        if (replacement.state === 'inactive') return refuse('invalid', 'The replacement is retired too. Choose a live article.');
+      }
       if (input.replacementId !== null) await tx.query(
         `INSERT INTO idk.article_related (article_id, related_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
         [input.articleId, input.replacementId]);

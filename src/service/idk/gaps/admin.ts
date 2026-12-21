@@ -227,7 +227,9 @@ export function adminGapRoutes(options: AdminGapOptions): RouteDefinition[] {
           const status = url.searchParams.get('status');
           if (status !== null && !STATUSES.has(status)) fail(400, 'invalid_request', ['status']);
           const before = url.searchParams.get('before');
-          if (before !== null && Number.isNaN(Date.parse(before))) fail(400, 'invalid_request', ['before']);
+          const year = before === null ? 0 : new Date(before).getUTCFullYear();
+          // A date Postgres cannot store is refused here, not passed on to fail there as an outage.
+          if (before !== null && (Number.isNaN(Date.parse(before)) || year < 1 || year > 9999)) fail(400, 'invalid_request', ['before']);
           const raw = Number(url.searchParams.get('limit') ?? '50');
           const limit = Number.isInteger(raw) && raw > 0 ? Math.min(raw, 200) : 50;
           return jsonResponse(200, await admin.list(person, { status: status as GapStatus | null,

@@ -19,7 +19,7 @@ export interface Reader {
 
 export const isKind = (value: string): value is ArticleKind => /^[a-z][a-z0-9 -]{0,63}$/.test(value);
 
-const campusNames: Readonly<Record<Campus, string>> = { MNL: 'Manila', BNE: 'Brisbane', SEL: 'Seoul' };
+export const campusNames: Readonly<Record<Campus, string>> = { MNL: 'Manila', BNE: 'Brisbane', SEL: 'Seoul' };
 export const legacyVisibility = (audiences: readonly Tier[]): Visibility =>
   audiences.includes('signed-in') ? 'signed-in' : audiences.includes('leaders') ? 'leaders' : 'staff';
 
@@ -182,13 +182,39 @@ export function narrow<T extends Placed>(list: readonly T[], f: Narrow): T[] {
 }
 
 /**
+ * How the words of a query must match. `all` is a search box: every word, with the search syntax
+ * people type ("quoted phrases", -excluded, or). `typed` is the same while someone is still
+ * typing: the last word also matches as the start of a word, so "requ" finds "request". `most`
+ * is a question asked in a sentence: an article matches when it holds at least half of the
+ * question's words, so "How do I request leave at Favor?" finds the leave article though it
+ * never says "Favor".
+ */
+export type SearchMatch = 'all' | 'typed' | 'most';
+
+/** The last word of what is being typed, when it is a plain word still being typed: else null. */
+export function typedPrefix(query: string): { rest: string; prefix: string } | null {
+  const found = /^(.*?)([\p{L}\p{N}]+)$/u.exec(query);
+  if (found === null) return null;
+  const [, rest = '', prefix = ''] = found;
+  // A word after a minus or inside an open quote is search syntax, left as it is typed.
+  if (/-$/.test(rest) || ((rest.match(/"/g) ?? []).length % 2) === 1) return null;
+  // After "or" the last word is one side of a choice: searched whole, "vacation or leave" finds
+  // either word. Joined to the rest as a prefix, it would have to match as well.
+  if (/(^|\s)or\s+$/i.test(rest)) return null;
+  return { rest, prefix };
+}
+
+/**
  * Full-text search over the published revisions of articles this reader may read, and nothing
  * else. The readable set is fixed first; ranking, the limit and snippets only ever see it.
  */
-export async function search(tx: Queryable, query: string, f: Narrow, limit: number, groupFamilies = true): Promise<SearchHit[]> {
+export async function search(
+  tx: Queryable, query: string, f: Narrow, limit: number, groupFamilies = true, match: SearchMatch = 'all',
+): Promise<SearchHit[]> {
   const readable = await readableArticles(tx);
   const allowed = narrow(readable, f);
   if (allowed.length === 0) return [];
+  const typed = match === 'typed' ? typedPrefix(query) : null;
   const keyOf = (articleId: string, revisionId: string) => `${articleId}:${revisionId}`;
   const byRevision = new Map(allowed.map((a) => [keyOf(a.id, a.revisionId), a]));
   const rows = await tx.query<{ article_id: string; revision_id: string; snippet: string }>(
@@ -200,23 +226,37 @@ export async function search(tx: Queryable, query: string, f: Narrow, limit: num
      ), indexable AS (
        SELECT r.*, readable.family_id,
          CASE WHEN r.blocks @> '[{"t":"campus"}]'::jsonb THEN '' ELSE r.search_text END AS view_text,
+         -- Only the title and summary of an article with campus guidance are searched, weighted as
+         -- the published search document weights them, so its title ranks like any other title.
          CASE WHEN r.blocks @> '[{"t":"campus"}]'::jsonb THEN
-           to_tsvector('english', r.title || ' ' || r.summary) ELSE r.search_document END AS view_document
+           setweight(to_tsvector('english', r.title), 'A') || setweight(to_tsvector('english', r.summary), 'B')
+           ELSE r.search_document END AS view_document
        FROM readable JOIN idk.revisions r ON r.article_id = readable.article_id AND r.id = readable.revision_id
        WHERE r.change <> 'contribution' AND idk.can_view(r.campuses, r.audiences)
-     ), q AS (SELECT websearch_to_tsquery('english', $3) AS q), ranked AS (
+     ), words AS (
+       SELECT coalesce(array_agg(DISTINCT w), '{}') AS w FROM unnest(tsvector_to_array(to_tsvector('english', $3))) AS w
+     ), q AS (
+       SELECT CASE WHEN $6::boolean
+         THEN replace(plainto_tsquery('english', $3)::text, ' & ', ' | ')::tsquery
+         WHEN $7::text <> ''
+         THEN websearch_to_tsquery('english', $8) && to_tsquery('english', $7 || ':*')
+         ELSE websearch_to_tsquery('english', $3) END AS q
+     ), ranked AS (
      SELECT r.article_id, r.id AS revision_id, r.family_id, r.title,
             ts_headline('english', r.summary || ' ' || r.view_text, q.q,
               'StartSel=**, StopSel=**, MaxWords=28, MinWords=10, ShortWord=2, MaxFragments=1, FragmentDelimiter=" … "') AS snippet,
             ts_rank(r.view_document, q.q) AS rank
-     FROM indexable r, q WHERE r.view_document @@ q.q
+     FROM indexable r, q, words WHERE r.view_document @@ q.q AND (NOT $6::boolean OR
+       cardinality(ARRAY(SELECT unnest(tsvector_to_array(r.view_document)) INTERSECT SELECT unnest(words.w)))
+         >= greatest(1, ceil(cardinality(words.w) / 2.0)))
      ), numbered AS (
        SELECT *, row_number() OVER (PARTITION BY family_id ORDER BY rank DESC, title, revision_id) AS family_rank
        FROM ranked
      )
      SELECT article_id, revision_id, snippet FROM numbered WHERE NOT $5::boolean OR family_rank = 1
      ORDER BY rank DESC, title, revision_id LIMIT $4`,
-    [allowed.map((a) => a.id), allowed.map((a) => a.revisionId), query, limit, groupFamilies]);
+    [allowed.map((a) => a.id), allowed.map((a) => a.revisionId), query, limit, groupFamilies, match === 'most',
+      typed?.prefix ?? '', typed?.rest ?? '']);
   const hits: SearchHit[] = [];
   for (const row of rows.rows) {
     const article = byRevision.get(keyOf(row.article_id, row.revision_id));
@@ -242,6 +282,8 @@ interface ArticleRow {
 /** An id, slug or old slug, to the article row, if this reader may read it and it is published. */
 export async function findReadable(tx: Queryable, key: string, includeProposed = false): Promise<ArticleRow | null> {
   const kb = /^kb-([1-9][0-9]{0,9})$/i.exec(key);
+  // By slug, an article's own slug comes before another's old address, whatever order the rows are read in.
+  const bySlug = !UUID.test(key) && !kb;
   const where = UUID.test(key) ? 'a.id = $1::uuid' : kb ? 'a.kb_number::text = $1' :
     `(a.slug = $1 OR a.id IN (SELECT article_id FROM idk.article_slug_aliases WHERE slug = $1))`;
   const rows = await tx.query<ArticleRow>(
@@ -250,7 +292,8 @@ export async function findReadable(tx: Queryable, key: string, includeProposed =
      FROM idk.articles a JOIN idk.revisions r ON r.article_id = a.id AND r.id = a.published_revision_id
      WHERE ${where} AND ((a.state IN ('active','outdated') AND idk.can_view(a.campuses, a.audiences)
        AND idk.can_view(r.campuses, r.audiences)) OR ($2::boolean AND a.state = 'proposed'
-       AND idk.article_view(a.campuses, a.audiences, a.state, a.proposer_id))) LIMIT 1`, [kb?.[1] ?? key, includeProposed]);
+       AND idk.article_view(a.campuses, a.audiences, a.state, a.proposer_id)))
+     ${bySlug ? 'ORDER BY (a.slug = $1) DESC' : ''} LIMIT 1`, [kb?.[1] ?? key, includeProposed]);
   return rows.rows[0] ?? null;
 }
 

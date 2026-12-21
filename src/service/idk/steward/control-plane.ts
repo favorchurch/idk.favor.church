@@ -35,6 +35,13 @@ export const KILL_SWITCH = 'steward';
 
 /** At most this many more cases changed at the same instant as a full page's last one join that page. */
 const TIED_MAX = 1000;
+/**
+ * A change takes its time from the clock when its transaction starts, but becomes visible only when
+ * it commits. A list that showed changes right up to now could hand out a cursor past a change still
+ * committing with an earlier time, and the next page would skip it. So the list shows only changes
+ * at least this old: anything newer appears on a later poll, after the cursor.
+ */
+const SETTLE_MS = 30_000;
 
 export interface ControlPlaneOptions {
   readonly db: Database;
@@ -201,6 +208,7 @@ export class StewardControlPlane {
    * next page, asked for with `updatedAfter` set to `next`, misses none.
    */
   async listGaps(worker: WorkerContext, filter: GapFilter) {
+    const settled = at(this.options.clock() - SETTLE_MS);
     return this.#read(worker, async (tx) => {
       type Row = { id: string; status: GapStatus; resolution: GapResolution | null; triage: GapTriage | null;
         cleared: boolean; created_at: string | Date; updated_at: string | Date; expected_by: string | Date | null;
@@ -212,15 +220,16 @@ export class StewardControlPlane {
          WHERE ($1::text[] IS NULL OR c.status = ANY ($1::text[]))
            AND ($2::text IS NULL OR c.resolution = $2)
            AND ($3::boolean IS NULL OR EXISTS (SELECT 1 FROM idk.gap_answers a WHERE a.case_id = c.id) = $3)
+           AND c.updated_at <= $4::timestamptz
            AND ${where}
          ORDER BY c.updated_at, c.id LIMIT ${limit}`,
-        [filter.status === undefined ? null : [...filter.status], filter.resolution ?? null, filter.hasAnswers ?? null, ...values]);
-      const page = (await select('($4::timestamptz IS NULL OR c.updated_at > $4::timestamptz)', filter.limit,
+        [filter.status === undefined ? null : [...filter.status], filter.resolution ?? null, filter.hasAnswers ?? null, settled, ...values]);
+      const page = (await select('($5::timestamptz IS NULL OR c.updated_at > $5::timestamptz)', filter.limit,
         [filter.updatedAfter ?? null])).rows;
       const full = page.length === filter.limit;
       const last = page.at(-1);
       if (full && last !== undefined) {
-        const tied = await select('c.updated_at = $4::timestamptz AND c.id > $5', TIED_MAX, [last.updated_at, last.id]);
+        const tied = await select('c.updated_at = $5::timestamptz AND c.id > $6', TIED_MAX, [last.updated_at, last.id]);
         page.push(...tied.rows);
       }
       const cases = page.map((r) => ({
@@ -275,6 +284,8 @@ export class StewardControlPlane {
       const sets = ['status = $2', 'resolution = $3', 'updated_at = $4::timestamptz'];
       const values: unknown[] = [kase.receipt_id, status, resolution, now];
       if (outcome !== undefined) { values.push(outcome.slice(0, 600)); sets.push(`outcome = $${values.length}`); }
+      // Picked up again: an article it was written into earlier is no longer its answer.
+      if (update.status === 'researching') sets.push('article_id = NULL');
       if (expectedBy !== undefined) { values.push(expectedBy); sets.push(`expected_by = $${values.length}::timestamptz`); }
       const receipt = await tx.query<{ owner_id: string }>(
         `UPDATE idk.gap_receipts SET ${sets.join(', ')} WHERE id = $1 AND status <> 'withdrawn' RETURNING owner_id`, values);
@@ -317,13 +328,12 @@ export class StewardControlPlane {
           expected_by = NULL, updated_at = $6::timestamptz
         WHERE id = $1`, [caseId, status, input.resolution, input.triage ?? null, purge, now]);
       const outcome = (input.outcome ?? DEFAULT_OUTCOME[input.resolution]).slice(0, 600);
-      // The worker may set the article link but not read it back (0005 grants it named columns).
-      const receipt = await tx.query<{ owner_id: string }>(articleId === null
-        ? `UPDATE idk.gap_receipts SET status = $2, resolution = $3, outcome = $4, expected_by = NULL, updated_at = $5::timestamptz
-           WHERE id = $1 AND status <> 'withdrawn' RETURNING owner_id`
-        : `UPDATE idk.gap_receipts SET status = $2, resolution = $3, outcome = $4, expected_by = NULL, updated_at = $5::timestamptz,
-             article_id = $6 WHERE id = $1 AND status <> 'withdrawn' RETURNING owner_id`,
-      [kase.receipt_id, status, input.resolution, outcome, now, ...(articleId === null ? [] : [articleId])]);
+      // The worker may set the article link but not read it back (0005 grants it named columns). It is
+      // set every time, so an outcome without an article never keeps one from an earlier outcome.
+      const receipt = await tx.query<{ owner_id: string }>(
+        `UPDATE idk.gap_receipts SET status = $2, resolution = $3, outcome = $4, expected_by = NULL, updated_at = $5::timestamptz,
+           article_id = $6 WHERE id = $1 AND status <> 'withdrawn' RETURNING owner_id`,
+      [kase.receipt_id, status, input.resolution, outcome, now, articleId]);
       if (receipt.rows[0] === undefined) return fail(409, 'case_closed');
       await audit(tx, worker, now, 'gap.resolve', 'gap_case', caseId,
         { resolution: input.resolution, triage: input.triage ?? null, articleId, deleted: purge });
@@ -406,6 +416,21 @@ export class StewardControlPlane {
         const shared = [payload?.summary ?? '', ...(payload?.messages ?? []).map((m) => m.text)];
         if (carriesSharedText(input.text, shared)) {
           fail(422, 'carries_conversation', ['A message from B3 is in its own words. It does not pass on what a person shared.']);
+        }
+      } else if (recipient.kind === 'space') {
+        // A message to a space that names no question can still carry one: it is checked against
+        // every question whose words are still kept. A space is read by people the asker never chose.
+        type Shared = { summary?: string; messages?: { text: string }[] };
+        const kept = await tx.query<{ id: string; payload_enc: Uint8Array | null; asker_id: string | null }>(
+          `SELECT c.id, c.payload_enc, r.owner_id AS asker_id
+           FROM idk.gap_cases c LEFT JOIN idk.gap_receipts r ON r.id = c.receipt_id
+           WHERE c.cleared_at IS NULL AND c.payload_enc IS NOT NULL`);
+        for (const row of kept.rows) {
+          const payload = await openPayload<Shared>(this.options.sealer, row);
+          if (payload === null) continue;
+          if (carriesSharedText(input.text, [payload.summary ?? '', ...(payload.messages ?? []).map((m) => m.text)])) {
+            fail(422, 'carries_conversation', ['A message from B3 is in its own words. It does not pass on what a person shared.']);
+          }
         }
       }
       const recent = await tx.query<{ n: number | string }>(
@@ -634,21 +659,39 @@ export class StewardControlPlane {
     if ((await scanner.scan({ bytes, declaredType: input.mediaType })) !== 'clean') fail(422, 'rejected');
     const key = `assets/${randomUUID()}`;
     await objects.put(key, bytes, input.mediaType);
+    let written: { id: string; state: string; created: true } | { raced: { sha256: string; state: string; same: boolean } };
     try {
-      return await this.#write(worker, async (tx) => {
+      written = await this.#write(worker, async (tx) => {
         const now = at(clock());
-        await tx.query(`INSERT INTO idk.assets (id, kind, media_type, size_bytes, sha256, object_key, audiences, width, height,
+        // Two uploads of the same id at once both pass the check above. The second one to get here
+        // finds the first's row and is answered as the first was, not with a unique-key failure.
+        const inserted = await tx.query(`INSERT INTO idk.assets (id, kind, media_type, size_bytes, sha256, object_key, audiences, width, height,
             created_by_kind, created_by_id, created_at, state)
-          VALUES ($1, $2, $3, $4, $5, $6, coalesce($7::text[], idk.expand_audience($12::text), '{}'), $8, $9, 'worker', $10, $11::timestamptz, 'approved')`,
+          VALUES ($1, $2, $3, $4, $5, $6, coalesce($7::text[], idk.expand_audience($12::text), '{}'), $8, $9, 'worker', $10, $11::timestamptz, 'approved')
+          ON CONFLICT (id) DO NOTHING`,
         [input.id, input.kind, input.mediaType, bytes.length, sha256, key, input.audiences ?? null, input.width ?? null,
           input.height ?? null, worker.principal.id, now, input.audience ?? null]);
+        if (inserted.rowCount === 0) {
+          const raced = (await tx.query<{ sha256: string; state: string; same: boolean }>(
+            `SELECT sha256, state, (kind = $2 AND media_type = $3
+                AND audiences @> coalesce($4::text[], idk.expand_audience($5::text), '{}')
+                AND audiences <@ coalesce($4::text[], idk.expand_audience($5::text), '{}')) AS same
+             FROM idk.assets WHERE id = $1`,
+            [input.id, input.kind, input.mediaType, input.audiences ?? null, input.audience ?? null])).rows[0];
+          return { raced: raced ?? { sha256: '', state: '', same: false } };
+        }
         await audit(tx, worker, now, 'asset.upload', 'asset', input.id, { sha256, audiences: input.audiences ?? [] });
-        return { id: input.id, state: 'approved', created: true };
+        return { id: input.id, state: 'approved', created: true as const };
       });
     } catch (error) {
       await objects.remove(key).catch(() => undefined);
       throw error;
     }
+    if (!('raced' in written)) return written;
+    // The stored copy is the other upload's; this one's bytes are not kept.
+    await objects.remove(key).catch(() => undefined);
+    if (written.raced.sha256 !== sha256 || !written.raced.same) fail(409, 'asset_exists');
+    return { id: input.id, state: written.raced.state, created: false };
   }
 
   // ------------------------------------------------------------------ signals
@@ -727,6 +770,11 @@ export class StewardControlPlane {
       await tx.query(`INSERT INTO idk.activity_events (event_id, kind, article_id, issued_at, expires_at)
         VALUES ($1, $2, $3, $4::timestamptz, $5::timestamptz)`,
       [input.eventId, input.kind, input.articleId, at(input.issuedAt), at(input.expiresAt)]);
+      // A newer event replaces the ones before it. Without this, once the newer one expires (a
+      // "published" lasts 5 seconds) the feed would show an older one that is still in its time.
+      await tx.query(`UPDATE idk.activity_events SET expires_at = greatest(issued_at + interval '1 microsecond', $3::timestamptz)
+        WHERE article_id = $1 AND event_id <> $2 AND expires_at > $3::timestamptz`,
+      [input.articleId, input.eventId, at(input.issuedAt)]);
       await tx.query(`INSERT INTO idk.activity_watermarks (article_id, sequence, issued_at, expires_at, kind)
         VALUES ($1, $2, $3::timestamptz, $4::timestamptz, $5)
         ON CONFLICT (article_id) DO UPDATE SET sequence = excluded.sequence, issued_at = excluded.issued_at,

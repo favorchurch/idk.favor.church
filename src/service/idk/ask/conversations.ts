@@ -170,7 +170,7 @@ async function openConversation(sealer: Sealer, ownerId: string, row: StoredConv
  */
 export async function ownedConversation(tx: Queryable, sealer: Sealer, ownerId: string, id: string,
   lock?: 'share' | 'write' | 'update'): Promise<ConversationRow | null> {
-  if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null;
   const locking = lock === undefined ? '' : { share: ' FOR SHARE', write: ' FOR NO KEY UPDATE', update: ' FOR UPDATE' }[lock];
   const rows = await tx.query<StoredConversation>(
     `SELECT ${CONVERSATION_COLUMNS} FROM idk.conversations WHERE owner_id = $1 AND id = $2 AND deleted_at IS NULL${locking}`,

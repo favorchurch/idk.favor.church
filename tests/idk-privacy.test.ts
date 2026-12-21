@@ -12,6 +12,7 @@ import {
   clientKey as turnKey,
   emptyDatabase,
   harness as makeHarness,
+  PEOPLE,
   json,
   readSse,
   readUntil,
@@ -327,6 +328,25 @@ describe('device protection: the service keeps nothing it can read', () => {
 // ------------------------------------------------------------------ passkeys
 
 describe('passkeys for device protection', () => {
+  it('lets a person who can no longer ask still see their privacy settings and turn a passkey off', async () => {
+    const h = await makeHarness({ db });
+    const { deviceKeyId } = await enrol(h);
+    const ana = PEOPLE['ana'];
+    if (!ana) throw new Error('missing synthetic person');
+    const capabilities = ana.capabilities as Set<string>;
+    capabilities.delete('ask');
+    try {
+      const settings = await h.call('ana', 'GET', '/v1/me/privacy');
+      expect(settings.status).toBe(200);
+      expect((await json(settings)).deviceKeys).toHaveLength(1);
+      expect((await h.call('ana', 'DELETE', `/v1/me/device-keys/${deviceKeyId}`)).status).toBe(200);
+      // Adding a passkey still needs Ask.
+      expect((await h.call('ana', 'POST', '/v1/me/device-keys/challenge', { purpose: 'register' })).status).toBe(403);
+    } finally {
+      capabilities.add('ask');
+    }
+  });
+
   it('registers once per challenge, checks an assertion, and turns a key off', async () => {
     const h = await makeHarness({ db });
     const passkey = new FakePasskey('EdDSA');
@@ -488,6 +508,15 @@ describe('WebAuthn verification, without a dependency', () => {
         { ...stored, signCount: 2 }, expected(challenge))).toThrow(/counter/);
       expect(() => verifyAssertion(decode({ clientDataJSON: a.clientDataJSON, authenticatorData: a.authenticatorData, signature: a.signature }) as never,
         stored, expected(Buffer.alloc(32, 8)))).toThrow(/wrong_challenge/);
+      // A counter that drops back to zero after counting is going backwards too.
+      passkey.counter = -1;
+      const zero = passkey.assert(challenge.toString('base64url'));
+      expect(() => verifyAssertion(decode({ clientDataJSON: zero.clientDataJSON, authenticatorData: zero.authenticatorData, signature: zero.signature }) as never,
+        { ...stored, signCount: 2 }, expected(challenge))).toThrow(/counter/);
+      // One that has always answered zero keeps no counter, and is accepted.
+      expect(verifyAssertion(decode({ clientDataJSON: zero.clientDataJSON, authenticatorData: zero.authenticatorData, signature: zero.signature }) as never,
+        { ...stored, signCount: 0 }, expected(challenge)).signCount).toBe(0);
+      passkey.counter = 2;
       passkey.flags = 0x00;
       const absent = passkey.assert(challenge.toString('base64url'));
       expect(() => verifyAssertion(decode({ clientDataJSON: absent.clientDataJSON, authenticatorData: absent.authenticatorData, signature: absent.signature }) as never,
@@ -497,7 +526,9 @@ describe('WebAuthn verification, without a dependency', () => {
 
   it('refuses malformed CBOR without crashing', async () => {
     const { readCbor } = await import('../src/service/idk/privacy/webauthn.js');
-    for (const bytes of [[], [0x5f], [0x59, 0xff], [0xbf], [0x9b, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]]) {
+    for (const bytes of [[], [0x5f], [0x59, 0xff], [0xbf], [0x9b, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff],
+      // A text string that is not UTF-8.
+      [0xa1, 0x62, 0xff, 0xfe, 0x00]]) {
       expect(() => readCbor(Buffer.from(bytes))).toThrow(/malformed/);
     }
   });

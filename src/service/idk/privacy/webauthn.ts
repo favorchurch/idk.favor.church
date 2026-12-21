@@ -63,7 +63,13 @@ export function readCbor(bytes: Buffer, at = 0, depth = 0): { value: Cbor; end: 
     case 2: need(length); return { value: Buffer.from(bytes.subarray(offset, offset + length)), end: offset + length };
     case 3: {
       need(length);
-      const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(offset, offset + length));
+      // Text that is not UTF-8 is a malformed message, refused as one, not a fault in the service.
+      let text: string;
+      try {
+        text = new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(offset, offset + length));
+      } catch {
+        return refuse('malformed');
+      }
       return { value: text, end: offset + length };
     }
     case 4: {
@@ -236,7 +242,9 @@ export function verifyAssertion(
     ? verify('sha256', signed, { key, dsaEncoding: 'der' }, input.signature)
     : verify(null, signed, key, input.signature);
   if (!ok) refuse('bad_signature');
-  // A counter that goes backwards means a copied authenticator. Zero means it keeps none.
-  if (auth.signCount !== 0 && stored.signCount !== 0 && auth.signCount <= stored.signCount) refuse('counter');
+  // A counter that goes backwards means a copied authenticator. Zero means it keeps none, but only
+  // an authenticator that has always answered zero keeps none: one that counted before and now
+  // answers zero has gone backwards too, and taking that zero would turn the check off for good.
+  if (stored.signCount !== 0 && auth.signCount <= stored.signCount) refuse('counter');
   return { signCount: auth.signCount, userVerified: auth.userVerified };
 }

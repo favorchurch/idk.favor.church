@@ -1,6 +1,7 @@
 // Device protection in the browser, against a fake authenticator: real WebCrypto, a software
 // passkey whose PRF is HMAC-SHA-256 over the salt with a secret of its own (as authenticators do
 // with hmac-secret), and a fake service. No network and no real passkey.
+import { openableNow } from '../src/store/store';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { setFetch } from '../src/api/http';
 import type { DeviceKey, Message } from '../src/data/types';
@@ -132,8 +133,30 @@ describe('device protection with a passkey PRF', () => {
       get: () => Promise.resolve(null),
     };
     await expect(enable({ credentials: closed, api: service })).rejects.toMatchObject({ code: 'cancelled' });
+    expect(keys).toEqual([]);
     // No key turned on: there is nothing to unlock.
     await expect(unlock(undefined, { credentials: closed, api: service })).rejects.toMatchObject({ code: 'no_key' });
+  });
+
+  it('says protection is on when the passkey was registered but its second prompt was closed', async () => {
+    const { service, keys } = fakeService();
+    // Some passkeys give a PRF only when used, not when made, so turning on takes a second prompt.
+    const passkey = new FakeAuthenticator(bytes(32, 42));
+    const made = passkey.container.create;
+    const firstUse: Env['credentials'] = {
+      create: async (options) => {
+        const c = (await made(options)) as unknown as { getClientExtensionResults: () => unknown };
+        return { ...c, getClientExtensionResults: () => ({ prf: { enabled: true } }) } as unknown as Credential;
+      },
+      get: () => Promise.reject(Object.assign(new Error('closed'), { name: 'NotAllowedError' })),
+    };
+    const deviceKey = await enable({ credentials: firstUse, api: service });
+    expect(deviceKey).toMatchObject({ id: 'key-1', unlocked: false });
+    expect(keys).toHaveLength(1);
+    expect(keyFor(deviceKey.id)).toBeUndefined();
+    // It unlocks later, when a conversation asks.
+    expect(await unlock(deviceKey.id, { credentials: passkey.container, api: service })).toBe(deviceKey.id);
+    expect(keyFor(deviceKey.id)).toBeDefined();
   });
 
   it('binds each value to its place: a sealed message moved to another record or conversation does not open', async () => {
@@ -220,8 +243,26 @@ describe('device protection with a passkey PRF', () => {
         { id: 'b', from: 'idk' as const, text: 'sealed already', sealed: 'AQ==' },
         { id: 'c', from: 'idk' as const, text: 'still streaming', streaming: true },
         { id: 'd', from: 'idk' as const, text: 'Sent to B3.', gap: 'r' },
+        // A send the service refused before naming it: kept on screen, never handed back.
+        { id: 'you-1', from: 'you' as const, text: 'did not send' },
+        { id: 'reply-1', from: 'idk' as const, text: 'That did not send.', failed: true },
       ],
     };
     expect(unsealedIds(conversation)).toEqual(['a']);
+  });
+});
+
+describe('a conversation read while its passkey was locked', () => {
+  it('is worth reading again once the passkey is unlocked in this tab, from any conversation', async () => {
+    const passkey = new FakeAuthenticator(bytes(32, 7));
+    const { service } = fakeService();
+    const conv = { id: 'c-2', protection: 'device' as const, deviceKeyId: 'not-yet' };
+    const before = { locked: { 'c-2': true }, conversations: [conv] } as unknown as Parameters<typeof openableNow>[0];
+    expect(openableNow(before, 'c-2')).toBe(false);
+    const deviceKey = await enable({ credentials: passkey.container, api: service });
+    const after = { locked: { 'c-2': true }, conversations: [{ ...conv, deviceKeyId: deviceKey.id }] } as unknown as Parameters<typeof openableNow>[0];
+    expect(openableNow(after, 'c-2')).toBe(true);
+    // Already open here: nothing to read again.
+    expect(openableNow({ ...after, locked: { 'c-2': false } }, 'c-2')).toBe(false);
   });
 });

@@ -7,8 +7,15 @@ import { PgDatabase } from '../src/adapters/postgres/pg-database.js';
 class FakeClient extends EventEmitter {
   released: unknown[] = [];
   failRollback = false;
+  failBegin = 0;
+  sent: string[] = [];
   query(input: string | { text: string }): Promise<{ rows: unknown[]; rowCount: number }> {
     const text = typeof input === 'string' ? input : input.text;
+    this.sent.push(text);
+    if (text === 'BEGIN' && this.failBegin > 0) {
+      this.failBegin -= 1;
+      return Promise.reject(new Error('Connection terminated'));
+    }
     if (text === 'ROLLBACK' && this.failRollback) return Promise.reject(new Error('Connection terminated'));
     return Promise.resolve({ rows: [], rowCount: 0 });
   }
@@ -74,5 +81,31 @@ describe('the Postgres binding when a connection drops', () => {
     await expect(db.transaction(scope, () => Promise.reject(new Error('synthetic work failed')))).rejects.toThrow('synthetic work failed');
     expect(client.released).toHaveLength(1);
     expect(client.released[0]).toBeInstanceOf(Error);
+  });
+});
+
+describe('a pooled connection that died while the instance slept', () => {
+  it('tries once more on a fresh connection when BEGIN fails, and gives the dead one up', async () => {
+    const db = database([]);
+    const client = pools[0]?.client;
+    if (client === undefined) throw new Error('No pool was made.');
+    client.failBegin = 1;
+    let ran = 0;
+    await expect(db.transaction(scope, () => Promise.resolve((ran += 1)))).resolves.toBe(1);
+    expect(ran).toBe(1);
+    expect(client.released[0]).toBeInstanceOf(Error);
+    expect(client.released[1]).toBeUndefined();
+    expect(client.sent.filter((t) => t === 'BEGIN')).toHaveLength(2);
+  });
+
+  it('tries only once more, and never runs the work when BEGIN keeps failing', async () => {
+    const db = database([]);
+    const client = pools[0]?.client;
+    if (client === undefined) throw new Error('No pool was made.');
+    client.failBegin = 2;
+    let ran = 0;
+    await expect(db.transaction(scope, () => Promise.resolve((ran += 1)))).rejects.toThrow('Connection terminated');
+    expect(ran).toBe(0);
+    expect(client.sent.filter((t) => t === 'BEGIN')).toHaveLength(2);
   });
 });

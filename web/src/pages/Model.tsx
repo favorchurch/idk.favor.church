@@ -38,9 +38,29 @@ export function ModelPage() {
   const operator = useStore((s) => s.capabilities.includes('operate'));
   const viewer = useViewer();
   const [got, setGot] = useState<{ settings: ModelSettings | null; failed: boolean }>({ settings: null, failed: false });
+  const [attempt, setAttempt] = useState(0);
   const [usage, setUsage] = useState<OperatorUsage | null>(null);
   const [usageError, setUsageError] = useState(false);
-  const [usageConfig, setUsageConfig] = useState({ limitUsd: 120, resetDay: 23, resetHour: 0, resetMinute: 0 });
+  // The usage settings as the service last said them. Until it has, there is nothing to change: a
+  // form filled with made-up values could save them. Once the operator starts typing, a later
+  // reading does not overwrite what they typed.
+  const [usageConfig, setUsageConfig] = useState<OperatorUsage['settings'] | null>(null);
+  const [usageTyped, setUsageTyped] = useState(false);
+  const [usageSaved, setUsageSaved] = useState<{ ok: boolean; said: string } | null>(null);
+  const [savingUsage, setSavingUsage] = useState(false);
+  // Usage is read on a timer, on asking and after a save. An answer to a read that started before
+  // the newest read, or before a save, is older than what is on screen, so it is dropped.
+  const usageReads = useRef(0);
+  const usageWrites = useRef(0);
+  const readUsage = (apply: (value: OperatorUsage) => void, failed: () => void) => {
+    const read = ++usageReads.current;
+    const writes = usageWrites.current;
+    const current = () => read === usageReads.current && writes === usageWrites.current;
+    return api.adminUsage().then(
+      (value) => { if (current()) apply(value); },
+      () => { if (current()) failed(); },
+    );
+  };
   const [hasInput, setHasInput] = useState(false);
   const [hasAdminInput, setHasAdminInput] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -48,6 +68,7 @@ export function ModelPage() {
   const [asking, setAsking] = useState<Asking>(null);
   const field = useRef<HTMLInputElement>(null);
   const adminField = useRef<HTMLInputElement>(null);
+  const noteLine = useRef<HTMLParagraphElement>(null);
   const adminId = useId();
   const keyId = useId();
   const helpId = useId();
@@ -59,14 +80,30 @@ export function ModelPage() {
       .adminModel()
       .then((settings) => setGot({ settings, failed: false }))
       .catch(() => setGot({ settings: null, failed: true }));
-  }, [operator]);
+  }, [operator, attempt]);
   useEffect(() => {
     if (!operator) return;
-    api.adminUsage().then((value) => { setUsage(value); setUsageConfig(value.settings); }).catch(() => setUsageError(true));
-    const timer = window.setInterval(() => { void api.adminUsage().then(setUsage).catch(() => setUsageError(true)); }, 60_000);
-    return () => window.clearInterval(timer);
+    let live = true;
+    const read = () =>
+      readUsage(
+        (value) => {
+          if (!live) return;
+          setUsage(value);
+          setUsageError(false);
+          setUsageConfig((had) => had ?? value.settings);
+        },
+        () => live && setUsageError(true),
+      );
+    void read();
+    const timer = window.setInterval(() => void read(), 60_000);
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+    };
   }, [operator]);
   if (!operator) return <NotFound />;
+  // An emptied number field is held as NaN, so it stays empty on screen instead of turning into 0.
+  const usageComplete = usageConfig !== null && !Number.isNaN(usageConfig.limitUsd) && !Number.isNaN(usageConfig.resetDay);
 
   const s = got.settings;
 
@@ -81,6 +118,12 @@ export function ModelPage() {
       setNote(said(error));
     } finally {
       setBusy(false);
+      // The control that was pressed may be gone now (the billing stop section) or was disabled
+      // while it ran: keep keyboard and screen reader users at the result rather than the top.
+      requestAnimationFrame(() => {
+        const at = document.activeElement;
+        if (!at || at === document.body) noteLine.current?.focus();
+      });
     }
   }
 
@@ -123,9 +166,16 @@ export function ModelPage() {
       </p>
 
       {got.failed ? (
-        <p className="quiet" role="alert">
-          idk could not load the model settings. Try again in a moment.
-        </p>
+        <>
+          <p className="quiet" role="alert">
+            idk could not load the model settings. The service did not answer this time.
+          </p>
+          <div className="acts">
+            <button type="button" className="btn btn--line" onClick={() => { setGot({ settings: null, failed: false }); setAttempt((n) => n + 1); }}>
+              try again
+            </button>
+          </div>
+        </>
       ) : s === null ? (
         <p className="quiet loading" aria-busy="true">
           Getting the settings…
@@ -250,16 +300,44 @@ export function ModelPage() {
               {usage.failed && <p className="quiet" role="status">The latest update failed. Showing the last available reading.</p>}
             </>}
             {usageError && <p role="status">Usage is not available right now.</p>}
-            <button type="button" className="btn btn--line" onClick={() => void api.adminUsage().then((value) => { setUsage(value); setUsageError(false); }).catch(() => setUsageError(true))}>refresh usage</button>
+            <button type="button" className="btn btn--line" onClick={() => void readUsage((value) => { setUsage(value); setUsageError(false); if (!usageTyped) setUsageConfig(value.settings); }, () => setUsageError(true))}>refresh usage</button>
+            {usageConfig === null ? (
+              <p className="quiet">The usage settings can be changed once idk has read them.</p>
+            ) : (
             <form className="form" onSubmit={(event) => {
               event.preventDefault();
-              void api.configureUsage(usageConfig).then((value) => { setUsage(value); setUsageConfig(value.settings); setUsageError(false); }).catch(() => setUsageError(true));
-            }}>
-              <label>Monthly organisation limit (US$)<input type="number" min="0.01" max="1000000" step="0.01" value={usageConfig.limitUsd} onChange={(event) => setUsageConfig({ ...usageConfig, limitUsd: Number(event.target.value) })} /></label>
-              <label>Reset day (UTC)<input type="number" min="1" max="31" step="1" value={usageConfig.resetDay} onChange={(event) => setUsageConfig({ ...usageConfig, resetDay: Number(event.target.value) })} /></label>
+              if (savingUsage || !usageComplete) return;
+              setUsageSaved(null);
+              setSavingUsage(true);
+              usageWrites.current += 1;
+              void api
+                .configureUsage(usageConfig)
+                .then((value) => {
+                  setUsage(value);
+                  setUsageConfig(value.settings);
+                  setUsageTyped(false);
+                  setUsageError(false);
+                  setUsageSaved({ ok: true, said: 'Usage settings saved.' });
+                })
+                .catch((error: unknown) =>
+                  setUsageSaved({
+                    ok: false,
+                    said: error instanceof ApiError && error.detail.length
+                      ? error.detail.join(' ')
+                      : error instanceof ApiError && error.status === 400
+                        ? 'idk did not take those settings. Check the limit, day and time.'
+                        : 'The usage settings did not save. Try again.',
+                  }),
+                )
+                .finally(() => setSavingUsage(false));
+            }} onChange={() => setUsageTyped(true)}>
+              <label>Monthly organisation limit (US$)<input type="number" min="0.01" max="1000000" step="0.01" value={Number.isNaN(usageConfig.limitUsd) ? '' : usageConfig.limitUsd} onChange={(event) => setUsageConfig({ ...usageConfig, limitUsd: event.target.value === '' ? Number.NaN : Number(event.target.value) })} /></label>
+              <label>Reset day (UTC)<input type="number" min="1" max="31" step="1" value={Number.isNaN(usageConfig.resetDay) ? '' : usageConfig.resetDay} onChange={(event) => setUsageConfig({ ...usageConfig, resetDay: event.target.value === '' ? Number.NaN : Number(event.target.value) })} /></label>
               <label>Reset time (UTC)<input type="time" value={`${String(usageConfig.resetHour).padStart(2, '0')}:${String(usageConfig.resetMinute).padStart(2, '0')}`} onChange={(event) => { const [hour, minute] = event.target.value.split(':').map(Number); if (hour !== undefined && minute !== undefined) setUsageConfig({ ...usageConfig, resetHour: hour, resetMinute: minute }); }} /></label>
-              <button className="btn btn--line">save usage settings</button>
+              <button className="btn btn--line" disabled={savingUsage || !usageComplete} aria-busy={savingUsage}>save usage settings</button>
+              {usageSaved && <p className={usageSaved.ok ? 'quiet' : 'callout callout--warn'} role={usageSaved.ok ? 'status' : 'alert'}>{usageSaved.said}</p>}
             </form>
+            )}
           </section>
 
           <section aria-labelledby="model-budget">
@@ -276,7 +354,7 @@ export function ModelPage() {
         </>
       )}
 
-      <p className="quiet" role="status">
+      <p className="quiet" role="status" ref={noteLine} tabIndex={-1}>
         {note}
       </p>
 

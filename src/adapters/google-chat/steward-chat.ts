@@ -50,7 +50,11 @@ export function googleChatStewardSpaces({ transport, webhooks }: GoogleChatSpace
           body: JSON.stringify({ text: `B3: ${text}` }),
           signal: AbortSignal.timeout(10_000),
         });
-      } catch {
+      } catch (error) {
+        // A failure before any connection was made (no address, refused, a bad certificate) means
+        // nothing reached the chat space, so the message can safely be tried again. Anything later
+        // (a timeout, a dropped connection) may have come after the post was taken.
+        if (neverSent(error)) throw new Error('The chat space could not be reached; nothing was sent.', { cause: error });
         throw new AmbiguousDeliveryError('The message may or may not have been delivered.');
       }
       if (response.status >= 400 && response.status < 500 && response.status !== 429) {
@@ -63,4 +67,17 @@ export function googleChatStewardSpaces({ transport, webhooks }: GoogleChatSpace
       return { deliveryRef: typeof body.name === 'string' ? body.name : idempotencyKey };
     },
   };
+}
+
+/** Codes Node gives for a connection that never opened, so no request was sent. */
+const NOT_SENT_CODES = new Set([
+  'ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH', 'UND_ERR_CONNECT_TIMEOUT',
+  'CERT_HAS_EXPIRED', 'DEPTH_ZERO_SELF_SIGNED_CERT', 'SELF_SIGNED_CERT_IN_CHAIN', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+  'ERR_TLS_CERT_ALTNAME_INVALID',
+]);
+
+function neverSent(error: unknown): boolean {
+  const cause = error instanceof Error ? (error as Error & { cause?: unknown }).cause : undefined;
+  const code = typeof cause === 'object' && cause !== null ? (cause as { code?: unknown }).code : undefined;
+  return typeof code === 'string' && NOT_SENT_CODES.has(code);
 }

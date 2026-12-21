@@ -6,18 +6,31 @@ import { useEffect, useState } from 'react';
 import { Link, navigate, useRoute } from '../app/router';
 import { CAMPUSES, CATEGORIES, category, COLLECTIONS, kindDetails, sectionIn, type Category, type Section } from '../data/taxonomy';
 import type { Article, ArticleKind, Revision } from '../data/types';
-import { anchor } from '../components/ArticleBody';
+import { anchor, sectionName } from '../components/ArticleBody';
 import { GapRow } from '../components/Gap';
 import { ArticleRow, Crumbs, KnowBand } from '../components/Know';
 import { ago, Byline, fmtDate, Icon, Seal, Title } from '../components/ui';
 import { gapsOf, isNew, narrow, readable, recordFor, search, visibleArticles, type RecordEntry } from '../store/access';
 import { setCorner } from '../store/layout';
-import { actions, loadChanges, personalOf, useStore, useViewer } from '../store/store';
+import { actions, loadChanges, loadOlderChanges, localDate, personalOf, useStore, useViewer } from '../store/store';
 import { NotFound } from './States';
 
 const useCorner = (context: string) => useEffect(() => setCorner({ context, slot: null, inset: 0, pose: null }), [context]);
-/** The record of what changed is read when a page that shows it opens. */
-const useChanges = () => useEffect(() => void loadChanges().catch(() => {}), []);
+/** The record of what changed is read when a page that shows it opens. Says how that read went. */
+function useChanges() {
+  const [status, setStatus] = useState<'reading' | 'failed' | 'ok'>('reading');
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let live = true;
+    setStatus('reading');
+    loadChanges().then(
+      () => live && setStatus('ok'),
+      () => live && setStatus('failed'),
+    );
+    return () => { live = false; };
+  }, [attempt]);
+  return { status, retry: () => setAttempt((n) => n + 1) };
+}
 
 /** Filters live in the address, so a filtered view can be shared, and Back undoes it. */
 function useFilters() {
@@ -599,7 +612,7 @@ export function CollectionPage({ id }: { id: string }) {
                 </span>
                 <span className="row__meta">
                   <span>{kindDetails(a.kind).name}</span>
-                  <span>{done ? `read ${ago(r!.at)}` : r?.section ? `you stopped at “${r.section}”` : 'not read yet'}</span>
+                  <span>{done ? `read ${ago(r!.at)}` : r?.section ? `you stopped at “${sectionName(a.blocks, r.section)}”` : 'not read yet'}</span>
                 </span>
               </Link>
             </li>
@@ -619,17 +632,31 @@ const RECORD_VIEWS: { id: string; label: string; actions: Revision['action'][] }
   { id: 'stamps', label: 'stamps', actions: ['stamped'] },
 ];
 
+/** The person's own calendar day for a change: a change at 7am in Manila is today there, not yesterday in UTC. */
+const dayOf = (at: string) => (at.length > 10 ? localDate(Date.parse(at)) : at.slice(0, 10));
+
 export function RecordPage() {
   const viewer = useViewer();
   const state = useStore((s) => s);
   const [view, setView] = useState('all');
   const [more, setMore] = useState(false);
+  const [older, setOlder] = useState<'idle' | 'reading' | 'failed'>('idle');
   useCorner('record');
-  useChanges();
+  const latest = useChanges();
   const picked = RECORD_VIEWS.find((v) => v.id === view)!;
   const all = recordFor(state, viewer).filter((r) => !picked.actions.length || picked.actions.includes(r.entry.action));
   const shown = more ? all : all.slice(0, 30);
-  const days = [...new Set(shown.map((r) => r.entry.at.slice(0, 10)))];
+  const days = [...new Set(shown.map((r) => dayOf(r.entry.at)))];
+  // The service sends the record a page at a time, newest first. Older pages are read on asking.
+  const hasOlder = Boolean(state.changesBefore);
+  const readOlder = () => {
+    setMore(true);
+    setOlder('reading');
+    loadOlderChanges().then(
+      () => setOlder('idle'),
+      () => setOlder('failed'),
+    );
+  };
 
   return (
     <div className="page__in page cat">
@@ -652,9 +679,28 @@ export function RecordPage() {
           </button>
         ))}
       </div>
-      {all.length === 0 && (
+      {latest.status === 'failed' && (
+        <>
+          <p className="quiet" role="alert">
+            {all.length === 0
+              ? 'idk could not read the record of changes this time.'
+              : 'idk could not read the latest changes this time, so newer ones may be missing.'}
+          </p>
+          <div className="acts">
+            <button type="button" className="btn btn--line" onClick={latest.retry}>
+              try again
+            </button>
+          </div>
+        </>
+      )}
+      {all.length === 0 && latest.status === 'reading' && (
+        <p className="quiet loading" aria-busy="true">
+          Getting the record…
+        </p>
+      )}
+      {all.length === 0 && latest.status === 'ok' && (
         <p className="empty" role="status">
-          Nothing of that kind yet.
+          {hasOlder ? 'Nothing of that kind among the latest changes.' : 'Nothing of that kind yet.'}
         </p>
       )}
       <div className="days">
@@ -665,7 +711,7 @@ export function RecordPage() {
             </h2>
             <ol className="record">
               {shown
-                .filter((r) => r.entry.at.slice(0, 10) === d)
+                .filter((r) => dayOf(r.entry.at) === d)
                 .map((r, i) => (
                   <RecordLine key={i} r={r} />
                 ))}
@@ -673,10 +719,26 @@ export function RecordPage() {
           </section>
         ))}
       </div>
-      {all.length > 30 && (
+      {all.length > 30 && !(more && hasOlder) && (
         <button className="btn btn--line more" onClick={() => setMore(!more)} aria-expanded={more}>
-          {more ? 'show the latest 30' : `show all ${all.length}`}
+          {more ? 'show the latest 30' : hasOlder ? `show all ${all.length} read so far` : `show all ${all.length}`}
         </button>
+      )}
+      {hasOlder && (more || all.length <= 30) && (
+        <button
+          className="btn btn--line more"
+          onClick={readOlder}
+          // The newest page is still being read, and replaces what is held when it comes: an older page read now could be lost.
+          disabled={older === 'reading' || latest.status === 'reading'}
+          aria-busy={older === 'reading'}
+        >
+          show older changes
+        </button>
+      )}
+      {older === 'failed' && (
+        <p className="quiet" role="alert">
+          idk could not read the older changes this time. Try again in a moment.
+        </p>
       )}
     </div>
   );

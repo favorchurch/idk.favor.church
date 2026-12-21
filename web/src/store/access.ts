@@ -188,12 +188,25 @@ export interface Browse {
   campus?: string;
 }
 
+const CAMPUS_CODE: Record<string, string> = { Manila: 'MNL', Brisbane: 'BNE', Seoul: 'SEL' };
+const ALL_CAMPUSES = Object.keys(CAMPUS_CODE).length;
+
+/** Central means for every campus, as the service counts it. An article for two campuses is not central. */
+function forCampus(a: Article, campus: string): boolean {
+  const codes = a.campuses as readonly string[] | undefined;
+  if (codes === undefined || codes.length === 0) return campus === 'central' ? !a.campus : !a.campus || a.campus === campus;
+  const central = codes.length >= ALL_CAMPUSES;
+  if (campus === 'central') return central;
+  const code = CAMPUS_CODE[campus];
+  return central || (code !== undefined && codes.includes(code));
+}
+
 /** Narrows a list the viewer may already see. It never widens one. */
 export function narrow(list: Article[], f: Browse): Article[] {
   return list.filter(
     (a) =>
       (!f.kind || f.kind === 'all' || a.kind === f.kind) &&
-      (!f.campus || f.campus === 'all' || (f.campus === 'central' ? !a.campus : !a.campus || a.campus === f.campus)),
+      (!f.campus || f.campus === 'all' || forCampus(a, f.campus)),
   );
 }
 

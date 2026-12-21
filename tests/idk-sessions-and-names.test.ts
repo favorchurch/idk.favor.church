@@ -11,6 +11,7 @@ import type { SignInProvider } from '../src/ports/sign-in.js';
 import { StateStoreUnavailableError, type StateStore } from '../src/ports/state-store.js';
 import { createIdkApplication } from '../src/service/idk/compose.js';
 import { createIdentity, IDK_SESSION_COOKIE, type IdentityDependencies } from '../src/service/idk/identity/index.js';
+import { IDK_SIGNED_OUT_COOKIE } from '../src/service/idk/identity/sessions.js';
 import { purgeExpiredSessions } from '../src/service/idk/identity/session-purge.js';
 import { cleanName, namesDirectory, namesFor } from '../src/service/idk/people.js';
 import { stewardConfigFromEnv } from '../src/service/idk/steward/config.js';
@@ -254,6 +255,27 @@ const sessionCookie = (response: Response) =>
   (response.headers.getSetCookie().find((c) => c.startsWith(`${IDK_SESSION_COOKIE}=`)) ?? '').split(';')[0] ?? '';
 
 describe('person sessions on the Postgres store', () => {
+  it('signs in with stay-signed-in, as the Auth0 sign-in does, and keeps the person signed in while they use idk', async () => {
+    clock.now = T0;
+    const { identity, handler } = identityOn(store(), { staySignedIn: true });
+    const { state, signInCookie } = await start(handler);
+    const done = await callback(handler, state, signInCookie);
+    expect(done.status).toBe(302);
+    expect(done.headers.getSetCookie().find((c) => c.startsWith(IDK_SESSION_COOKIE))).toContain('Max-Age=34560000');
+    const cookie = sessionCookie(done);
+    const me = () => handler(new Request(`${ORIGIN}/v1/me`, { headers: { cookie } }));
+    // Each day of use carries the session on, a day at a time.
+    for (let day = 0; day < 5; day += 1) {
+      clock.now += 20 * 3600_000;
+      expect((await me()).status).toBe(200);
+    }
+    // The store holds it a day at a time: away for longer, the person signs in again.
+    clock.now += 25 * 3600_000;
+    expect((await me()).status).toBe(401);
+    clock.now = T0;
+    void identity;
+  });
+
   it('signs in, reads, signs out and expires, with idk needing no Redis', async () => {
     clock.now = T0;
     const { identity, handler } = identityOn(store());
@@ -278,6 +300,28 @@ describe('person sessions on the Postgres store', () => {
     clock.now += 3600_000;
     expect(await identity.authenticator.person(new Request(`${ORIGIN}/v1/me`, { headers: { cookie: second } }))).toBeNull();
     clock.now = T0;
+  });
+
+  it('asks for a fresh sign-in on a browser where someone signed out, until someone signs in again', async () => {
+    clock.now = T0;
+    const asked: boolean[] = [];
+    const signIn = fakeSignIn();
+    const recording: SignInProvider = { ...signIn, exchange: signIn.exchange, authorizeUrl: (input) => {
+      asked.push(input.fresh === true);
+      return signIn.authorizeUrl(input);
+    } };
+    const { handler } = identityOn(store(), { signIn: recording });
+    const first = await start(handler);
+    const cookie = sessionCookie(await callback(handler, first.state, first.signInCookie));
+    const out = await handler(new Request(`${ORIGIN}/auth/sign-out`, { method: 'POST', headers: { cookie, origin: ORIGIN } }));
+    const marker = (out.headers.getSetCookie().find((c) => c.startsWith(`${IDK_SIGNED_OUT_COOKIE}=1`)) ?? '').split(';')[0] ?? '';
+    expect(marker).toBe(`${IDK_SIGNED_OUT_COOKIE}=1`);
+    const begun = await handler(new Request(`${ORIGIN}/auth/sign-in`, { headers: { cookie: marker } }));
+    const state = new URL(begun.headers.get('location') ?? '').searchParams.get('state') ?? '';
+    const signInCookie = begun.headers.getSetCookie()[0]?.split(';')[0] ?? '';
+    const back = await callback(handler, state, `${signInCookie}; ${marker}`);
+    expect(back.headers.getSetCookie()).toContain(`${IDK_SIGNED_OUT_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`);
+    expect(asked).toEqual([false, true]);
   });
 
   for (const [name, build] of [['Postgres', () => store()], ['in-memory', () => new InMemoryStateStore(() => clock.now)]] as const) {

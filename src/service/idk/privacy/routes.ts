@@ -43,7 +43,7 @@ export function createPrivacyRoutes(deps: AskDependencies, clock: { now: () => n
   const keys = new DeviceKeys(deps.db, deps.serviceOrigin, clock.now, clock.newId);
 
   /** `capability` missing: `403`, or `404` for the operator's address, which nobody else may know of. */
-  const person = (capability: 'ask' | 'operate', handle: (request: Request, params: RouteParams, who: PersonContext) => Promise<Response>): RouteHandler =>
+  const person = (capability: 'ask' | 'operate' | null, handle: (request: Request, params: RouteParams, who: PersonContext) => Promise<Response>): RouteHandler =>
     async (request, params) => {
       let who: PersonContext | null;
       try {
@@ -53,7 +53,7 @@ export function createPrivacyRoutes(deps: AskDependencies, clock: { now: () => n
         who = null;
       }
       if (who === null) return jsonResponse(401, { error: 'signed_out' });
-      if (!who.capabilities.has(capability)) {
+      if (capability !== null && !who.capabilities.has(capability)) {
         return capability === 'operate' ? jsonResponse(404, { error: 'not_found' }) : jsonResponse(403, { error: 'forbidden' });
       }
       if (UNSAFE.has(request.method) && request.headers.get('origin') !== deps.serviceOrigin) {
@@ -71,7 +71,9 @@ export function createPrivacyRoutes(deps: AskDependencies, clock: { now: () => n
     {
       pattern: '/v1/me/privacy',
       methods: {
-        GET: person('ask', async (_request, _params, who) => {
+        // Who opened their conversations, and the passkeys they hold, stay theirs to see and turn
+        // off after they can no longer ask: an operator can still read those conversations then.
+        GET: person(null, async (_request, _params, who) => {
           const settings = await deps.db.transaction(scopeOf(who), async (tx) => ({
             deviceKeys: await deviceKeysOf(tx, who.principal.id),
             accessLog: await accessLogOf(tx, who.principal.id),
@@ -110,7 +112,7 @@ export function createPrivacyRoutes(deps: AskDependencies, clock: { now: () => n
     {
       pattern: '/v1/me/device-keys/:id',
       methods: {
-        DELETE: person('ask', async (_request, params, who) => {
+        DELETE: person(null, async (_request, params, who) => {
           const done = await keys.disable(who, params['id'] ?? '');
           return done ? jsonResponse(200, { disabled: true }) : jsonResponse(404, { error: 'not_found' });
         }),

@@ -25,6 +25,26 @@ describe('shared usage cache', () => {
     expect(response.headers.get('cache-control')).toContain('no-store');
     expect(Object.keys(await response.json() as Record<string, unknown>).sort()).toEqual(['percent', 'resetsAt', 'updatedAt']);
   });
+  it('says the reading resets when its configured period ends, and refuses a limit too small to store', async () => {
+    const sealer = new Sealer(testCipher());
+    const operator = PEOPLE['ben'];
+    if (!operator) throw new Error('missing synthetic operator');
+    const settings = new ModelSettings({ db, sealer, environment: 'preview', available: false, now: () => START });
+    await settings.setAdminCredential(operator, 'sk-ant-admin-synthetic-value');
+    const readCost = vi.fn().mockResolvedValue({ spentUsd: 10, refreshedAt: new Date(START).toISOString() });
+    const usage = new UsageService({ db, sealer, environment: 'preview', now: () => START, readCost });
+    await usage.configure(operator, { limitUsd: 100, resetDay: 1, resetHour: 0, resetMinute: 0 });
+    const service = createService({ environment: 'test', modelMode: 'mock', routes: createUsageRoutes(fakeAuthenticator, ORIGIN, usage) });
+    const reading = await service(new Request(`${ORIGIN}/v1/admin/model/usage`, { headers: { 'x-synthetic-person': 'ben' } }));
+    expect(reading.status).toBe(200);
+    expect((await reading.json() as { resetsAt: string }).resetsAt).toBe('2027-01-01T00:00:00.000Z');
+    const tiny = await service(new Request(`${ORIGIN}/v1/admin/model/usage`, {
+      method: 'PUT',
+      headers: { 'x-synthetic-person': 'ben', origin: ORIGIN, 'content-type': 'application/json' },
+      body: JSON.stringify({ limitUsd: 0.00001, resetDay: 1, resetHour: 0, resetMinute: 0 }),
+    }));
+    expect(tiny.status).toBe(400);
+  });
   it('shows 100% for durable provider billing or the spend latch, and never confuses a cost percentage with exhaustion', async () => {
     const sealer = new Sealer(testCipher());
     const settings = new ModelSettings({ db, sealer, environment: 'preview', available: false, now: () => START });

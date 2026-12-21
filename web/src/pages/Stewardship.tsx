@@ -17,8 +17,8 @@ import { ArticleBody, diffLines, fromText, plainLines, toText } from '../compone
 import { ago, Byline, Confirm, fmtDate, Icon, Stripe, Title } from '../components/ui';
 import { contributionsOf, escalationFor, escalationsFor, readable, VISIBILITY_LABEL } from '../store/access';
 import { setCorner } from '../store/layout';
-import { actions, getState, loadArticle, loadEscalations, setPersonal, useStore, useViewer } from '../store/store';
-import { NotAllowed, NotFound } from './States';
+import { actions, getState, loadArticle, loadEscalations, setPersonal, update, useStore, useViewer } from '../store/store';
+import { NotAllowed, NotFound, NotLoaded } from './States';
 
 const STATUS: Record<Contribution['status'], { word: string; tone: 'plain' | 'good' | 'warn' | 'bad' }> = {
   draft: { word: 'Draft', tone: 'plain' },
@@ -44,7 +44,7 @@ export function YoursPage() {
       <span className="row__main">
         <strong>{c.title}</strong>
         <span>{c.outcome ?? c.note}</span>
-        {(c.status === 'draft' || c.status === 'returned') && (
+        {(c.status === 'draft' || c.status === 'returned') && c.slug && (
           <span className="row__acts">
             <Link className="btn btn--line btn--s" to={`/${c.slug}/edit?draft=${c.id}`}>
               {c.status === 'returned' ? 'fix it and send again' : 'keep writing'}
@@ -132,10 +132,25 @@ const sameOptions = (a: readonly string[], b: readonly string[]) => a.length ===
 
 export function EditorPage({ slug }: { slug?: string }) {
   const ready = useStore((s) => !slug || Boolean(s.full[slug]) || Boolean(s.missing[slug]));
+  const current = useStore((s) => (slug ? s.aliasOf[slug] : undefined));
+  // A 404 is "idk that page". Any other failure is the service not answering this time, which
+  // says so and can be tried again, as the article page does.
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    if (slug) void loadArticle(slug).catch(() => {});
-  }, [slug]);
-  if (!ready) return <div className="loading" aria-busy="true" />;
+    let live = true;
+    setFailed(false);
+    if (slug) loadArticle(slug).catch(() => live && setFailed(true));
+    return () => {
+      live = false;
+    };
+  }, [slug, attempt]);
+  // An old address: edit the article under its current slug.
+  useEffect(() => {
+    if (current) navigate(`/${current}/edit${location.search}`, { replace: true });
+  }, [current]);
+  if (failed) return <NotLoaded onRetry={() => setAttempt((n) => n + 1)} />;
+  if (!ready || current) return <div className="loading" aria-busy="true" />;
   return slug ? <Editor key={slug} slug={slug} /> : <NotFound />;
 }
 
@@ -158,7 +173,12 @@ function Editor({ slug }: { slug: string }) {
   const [reason, setReason] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
-  const [opened] = useState(article?.revisionId);
+  const [opened, setOpened] = useState(article?.revisionId);
+  // One id for this correction, so sending it twice (a retry after a lost answer) is taken as one.
+  const [clientId] = useState(() => crypto.randomUUID());
+  // B3 published a newer version while this was being written. The text stays; the writer chooses
+  // to send it as a change to that version, having seen that it moved.
+  const [newer, setNewer] = useState<{ revisionId: string; version: number } | null>(null);
   useEffect(() => setCorner({ context: `article:${slug}`, slot: null, inset: 0, pose: null }), [slug]);
 
   if (!article) return <NotFound />;
@@ -188,19 +208,33 @@ function Editor({ slug }: { slug: string }) {
         await editVariant(slug, { ...text, baseRevisionId: opened,
           settings: { audiences, campuses, kind: kind.trim(), state: articleState, authorship } });
       } else {
-        await contribute({ ...text, articleId: article.id, baseRevisionId: opened, ...(moved ? { audiences, campuses } : {}) }, viewer.id);
+        await contribute({ ...text, articleId: article.id, baseRevisionId: opened, clientId, ...(moved ? { audiences, campuses } : {}) }, viewer.id);
       }
+    } catch (failure) {
+      setError(shownFailure(failure, 'The change did not save. Try again.'));
+      if (failure instanceof ApiError && failure.code === 'stale') {
+        await loadArticle(slug, true).catch(() => {});
+        const now = getState().articles[slug];
+        if (now?.revisionId && now.revisionId !== opened) setNewer({ revisionId: now.revisionId, version: now.version });
+      }
+      setSending(false);
+      return;
+    }
+    // The change saved. Reading it back is a separate step: if that read fails, the change is still
+    // saved, so the writer is not told to try again (which would send it twice, or meet a 409 for a
+    // revision that is no longer current).
+    try {
       if (direct) await loadArticle(slug, true);
       else {
         const [mine, settings] = await Promise.all([myKnowledge(viewer.id), preferences()]);
         setPersonal(mine, settings);
       }
-      navigate(direct ? `/${slug}` : '/knowledge/yours');
-    } catch (failure) {
-      setError(shownFailure(failure, 'The change did not save. Try again.'));
-    } finally {
-      setSending(false);
+    } catch {
+      // The article page reads the article again when it opens, rather than show the old version.
+      if (direct) update((s) => ({ ...s, full: { ...s.full, [slug]: false } }));
     }
+    setSending(false);
+    navigate(direct ? `/${slug}` : '/knowledge/yours');
   }
 
   return (
@@ -213,6 +247,27 @@ function Editor({ slug }: { slug: string }) {
       <Title className="title--l">{direct ? 'Edit variant' : 'Suggest a change'}</Title>
       {!direct && <p className="quiet">Your suggestion goes to Bananabot for review. You can follow it in Your writing.</p>}
       {error && <p className="callout callout--warn" role="alert">{error}</p>}
+      {newer && (
+        <div className="callout">
+          <p>
+            B3 published version {newer.version} while you were writing. Your text is still here. Read the{' '}
+            <a href={`/${article.slug}`} target="_blank" rel="noreferrer">current version</a>, then send yours as a change to it.
+          </p>
+          <div className="acts">
+            <button
+              type="button"
+              className="btn btn--line"
+              onClick={() => {
+                setOpened(newer.revisionId);
+                setNewer(null);
+                setError('');
+              }}
+            >
+              write on version {newer.version}
+            </button>
+          </div>
+        </div>
+      )}
       <form className="form" onSubmit={(event) => { event.preventDefault(); if (ready) void send(); }}>
         <label htmlFor="e-title">Title</label>
         <input id="e-title" value={title} onChange={(event) => setTitle(event.target.value)} required maxLength={200} />
@@ -292,11 +347,29 @@ const REASON: Record<EscalationReason, string> = {
   'restricted-source': 'Restricted source',
 };
 
+/** What needs a person is read when a page that shows it opens. Says how that read went. */
+function useEscalations() {
+  const [status, setStatus] = useState<'reading' | 'failed' | 'ok'>('reading');
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let live = true;
+    setStatus('reading');
+    loadEscalations().then(
+      () => live && setStatus('ok'),
+      () => live && setStatus('failed'),
+    );
+    return () => {
+      live = false;
+    };
+  }, [attempt]);
+  return { status, retry: () => setAttempt((n) => n + 1) };
+}
+
 export function EscalationsPage() {
   const viewer = useViewer();
   const state = useStore((s) => s);
   useEffect(() => setCorner({ context: 'knowledge', slot: null, inset: 0, pose: null }), []);
-  useEffect(() => void loadEscalations().catch(() => {}), []);
+  const loaded = useEscalations();
   // Someone who owns no section gets the same page as an address that does not exist.
   if (!viewer.owns.length) return <NotFound />;
   const open = escalationsFor(state, viewer);
@@ -331,6 +404,21 @@ export function EscalationsPage() {
               </li>
             ))}
           </ul>
+        ) : loaded.status === 'failed' ? (
+          <>
+            <p className="quiet" role="alert">
+              idk could not read what is waiting on you this time.
+            </p>
+            <div className="acts">
+              <button type="button" className="btn btn--line" onClick={loaded.retry}>
+                try again
+              </button>
+            </div>
+          </>
+        ) : loaded.status === 'reading' ? (
+          <p className="quiet loading" aria-busy="true">
+            Getting what needs you…
+          </p>
         ) : (
           <p className="empty">Nothing is waiting on you, which is the usual state. B3 is handling the rest.</p>
         )}
@@ -373,20 +461,45 @@ export function EscalationPage({ id }: { id: string }) {
   const [deciding, setDeciding] = useState(false);
   const [failed, setFailed] = useState('');
   useEffect(() => setCorner({ context: 'knowledge', slot: null, inset: 0, pose: null }), []);
-  useEffect(() => void loadEscalations().catch(() => {}), []);
+  const loaded = useEscalations();
   // If the article changes while the owner is deciding, what they ticked was about another version.
+  // So was a tick given before the comparison was there to look at.
   const onScreen = e ? state.articles[e.slug]?.version : undefined;
-  useEffect(() => setChecked(false), [onScreen]);
-  // The comparison is against the article's full published text.
+  const readInFull = e ? Boolean(state.full[e.slug]) : false;
+  useEffect(() => setChecked(false), [onScreen, readInFull]);
+  // The comparison is against the article's full published text. Until that has been read, the
+  // article held is only its summary, with no body, so no comparison is shown and nothing can be
+  // published from one.
   const slugHere = e?.slug;
+  const [unread, setUnread] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    if (slugHere) void loadArticle(slugHere).catch(() => {});
-  }, [slugHere]);
+    let live = true;
+    setUnread(false);
+    if (slugHere) loadArticle(slugHere).catch(() => live && setUnread(true));
+    return () => {
+      live = false;
+    };
+  }, [slugHere, attempt]);
 
-  if (!e) return <NotFound />;
+  if (!e) {
+    // Only a list that was read and lacks it makes this an address that does not exist.
+    if (loaded.status === 'failed') return <NotLoaded onRetry={loaded.retry} />;
+    if (loaded.status === 'reading') {
+      return (
+        <div className="page__in page page--narrow">
+          <p className="quiet loading" aria-busy="true">
+            Getting what needs you…
+          </p>
+        </div>
+      );
+    }
+    return <NotFound />;
+  }
   const article = state.articles[e.slug];
+  const comparable = !article || Boolean(state.full[e.slug]);
   const diff =
-    article && e.proposal
+    article && comparable && e.proposal
       ? diffLines(
           plainLines(article.title, article.summary, article.blocks),
           plainLines(e.proposal.title, e.proposal.summary, e.proposal.blocks),
@@ -474,7 +587,18 @@ export function EscalationPage({ id }: { id: string }) {
           <p className="quiet">
             Written by <Byline id={e.proposal.writtenBy} />.
           </p>
-          {article && diff.some((d) => d.kind !== 'same') ? (
+          {!comparable ? (
+            unread ? (
+              <p className="callout callout--warn" role="alert">
+                idk could not read the published version to compare it with.{' '}
+                <button type="button" className="textbtn" onClick={() => setAttempt((n) => n + 1)}>
+                  try again
+                </button>
+              </p>
+            ) : (
+              <div className="loading" aria-busy="true" />
+            )
+          ) : article && diff.some((d) => d.kind !== 'same') ? (
             <ul className="diff" aria-label="Changes, line by line">
               {diff.map((line, i) => (
                 <li key={i} data-kind={line.kind}>
@@ -520,8 +644,9 @@ export function EscalationPage({ id }: { id: string }) {
           className="decide"
           onSubmit={(ev) => {
             ev.preventDefault();
-            // Once at a time, and a refusal is said, such as the article having moved on since.
-            if (deciding) return;
+            // Once at a time, and a refusal is said, such as the article having moved on since. A
+            // publish goes only once the owner has looked at the comparison, which has to be there.
+            if (deciding || (choice === 'publish' && (!checked || !comparable))) return;
             setDeciding(true);
             setFailed('');
             void actions.decide(e.id, viewer.id, choice, note.trim(), article?.revisionId)
@@ -567,7 +692,7 @@ export function EscalationPage({ id }: { id: string }) {
           {failed && <p className="callout callout--warn" role="alert">{failed}</p>}
           <div className="acts">
             {choice === 'publish' ? (
-              <button className="btn btn--go" disabled={!checked || deciding}>
+              <button className="btn btn--go" disabled={!checked || deciding || !comparable}>
                 {article ? 'publish the new version' : 'publish this article'}
               </button>
             ) : (

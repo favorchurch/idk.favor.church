@@ -72,6 +72,13 @@ function sameOrigin(url: string, base: string): boolean {
   }
 }
 
+/** Basecamp's count of every record in a paged list, or null when it did not say. */
+function totalCount(headers: Readonly<Record<string, string>>): number | null {
+  const raw = Object.entries(headers).find(([name]) => name.toLowerCase() === 'x-total-count')?.[1];
+  const total = raw === undefined ? Number.NaN : Number(raw);
+  return Number.isInteger(total) && total >= 0 ? total : null;
+}
+
 function nextLink(headers: Readonly<Record<string, string>>): string | null {
   const link = Object.entries(headers).find(([name]) => name.toLowerCase() === 'link')?.[1];
   const match = link === undefined ? null : /<([^>]+)>\s*;\s*rel="next"/.exec(link);
@@ -164,6 +171,7 @@ export class BasecampFilingProvider implements FilingProvider {
     for (const query of ['', '?completed=true', '?status=archived', '?status=trashed']) {
       let url: string | null = `${this.#listUrl(input.target)}${query}`;
       let pages = 0;
+      let seen = 0;
       while (url !== null) {
         if (pages >= maxPages) return { kind: 'unknown' };
         pages += 1;
@@ -175,6 +183,7 @@ export class BasecampFilingProvider implements FilingProvider {
         }
         const todos = page.status === 200 ? parseJson(page.body) : undefined;
         if (!Array.isArray(todos)) return { kind: 'unknown' };
+        seen += todos.length;
         for (const todo of todos as TodoJson[]) {
           if (recordOf(todo, input.dedupeKey) === null) continue;
           // Found in a list: read it back by id, as filing does.
@@ -182,6 +191,10 @@ export class BasecampFilingProvider implements FilingProvider {
           return record === null ? { kind: 'unknown' } : { kind: 'found', ...record };
         }
         url = nextLink(page.headers);
+        // No next page, though Basecamp counted more than were read (a link dropped on the way):
+        // the search is not complete, so it cannot say absent.
+        const total = totalCount(page.headers);
+        if (url === null && total !== null && seen < total) return { kind: 'unknown' };
         // The person's token goes with every page, so a next page is followed only on Basecamp itself.
         if (url !== null && !sameOrigin(url, this.#base)) return { kind: 'unknown' };
       }

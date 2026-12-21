@@ -198,7 +198,7 @@ export class DeviceKeys {
    * locked. idk cannot unlock them; the person can still delete them.
    */
   async disable(person: PersonContext, id: string): Promise<boolean> {
-    if (!/^[0-9a-f-]{36}$/i.test(id)) return false;
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return false;
     const owner = person.principal.id;
     const now = new Date(this.now()).toISOString();
     return this.db.transaction(scopeOf(person), async (tx) => {

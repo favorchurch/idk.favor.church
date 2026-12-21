@@ -65,20 +65,36 @@ export function HomePage() {
 
   // A file added before anything is sent needs a conversation to belong to, so the first one
   // starts it. Sending then continues that same conversation.
+  // A start that failed is forgotten, so the next file or send tries again rather than failing at
+  // once on the same refusal.
   const started = useRef<Promise<string> | null>(null);
-  const conversationFor = () => (started.current ??= startConversation(text));
+  const conversationFor = () => {
+    if (started.current) return started.current;
+    const starting = startConversation(text);
+    started.current = starting;
+    starting.catch(() => {
+      if (started.current === starting) started.current = null;
+    });
+    return starting;
+  };
+  // While a send is starting its conversation, a second send would start another one.
+  const [sending, setSending] = useState(false);
 
   function send(message: string, files: Attachment[]) {
+    if (sending) return;
+    setSending(true);
     const id = started.current ?? startConversation(message, files);
     started.current = null;
     setTrouble('');
     id.then(
       (cid) => {
+        setSending(false);
         navigate(`/ask/${cid}`);
         void runTurn(cid, message, files);
       },
       // The passkey did not open: nothing was started, and it never falls back to standard quietly.
       (error: unknown) => {
+        setSending(false);
         setText(message);
         setTrouble(error instanceof PrivacyUnknownError ? PRIVACY.unknown : PRIVACY.notSent);
       },
@@ -123,17 +139,18 @@ export function HomePage() {
               <BasecampMark size={18} /> {lapsed ? 'reconnect Basecamp' : 'connect your Basecamp'}
             </button>
           ) : null}
-        /> : availability?.reason ? <OutOfUsage reason={availability.reason} resetsAt={availability.resetsAt} action={<OwnAIButton className="btn btn--ink" label="use your own AI" question={text} />} /> : <Composer
+        /> : <>{availability?.reason && <OutOfUsage reason={availability.reason} resetsAt={availability.resetsAt} action={<OwnAIButton className="btn btn--ink" label="use your own AI" question={text} />} />}<HeldWhileOut out={Boolean(availability?.reason)}><Composer
           value={text}
           onChange={setText}
           onSend={send}
+          busy={sending}
           autoFocus
           templates={viewer.idkRock}
           conversationFor={conversationFor}
           placeholder={viewer.idkRock ? 'Say what you need, or ask a question' : 'Ask how something works at Favor'}
           hint={trouble || (viewer.idkRock ? 'Nothing is filed until you confirm it.' : 'idk says so when it does not know.')}
           {...(protectedNew ? { noFiles: PRIVACY.noFiles } : {})}
-        />}
+        /></HeldWhileOut></>}
         {!locked && <PrivacyLine device={protectedNew} />}
         <div className="starts" data-locked={locked || undefined}>
           <div className="starts__req" role="group" aria-labelledby="starts-req">
@@ -373,7 +390,7 @@ function Reply({
 }) {
   const viewer = useViewer();
   const state = useStore((s) => s);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<'yes' | 'no' | null>(null);
   const [sending, setSending] = useState(false);
   const running = m.steps?.find((s) => s.status === 'running');
   const working = Boolean(m.streaming) && !m.text;
@@ -382,10 +399,18 @@ function Reply({
   const help = (m.help ?? []).map((slug) => readable(state, viewer, slug)).filter((a) => a !== null);
   const done = !m.streaming;
 
-  function copy() {
-    void navigator.clipboard?.writeText(m.text.replace(/\*\*/g, ''));
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1600);
+  // Says copied only once the browser has taken the text. Some browsers and settings refuse a page
+  // the clipboard, and then the answer says so rather than leaving the person to paste nothing.
+  async function copy() {
+    let ok = false;
+    try {
+      await navigator.clipboard.writeText(m.text.replace(/\*\*/g, ''));
+      ok = true;
+    } catch {
+      ok = false;
+    }
+    setCopied(ok ? 'yes' : 'no');
+    setTimeout(() => setCopied(null), ok ? 1600 : 4000);
   }
 
   // A receipt is not a reply. It is the record of what the person chose to send, and where it is.
@@ -525,9 +550,9 @@ function Reply({
       {done && (m.text || m.failed || m.stopped) && (
         <div className="msg__tools">
           {m.text && (
-            <button className="tool" onClick={copy}>
-              <Icon name={copied ? 'check' : 'copy'} size={15} />
-              {copied ? 'copied' : 'copy'}
+            <button className="tool" onClick={() => void copy()}>
+              <Icon name={copied === 'yes' ? 'check' : 'copy'} size={15} />
+              {copied === 'yes' ? 'copied' : copied === 'no' ? 'couldn’t copy' : 'copy'}
             </button>
           )}
           {last && !conv.busy && !usageExhausted && (
@@ -537,7 +562,7 @@ function Reply({
             </button>
           )}
           <span className="sr" role="status">
-            {copied ? 'Copied' : ''}
+            {copied === 'yes' ? 'Copied' : copied === 'no' ? 'This browser did not let idk copy. Select the answer to copy it.' : ''}
           </span>
         </div>
       )}
@@ -635,6 +660,35 @@ function OpenConversation({ id }: { id: string }) {
 
   const open = hasArtifact && panel;
 
+  // Opening the request on a narrow screen covers the conversation, so focus goes into it. Closing
+  // it, on any screen, takes focus back to what opened it, or to the "request" button, rather than
+  // leaving it on a control that has just gone out of sight.
+  const requestToggle = useRef<HTMLButtonElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const showPanel = (on: boolean) => {
+    if (on && document.activeElement instanceof HTMLElement) opener.current = document.activeElement;
+    setPanel(on);
+  };
+  const wasOpen = useRef(open);
+  useEffect(() => {
+    const before = wasOpen.current;
+    wasOpen.current = open;
+    if (open === before) return;
+    const frame = requestAnimationFrame(() => {
+      const at = document.activeElement;
+      const req = document.querySelector<HTMLElement>('.req');
+      if (open) {
+        if (!beside && !(at && req?.contains(at))) req?.querySelector<HTMLElement>('.req__title')?.focus({ preventScroll: true });
+        return;
+      }
+      if (at && at !== document.body && !req?.contains(at)) return;
+      const back = opener.current;
+      const target = back?.isConnected && !req?.contains(back) ? back : requestToggle.current;
+      target?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [open, beside]);
+
   // Tell the shell what this page needs of the corner: which stream B3 listens to, how much of
   // the right edge the request takes, and the strip where B3's tab goes when it cannot stand.
   const slot = useRef<HTMLDivElement>(null);
@@ -658,11 +712,11 @@ function OpenConversation({ id }: { id: string }) {
 
   return (
     <div className="work" data-panel={open || undefined} data-confirming={stepBack || undefined}>
-      <section className="talk" aria-label="Conversation" inert={stepBack || undefined}>
+      <section className="talk" aria-label="Conversation" inert={stepBack || (open && !beside) || undefined}>
         <header className="talk__head">
           <h1 className="talk__title">{shownTitle(conv)}</h1>
           {conv.artifact && (
-            <button className="btn btn--line btn--s" aria-pressed={open} onClick={() => setPanel(!open)}>
+            <button ref={requestToggle} className="btn btn--line btn--s" aria-pressed={open} onClick={() => showPanel(!open)}>
               <BasecampMark size={15} /> request
             </button>
           )}
@@ -688,7 +742,7 @@ function OpenConversation({ id }: { id: string }) {
                 last={m === lastReply}
                 carriesCard={m === cardOn}
                 onFill={fill}
-                onOpenRequest={() => setPanel(true)}
+                onOpenRequest={() => showPanel(true)}
                 usageExhausted={availability?.reason != null}
               />
             ),
@@ -696,7 +750,8 @@ function OpenConversation({ id }: { id: string }) {
         </ol>
         <div className="talk__dock">
           <div className="talk__slot" ref={slot} />
-          {availability?.reason && !conv.busy ? <OutOfUsage reason={availability.reason} resetsAt={availability.resetsAt} action={<OwnAIButton className="btn btn--ink" label="use your own AI" question={text || conv.messages.findLast((message) => message.from === 'you')?.text || ''} />} /> : <Composer
+          {availability?.reason && !conv.busy && <OutOfUsage reason={availability.reason} resetsAt={availability.resetsAt} action={<OwnAIButton className="btn btn--ink" label="use your own AI" question={text || conv.messages.findLast((message) => message.from === 'you')?.text || ''} />} />}
+          <HeldWhileOut out={Boolean(availability?.reason && !conv.busy)}><Composer
             value={text}
             onChange={setText}
             onSend={(t, files) => void runTurn(conv.id, t, files)}
@@ -714,7 +769,7 @@ function OpenConversation({ id }: { id: string }) {
                   : 'idk says so when it does not know.'
             }
             {...(conv.protection === 'device' ? { noFiles: PRIVACY.noFiles } : {})}
-          />}
+          /></HeldWhileOut>
           {unsaved && (
             <p className="composer__privacy" role="alert">
               <strong>{PRIVACY.unsaved}</strong>
@@ -723,10 +778,19 @@ function OpenConversation({ id }: { id: string }) {
           <PrivacyLine device={conv.protection === 'device'} />
         </div>
       </section>
-      {open && !beside && <button className="scrim scrim--req" aria-label="Close the request" onClick={() => setPanel(false)} />}
+      {open && !beside && <button className="scrim scrim--req" aria-label="Close the request" onClick={() => showPanel(false)} />}
       {conv.artifact && (
-        <RequestPanel conv={conv} confirming={confirming} setConfirming={setConfirming} open={open} onClose={() => setPanel(false)} />
+        <RequestPanel conv={conv} confirming={confirming} setConfirming={setConfirming} open={open} sheet={!beside} onClose={() => showPanel(false)} />
       )}
     </div>
   );
+}
+
+/**
+ * Keeps the composer mounted while usage has run out, only out of sight. Taking it off the page
+ * would end its files: a composer that leaves deletes what was attached but never sent. When usage
+ * comes back, the message and its files are where the person left them.
+ */
+function HeldWhileOut({ out, children }: { out: boolean; children: ReactNode }) {
+  return <div style={{ display: out ? 'none' : 'contents' }}>{children}</div>;
 }

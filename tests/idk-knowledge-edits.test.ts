@@ -30,6 +30,10 @@ it('creates a variant and publishes and rolls back directly inside scoped Edit',
     const denied = await publishInTx(tx, { ...update, settings: { ...settings, campuses: ['MNL', 'BNE'] } }, Date.now(), []);
     expect(denied).toMatchObject({ ok: false, reason: 'forbidden' });
   });
+  // Retiring is B3's: an editor is told so, instead of the write failing on the database's own rule.
+  const retired = await db.transaction(txn, (tx) => publishInTx(tx, { ...update, settings: { ...settings, state: 'inactive' } }, Date.now(), []));
+  expect(retired).toMatchObject({ ok: false, reason: 'forbidden' });
+  expect(await db.admin('SELECT state FROM idk.articles WHERE id = $1', [variant])).toEqual([{ state: 'active' }]);
   const moved = await db.transaction(txn, (tx) => publishInTx(tx, {
     ...update, settings: { ...settings, state: 'outdated', authorship: 'human' }, title: 'A direct edit',
   }, Date.now(), []));
@@ -78,4 +82,20 @@ it('refuses a source listed twice, which would move later citations onto the wro
   });
   expect(refused.ok).toBe(false);
   expect(JSON.stringify(refused)).toMatch(/listed once/);
+});
+
+it('refuses a new article whose slug is another article’s old address, or shaped like an id', async () => {
+  const publisher = new PostgresKnowledgePublisher({ db, now: () => Date.now(), linkHosts: [] });
+  const first = '20000000-0000-0000-0000-000000000011';
+  const made = await publisher.publish({ ...text, actor: worker, articleId: first, baseRevisionId: null, change: 'published', settings,
+    create: { slug: 'synthetic-current-address' } });
+  if (!made.ok) throw new Error(JSON.stringify(made));
+  await db.admin(`INSERT INTO idk.article_slug_aliases (slug, article_id) VALUES ('synthetic-old-address', $1)`, [first]);
+  const taken = await publisher.publish({ ...text, actor: worker, articleId: '20000000-0000-0000-0000-000000000012', baseRevisionId: null,
+    change: 'published', settings, create: { slug: 'synthetic-old-address' } });
+  expect(taken).toMatchObject({ ok: false, reason: 'invalid' });
+  const idShaped = await publisher.publish({ ...text, actor: worker, articleId: '20000000-0000-0000-0000-000000000013', baseRevisionId: null,
+    change: 'published', settings, create: { slug: '30000000-0000-0000-0000-000000000001' } });
+  expect(idShaped).toMatchObject({ ok: false, reason: 'invalid' });
+  expect(await db.admin(`SELECT id FROM idk.articles WHERE id IN ('20000000-0000-0000-0000-000000000012', '20000000-0000-0000-0000-000000000013')`)).toEqual([]);
 });

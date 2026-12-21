@@ -99,6 +99,7 @@ describe('the control plane', () => {
       for (const text of ['one', 'two', 'three']) ids.push((await sendSummary(w, `Synthetic summary ${text}.`)).caseId);
       const instant = new Date(w.now.ms).toISOString();
       await w.db.admin('UPDATE idk.gap_cases SET updated_at = $1::timestamptz', [instant]);
+      w.now.ms += 31_000; // Past the list's settling margin.
       const page = await json<{ cases: { id: string }[]; next: string | null }>(
         await w.handler(asWorker('GET', '/v1/steward/gaps?limit=1')));
       expect(page.cases.map((c) => c.id).sort()).toEqual([...ids].sort());
@@ -108,10 +109,29 @@ describe('the control plane', () => {
       expect(rest).toEqual({ cases: [], next: null });
     });
 
+    it('leaves out changes newer than its settling margin, so a change still committing with an earlier time is not skipped', async () => {
+      const first = await sendSummary(w, 'Synthetic summary one.');
+      w.now.ms += 31_000;
+      const second = await sendSummary(w, 'Synthetic summary two.');
+      type Page = { cases: { id: string; updatedAt: string }[]; next: string | null };
+      const page = await json<Page>(await w.handler(asWorker('GET', '/v1/steward/gaps?limit=2')));
+      // The second case changed just now, so it waits for a later poll.
+      expect(page.cases.map((c) => c.id)).toEqual([first.caseId]);
+      const cursor = page.cases[0]?.updatedAt ?? '';
+      // A change whose transaction began before the second case's but committed after this list.
+      const late = await sendSummary(w, 'Synthetic summary three.');
+      await w.db.admin('UPDATE idk.gap_cases SET updated_at = $1::timestamptz WHERE id = $2',
+        [new Date(w.now.ms - 5_000).toISOString(), late.caseId]);
+      w.now.ms += 31_000;
+      const rest = await json<Page>(await w.handler(asWorker('GET', `/v1/steward/gaps?updatedAfter=${encodeURIComponent(cursor)}`)));
+      expect(rest.cases.map((c) => c.id)).toEqual([late.caseId, second.caseId]);
+    });
+
     it('lists cases without their content, filtered and paged by last change', async () => {
       const first = await sendSummary(w, 'Synthetic summary one.');
       const second = await sendSummary(w, 'Synthetic summary two.');
       await w.handler(asWorker('POST', `/v1/steward/gaps/${first.caseId}/status`, { status: 'researching' }));
+      w.now.ms += 31_000; // Past the list's settling margin.
       const all = await json<{ cases: { id: string; status: string; updatedAt: string }[]; next: string | null }>(
         await w.handler(asWorker('GET', '/v1/steward/gaps?limit=1')));
       expect(all.cases.map((c) => c.id)).toEqual([second.caseId]);
@@ -122,6 +142,7 @@ describe('the control plane', () => {
       const received = await json<{ cases: { id: string }[] }>(await w.handler(asWorker('GET', '/v1/steward/gaps?status=received')));
       expect(received.cases.map((c) => c.id)).toEqual([second.caseId]);
       expect((await w.handler(asWorker('GET', '/v1/steward/gaps?status=nonsense'))).status).toBe(400);
+      expect((await w.handler(asWorker('GET', '/v1/steward/gaps?updatedAfter=0000-01-01T00:00:00Z'))).status).toBe(400);
     });
 
     it('reads the confirmed payload only', async () => {
@@ -240,6 +261,10 @@ describe('the control plane', () => {
       expect((await message({ key: 'p3', recipient: { kind: 'space', space: 'elsewhere' }, text: 'Synthetic.' })).status).toBe(400);
       expect((await message({ key: 'p4', recipient: { kind: 'space', space: 'synthetic-tech' }, text: 'Synthetic.' }, 'gaps:write')).status).toBe(403);
       expect((await message({ key: 'p5', recipient: { kind: 'asker', caseId: kase?.id }, text: 'Synthetic.' }, 'escalations:write')).status).toBe(403);
+      // A space message carries no one's words, named question or not.
+      expect((await message({ key: 'p6', recipient: { kind: 'space', space: 'synthetic-tech' }, text: pasted })).status).toBe(422);
+      // Naming a question needs the questions scope, since the message is checked against it.
+      expect((await message({ key: 'p7', recipient: { kind: 'space', space: 'synthetic-tech', caseId: kase?.id }, text: 'Synthetic.' }, 'escalations:write')).status).toBe(403);
       expect(await w.db.admin('SELECT * FROM idk.steward_outbox')).toEqual([]);
     });
 
@@ -473,6 +498,24 @@ describe('the control plane', () => {
       verdict = 'rejected';
       expect((await upload({ id: 'synthetic-other' })).status).toBe(422);
       expect(stored.size).toBe(1);
+    });
+
+    it('answers two uploads of the same asset at once as one upload, keeping one stored copy', async () => {
+      const stored = new Map<string, Uint8Array>();
+      const objects: ObjectStore = {
+        async put(key, bytes) { stored.set(key, bytes); }, async get(key) { return stored.get(key) ?? null; },
+        async remove(key) { stored.delete(key); }, async absenceVerified(key) { return !stored.has(key); },
+      };
+      // Both scans wait until both uploads have passed the existence check.
+      let waiting = 0;
+      let release: () => void = () => undefined;
+      const both = new Promise<void>((done) => { release = done; });
+      const scanner: UploadScanner = { scan: async () => { waiting += 1; if (waiting === 2) release(); await both; return 'clean'; } };
+      configure(w, { objects, scanner });
+      const [one, two] = await Promise.all([upload({ id: 'synthetic-twice' }), upload({ id: 'synthetic-twice' })]);
+      expect([one.status, two.status].sort()).toEqual([200, 201]);
+      expect(stored.size).toBe(1);
+      expect(await w.db.admin(`SELECT id FROM idk.assets WHERE id = 'synthetic-twice'`)).toHaveLength(1);
     });
   });
 

@@ -175,6 +175,10 @@ export class RequestService {
       // The same idempotency key is the same submission: answered with its state, never filed again.
       const same = await tx.query<AttemptRow>(`SELECT ${ATTEMPT_COLUMNS} FROM idk.filing_attempts WHERE idempotency_key = $1`, [key]);
       if (same.rows[0] !== undefined) {
+        // A key belongs to the one request it was first sent for. The same key on another request
+        // is a client mistake: answering with the first request's state would say this one was
+        // filed when it never was.
+        if (same.rows[0].draft_id !== draft.id) return answer(problem(409, 'idempotency_key_reused', { artifact: await current() }));
         return answer(ok({ filing: same.rows[0].state, artifact: await current() }));
       }
       const live = await this.#liveAttempt(tx, draft.id);
@@ -252,11 +256,17 @@ export class RequestService {
     // Read and re-checked at the moment of sending. A file that expired in between stops the filing, unsent.
     const files: FilingFile[] = [];
     let unsendable: string | null = token === null ? 'unauthorized' : null;
-    for (const file of attachments) {
-      if (unsendable !== null) break;
-      const bytes = attachmentUsable(file, this.now()) ? await readAttachmentBytes(this.deps.sealer, this.deps.objects, file) : null;
-      if (bytes === null || !attachmentUsable(file, this.now())) unsendable = 'attachment_expired';
-      else files.push({ name: file.name, mediaType: file.media_type, bytes });
+    try {
+      for (const file of attachments) {
+        if (unsendable !== null) break;
+        const bytes = attachmentUsable(file, this.now()) ? await readAttachmentBytes(this.deps.sealer, this.deps.objects, file) : null;
+        if (bytes === null || !attachmentUsable(file, this.now())) unsendable = 'attachment_expired';
+        else files.push({ name: file.name, mediaType: file.media_type, bytes });
+      }
+    } catch {
+      // The file store did not answer. Nothing has gone to Basecamp yet, so this attempt is a plain
+      // failure that can be filed again now, not a filing left pending and then held as uncertain.
+      unsendable = 'not_sent';
     }
     if (unsendable !== null || target === null || token === null) {
       await this.#settle(person, attempt, draft, { kind: 'failed', code: unsendable ?? 'not_sent' });

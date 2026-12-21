@@ -105,6 +105,18 @@ describe('attachments', () => {
     expect(another.status).toBe(422);
   });
 
+  it('takes a file named twice in one message as that file once', async () => {
+    h = await harness();
+    const id = await newConversation(h);
+    const file = await upload(id);
+    const sent = await h.call('ana', 'POST', `/v1/conversations/${id}/turns`,
+      { clientKey: 'client-key-twice', text: 'Here is the log', attachmentIds: [file, file.toUpperCase()] });
+    expect(sent.status).toBe(200);
+    await readSse(sent);
+    const mine = (await json(await h.call('ana', 'GET', `/v1/conversations/${id}`))).conversation.messages[0];
+    expect(mine.attachments.map((a: { id: string }) => a.id)).toEqual([file]);
+  });
+
   it('rechecks expiry on the server at the moment of filing: an expired file is not sent, the draft says so, the confirmation is void', async () => {
     h = await harness();
     const id = await newConversation(h);
@@ -129,6 +141,60 @@ describe('attachments', () => {
     // The old confirmation cannot be used.
     expect((await h.call('ana', 'POST', `/v1/conversations/${id}/request/submit`,
       { revision: ready.revision, fingerprint: ready.fingerprint, idempotencyKey: 'idempotency-key-file2' })).status).toBe(409);
+  });
+
+  it('keeps a request whose filing may have reached Basecamp as it was sent, with its status check, when a file comes off', async () => {
+    h = await harness();
+    const id = await newConversation(h);
+    const file = await upload(id);
+    await turn(h, id, 'The check-in page is broken', [file]);
+    await turn(h, id, 'It shows an error on load');
+    await connect(h);
+    const ready = (await json(await h.call('ana', 'GET', `/v1/conversations/${id}`))).conversation.artifact;
+    await h.call('ana', 'POST', `/v1/conversations/${id}/request/confirm`, { revision: ready.revision, fingerprint: ready.fingerprint });
+    h.filing.next = 'uncertain-after-create';
+    const sent = await json(await h.call('ana', 'POST', `/v1/conversations/${id}/request/submit`,
+      { revision: ready.revision, fingerprint: ready.fingerprint, idempotencyKey: 'idempotency-key-uncertain' }));
+    expect(sent.artifact).toMatchObject({ state: 'action_required', problem: { action: 'check_status' } });
+    expect((await h.call('ana', 'DELETE', `/v1/attachments/${file}`)).status).toBe(200);
+    const after = (await json(await h.call('ana', 'GET', `/v1/conversations/${id}`))).conversation.artifact;
+    expect(after).toMatchObject({ state: 'action_required', problem: { action: 'check_status' }, revision: ready.revision });
+  });
+
+  it('a file store that fails at the moment of filing leaves a plain failure that can be filed again now', async () => {
+    h = await harness();
+    const id = await newConversation(h);
+    const file = await upload(id);
+    await turn(h, id, 'The check-in page is broken', [file]);
+    await turn(h, id, 'It shows an error on load');
+    await connect(h);
+    const ready = (await json(await h.call('ana', 'GET', `/v1/conversations/${id}`))).conversation.artifact;
+    await h.call('ana', 'POST', `/v1/conversations/${id}/request/confirm`, { revision: ready.revision, fingerprint: ready.fingerprint });
+    const get = h.objects.get.bind(h.objects);
+    h.objects.get = () => Promise.reject(new Error('synthetic store outage'));
+    const sent = await h.call('ana', 'POST', `/v1/conversations/${id}/request/submit`,
+      { revision: ready.revision, fingerprint: ready.fingerprint, idempotencyKey: 'idempotency-key-store-1' });
+    h.objects.get = get;
+    expect(sent.status).toBe(200);
+    const body = await json(sent);
+    expect(body.filing).toBe('failed');
+    expect(body.artifact).toMatchObject({ state: 'ready_for_review', problem: { action: 'retry' } });
+    expect(h.filing.requests).toHaveLength(0);
+    const again = await json(await h.call('ana', 'POST', `/v1/conversations/${id}/request/submit`,
+      { revision: ready.revision, fingerprint: ready.fingerprint, idempotencyKey: 'idempotency-key-store-2' }));
+    expect(again.artifact.state).toBe('submitted');
+    expect(h.filing.requests).toHaveLength(1);
+  });
+
+  it('takes the key off every file past its 30 days, even ones a run has no time to delete', async () => {
+    h = await harness();
+    const id = await newConversation(h);
+    const files = [await upload(id), await upload(id), await upload(id)];
+    expect(await purgeExpiredAttachments(h.db, h.objects, START + KEPT_FOR_MS, 1)).toEqual({ verified: 1, retry: 0 });
+    const keys = await h.db.admin<{ bytes_header: unknown }>('SELECT bytes_header FROM idk.attachments WHERE id = ANY($1::uuid[])', [files]);
+    expect(keys).toHaveLength(3);
+    expect(keys.every((row) => row.bytes_header === null)).toBe(true);
+    expect(await purgeExpiredAttachments(h.db, h.objects, START + KEPT_FOR_MS, 5)).toEqual({ verified: 2, retry: 0 });
   });
 
   it('purges expired files and their derivatives, records verified cleanup, and retries what it could not verify', async () => {

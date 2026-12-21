@@ -373,6 +373,8 @@ export function createFakeApi(opts: FakeOptions = {}) {
   const wireContribution = (c: Contribution): WireContribution => ({
     id: c.id, articleId: articleId(c.slug), slug: c.slug, title: c.title, status: c.status,
     outcome: c.outcome ?? null, from: c.from ?? null, at: c.at,
+    // As the server does: only a returned correction carries its own words back to its writer.
+    ...(c.status === 'returned' ? { summary: c.summary, blocks: c.blocks, note: c.note } : {}),
   });
   function wireEscalation(e: Escalation): WireEscalation {
     const current = db.articles[e.slug];
@@ -945,6 +947,7 @@ export function createFakeApi(opts: FakeOptions = {}) {
           const allowed: (keyof Preferences)[] = ['campus', 'historyPaused', 'suggestions', 'rockUsage', 'quickLinks', 'dismissed', 'signalsOff'];
           for (const k of allowed) if (k in b) (me as unknown as Record<string, unknown>)[k] = b[k];
           if (b.rockUsage === false) me.rockUsage = false;
+          if (typeof b.dismiss === 'string') me.dismissed = [...(me.dismissed ?? []).filter((d) => d !== b.dismiss), b.dismiss].slice(-500);
         }
         const prefs: Preferences = { campus: me.campus, historyPaused: me.historyPaused, suggestions: me.suggestions, rockUsage: me.rockUsage, quickLinks: me.quickLinks, dismissed: me.dismissed, signalsOff: me.signalsOff };
         return json(prefs);

@@ -76,7 +76,10 @@ describe('ticks, reading history and preferences', () => {
   it('keeps checklist ticks per person, only for items the checklist has', async () => {
     const ok = await h.json<{ items: number[] }>('ana', `/v1/me/ticks/${A.email}/email-brief`, { method: 'PUT', body: { items: [2, 0, 0] } });
     expect(ok).toEqual({ status: 200, body: { items: [0, 2] } });
-    expect((await h.json('ana', `/v1/me/ticks/${A.email}/email-brief`, { method: 'PUT', body: { items: [3] } })).status).toBe(400);
+    // A tick kept from a longer version of the list is let go, and the rest are kept: refusing the
+    // whole list would make every later tick on it spring back.
+    expect(await h.json('ana', `/v1/me/ticks/${A.email}/email-brief`, { method: 'PUT', body: { items: [0, 2, 3] } }))
+      .toEqual({ status: 200, body: { items: [0, 2] } });
     expect((await h.json('ana', `/v1/me/ticks/${A.email}/no-such-list`, { method: 'PUT', body: { items: [0] } })).status).toBe(404);
     expect((await h.json('ana', `/v1/me/ticks/${A.staff}/email-brief`, { method: 'PUT', body: { items: [0] } })).status).toBe(404);
     // Keyed by article, then checklist: two articles may share a checklist id.
@@ -137,6 +140,19 @@ describe('ticks, reading history and preferences', () => {
     expect(set.body).toMatchObject({ rockUsage: true, campus: 'synthetic-north', suggestions: true });
     expect((await h.json('ben', '/v1/me/preferences', { method: 'PATCH', body: { isAdmin: true } })).status).toBe(400);
     expect((await h.json('ben', '/v1/me/preferences', { method: 'PATCH', body: { campus: '<b>x</b>' } })).status).toBe(400);
+    // A suggestion set aside is added to the stored list, so two tabs each keep theirs, and the
+    // list keeps the newest 500 rather than refusing the 501st.
+    await h.json('ben', '/v1/me/preferences', { method: 'PATCH', body: { dismissed: Array.from({ length: 500 }, (_, i) => `old-${i}`) } });
+    await h.json('ben', '/v1/me/preferences', { method: 'PATCH', body: { dismiss: 'from-tab-a' } });
+    const both = await h.json<{ dismissed: string[] }>('ben', '/v1/me/preferences', { method: 'PATCH', body: { dismiss: 'from-tab-b' } });
+    expect(both.status).toBe(200);
+    expect(both.body.dismissed.slice(-2)).toEqual(['from-tab-a', 'from-tab-b']);
+    expect(both.body.dismissed).toHaveLength(500);
+    expect(both.body.dismissed).not.toContain('old-0');
+    // The page offers campuses by the names articles carry, and those are what it sends.
+    const named = await h.json('ben', '/v1/me/preferences', { method: 'PATCH', body: { campus: 'Manila' } });
+    expect(named.status).toBe(200);
+    expect(named.body).toMatchObject({ campus: 'Manila' });
     expect((await h.json('ana', '/v1/me/preferences')).body).toMatchObject({ rockUsage: false, campus: null });
   });
 
@@ -196,9 +212,49 @@ describe('contributions', () => {
     await h.publish(A.email, [paragraph('B3 updated it meanwhile.')], { title: 'The weekend email' });
     const outcome = await h.publisher.publishContribution(steward, String(sent.body.id));
     expect(outcome).toMatchObject({ ok: false, reason: 'stale' });
-    const mine = await h.json<{ contributions: { id: string; status: string; outcome: string }[] }>('ana', '/v1/me/knowledge');
-    expect(mine.body.contributions.find((c) => c.id === sent.body.id)).toMatchObject({ status: 'returned' });
+    const mine = await h.json<{ contributions: { id: string; status: string; outcome: string; blocks?: unknown[]; note?: string }[] }>('ana', '/v1/me/knowledge');
+    // The writer gets back what they sent, so "fix it and send again" starts from their words, not the published text.
+    expect(mine.body.contributions.find((c) => c.id === sent.body.id)).toMatchObject({
+      status: 'returned', blocks: [paragraph('A second synthetic correction.')], summary: expect.any(String), note: expect.any(String),
+    });
+    // Corrections that are not returned stay as before: no text in the list.
+    expect(mine.body.contributions.filter((c) => c.status !== 'returned').every((c) => c.blocks === undefined)).toBe(true);
     expect((await h.json<{ version: number }>('ana', '/v1/knowledge/articles/weekend-email')).body.version).toBe(4);
+  });
+
+  it('takes a correction to a long article, as large as a direct edit may be', async () => {
+    // Within the 200-block limit, and over the 64 KiB this route used to read.
+    const long = Array.from({ length: 180 }, (_, i) => paragraph(`Synthetic paragraph ${i}: ${'words that make the article long. '.repeat(13)}`));
+    const sent = await h.json('ben', '/v1/knowledge/contributions', {
+      method: 'POST',
+      body: {
+        articleId: A.email, baseRevisionId: await h.current(A.email), title: 'The weekend email', summary: 'How the weekend email request works.',
+        blocks: [{ t: 'answer', text: 'Send the brief by **Monday noon**.[^1]' }, ...long], note: 'A long correction.',
+      },
+    });
+    expect(sent.status).toBe(201);
+  });
+
+  it('takes the same correction sent twice as one, by the id the page made for it', async () => {
+    const clientId = '00000000-0000-4000-8000-00000000c0de';
+    const send = async () => h.json<{ id: string }>('ben', '/v1/knowledge/contributions', {
+      method: 'POST',
+      body: {
+        articleId: A.email, baseRevisionId: await h.current(A.email), title: 'The weekend email', summary: 'How the weekend email request works.',
+        blocks: [{ t: 'answer', text: 'Send the brief by **Monday noon**.[^1]' }, paragraph('Sent twice by a synthetic writer.')], note: 'Twice.', clientId,
+      },
+    });
+    const [first, second] = await Promise.all([send(), send()]);
+    expect([first.status, second.status]).toEqual([201, 201]);
+    expect(second.body.id).toBe(first.body.id);
+    const mine = await h.json<{ contributions: { id: string }[] }>('ben', '/v1/me/knowledge');
+    expect(mine.body.contributions.filter((c) => c.id === first.body.id)).toHaveLength(1);
+    // Another writer using the same page id gets a correction of their own, not ben's.
+    const taken = await h.json('ana', '/v1/knowledge/contributions', {
+      method: 'POST',
+      body: { articleId: A.email, baseRevisionId: await h.current(A.email), title: 'x', summary: 'y', blocks: [paragraph('z')], clientId },
+    });
+    expect(taken.body).not.toMatchObject({ id: first.body.id });
   });
 });
 
@@ -254,9 +310,18 @@ describe('escalations', () => {
     expect((await h.json<{ version: number }>('olu', '/v1/knowledge/articles/leader-notes')).body.version).toBe(2);
   });
 
-  it('runs the same validation for an owner publishing a proposal, and publishes it as a new version', async () => {
-    await h.db.admin(`UPDATE idk.revisions SET blocks = '[{"t":"p","text":"<i>bad</i>"}]'::jsonb WHERE id = $1`, [PROPOSAL]);
+  it('refuses to publish a proposal written against an older version, which would undo what came after', async () => {
     const seen = await h.current(A.leaders);
+    const stale = await h.json('olu', `/v1/knowledge/escalations/${ESC}/decide`, { method: 'POST', body: { choice: 'publish', sawRevisionId: seen } });
+    expect(stale.status).toBe(409);
+    expect((await h.json<{ version: number }>('olu', '/v1/knowledge/articles/leader-notes')).body.version).toBe(2);
+  });
+
+  it('runs the same validation for an owner publishing a proposal, and publishes it as a new version', async () => {
+    const seen = await h.current(A.leaders);
+    // The proposal, written again on the current version.
+    await h.db.admin(`UPDATE idk.revisions SET base_revision_id = $2 WHERE id = $1`, [PROPOSAL, seen]);
+    await h.db.admin(`UPDATE idk.revisions SET blocks = '[{"t":"p","text":"<i>bad</i>"}]'::jsonb WHERE id = $1`, [PROPOSAL]);
     const refused = await h.json('olu', `/v1/knowledge/escalations/${ESC}/decide`, { method: 'POST', body: { choice: 'publish', sawRevisionId: seen } });
     expect(refused.status).toBe(422);
     await h.db.admin(`UPDATE idk.revisions SET blocks = $2::jsonb WHERE id = $1`, [PROPOSAL, JSON.stringify([paragraph('The decided synthetic text.')])]);

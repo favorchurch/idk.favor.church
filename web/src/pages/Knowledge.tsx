@@ -9,7 +9,7 @@ import { Link, navigate } from '../app/router';
 import { isB3, SIGNAL_KIND } from '../data/people';
 import { CAMPUSES, CATEGORIES, kindDetails, subName } from '../data/taxonomy';
 import type { Article } from '../data/types';
-import { ArticleBody, anchor, outline } from '../components/ArticleBody';
+import { ArticleBody, anchor, outline, sectionName } from '../components/ArticleBody';
 import { GapRow } from '../components/Gap';
 import { ArticleRow, Crumbs, KnowBand, trailTo } from '../components/Know';
 import { checkWords, Provenance } from '../components/Provenance';
@@ -206,7 +206,7 @@ export function MyKnowledgePage() {
                             {updated
                               ? `Updated since you read it ${ago(r.at)}. You read version ${r.version}; this is version ${a.version}.`
                               : r.section
-                                ? `You stopped at “${r.section}”, ${ago(r.at)}.`
+                                ? `You stopped at “${sectionName(a.blocks, r.section)}”, ${ago(r.at)}.`
                                 : `You started this ${ago(r.at)}.`}
                           </span>
                         </span>
@@ -465,10 +465,21 @@ function Useful({ article, newer }: { article: Article; newer?: () => void }) {
   );
 }
 
+/**
+ * A note being written, kept by article while this tab is open. If B3 publishes a newer version
+ * while it is being written, the form gives way to "open the new version"; the words wait here.
+ */
+const noteDrafts = new Map<string, string>();
+
 function Flagging({ slug, version }: { slug: string; version: number }) {
   const viewer = useViewer();
-  const [mode, setMode] = useState<'ask' | 'form' | 'sent'>('ask');
-  const [note, setNote] = useState('');
+  const [mode, setMode] = useState<'ask' | 'form' | 'sent'>(() => (noteDrafts.get(slug) ? 'form' : 'ask'));
+  const [note, setNoteHere] = useState(() => noteDrafts.get(slug) ?? '');
+  const setNote = (value: string) => {
+    setNoteHere(value);
+    if (value) noteDrafts.set(slug, value);
+    else noteDrafts.delete(slug);
+  };
   const [sending, setSending] = useState(false);
   const [trouble, setTrouble] = useState('');
 
@@ -491,7 +502,10 @@ function Flagging({ slug, version }: { slug: string; version: number }) {
           // "Thanks" only once B3 has the note. A refused note keeps its words, to send again.
           void actions.flag(slug, viewer.id, note.trim(), version).then((took) => {
             setSending(false);
-            if (took) setMode('sent');
+            if (took) {
+              noteDrafts.delete(slug);
+              setMode('sent');
+            }
             else setTrouble('Your note didn’t reach B3. Nothing was lost here, so you can send it again.');
           });
         }}
@@ -542,6 +556,7 @@ const ACTION_WORDS: Record<string, string> = {
  */
 export function ArticlePage({ slug }: { slug: string }) {
   const ready = useStore((s) => Boolean(s.full[slug]) && !s.missing[slug]);
+  const current = useStore((s) => s.aliasOf[slug]);
   const missing = useStore((s) => Boolean(s.missing[slug]));
   // A 404 marks the article missing ("idk that page"). Any other failure is the service not
   // answering this time, which says so and can be tried again.
@@ -555,6 +570,11 @@ export function ArticlePage({ slug }: { slug: string }) {
       live = false;
     };
   }, [slug, attempt]);
+  // An old address (the article was renamed): the article is held under its current slug, so the
+  // page moves there, keeping any section the link pointed at.
+  useEffect(() => {
+    if (current) navigate(`/${current}${location.search}${location.hash}`, { replace: true });
+  }, [current]);
   if (missing) return <NotFound />;
   if (failed) return <NotLoaded onRetry={() => setAttempt((n) => n + 1)} />;
   if (!ready) return <div className="loading" aria-busy="true" />;

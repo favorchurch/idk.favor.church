@@ -26,9 +26,17 @@ await client.connect();
 try {
   // One run at a time: a second run waits here, then sees what the first applied.
   await client.query(`SELECT pg_advisory_lock(hashtextextended('idk-migrations', 0))`);
-  await client.query(`CREATE SCHEMA IF NOT EXISTS idk_migrations;
-    CREATE TABLE IF NOT EXISTS idk_migrations.applied (name text PRIMARY KEY, sha256 text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())`);
-  const applied = new Map((await client.query('SELECT name, sha256 FROM idk_migrations.applied')).rows.map((r) => [r.name, r.sha256]));
+  // A dry run changes nothing, not even the record table: a database never migrated has none yet.
+  const recorded = dryRun
+    ? (await client.query(`SELECT to_regclass('idk_migrations.applied') IS NOT NULL AS present`)).rows[0].present
+    : true;
+  if (!dryRun) {
+    await client.query(`CREATE SCHEMA IF NOT EXISTS idk_migrations;
+      CREATE TABLE IF NOT EXISTS idk_migrations.applied (name text PRIMARY KEY, sha256 text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())`);
+  }
+  const applied = new Map(recorded
+    ? (await client.query('SELECT name, sha256 FROM idk_migrations.applied')).rows.map((r) => [r.name, r.sha256])
+    : []);
   for (const name of readdirSync(dir).filter((n) => /^\d{4}_.+\.sql$/.test(n)).sort()) {
     const text = readFileSync(join(dir, name), 'utf8');
     const sha = createHash('sha256').update(text).digest('hex');
@@ -57,7 +65,7 @@ try {
       throw error;
     }
   }
-  console.log('Migrations are current.');
+  console.log(dryRun ? 'Dry run: nothing was changed.' : 'Migrations are current.');
 } finally {
   await client.end();
 }
