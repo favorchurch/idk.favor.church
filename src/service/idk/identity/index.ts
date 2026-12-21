@@ -89,6 +89,8 @@ export interface Identity {
   readonly policy: WebPolicy;
   /** Drop a person's cached decision now (by Rock person id). */
   forget(rockPersonId: string): void;
+  /** End the current person session on this browser, returning its Set-Cookie headers. */
+  signOutPerson(request: Request): Promise<Response>;
   /**
    * What a person may read now, by idk person id, for jobs that act for them later (Bananabot's
    * follow-ups). Same current-grant decision as a request; null when unknown, revoked or unavailable.
@@ -263,6 +265,7 @@ export function createIdentity(deps: IdentityDependencies): Identity {
     authenticator,
     policy,
     forget: (rockPersonId) => decisions.forget(rockPersonId),
+    signOutPerson: (request) => signOut(request, {}),
     routes: [
       { pattern: '/auth/sign-in', methods: { GET: guarded((request) => sessions.signIn(request)) } },
       { pattern: '/auth/callback', methods: { GET: guarded((request) => sessions.callback(request)) } },

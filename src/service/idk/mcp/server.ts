@@ -72,15 +72,159 @@ function decodeHeader(value: string | null): string | null {
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-export function createMcpRoutes(deps: McpDependencies): RouteDefinition[] {
+export type ToolExecutionOutcome =
+  | { readonly kind: 'unknown_tool' }
+  | { readonly kind: 'insufficient_scope'; readonly required: readonly WorkerScope[] }
+  | { readonly kind: 'internal' }
+  | { readonly kind: 'result'; readonly status: number; readonly failed: boolean; readonly payload: unknown };
+
+export type BridgeToolRunner = (
+  access: VerifiedAccess,
+  identity: BridgeIdentity,
+  name: unknown,
+  rawArgs: unknown,
+) => Promise<ToolExecutionOutcome>;
+
+const sameStringSet = (a: readonly string[], b: readonly string[]): boolean => {
+  const left = new Set(a);
+  const right = new Set(b);
+  return left.size === right.size && [...left].every((item) => right.has(item));
+};
+
+const stringArray = (value: unknown): string[] | null =>
+  Array.isArray(value) && value.every((item): item is string => typeof item === 'string') ? value : null;
+
+/**
+ * Shared tool execution for the Dots bridge (used by both `/mcp` and the browser publisher path).
+ * Enforces the bot's tool allowlist, granted scopes, argument schema, derived tool limits,
+ * audience-change restriction, kill switch, audit-before-run, and in-process worker dispatch.
+ */
+export function createBridgeToolRunner(deps: McpDependencies): BridgeToolRunner {
   const { config, store, minter } = deps;
-  const metadataUrl = `${config.issuer}/.well-known/oauth-protected-resource/mcp`;
-  const challenge = (extra: string) =>
-    `Bearer resource_metadata="${metadataUrl}", scope="${BRIDGE_SCOPES.join(' ')}"${extra}`;
   const handlers = new Map<string, RouteHandler>();
   for (const route of deps.stewardRoutes) {
     for (const [method, handler] of Object.entries(route.methods)) handlers.set(`${method} ${route.pattern}`, handler);
   }
+
+  async function audienceChanged(subject: string, articleId: string, settings: Record<string, unknown>): Promise<'same' | 'changed' | 'missing' | 'unavailable'> {
+    const readHandler = handlers.get('GET /v1/steward/articles/:id');
+    if (readHandler === undefined) return 'unavailable';
+    const credential = await minter.mint(subject, ['knowledge:read']);
+    const internal = new Request(`${config.issuer}/v1/steward/articles/${encodeURIComponent(articleId)}`, {
+      method: 'GET',
+      headers: { authorization: `Bearer ${credential}` },
+    });
+    const response = await readHandler(internal, { id: articleId });
+    if (response.status === 404) return 'missing';
+    if (!response.ok) return 'unavailable';
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(await response.text());
+    } catch {
+      return 'unavailable';
+    }
+    const article = isObject(parsed) && isObject(parsed['article']) ? parsed['article'] : parsed;
+    if (!isObject(article)) return 'unavailable';
+    const currentAudiences = stringArray(article['audiences']);
+    const currentCampuses = stringArray(article['campuses']);
+    const nextAudiences = stringArray(settings['audiences']);
+    const nextCampuses = stringArray(settings['campuses']);
+    if (currentAudiences === null || currentCampuses === null || nextAudiences === null || nextCampuses === null) {
+      return 'unavailable';
+    }
+    return sameStringSet(currentAudiences, nextAudiences) && sameStringSet(currentCampuses, nextCampuses)
+      ? 'same'
+      : 'changed';
+  }
+
+  return async (access, identity, name, rawArgs) => {
+    const tool: ToolDefinition | undefined = typeof name === 'string' ? TOOL_BY_NAME.get(name) : undefined;
+    // A tool outside the bot's own list does not exist for it: asking for more scope would not help.
+    if (tool === undefined || identity.tools?.has(tool.name) === false) return { kind: 'unknown_tool' };
+    const granted = tool.scopes.filter((scope) => access.scopes.includes(scope));
+    if (granted.length === 0) return { kind: 'insufficient_scope', required: tool.scopes };
+    const parsed = tool.input.safeParse(rawArgs ?? {});
+    if (!parsed.success) {
+      return {
+        kind: 'result', status: 400, failed: true,
+        payload: {
+          error: 'invalid_arguments',
+          detail: parsed.error.issues.slice(0, 5).map((i) => `${i.path.join('.')}: ${i.message}`),
+        },
+      };
+    }
+    const limit = identity.tools;
+    const beyond = limit === null ? [] : (tool.amountsTo?.(parsed.data) ?? []).filter((other) => !limit.has(other));
+    if (beyond.length > 0) {
+      await store.auditToolCall(access, tool.name, { refused: 'not_allowed', needs: beyond }).catch(() => undefined);
+      return {
+        kind: 'result', status: 403, failed: true,
+        payload: { error: 'not_allowed', detail: beyond.map((other) => `These arguments need ${other}.`) },
+      };
+    }
+    if (identity.forbidAudienceChange === true && tool.name === 'knowledge_publish' &&
+        parsed.data['baseRevisionId'] !== null && isObject(parsed.data['settings'])) {
+      const check = await audienceChanged(access.subject, String(parsed.data['articleId']), parsed.data['settings']);
+      if (check === 'changed') {
+        await store.auditToolCall(access, tool.name, { refused: 'not_allowed', reason: 'audience_override' }).catch(() => undefined);
+        return {
+          kind: 'result', status: 403, failed: true,
+          payload: { error: 'not_allowed', detail: ['Changing audience or campus on an existing article is not allowed for this identity.'] },
+        };
+      }
+      if (check === 'unavailable') return { kind: 'internal' };
+    }
+    if (await store.switchedOff()) {
+      await store.auditToolCall(access, tool.name, { refused: 'switched_off' }).catch(() => undefined);
+      return { kind: 'result', status: 503, failed: true, payload: { error: 'switched_off' } };
+    }
+    // Audited before anything runs: if the audit row cannot be written, nothing happens.
+    try {
+      await store.auditToolCall(access, tool.name, { scopes: granted });
+    } catch {
+      return { kind: 'internal' };
+    }
+    const handler = handlers.get(`${tool.route.method} ${tool.route.pattern}`);
+    if (handler === undefined) return { kind: 'result', status: 501, failed: true, payload: { error: 'not_mounted' } };
+    const call = tool.request(parsed.data);
+    const path = tool.route.pattern.replace(/:([A-Za-z]+)/g, (_m, p: string) => encodeURIComponent(call.params[p] ?? ''));
+    const url = new URL(`${config.issuer}${path}`);
+    for (const [k, v] of Object.entries(call.query ?? {})) url.searchParams.set(k, v);
+    const credential = await minter.mint(access.subject, granted as WorkerScope[]);
+    const internal = new Request(url, {
+      method: tool.route.method,
+      headers: {
+        authorization: `Bearer ${credential}`,
+        ...(call.body === undefined ? {} : { 'content-type': 'application/json' }),
+      },
+      ...(call.body === undefined ? {} : { body: JSON.stringify(call.body) }),
+    });
+    const response = await handler(internal, call.params);
+    const text = await response.text();
+    let payload: unknown;
+    try {
+      payload = text === '' ? {} : JSON.parse(text);
+    } catch {
+      payload = { error: 'unavailable' };
+    }
+    const failed = response.status >= 400;
+    await store.auditToolCall(access, tool.name, { status: response.status, result: failed ? 'refused' : 'ok' })
+      .catch(() => deps.log?.('An MCP tool result could not be audited.'));
+    return {
+      kind: 'result',
+      status: response.status,
+      failed,
+      payload: failed ? { status: response.status, ...(isObject(payload) ? payload : {}) } : payload,
+    };
+  };
+}
+
+export function createMcpRoutes(deps: McpDependencies): RouteDefinition[] {
+  const { config, store } = deps;
+  const runTool = createBridgeToolRunner(deps);
+  const metadataUrl = `${config.issuer}/.well-known/oauth-protected-resource/mcp`;
+  const challenge = (extra: string) =>
+    `Bearer resource_metadata="${metadataUrl}", scope="${BRIDGE_SCOPES.join(' ')}"${extra}`;
 
   async function authenticate(request: Request): Promise<{ readonly access: VerifiedAccess; readonly identity: BridgeIdentity } | Response> {
     const token = bearerToken(request);
@@ -138,68 +282,21 @@ export function createMcpRoutes(deps: McpDependencies): RouteDefinition[] {
 
   async function callTool(id: Id, mode: Mode, access: VerifiedAccess, identity: BridgeIdentity,
     params: Record<string, unknown>): Promise<Response> {
-    const name = params['name'];
-    const tool: ToolDefinition | undefined = typeof name === 'string' ? TOOL_BY_NAME.get(name) : undefined;
-    // A tool outside the bot's own list does not exist for it: asking for more scope would not help.
-    if (tool === undefined || identity.tools?.has(tool.name) === false) return rpcError(mode.modern ? 400 : 200, id, RPC.invalidParams, 'Unknown tool');
-    const granted = tool.scopes.filter((scope) => access.scopes.includes(scope));
-    if (granted.length === 0) {
-      // MCP authorization, "Runtime Insufficient Scope Errors": 403 with the scopes this call needs.
-      return rpcError(403, id, RPC.insufficientScope, 'Insufficient scope', { required: tool.scopes }, {
-        'www-authenticate': `Bearer error="insufficient_scope", scope="${tool.scopes.join(' ')}", ` +
-          `resource_metadata="${metadataUrl}", error_description="This link was not granted that tool"`,
-      });
+    const outcome = await runTool(access, identity, params['name'], params['arguments']);
+    switch (outcome.kind) {
+      case 'unknown_tool':
+        return rpcError(mode.modern ? 400 : 200, id, RPC.invalidParams, 'Unknown tool');
+      case 'insufficient_scope':
+        // MCP authorization, "Runtime Insufficient Scope Errors": 403 with the scopes this call needs.
+        return rpcError(403, id, RPC.insufficientScope, 'Insufficient scope', { required: outcome.required }, {
+          'www-authenticate': `Bearer error="insufficient_scope", scope="${outcome.required.join(' ')}", ` +
+            `resource_metadata="${metadataUrl}", error_description="This link was not granted that tool"`,
+        });
+      case 'internal':
+        return rpcError(500, id, RPC.internal, 'Unavailable');
+      case 'result':
+        return result(id, mode, toolResult(outcome.payload, outcome.failed));
     }
-    const rawArgs = params['arguments'] ?? {};
-    const parsed = tool.input.safeParse(rawArgs);
-    if (!parsed.success) {
-      return result(id, mode, toolResult({ error: 'invalid_arguments',
-        detail: parsed.error.issues.slice(0, 5).map((i) => `${i.path.join('.')}: ${i.message}`) }, true));
-    }
-    const limit = identity.tools;
-    const beyond = limit === null ? [] : (tool.amountsTo?.(parsed.data) ?? []).filter((other) => !limit.has(other));
-    if (beyond.length > 0) {
-      await store.auditToolCall(access, tool.name, { refused: 'not_allowed', needs: beyond }).catch(() => undefined);
-      return result(id, mode, toolResult({ error: 'not_allowed', detail: beyond.map((other) => `These arguments need ${other}.`) }, true));
-    }
-    if (await store.switchedOff()) {
-      await store.auditToolCall(access, tool.name, { refused: 'switched_off' }).catch(() => undefined);
-      return result(id, mode, toolResult({ error: 'switched_off' }, true));
-    }
-    // Audited before anything runs: if the audit row cannot be written, nothing happens.
-    try {
-      await store.auditToolCall(access, tool.name, { scopes: granted });
-    } catch {
-      return rpcError(500, id, RPC.internal, 'Unavailable');
-    }
-    const handler = handlers.get(`${tool.route.method} ${tool.route.pattern}`);
-    if (handler === undefined) return result(id, mode, toolResult({ error: 'not_mounted' }, true));
-    const call = tool.request(parsed.data);
-    const path = tool.route.pattern.replace(/:([A-Za-z]+)/g, (_m, p: string) => encodeURIComponent(call.params[p] ?? ''));
-    const url = new URL(`${config.issuer}${path}`);
-    for (const [k, v] of Object.entries(call.query ?? {})) url.searchParams.set(k, v);
-    const credential = await minter.mint(access.subject, granted as WorkerScope[]);
-    const internal = new Request(url, {
-      method: tool.route.method,
-      headers: {
-        authorization: `Bearer ${credential}`,
-        ...(call.body === undefined ? {} : { 'content-type': 'application/json' }),
-      },
-      ...(call.body === undefined ? {} : { body: JSON.stringify(call.body) }),
-    });
-    const response = await handler(internal, call.params);
-    const text = await response.text();
-    let payload: unknown;
-    try {
-      payload = text === '' ? {} : JSON.parse(text);
-    } catch {
-      payload = { error: 'unavailable' };
-    }
-    const failed = response.status >= 400;
-    await store.auditToolCall(access, tool.name, { status: response.status, result: failed ? 'refused' : 'ok' })
-      .catch(() => deps.log?.('An MCP tool result could not be audited.'));
-    return result(id, mode, toolResult(failed ? { status: response.status, ...(isObject(payload) ? payload : {}) } : payload,
-      failed));
   }
 
   const post: RouteHandler = async (request) => {

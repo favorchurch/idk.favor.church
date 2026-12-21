@@ -108,7 +108,10 @@ export async function createBridgeWorld(): Promise<Bridge> {
     const routes = [
       ...identity.routes,
       ...steward.routes,
-      ...createDotsBridgeRoutes({ bridge, db, auth: identity.authenticator, stewardRoutes: steward.routes, now }),
+      ...createDotsBridgeRoutes({
+        bridge, db, auth: identity.authenticator, stewardRoutes: steward.routes, now,
+        signOutPerson: (request) => identity.signOutPerson(request),
+      }),
     ];
     return { bridge, routes, handler: createService({ environment: 'test', modelMode: 'mock', routes }) };
   };
