@@ -82,6 +82,17 @@ describe('the person’s own records', () => {
     expect(getState().conversations.find((c) => c.id === id)?.title).toBe('Synthetic second name');
   });
 
+  it('keep a finished article finished on the service when it is opened again at the top', async () => {
+    const { calls } = await bootAs('staff');
+    actions.recordReading('staff', 'basecamp-101', 1, 'the end');
+    actions.recordReading('staff', 'basecamp-101', 0.1, null);
+    await new Promise((r) => setTimeout(r, 20));
+    const sent = calls.filter((c) => c.path === '/v1/me/reading').map((c) => (c.body as { progress: number }).progress);
+    expect(sent).toEqual([1, 1]);
+    const at = personalOf(getState(), 'staff').reading['basecamp-101']?.at ?? '';
+    expect(at.length).toBeGreaterThan(10);
+  });
+
   it('are not recorded while reading history is paused', async () => {
     const { calls } = await bootAs('staff');
     actions.setHistoryPaused('staff', true);

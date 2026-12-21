@@ -579,26 +579,25 @@ export const actions = {
     const article = state.articles[slug];
     if (!article || personalOf(state, state.viewerId).historyPaused) return;
     const version = shown ?? article.version;
+    // Finishing an article is remembered. Scrolling back up, or opening it again at the top, does
+    // not un-finish it: here or on the service, which keeps whatever it is sent.
+    const had = personalOf(state, state.viewerId).reading[slug];
+    const kept = Math.max(progress, had?.version === version ? (had.progress ?? 0) : 0);
+    const now = Date.now();
     update((s) =>
       mine(s, (p) => ({
         ...p,
         reading: {
           ...p.reading,
-          [slug]: {
-            at: today(),
-            // Finishing an article is remembered. Scrolling back up does not un-finish it.
-            progress: Math.max(progress, p.reading[slug]?.version === version ? (p.reading[slug]?.progress ?? 0) : 0),
-            section,
-            version,
-          },
+          // A full time, like the service's own records, so two reads on one day sort by when.
+          [slug]: { at: new Date(now).toISOString(), progress: kept, section, version },
         },
       })),
     );
     const last = lastRead.get(slug);
-    const now = Date.now();
-    if (last && last.section === section && Math.abs(last.progress - progress) < 0.1 && now - last.at < 5000) return;
-    lastRead.set(slug, { at: now, section, progress });
-    void api.reading({ articleId: articleIdOf(state, slug), version, section, progress }).catch(() => {});
+    if (last && last.section === section && Math.abs(last.progress - kept) < 0.1 && now - last.at < 5000) return;
+    lastRead.set(slug, { at: now, section, progress: kept });
+    void api.reading({ articleId: articleIdOf(state, slug), version, section, progress: kept }).catch(() => {});
   },
   clearReading(_who: string) {
     void optimistic((s) => mine(s, (p) => ({ ...p, reading: {} })), () => api.clearReading());
