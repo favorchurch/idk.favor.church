@@ -417,9 +417,11 @@ export class StewardControlPlane {
         if (carriesSharedText(input.text, shared)) {
           fail(422, 'carries_conversation', ['A message from B3 is in its own words. It does not pass on what a person shared.']);
         }
-      } else if (recipient.kind === 'space') {
-        // A message to a space that names no question can still carry one: it is checked against
-        // every question whose words are still kept. A space is read by people the asker never chose.
+      }
+      {
+        // Any message can still carry another question's words, whether it names a question or not:
+        // it is checked against every question whose words are still kept. A space is read by people
+        // the asker never chose, and an asker is never sent someone else's question.
         type Shared = { summary?: string; messages?: { text: string }[] };
         const kept = await tx.query<{ id: string; payload_enc: Uint8Array | null; asker_id: string | null }>(
           `SELECT c.id, c.payload_enc, r.owner_id AS asker_id
