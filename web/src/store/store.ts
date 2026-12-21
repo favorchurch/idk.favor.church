@@ -206,8 +206,19 @@ export function localDate(ms: number): string {
   const d = new Date(ms);
   return new Date(ms - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 }
-const uid = (p: string) =>
-  `${p}-${typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : Math.random().toString(36).slice(2, 10)}`;
+/**
+ * An id this tab makes. Long enough everywhere: the service takes a filing key of 16 characters or
+ * more, and a browser without randomUUID (older Safari) still gets 32 random characters.
+ */
+function randomPart(): string {
+  const c = typeof crypto === 'undefined' ? undefined : crypto;
+  if (typeof c?.randomUUID === 'function') return c.randomUUID();
+  if (typeof c?.getRandomValues === 'function') {
+    return [...c.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  return Array.from({ length: 4 }, () => Math.random().toString(36).slice(2, 10).padEnd(8, '0')).join('');
+}
+const uid = (p: string) => `${p}-${randomPart()}`;
 
 /**
  * Counts sign-outs in this tab. A read that started before one must not write what it opened into
