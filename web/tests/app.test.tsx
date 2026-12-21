@@ -468,6 +468,44 @@ describe('starting a conversation from the home page', () => {
   });
 });
 
+describe('a file attached on the home page and never sent', () => {
+  async function attachOnHome() {
+    const got = useFake('staff', 0.02);
+    update((s) => ({ ...s, phase: 'booting' }));
+    await act(async () => navigate('/'));
+    const view = await render(<App />);
+    await until(() => getState().phase !== 'booting');
+    await settle(6);
+    const before = new Set(getState().conversations.map((c) => c.id));
+    const pick = view.el.querySelector<HTMLInputElement>('input[type="file"]');
+    expect(pick).not.toBeNull();
+    await act(async () => {
+      Object.defineProperty(pick!, 'files', { configurable: true, value: [new File(['hello'], 'notes.txt', { type: 'text/plain' })] });
+      pick!.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await settle(6);
+    const made = getState().conversations.find((c) => !before.has(c.id));
+    expect(made).toBeDefined();
+    return { ...view, ...got, id: made!.id };
+  }
+
+  it('takes away the empty conversation started for it when the person leaves', async () => {
+    const { unmount, id } = await attachOnHome();
+    await act(async () => navigate('/knowledge'));
+    await settle(8);
+    expect(getState().conversations.some((c) => c.id === id)).toBe(false);
+    await unmount();
+  });
+
+  it('keeps it when the person opens that conversation', async () => {
+    const { unmount, id } = await attachOnHome();
+    await act(async () => navigate(`/ask/${id}`));
+    await settle(8);
+    expect(getState().conversations.some((c) => c.id === id)).toBe(true);
+    await unmount();
+  });
+});
+
 describe('an article that does not load', () => {
   it('says the service did not answer, not "idk that page", and opens it on try again', async () => {
     const { setFetch } = await import('../src/api/http');
