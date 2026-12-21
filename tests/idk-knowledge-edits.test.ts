@@ -49,6 +49,30 @@ it('creates a variant and publishes and rolls back directly inside scoped Edit',
   expect(await db.admin('SELECT state, kind FROM idk.articles WHERE id = $1', [variant])).toEqual([{ state: 'active', kind: 'setup notes' }]);
 });
 
+it('rolls back one version only, never past a version the editor cannot see', async () => {
+  const workerPublisher = new PostgresKnowledgePublisher({ db, now: () => Date.now(), linkHosts: [] });
+  const articleId = '20000000-0000-4000-8000-000000000009';
+  const v1 = await workerPublisher.publish({
+    ...text, actor: worker, articleId, baseRevisionId: null, change: 'published', settings, create: { slug: 'rollback-one-step-example' },
+  });
+  if (!v1.ok) throw new Error(JSON.stringify(v1));
+  // Version 2 is for another campus, outside this editor's View; version 3 is back in it.
+  const v2 = await workerPublisher.publish({
+    ...text, title: 'Synthetic second version', actor: worker, articleId, baseRevisionId: v1.revisionId, change: 'updated', settings: { ...settings, campuses: ['BNE'] },
+  });
+  if (!v2.ok) throw new Error(JSON.stringify(v2));
+  const v3 = await workerPublisher.publish({
+    ...text, title: 'Synthetic third version', actor: worker, articleId, baseRevisionId: v2.revisionId, change: 'updated', settings,
+  });
+  if (!v3.ok) throw new Error(JSON.stringify(v3));
+  const txn = { role: 'app', actorId: actor.id, audiences: ['staff'], knowledge: access } as const;
+  const rolled = await db.transaction(txn, (tx) => rollbackInTx(tx, {
+    actor, articleId, expectedRevisionId: v3.revisionId, access, reason: 'Synthetic rollback.',
+  }, Date.now(), []));
+  expect(rolled).toMatchObject({ ok: false });
+  expect(await db.admin('SELECT current_version FROM idk.articles WHERE id = $1', [articleId])).toEqual([{ current_version: 3 }]);
+});
+
 it('holds private suggestions for Bananabot and rate-limits each proposer', async () => {
   const workerPublisher = new PostgresKnowledgePublisher({ db, now: () => Date.now(), linkHosts: [] });
   const articleId = '20000000-0000-4000-8000-000000000002';
