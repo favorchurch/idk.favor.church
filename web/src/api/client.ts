@@ -125,7 +125,7 @@ export const patchPreferences = (patch: Partial<Preferences>) => api<Preferences
  * taken by the service yet; the writer is told so rather than shown a send that fails.
  */
 export const contribute = async (
-  body: { articleId: string; baseRevisionId: string; title: string; summary: string; blocks: Contribution['blocks']; note: string; audiences?: readonly ViewTier[]; campuses?: readonly KnowledgeCampus[] },
+  body: { articleId: string; baseRevisionId: string; title: string; summary: string; blocks: Contribution['blocks']; note: string; audiences?: readonly ViewTier[]; campuses?: readonly KnowledgeCampus[]; clientId?: string },
   by: string,
 ): Promise<Contribution> => fromContribution(await api<WireContribution>('/v1/knowledge/contributions', { method: 'POST', body }), by);
 export const escalations = async (): Promise<{ escalations: StewardEscalation[]; people?: PersonRef[] }> =>

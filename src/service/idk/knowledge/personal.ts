@@ -2,7 +2,7 @@
 // knowledge: contribute a correction, stamp a version, decide an escalation in a section they own.
 // Every function runs inside the person's own transaction (app role), and touches an article only
 // after finding it readable for them. Something they may not read answers like something missing.
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { Block, Personal } from '../../../contract/idk.js';
 import { parseView, withinView, type Campus, type Tier } from '../../../domain/idk/access-v2.js';
 import { checklistOf, withHeadingIds } from '../../../domain/idk/blocks.js';
@@ -276,13 +276,25 @@ async function contributionsOf(tx: Queryable, reader: Reader, readable: Readonly
 
 // ------------------------------------------------------------------ contributions
 
+const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A contribution's id from its writer and the id their page made for it: the same pair, the same id. */
+function contributionIdFor(owner: string, clientId: string): string {
+  const h = createHash('sha256').update(`idk.contribution:${owner}:${clientId.toLowerCase()}`).digest('hex');
+  // Shaped as a version 8 (custom) UUID with the RFC variant bits.
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-${((parseInt(h.slice(16, 17), 16) & 0x3) | 0x8).toString(16)}${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
 /**
  * A person's correction, against the revision they had open. It is checked by the same rules as
  * any publication now, and refused with what to fix. A correction that passes waits for B3, which
  * publishes it (written by the person, published by B3) or returns it.
  */
 export async function contribute(tx: Queryable, reader: Reader, person: Person, body: Record<string, unknown>, at: number, linkHosts: readonly string[]): Promise<Result<ContributionView>> {
-  const { articleId, baseRevisionId, title, summary, blocks, note, audiences, campuses } = body;
+  const { articleId, baseRevisionId, title, summary, blocks, note, audiences, campuses, clientId } = body;
+  if (clientId !== undefined && (typeof clientId !== 'string' || !UUID_SHAPE.test(clientId))) {
+    return fail('bad_request', 'clientId is a UUID the writer\'s page makes once per correction.');
+  }
   if (typeof articleId !== 'string' || typeof baseRevisionId !== 'string' || typeof title !== 'string' ||
       (summary !== undefined && typeof summary !== 'string') || !Array.isArray(blocks) || blocks.length > 400 ||
       (note !== undefined && typeof note !== 'string')) {
@@ -311,12 +323,29 @@ export async function contribute(tx: Queryable, reader: Reader, person: Person, 
   }, linkHosts);
   if (problems.length > 0) return fail('invalid', ...problems);
   await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('idk:suggest:' || $1, 0))", [person.id]);
+  // The same correction sent again (a double press, a retry after a lost answer) is the one already
+  // taken, not a second one that would also count against the day's limit.
+  // Made from the writer and the page's id, so a retry finds the same row and nobody else's id can
+  // ever meet it.
+  const id = typeof clientId === 'string' ? contributionIdFor(person.id, clientId) : randomUUID();
+  if (typeof clientId === 'string') {
+    const had = await tx.query<{ owner_id: string; article_id: string; status: string; outcome: string | null; created_at: string | Date; title: string; version: number }>(
+      `SELECT c.owner_id, c.article_id, c.status, c.outcome, c.created_at, r.title, r.version
+       FROM idk.contributions c JOIN idk.revisions r ON r.article_id = c.article_id AND r.id = c.revision_id
+       WHERE c.id = $1 AND c.owner_id = $2`, [id, person.id]);
+    const row = had.rows[0];
+    if (row !== undefined) {
+      if (row.article_id !== article.id) return fail('bad_request', 'That correction id was used for another article.');
+      const createdAt = row.created_at instanceof Date ? row.created_at.toISOString() : new Date(row.created_at).toISOString();
+      return done({ id, articleId: article.id, slug: article.slug, title: row.title, status: row.status as ContributionView['status'],
+        outcome: row.outcome, from: row.version, at: createdAt });
+    }
+  }
   const count = await tx.query<{ n: number }>(
     'SELECT count(*)::int AS n FROM idk.contributions WHERE owner_id = $1 AND created_at >= $2::timestamptz',
     [person.id, new Date(at - 24 * 60 * 60 * 1000).toISOString()]);
   if ((count.rows[0]?.n ?? 0) >= 10) return fail('rate_limit', 'You can send up to 10 suggestions per day.');
   const revisionId = randomUUID();
-  const id = randomUUID();
   const when = new Date(at).toISOString();
   await tx.query(
     `INSERT INTO idk.revisions (article_id, id, title, schema_version, blocks, author_kind, author_id, created_at, version,
