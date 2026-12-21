@@ -324,6 +324,29 @@ describe('person sessions on the Postgres store', () => {
     expect(asked).toEqual([false, true]);
   });
 
+  it('asks for a fresh sign-in after a refused callback or ?fresh=1 so retries can switch accounts', async () => {
+    clock.now = T0;
+    const asked: boolean[] = [];
+    const base = fakeSignIn();
+    const recording: SignInProvider = {
+      authorizeUrl: (input) => {
+        asked.push(input.fresh === true);
+        return base.authorizeUrl(input);
+      },
+      exchange: async () => ({ ok: false, reason: 'missing-rock-person' }),
+    };
+    const { handler } = identityOn(store(), { signIn: recording });
+    const first = await start(handler);
+    const refused = await callback(handler, first.state, first.signInCookie);
+    expect(refused.headers.get('location')).toBe(`${ORIGIN}/?signin=not-in-rock`);
+    const marker = (refused.headers.getSetCookie().find((c) => c.startsWith(`${IDK_SIGNED_OUT_COOKIE}=1`)) ?? '').split(';')[0] ?? '';
+    expect(marker).toBe(`${IDK_SIGNED_OUT_COOKIE}=1`);
+
+    await handler(new Request(`${ORIGIN}/auth/sign-in`, { headers: { cookie: marker } }));
+    await handler(new Request(`${ORIGIN}/auth/sign-in?fresh=1`));
+    expect(asked).toEqual([false, true, true]);
+  });
+
   for (const [name, build] of [['Postgres', () => store()], ['in-memory', () => new InMemoryStateStore(() => clock.now)]] as const) {
     it(`lets exactly one of two concurrent callbacks use a sign-in state, and refuses a replay (${name})`, async () => {
       clock.now = T0;
