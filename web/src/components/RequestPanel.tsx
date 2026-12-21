@@ -280,7 +280,8 @@ export function RequestPanel({ conv, confirming, setConfirming, open, onClose, s
 
   const required = a.fields.filter((f) => f.required);
   const filled = required.filter((f) => f.value).length;
-  const locked = a.state === 'submitting' || a.state === 'submitted';
+  // Waiting on a status check, Basecamp may already have it as it reads: nothing changes until checked.
+  const locked = a.state === 'submitting' || a.state === 'submitted' || a.problem?.action === 'check_status';
   const where = `${a.destination.project} › ${a.destination.list}`;
   const files = a.attachments.length;
   const withFiles = files ? `, with ${files} ${files === 1 ? 'file' : 'files'}` : '';

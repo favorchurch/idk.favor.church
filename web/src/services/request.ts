@@ -59,7 +59,11 @@ async function save(id: string, key: string, value: string, before: Artifact) {
     // Read the request as the service holds it, so the next edit is sent with the right revision.
     const fresh = await api.conversation(id).then((c) => c.artifact).catch(() => null);
     setArtifact(id, () => fresh ?? before);
-    setArtifact(id, (x) => ({ ...x, problem: { message: said(error, 'That change did not save. Try it again.'), action: 'none' } }));
+    // A step the service still asks for (a status check, connecting Basecamp) stays on the request:
+    // the refused edit is not what the person has to deal with first.
+    setArtifact(id, (x) => (x.problem && x.problem.action !== 'none' && x.problem.action !== 'retry'
+      ? x
+      : { ...x, problem: { message: said(error, 'That change did not save. Try it again.'), action: 'none' } }));
   }
 }
 
