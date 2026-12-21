@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { App } from '../src/app/App';
 import { navigate } from '../src/app/router';
 import { setSearching } from '../src/store/layout';
-import { getState, update } from '../src/store/store';
+import { actions, getState, update } from '../src/store/store';
 import { render, settle, until, useFake } from './helpers';
 
 async function open(path: string, as: string | null = 'staff', pace = 0.02, more: Parameters<typeof useFake>[2] = {}) {
@@ -134,6 +134,97 @@ describe('Ask before Basecamp is connected', () => {
   });
 });
 
+describe('copying an answer', () => {
+  const copyButton = (el: HTMLElement) =>
+    [...el.querySelectorAll<HTMLButtonElement>('.msg__tools button')].find((b) => b.textContent?.trim() === 'copy');
+  const clip = (writeText: () => Promise<void>) =>
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+
+  it('says copied only once the browser has taken the text', async () => {
+    clip(() => Promise.resolve());
+    const { el, unmount } = await open('/ask/c-email');
+    const button = copyButton(el);
+    expect(button).toBeDefined();
+    await act(async () => button?.click());
+    expect(button?.textContent?.trim()).toBe('copied');
+    await unmount();
+  });
+
+  it('says it could not copy when the browser refuses', async () => {
+    clip(() => Promise.reject(new Error('refused')));
+    const { el, unmount } = await open('/ask/c-email');
+    const button = copyButton(el);
+    await act(async () => button?.click());
+    expect(button?.textContent?.trim()).toBe('couldn’t copy');
+    expect(el.querySelector('.msg__tools [role="status"]')?.textContent).toContain('did not let idk copy');
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+    await unmount();
+  });
+});
+
+describe('editing a field of a request', () => {
+  async function editing() {
+    const view = await open('/ask/c-email');
+    const toggle = [...view.el.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'request')!;
+    if (toggle.getAttribute('aria-pressed') !== 'true') await act(async () => toggle.click());
+    const pencil = view.el.querySelector<HTMLButtonElement>('button[aria-label="Edit Request title"]')!;
+    await act(async () => pencil.click());
+    return view;
+  }
+  const setTitle = (fn: (fields: { key: string; value: string }[]) => { key: string; value: string }[]) =>
+    act(async () =>
+      actions.patchConversation('c-email', (c) =>
+        c.artifact ? { ...c, artifact: { ...c.artifact, fields: fn(c.artifact.fields) as typeof c.artifact.fields } } : c,
+      ),
+    );
+  const submitButton = (el: HTMLElement) =>
+    [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'submit to Basecamp');
+
+  it('keeps a newer value when the edit is saved untouched', async () => {
+    const { el, unmount } = await editing();
+    await setTitle((fields) => fields.map((f) => (f.key === 'title' ? { ...f, value: 'Synthetic newer title' } : f)));
+    const save = [...el.querySelectorAll<HTMLButtonElement>('.field__acts button')].find((b) => b.textContent?.trim() === 'save')!;
+    await act(async () => save.click());
+    await settle(4);
+    const title = getState().conversations.find((c) => c.id === 'c-email')?.artifact?.fields.find((f) => f.key === 'title');
+    expect(title?.value).toBe('Synthetic newer title');
+    await unmount();
+  });
+
+  it('lets the request be submitted when the field being edited goes away', async () => {
+    const { el, unmount } = await editing();
+    expect(submitButton(el)?.disabled).toBe(true);
+    await setTitle((fields) => fields.filter((f) => f.key !== 'title'));
+    expect(submitButton(el)?.disabled).toBe(false);
+    await unmount();
+  });
+});
+
+describe('the request as a sheet on a narrow screen', () => {
+  it('takes focus when opened, steps the conversation back, and gives focus back when closed', async () => {
+    const { el, unmount } = await open('/ask/c-email');
+    const toggle = [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'request')!;
+    if (toggle.getAttribute('aria-pressed') === 'true') {
+      await act(async () => toggle.click());
+      await settle(2);
+    }
+    toggle.focus();
+    await act(async () => toggle.click());
+    await settle(4);
+    expect(document.activeElement?.classList.contains('req__title')).toBe(true);
+    expect(el.querySelector('.talk')?.hasAttribute('inert')).toBe(true);
+    const sheet = el.querySelector('.req') as HTMLElement;
+    await act(async () => {
+      sheet.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    await settle(4);
+    expect(sheet.hasAttribute('data-open')).toBe(false);
+    expect(el.querySelector('.talk')?.hasAttribute('inert')).toBe(false);
+    expect(document.activeElement).toBe(toggle);
+    await unmount();
+  });
+});
+
 describe('filing a request', () => {
   it('asks a second yes in a labelled, described dialog that names what the service said would be filed', async () => {
     const { el, unmount, calls } = await open('/ask/c-email');
@@ -256,6 +347,99 @@ describe('search', () => {
   });
 });
 
+describe('a search that could not reach the knowledge base', () => {
+  it('says so, instead of saying nothing in the knowledge base matches', async () => {
+    const { el, unmount, fake } = await open('/');
+    const { setFetch } = await import('../src/api/http');
+    setFetch(async (input, init) =>
+      /\/v1\/knowledge\/search/.test(input)
+        ? new Response(JSON.stringify({ error: 'unavailable' }), { status: 503, headers: { 'content-type': 'application/json' } })
+        : fake.fetch(input, init),
+    );
+    await act(async () => setSearching(true));
+    const input = document.querySelector<HTMLInputElement>('dialog input');
+    await act(async () => {
+      if (!input) return;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, 'zzq synthetic nothing matches');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await until(() => document.querySelector('.find__none') !== null);
+    const text = document.querySelector('.find__results')?.textContent ?? '';
+    expect(text).toMatch(/could not search the knowledge base this time/);
+    expect(text).not.toMatch(/nothing in the knowledge base, matches/);
+    expect(text).toMatch(/Nothing in your conversations matches/);
+    await act(async () => setSearching(false));
+    void el;
+    await unmount();
+  });
+});
+
+describe('starting a conversation from the home page', () => {
+  async function home(answer: (n: number) => Promise<Response | void> | null) {
+    const { setFetch } = await import('../src/api/http');
+    const got = useFake('staff', 0.02);
+    let starts = 0;
+    setFetch(async (input, init) => {
+      if (input === '/v1/conversations' && (init?.method ?? 'GET').toUpperCase() === 'POST') {
+        starts += 1;
+        const held = answer(starts);
+        const early = held ? await held : undefined;
+        if (early) return early;
+      }
+      return got.fake.fetch(input, init);
+    });
+    update((s) => ({ ...s, phase: 'booting' }));
+    await act(async () => navigate('/'));
+    const view = await render(<App />);
+    await until(() => getState().phase !== 'booting');
+    await settle(6);
+    return { ...view, starts: () => starts };
+  }
+  const typeIn = async (el: HTMLElement, value: string) => {
+    const box = el.querySelector<HTMLTextAreaElement>('#ask-input');
+    await act(async () => {
+      if (!box) return;
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(box, value);
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  };
+  const sendButton = (el: HTMLElement) => el.querySelector<HTMLButtonElement>('button.send');
+
+  it('starts one conversation when send is pressed twice while the first is starting', async () => {
+    let release: () => void = () => undefined;
+    const { el, unmount, starts } = await home((n) => (n === 1 ? new Promise<void>((done) => (release = done)) : null));
+    await typeIn(el, 'How do requests work at Favor?');
+    await act(async () => sendButton(el)?.click());
+    await typeIn(el, 'And who is B3?');
+    await act(async () => sendButton(el)?.click());
+    await act(async () => release());
+    await settle(8);
+    expect(starts()).toBe(1);
+    await unmount();
+  });
+
+  it('tries the start again for a file whose first start failed', async () => {
+    const { el, unmount, starts } = await home((n) =>
+      n === 1 ? Promise.resolve(new Response(JSON.stringify({ error: 'unavailable' }), { status: 503, headers: { 'content-type': 'application/json' } })) : null);
+    await typeIn(el, 'See the picture.');
+    const pick = el.querySelector<HTMLInputElement>('input[type="file"]');
+    expect(pick).not.toBeNull();
+    await act(async () => {
+      if (!pick) return;
+      Object.defineProperty(pick, 'files', { configurable: true, value: [new File(['hello'], 'notes.txt', { type: 'text/plain' })] });
+      pick.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await settle(6);
+    expect(starts()).toBe(1);
+    const retry = el.querySelector<HTMLButtonElement>('button[aria-label="Try notes.txt again"]') ?? undefined;
+    expect(retry).toBeDefined();
+    await act(async () => retry?.click());
+    await settle(8);
+    expect(starts()).toBe(2);
+    await unmount();
+  });
+});
+
 describe('an article that does not load', () => {
   it('says the service did not answer, not "idk that page", and opens it on try again', async () => {
     const { setFetch } = await import('../src/api/http');
@@ -279,6 +463,147 @@ describe('an article that does not load', () => {
     await act(async () => again.click());
     await settle(8);
     expect(el.querySelector('h1')?.textContent).toMatch(/Basecamp/);
+    await unmount();
+  });
+});
+
+describe('an old address for a renamed article', () => {
+  // The service answers an old slug with the article and its current slug.
+  async function openOld(path: string) {
+    const { setFetch } = await import('../src/api/http');
+    const got = useFake('staff', 0.02);
+    setFetch(async (input, init) => got.fake.fetch(input.replace(/\/articles\/basecamp-intro($|\?)/, '/articles/basecamp-101$1'), init));
+    update((s) => ({ ...s, phase: 'booting' }));
+    await act(async () => navigate(path));
+    const view = await render(<App />);
+    await until(() => getState().phase !== 'booting');
+    await settle(10);
+    return view;
+  }
+
+  it('moves to the current address and shows the article, keeping the section', async () => {
+    const { el, unmount } = await openOld('/basecamp-intro#first-steps');
+    expect(location.pathname).toBe('/basecamp-101');
+    expect(location.hash).toBe('#first-steps');
+    expect(el.querySelector('h1')?.textContent).toMatch(/Basecamp 101/);
+    expect(el.querySelector('.loading')).toBeNull();
+    await unmount();
+  });
+
+  it('opens the editor at the current address', async () => {
+    const { el, unmount } = await openOld('/basecamp-intro/edit');
+    expect(location.pathname).toBe('/basecamp-101/edit');
+    expect(el.querySelector('.loading')).toBeNull();
+    await unmount();
+  });
+});
+
+describe('an editor whose article does not load', () => {
+  it('says the service did not answer and opens on try again', async () => {
+    const { setFetch } = await import('../src/api/http');
+    const got = useFake('staff', 0.02);
+    let down = true;
+    setFetch(async (input, init) => {
+      if (down && /\/v1\/knowledge\/articles\/email-merge-fields$/.test(input)) {
+        return new Response(JSON.stringify({ error: 'unavailable' }), { status: 503, headers: { 'content-type': 'application/json' } });
+      }
+      return got.fake.fetch(input, init);
+    });
+    // Not read in full yet, so the editor has to read it.
+    update((s) => ({ ...s, phase: 'booting', full: { ...s.full, 'email-merge-fields': false } }));
+    await act(async () => navigate('/email-merge-fields/edit'));
+    const { el, unmount } = await render(<App />);
+    await until(() => getState().phase !== 'booting');
+    await settle(8);
+    expect(el.querySelector('h1')?.textContent).toMatch(/couldn’t open that page/);
+    down = false;
+    const again = [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => /try again/.test(b.textContent ?? ''));
+    expect(again).toBeDefined();
+    await act(async () => again?.click());
+    await settle(8);
+    expect(el.querySelector('h1')?.textContent ?? '').not.toMatch(/couldn’t open that page/);
+    expect(el.querySelector('.loading')).toBeNull();
+    await unmount();
+  });
+});
+
+describe('a suggestion that saved, read back while the service is down', () => {
+  it('goes to Your writing instead of saying it did not save', async () => {
+    const { setFetch } = await import('../src/api/http');
+    const got = useFake('writer', 0.02);
+    let sent = 0;
+    setFetch(async (input, init) => {
+      if (/\/v1\/knowledge\/contributions$/.test(input) && init?.method === 'POST') {
+        sent += 1;
+        return got.fake.fetch(input, init);
+      } else if (sent > 0 && /\/v1\/me\/knowledge$/.test(input)) {
+        return new Response(JSON.stringify({ error: 'unavailable' }), { status: 503, headers: { 'content-type': 'application/json' } });
+      }
+      return got.fake.fetch(input, init);
+    });
+    update((s) => ({ ...s, phase: 'booting' }));
+    await act(async () => navigate('/first-week/edit'));
+    const { el, unmount } = await render(<App />);
+    await until(() => getState().phase !== 'booting');
+    await settle(8);
+    const title = el.querySelector<HTMLInputElement>('#e-title');
+    expect(title).not.toBeNull();
+    await act(async () => {
+      if (!title) return;
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+      set?.call(title, `${title.value} (clearer)`);
+      title.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => el.querySelector<HTMLFormElement>('form.form')?.requestSubmit());
+    await settle(10);
+    expect(sent).toBe(1);
+    expect(visibleText(el)).not.toMatch(/did not save/);
+    expect(location.pathname).toBe('/knowledge/yours');
+    await unmount();
+  });
+});
+
+describe('a suggestion refused because B3 published meanwhile', () => {
+  it('keeps the text and, once the writer chooses, sends it as a change to the new version', async () => {
+    const { setFetch } = await import('../src/api/http');
+    const got = useFake('writer', 0.02);
+    const bases: string[] = [];
+    let moved = false;
+    setFetch(async (input, init) => {
+      if (/\/v1\/knowledge\/contributions$/.test(input) && init?.method === 'POST') {
+        bases.push((JSON.parse(String(init.body)) as { baseRevisionId: string }).baseRevisionId);
+        if (!moved) {
+          moved = true;
+          return new Response(JSON.stringify({ error: 'stale', detail: ['The article changed since you opened it.'] }), { status: 409, headers: { 'content-type': 'application/json' } });
+        }
+        return got.fake.fetch(input, init);
+      }
+      const answer = await got.fake.fetch(input, init);
+      if (!moved || !/\/v1\/knowledge\/articles\/first-week$/.test(input)) return answer;
+      const article = (await answer.json()) as Record<string, unknown>;
+      return new Response(JSON.stringify({ ...article, revisionId: 'synthetic-newer-revision', version: Number(article.version) + 1 }), { headers: { 'content-type': 'application/json' } });
+    });
+    update((s) => ({ ...s, phase: 'booting' }));
+    await act(async () => navigate('/first-week/edit'));
+    const { el, unmount } = await render(<App />);
+    await until(() => getState().phase !== 'booting');
+    await settle(8);
+    const title = el.querySelector<HTMLInputElement>('#e-title')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(title, `${title.value} (clearer)`);
+      title.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const typed = title.value;
+    await act(async () => el.querySelector<HTMLFormElement>('form.form')?.requestSubmit());
+    await settle(8);
+    expect(el.querySelector<HTMLInputElement>('#e-title')?.value).toBe(typed);
+    const onNew = [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => /^write on version/.test(b.textContent ?? ''));
+    expect(onNew).toBeDefined();
+    await act(async () => onNew?.click());
+    await act(async () => el.querySelector<HTMLFormElement>('form.form')?.requestSubmit());
+    await settle(10);
+    expect(bases).toHaveLength(2);
+    expect(bases[1]).toBe('synthetic-newer-revision');
     await unmount();
   });
 });
@@ -345,7 +670,115 @@ describe('saying whether an article was useful', () => {
   });
 });
 
+describe('an answer about a version B3 has since replaced', () => {
+  it('reads the article again and offers the new version', async () => {
+    const { el, unmount, fake } = await open('/connect-basecamp');
+    const shown = getState().articles['connect-basecamp']!.version;
+    const { setFetch } = await import('../src/api/http');
+    setFetch(async (input, init) => {
+      if (input.includes('/helpfulness') && (init?.method ?? 'GET').toUpperCase() === 'PUT') {
+        return new Response(JSON.stringify({ error: 'stale', detail: ['The article has changed.'] }), { status: 409, headers: { 'content-type': 'application/json' } });
+      }
+      const answer = await fake.fetch(input, init);
+      if (!/\/v1\/knowledge\/articles\/connect-basecamp$/.test(input)) return answer;
+      const article = (await answer.json()) as { version: number };
+      return new Response(JSON.stringify({ ...article, version: shown + 1 }), { headers: { 'content-type': 'application/json' } });
+    });
+    const buttons = () => [...el.querySelectorAll<HTMLButtonElement>('.useful button')];
+    await act(async () => buttons().find((b) => /Not useful/.test(b.textContent ?? ''))!.click());
+    await settle(6);
+    expect(el.querySelector('.useful')?.textContent).toMatch(/newer version/);
+    await unmount();
+  });
+
+  it('keeps a note being written when B3 publishes a newer version meanwhile', async () => {
+    const { el, unmount } = await open('/which-request-template');
+    const shown = getState().articles['which-request-template']!.version;
+    const buttons = () => [...el.querySelectorAll<HTMLButtonElement>('.useful button')];
+    await act(async () => buttons().find((b) => /Not useful/.test(b.textContent ?? ''))!.click());
+    await settle(3);
+    await act(async () => [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => /say what was missing/.test(b.textContent ?? ''))!.click());
+    const box = el.querySelector<HTMLTextAreaElement>('#wrong')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(box, 'A synthetic note.');
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () =>
+      update((s) => ({ ...s, articles: { ...s.articles, 'which-request-template': { ...s.articles['which-request-template']!, version: shown + 1 } } })),
+    );
+    await settle(2);
+    expect(el.querySelector('#wrong')).toBeNull();
+    await act(async () => buttons().find((b) => /open the new version/.test(b.textContent ?? ''))!.click());
+    await settle(2);
+    await act(async () => buttons().find((b) => /Not useful/.test(b.textContent ?? ''))!.click());
+    await settle(3);
+    expect(el.querySelector<HTMLTextAreaElement>('#wrong')?.value).toBe('A synthetic note.');
+    await unmount();
+  });
+});
+
 describe('an owner deciding what B3 raised', () => {
+  it('says when what needs a person could not be read, rather than nothing is waiting or no such page', async () => {
+    const { setFetch } = await import('../src/api/http');
+    const got = useFake('owner', 0.02);
+    let fails = 2;
+    setFetch(async (input, init) => {
+      if (/\/v1\/knowledge\/escalations$/.test(input) && fails > 0) {
+        fails -= 1;
+        return new Response(JSON.stringify({ error: 'unavailable' }), { status: 503, headers: { 'content-type': 'application/json' } });
+      }
+      return got.fake.fetch(input, init);
+    });
+    update((s) => ({ ...s, phase: 'booting', escalations: [] }));
+    await act(async () => navigate('/knowledge/needs-a-person'));
+    const list = await render(<App />);
+    await until(() => getState().phase !== 'booting');
+    await settle(8);
+    expect(visibleText(list.el)).not.toMatch(/Nothing is waiting on you/);
+    expect(list.el.querySelector('[role="alert"]')?.textContent).toMatch(/could not read what is waiting/);
+    await list.unmount();
+    await act(async () => navigate('/knowledge/needs-a-person/esc-1'));
+    const one = await render(<App />);
+    await settle(8);
+    expect(visibleText(one.el)).toMatch(/couldn’t open that page/);
+    const again = [...one.el.querySelectorAll<HTMLButtonElement>('button')].find((b) => /^try again$/.test(b.textContent ?? ''));
+    await act(async () => again?.click());
+    await settle(8);
+    expect(visibleText(one.el)).not.toMatch(/couldn’t open that page|idk that page/);
+    await one.unmount();
+  });
+
+  it('reads the article again after a stale refusal, so the next try names the current revision', async () => {
+    const { el, unmount, fake, calls } = await open('/knowledge/needs-a-person/esc-1', 'owner');
+    const { setFetch } = await import('../src/api/http');
+    let moved = false;
+    setFetch(async (input, init) => {
+      calls.push({ method: (init?.method ?? 'GET').toUpperCase(), path: input, body: init?.body });
+      if (input.endsWith('/decide')) {
+        moved = true;
+        return new Response(JSON.stringify({ error: 'stale', detail: ['The article has moved on since you looked.'] }), {
+          status: 409, headers: { 'content-type': 'application/json' },
+        });
+      }
+      const answer = await fake.fetch(input, init);
+      if (!moved || !/\/v1\/knowledge\/articles\/email-cut-offs$/.test(input)) return answer;
+      const article = (await answer.json()) as Record<string, unknown>;
+      return new Response(JSON.stringify({ ...article, revisionId: 'synthetic-newer-revision' }), { headers: { 'content-type': 'application/json' } });
+    });
+    const keep = el.querySelector<HTMLInputElement>('input[name="choice"]:not(:checked)')!;
+    await act(async () => keep.click());
+    const form = () => el.querySelector<HTMLFormElement>('form.decide')!;
+    await act(async () => form().requestSubmit());
+    await settle(6);
+    await act(async () => form().requestSubmit());
+    await settle(6);
+    const sent = calls.filter((c) => c.path.endsWith('/decide')).map((c) => (JSON.parse(String(c.body)) as { sawRevisionId: string }).sawRevisionId);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toBe('synthetic-newer-revision');
+    expect(sent[0]).not.toBe(sent[1]);
+    await unmount();
+  });
+
   it('says why a decision was refused, and sends it once while it is on its way', async () => {
     const { el, unmount, fake, calls } = await open('/knowledge/needs-a-person/esc-1', 'owner');
     const { setFetch } = await import('../src/api/http');
@@ -373,6 +806,226 @@ describe('an owner deciding what B3 raised', () => {
     expect(calls.filter((c) => c.path.endsWith('/decide'))).toHaveLength(1);
     expect(el.querySelector('form.decide [role="alert"]')?.textContent).toBe('The article has moved on since you looked.');
     expect(form.querySelector('button')?.disabled).toBe(false);
+    await unmount();
+  });
+});
+
+describe('an owner deciding before the published version is read', () => {
+  it('shows no comparison and cannot publish until the article is read in full', async () => {
+    const { setFetch } = await import('../src/api/http');
+    const got = useFake('owner', 0.02);
+    let down = true;
+    setFetch(async (input, init) => {
+      if (down && /\/v1\/knowledge\/articles\/email-cut-offs$/.test(input)) {
+        return new Response(JSON.stringify({ error: 'unavailable' }), { status: 503, headers: { 'content-type': 'application/json' } });
+      }
+      return got.fake.fetch(input, init);
+    });
+    // Only the index summary is held, with no body.
+    update((s) => ({ ...s, phase: 'booting', full: { ...s.full, 'email-cut-offs': false } }));
+    await act(async () => navigate('/knowledge/needs-a-person/esc-1'));
+    const { el, unmount } = await render(<App />);
+    await until(() => getState().phase !== 'booting');
+    await settle(8);
+    expect(el.querySelector('ul.diff')).toBeNull();
+    expect(visibleText(el)).toMatch(/could not read the published version/);
+    const box = el.querySelector<HTMLInputElement>('form.decide input[type="checkbox"]');
+    await act(async () => box?.click());
+    const publish = el.querySelector<HTMLButtonElement>('form.decide button.btn--go');
+    expect(publish?.disabled).toBe(true);
+    down = false;
+    const again = [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => /try again/.test(b.textContent ?? ''));
+    await act(async () => again?.click());
+    await settle(8);
+    expect(el.querySelector('ul.diff')).not.toBeNull();
+    // The tick given before the comparison was there does not count.
+    expect(el.querySelector<HTMLInputElement>('form.decide input[type="checkbox"]')?.checked).toBe(false);
+    await act(async () => el.querySelector<HTMLInputElement>('form.decide input[type="checkbox"]')?.click());
+    expect(el.querySelector<HTMLButtonElement>('form.decide button.btn--go')?.disabled).toBe(false);
+    await unmount();
+  });
+});
+
+describe('what changed, a page at a time', () => {
+  it('reads older changes on asking, and keeps a filter honest while more are left', async () => {
+    const { setFetch } = await import('../src/api/http');
+    const got = useFake('staff', 0.02);
+    const asked: string[] = [];
+    setFetch(async (input, init) => {
+      const m = /\/v1\/knowledge\/changes(\?before=([^&]+))?$/.exec(input);
+      if (!m) return got.fake.fetch(input, init);
+      asked.push(m[2] ?? '');
+      const page = (await (await got.fake.fetch('/v1/knowledge/changes', init)).json()) as { entries: { at: string; action: string }[]; next: string | null };
+      if (!m[2]) return new Response(JSON.stringify({ ...page, entries: page.entries.filter((e) => e.action !== 'rolled-back'), next: 'page-2' }), { headers: { 'content-type': 'application/json' } });
+      // The older page: one roll-back, from a year ago.
+      const one = page.entries[0];
+      const older = { ...one, at: '2025-11-02T03:00:00.000Z', action: 'rolled-back', version: 1 };
+      return new Response(JSON.stringify({ ...page, entries: [older], next: null }), { headers: { 'content-type': 'application/json' } });
+    });
+    update((s) => ({ ...s, phase: 'booting', changes: [], changesBefore: null }));
+    await act(async () => navigate('/knowledge/record'));
+    const { el, unmount } = await render(<App />);
+    await until(() => getState().phase !== 'booting');
+    await settle(8);
+    const button = (words: RegExp) => [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => words.test(b.textContent ?? ''));
+    await act(async () => button(/^roll-backs$/)?.click());
+    // More of the record is left to read, so "nothing" is said about what was read.
+    expect(visibleText(el)).toMatch(/Nothing of that kind among the latest changes/);
+    await act(async () => button(/show older changes/)?.click());
+    await settle(6);
+    expect(asked).toEqual(['', 'page-2']);
+    expect(visibleText(el)).not.toMatch(/Nothing of that kind/);
+    expect(el.querySelectorAll('ol.record li').length).toBe(1);
+    // All of it is read: no more to ask for.
+    expect(button(/show older changes/)).toBeUndefined();
+    await unmount();
+  });
+
+  it('says when the record could not be read, offers to try again, and does not call it empty', async () => {
+    const { setFetch } = await import('../src/api/http');
+    const got = useFake('staff', 0.02);
+    let fails = 1;
+    setFetch(async (input, init) => {
+      if (!/\/v1\/knowledge\/changes/.test(input)) return got.fake.fetch(input, init);
+      if (fails > 0) {
+        fails -= 1;
+        return new Response(JSON.stringify({ error: 'unavailable' }), { status: 503, headers: { 'content-type': 'application/json' } });
+      }
+      return got.fake.fetch(input, init);
+    });
+    update((s) => ({ ...s, phase: 'booting', changes: [], changesBefore: null }));
+    await act(async () => navigate('/knowledge/record'));
+    const { el, unmount } = await render(<App />);
+    await until(() => getState().phase !== 'booting');
+    await settle(8);
+    expect(visibleText(el)).not.toMatch(/Nothing of that kind/);
+    expect(el.querySelector('[role="alert"]')?.textContent).toMatch(/could not read the record/);
+    const again = [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => /^try again$/.test(b.textContent ?? ''));
+    await act(async () => again?.click());
+    await settle(8);
+    expect(el.querySelector('[role="alert"]')).toBeNull();
+    expect(el.querySelectorAll('ol.record li').length).toBeGreaterThan(0);
+    await unmount();
+  });
+
+  it('puts a change under the day it was where the person is', async () => {
+    const was = process.env.TZ;
+    process.env.TZ = 'Asia/Manila';
+    try {
+      const { setFetch } = await import('../src/api/http');
+      const got = useFake('staff', 0.02);
+      setFetch(async (input, init) => {
+        if (!/\/v1\/knowledge\/changes/.test(input)) return got.fake.fetch(input, init);
+        const page = (await (await got.fake.fetch('/v1/knowledge/changes', init)).json()) as { entries: { at: string }[] };
+        // 11:30pm UTC on Nov 1 is 7:30am on Nov 2 in Manila.
+        return new Response(JSON.stringify({ ...page, entries: [{ ...page.entries[0], at: '2025-11-01T23:30:00.000Z' }], next: null }), { headers: { 'content-type': 'application/json' } });
+      });
+      update((s) => ({ ...s, phase: 'booting', changes: [], changesBefore: null }));
+      await act(async () => navigate('/knowledge/record'));
+      const { el, unmount } = await render(<App />);
+      await until(() => getState().phase !== 'booting');
+      await settle(8);
+      expect([...el.querySelectorAll('.days h2')].map((h) => h.textContent)).toEqual(['Nov 2, 2025']);
+      await unmount();
+    } finally {
+      process.env.TZ = was;
+    }
+  });
+});
+
+describe('questions sent to B3, a page at a time', () => {
+  it('reads older questions on asking, and does not say nothing is waiting while some are unread', async () => {
+    const { setFetch } = await import('../src/api/http');
+    const got = useFake('staff', 0.02);
+    const gap = (id: string, status: string, kept: boolean) => ({
+      id, status, resolution: null, triage: 'knowledge', kept, sentAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-01T00:00:00.000Z',
+      expectedBy: null, answers: 0, shared: { kind: 'summary', summary: `Question ${id}`, messages: [], files: [] },
+    });
+    const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
+    const asked: string[] = [];
+    setFetch(async (input, init) => {
+      if (/\/v1\/me$/.test(input)) {
+        const me = (await (await got.fake.fetch(input, init)).json()) as { capabilities: string[] };
+        return json({ ...me, capabilities: [...me.capabilities, 'operate'] });
+      }
+      const m = /\/v1\/admin\/gaps(\?before=([^&]+))?$/.exec(input);
+      if (m) {
+        asked.push(m[2] ?? '');
+        // The newest page is all answered; an open one is on the older page.
+        return m[2] ? json({ gaps: [gap('g-old', 'received', true)], next: null }) : json({ gaps: [gap('g-new', 'answered', true)], next: 'page-2' });
+      }
+      return got.fake.fetch(input, init);
+    });
+    update((s) => ({ ...s, phase: 'booting' }));
+    await act(async () => navigate('/knowledge/b3-questions'));
+    const { el, unmount } = await render(<App />);
+    await until(() => getState().phase !== 'booting');
+    await settle(8);
+    expect(visibleText(el)).not.toMatch(/Nothing is waiting\. B3 has the rest/);
+    expect(visibleText(el)).toMatch(/Older ones may still be open/);
+    const older = () => [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => /show older questions/.test(b.textContent ?? ''));
+    await act(async () => older()?.click());
+    await settle(6);
+    expect(asked).toEqual(['', 'page-2']);
+    expect(visibleText(el)).toMatch(/Question g-old/);
+    expect(older()).toBeUndefined();
+    await unmount();
+  });
+});
+
+describe('the Basecamp connection on your page', () => {
+  it('says so when disconnecting did not go through, and keeps the button for another try', async () => {
+    const { el, unmount, fake } = await open('/you');
+    update((s) => ({ ...s, basecampConnected: true }));
+    await settle(2);
+    const { setFetch } = await import('../src/api/http');
+    setFetch(async (input, init) =>
+      input.startsWith('/v1/connections/basecamp') && (init?.method ?? 'GET').toUpperCase() === 'DELETE'
+        ? new Response('{}', { status: 503, headers: { 'content-type': 'application/json' } })
+        : fake.fetch(input, init),
+    );
+    const section = el.querySelector('section[aria-labelledby="basecamp"]') as HTMLElement;
+    expect(section).not.toBeNull();
+    const off = [...section.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'disconnect')!;
+    await act(async () => off.click());
+    const yes = [...document.querySelectorAll<HTMLButtonElement>('dialog button')].find((b) => b.textContent?.trim() === 'disconnect')!;
+    await act(async () => yes.click());
+    await settle(6);
+    expect(section.querySelector('[role="alert"]')?.textContent).toContain('couldn’t confirm the disconnect');
+    const again = [...section.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'disconnect');
+    expect(again?.disabled).toBe(false);
+    await unmount();
+  });
+});
+
+describe('usage running out with a file attached', () => {
+  it('keeps the file, so it is still there when usage comes back', async () => {
+    const { el, unmount, fake, calls } = await open('/ask/c-email');
+    let out = false;
+    const { setFetch } = await import('../src/api/http');
+    setFetch(async (input, init) =>
+      input === '/v1/usage/availability'
+        ? new Response(JSON.stringify({ reason: out ? 'budget' : null, resetsAt: '2026-12-23T00:00:00.000Z' }), { status: 200, headers: { 'content-type': 'application/json' } })
+        : fake.fetch(input, init),
+    );
+    const pick = el.querySelector<HTMLInputElement>('.talk__dock input[type="file"]');
+    expect(pick).not.toBeNull();
+    await act(async () => {
+      if (!pick) return;
+      Object.defineProperty(pick, 'files', { configurable: true, value: [new File(['hello'], 'notes.txt', { type: 'text/plain' })] });
+      pick.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await settle(6);
+    const chip = () => [...el.querySelectorAll('.talk__dock .att__name')].map((n) => n.textContent);
+    expect(chip()).toContain('notes.txt');
+    out = true;
+    await act(async () => window.dispatchEvent(new Event('idk:usage-changed')));
+    await settle(6);
+    out = false;
+    await act(async () => window.dispatchEvent(new Event('idk:usage-changed')));
+    await settle(6);
+    expect(chip()).toContain('notes.txt');
+    expect(calls.some((c) => c.method === 'DELETE' && c.path.includes('/attachments/'))).toBe(false);
     await unmount();
   });
 });

@@ -72,6 +72,33 @@ describe('the job queue and cron', () => {
       expect(row?.state).toBe('dead');
     });
 
+    it('forgets the wording of a job that died with its lease, as every other end does', async () => {
+      await db.transaction(runner, (tx) => queue.enqueue(tx, {
+        kind: 'synthetic.words', dedupeKey: 'w', payload: { text: 'Synthetic words to forget' }, maxAttempts: 1,
+        owner: { kind: 'worker', id: 'worker:synthetic' },
+      }));
+      await lease('synthetic.words');
+      now.ms += 61_000;
+      expect(await lease('synthetic.words')).toEqual([]);
+      const [row] = await db.admin<{ state: string; payload: Record<string, unknown> }>(`SELECT state, payload FROM idk.jobs WHERE dedupe_key = 'w'`);
+      expect(row?.state).toBe('dead');
+      expect(row?.payload).not.toHaveProperty('text');
+      expect(row?.payload).toMatchObject({ textLength: 25 });
+    });
+
+    it('hands out a batch in the order its jobs were made, not by their ids', async () => {
+      const made: string[] = [];
+      for (let i = 0; i < 8; i += 1) {
+        await enqueue(`order-${String(i)}`, 'synthetic.order');
+        made.push(`order-${String(i)}`);
+        now.ms += 10;
+      }
+      // All due at once, as a batch of follow-ups is.
+      await db.admin(`UPDATE idk.jobs SET run_at = to_timestamp(0) WHERE kind = 'synthetic.order'`);
+      const leased = await lease('synthetic.order');
+      expect(leased.map((j) => j.payload['n'])).toEqual(made);
+    });
+
     it('runs a bounded batch: done, retried and permanent failures', async () => {
       await enqueue('ok', 'synthetic.batch');
       await enqueue('retry', 'synthetic.batch');

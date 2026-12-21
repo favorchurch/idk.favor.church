@@ -42,6 +42,22 @@ const StoredRecordSchema = z
   .strict();
 
 /**
+ * What is read back. A newer build (or an older one still serving during a deploy or a roll-back)
+ * may write a failure kind, stop reason or field this build does not know. Those describe a call;
+ * they do not price it. So they are read leniently, and only what spend depends on (the model, the
+ * token counts, whether it was live, and when) must match. A record that fails that still stops
+ * every call, because spend then cannot be counted.
+ */
+const ReadRecordSchema = StoredRecordSchema.extend({
+  purpose: z.string().catch('unknown'),
+  environment: z.string(),
+  outcome: z.enum(['completed', 'failed']).catch('failed'),
+  failure: z.enum(MODEL_PROVIDER_FAILURES).nullable().default(null).catch('unknown'),
+  latencyMs: z.number().nonnegative().catch(0),
+  stopReason: z.enum(['end', 'max_tokens', 'refusal']).nullable().catch(null),
+}).strip();
+
+/**
  * The durable usage ledger: every model call's `UsageRecord`, in one Redis
  * sorted set scored by the call's start time, shared by every instance of the
  * deployment. It is both the gateway's `recordUsage` sink (`record`) and the
@@ -134,7 +150,7 @@ export class UpstashUsageLedger implements UsageLedger {
       } catch {
         throw new UpstashError('The usage ledger holds a record that is not valid JSON.');
       }
-      const parsed = StoredRecordSchema.safeParse(json);
+      const parsed = ReadRecordSchema.safeParse(json);
       if (!parsed.success) {
         throw new UpstashError('The usage ledger holds a record that does not match the usage record shape.');
       }

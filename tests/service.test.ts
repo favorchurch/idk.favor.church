@@ -206,3 +206,23 @@ describe('refusing to serve', () => {
     expect(logged).toEqual([]);
   });
 });
+
+describe('an address with a NUL in it', () => {
+  // Postgres cannot hold a NUL in text, so a route that queried with one would fail as an outage.
+  const echo = createService({
+    environment: 'test',
+    modelMode: 'mock',
+    routes: [{ pattern: '/v1/things/:id', methods: { GET: (_request, params) => Promise.resolve(new Response(params.id ?? '')) } }],
+  });
+
+  it('names nothing when it is in the path', async () => {
+    expect((await call(echo, '/v1/things/%00')).status).toBe(404);
+    expect(await (await call(echo, '/v1/things/ok')).text()).toBe('ok');
+  });
+
+  it('is a bad request when it is in the query, before any route runs', async () => {
+    const response = await call(echo, '/v1/things/ok?q=a%00b');
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: 'bad_request' });
+  });
+});

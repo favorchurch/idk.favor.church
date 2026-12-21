@@ -227,11 +227,26 @@ describe('questions sent to Bananabot', () => {
       expect(kase?.cleared_at).not.toBeNull();
       // Bananabot can no longer read, list the content of, or change anything about it.
       expect((await w.handler(asWorker('GET', `/v1/steward/gaps/${caseId}`))).status).toBe(404);
+      w.now.ms += 31_000; // Past the list's settling margin.
       const listed = await json<{ cases: { kept: boolean; status: string }[] }>(await w.handler(asWorker('GET', '/v1/steward/gaps')));
       expect(listed.cases).toEqual([expect.objectContaining({ status: 'withdrawn', kept: false })]);
       const update = await w.handler(asWorker('POST', `/v1/steward/gaps/${caseId}/outcome`, { resolution: 'closed' }));
       expect(update.status).toBe(409);
       expect(await w.db.admin('SELECT * FROM idk.jobs WHERE kind = $1', ['gap.follow-up'])).toEqual([]);
+    });
+
+    it('can take back a question whose sealed words will not open, and still lists it', async () => {
+      const { receipt, caseId } = await sendSummary(w, 'Synthetic summary one.');
+      const other = await sendSummary(w, 'Synthetic summary two.');
+      // Another receipt's sealed words, bound to that receipt, will not open as this one's.
+      await w.db.admin(`UPDATE idk.gap_receipts SET question_enc = (SELECT question_enc FROM idk.gap_receipts WHERE id = $2) WHERE id = $1`,
+        [receipt.id, other.receipt.id]);
+      const mine = await json<{ gaps: { id: string; question: string }[] }>(await w.handler(asPerson(ANA, 'GET', '/v1/me/gaps')));
+      expect(mine.gaps.find((g) => g.id === receipt.id)?.question).toBe('idk can no longer show the words of this question.');
+      const response = await w.handler(asPerson(ANA, 'POST', `/v1/me/gaps/${receipt.id}/withdraw`));
+      expect(response.status).toBe(200);
+      expect(await json(response)).toMatchObject({ receipt: { status: 'withdrawn', retention: { kept: false } } });
+      expect(await caseRow(caseId)).toMatchObject({ payload: null, status: 'withdrawn' });
     });
 
     it('can take back a question that was answered, deleting the submission; the article stays', async () => {
@@ -240,6 +255,22 @@ describe('questions sent to Bananabot', () => {
       expect((await w.handler(asPerson(ANA, 'POST', `/v1/me/gaps/${receipt.id}/withdraw`))).status).toBe(200);
       expect(await caseRow(caseId)).toMatchObject({ payload: null, status: 'withdrawn' });
       expect(await w.db.admin('SELECT state FROM idk.articles WHERE id = $1', [OPEN_ARTICLE])).toEqual([{ state: 'active' }]);
+    });
+
+    it('drops the article from the receipt when B3 picks the question up again or ends it without one', async () => {
+      const { caseId } = await sendSummary(w);
+      const article = async () => (await w.db.admin<{ article_id: string | null }>(
+        'SELECT article_id FROM idk.gap_receipts r JOIN idk.gap_cases c ON c.receipt_id = r.id WHERE c.id = $1', [caseId]))[0]?.article_id;
+      await w.handler(asWorker('POST', `/v1/steward/gaps/${caseId}/outcome`, { resolution: 'resolved', articleId: OPEN_ARTICLE }));
+      expect(await article()).toBe(OPEN_ARTICLE);
+      await w.handler(asWorker('POST', `/v1/steward/gaps/${caseId}/status`, { status: 'researching' }));
+      expect(await article()).toBeNull();
+      await w.handler(asWorker('POST', `/v1/steward/gaps/${caseId}/outcome`, { resolution: 'resolved', articleId: OPEN_ARTICLE }));
+      await w.handler(asWorker('POST', `/v1/steward/gaps/${caseId}/outcome`, { resolution: 'insufficient-evidence' }));
+      expect(await article()).toBeNull();
+      const mine = await json<{ gaps: Record<string, unknown>[] }>(await w.handler(asPerson(ANA, 'GET', '/v1/me/gaps')));
+      expect(mine.gaps[0]).toMatchObject({ resolution: 'insufficient-evidence' });
+      expect(mine.gaps[0]?.['article']).toBeFalsy();
     });
 
     it('cannot take back a question B3 already closed and deleted', async () => {

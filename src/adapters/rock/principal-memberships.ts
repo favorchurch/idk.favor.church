@@ -8,6 +8,12 @@ const Group = z.object({ Id: z.number().int().positive(), Guid: z.string(), Grou
 const RockCampus = z.object({ Id: z.number().int().positive(), Guid: z.string().regex(GUID) });
 const Role = z.object({ Id: z.number().int().positive(), Guid: z.string(), GroupTypeId: z.number().int().positive() });
 const Member = z.object({ GroupId: z.number().int().positive(), GroupRoleId: z.number().int().positive(), GroupMemberStatus: z.union([z.number(), z.string()]), IsArchived: z.boolean().optional() });
+/**
+ * As many principals as the access map may name: the map holds up to 2,000 rows, and a request
+ * naming more than this limit is refused, which leaves everyone with no access. Queries go to Rock
+ * in batches, one per distinct Guid.
+ */
+export const MAX_PRINCIPALS = 2_000;
 const any = (field: string, ids: readonly number[]) => ids.map((id) => `${field} eq ${String(id)}`).join(' or ');
 
 /** Resolves only named principals and active memberships, with bounded Rock queries. */
@@ -16,7 +22,7 @@ export function createRockPrincipalMemberships(
 ) {
   const get = createRockGet(options);
   return async (personId: string, candidates: ReadonlySet<string>): Promise<ReadonlySet<string>> => {
-    if (!ROCK_PERSON_ID.test(personId) || candidates.size > 100) throw new RockAccessError('Invalid principal request.');
+    if (!ROCK_PERSON_ID.test(personId) || candidates.size > MAX_PRINCIPALS) throw new RockAccessError('Invalid principal request.');
     const parsed = [...candidates].map((key) => {
       const match = /^(SecurityRole|GroupRole):([^:@]+)(?::([^:@]+))?(?:@(GLB|MNL|BNE|SEL))?$/.exec(key);
       if (!match || !match[1] || !match[2] || !GUID.test(match[2]) ||
@@ -48,8 +54,10 @@ export function createRockPrincipalMemberships(
       $filter: batch.map((p) => `Guid eq guid'${p.guid}'`).join(' or '),
       $select: 'Id,Guid,GroupTypeId,IsActive,IsSecurityRole,IsArchived,CampusId', $top: '101',
     }, Group)))).flat();
-    const roleRows = (await Promise.all(idBatches(roles).map((batch) => get('GroupTypeRoles', {
-      $filter: batch.map((p) => `Guid eq guid'${p.guid}'`).join(' or '),
+    // One role appears once per group and campus it is scoped to: ask Rock for each role once.
+    const roleGuids = [...new Set(roles.map((p) => p.guid))];
+    const roleRows = (await Promise.all(idBatches(roleGuids).map((batch) => get('GroupTypeRoles', {
+      $filter: batch.map((guid) => `Guid eq guid'${guid}'`).join(' or '),
       $select: 'Id,Guid,GroupTypeId', $top: '101',
     }, Role)))).flat();
     const usable = groups.filter((g) => g.IsActive && g.IsSecurityRole && g.IsArchived !== true && security.some((p) => p.guid === g.Guid.toLowerCase()));

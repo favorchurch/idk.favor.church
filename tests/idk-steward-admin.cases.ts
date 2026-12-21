@@ -39,6 +39,7 @@ describe('the operator’s view of questions sent to B3', () => {
       expect(second.gaps.map((g) => g.id)).toEqual([b]);
       const third = await json<Page>(await asMarco('GET', `/v1/admin/gaps?limit=1&before=${encodeURIComponent(second.next ?? '')}`));
       expect(third.gaps.map((g) => g.id)).toEqual([a]);
+      expect((await asMarco('GET', '/v1/admin/gaps?before=0000-01-01T00:00:00Z')).status).toBe(400);
     });
 
   it('locks the case for writing before it counts answers, so two answers at once wait instead of deadlocking', async () => {
@@ -126,6 +127,7 @@ describe('the operator’s view of questions sent to B3', () => {
       await w.handler(asWorker('GET', `/v1/steward/gaps/${caseId}`)));
     expect(bananabot.operatorAnswers).toEqual([expect.objectContaining({ contributorId: MARCO,
       links: ['https://example.test/synthetic-folder'] })]);
+    w.now.ms += 31_000; // Past the list's settling margin.
     const withAnswers = await json<{ cases: { id: string; answers: number }[] }>(
       await w.handler(asWorker('GET', '/v1/steward/gaps?hasAnswers=true')));
     expect(withAnswers.cases).toEqual([expect.objectContaining({ id: caseId, answers: 1 })]);

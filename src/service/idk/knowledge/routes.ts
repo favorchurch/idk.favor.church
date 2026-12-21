@@ -137,7 +137,8 @@ export function createKnowledgeRoutes(deps: KnowledgeRouteDeps): RouteDefinition
             return badRequest(['q is at most 300 characters; limit is 1 to 25.']);
           }
           if (q === '') return ok({ hits: [] });
-          return ok({ hits: await inScope(person, (tx) => search(tx, q, filter, limitRaw)) });
+          // The search box asks as the person types: the last word may be only its start.
+          return ok({ hits: await inScope(person, (tx) => search(tx, q, filter, limitRaw, true, 'typed')) });
         }),
       },
     },
@@ -306,7 +307,8 @@ export function createKnowledgeRoutes(deps: KnowledgeRouteDeps): RouteDefinition
       pattern: '/v1/knowledge/contributions',
       methods: {
         POST: route(async (request, _params, person) => {
-          const body = await readJson(request, 64 * 1024);
+          // A correction is a whole article, so it may be as large as a direct edit.
+          const body = await readJson(request, ARTICLE_BODY);
           return answer(await inScope(person, (tx) => contribute(tx, readerOf(person), person.principal, body, now(), linkHosts)),
             (value) => jsonResponse(201, value));
         }),

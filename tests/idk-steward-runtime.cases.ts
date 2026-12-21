@@ -17,6 +17,7 @@ describe('the control-plane client for Dots', () => {
   it('finds a question, publishes, resolves it and follows up, in whatever order its caller chooses', async () => {
     const { caseId } = await sendSummary(w);
     const plane = client();
+    w.now.ms += 31_000; // Past the list's settling margin.
     const { cases } = await plane.listGaps({ status: ['received'] });
     expect(cases.map((c) => c.id)).toEqual([caseId]);
     const gap = await plane.readGap(caseId);

@@ -237,6 +237,7 @@ export class AttachmentService {
 
   /** Remove now. The row is kept as inventory until the object's absence is verified. */
   async remove(person: PersonContext, id: string): Promise<boolean> {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return false;
     const removedAt = new Date(this.now()).toISOString();
     const row = await this.db.transaction(this.#scope(person), async (tx) => {
       const marked = await tx.query<{ id: string; object_key: string }>(
@@ -252,7 +253,7 @@ export class AttachmentService {
   }
 
   async #owned(person: PersonContext, id: string): Promise<AttachmentRow | null> {
-    if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null;
     return this.db.transaction(this.#scope(person), async (tx) => {
       const rows = await selectAttachments(tx, this.sealer,
         `SELECT ${ATTACHMENT_COLUMNS} FROM idk.attachments WHERE id = $1 AND owner_id = $2`, [id, person.principal.id]);
@@ -263,8 +264,8 @@ export class AttachmentService {
 
 /**
  * Take files off every unfiled draft that holds them, bump its revision and void its confirmation,
- * and say why on the draft. A draft that is being filed or was filed is not touched here: filing
- * rechecks expiry itself at the moment it sends.
+ * and say why on the draft. A draft that is being filed, was filed, or may have been filed is not
+ * touched here: filing rechecks expiry itself at the moment it sends.
  */
 export async function dropFromOpenDrafts(tx: Queryable, ids: readonly string[], why: 'expired' | 'removed'): Promise<number> {
   if (ids.length === 0) return 0;
@@ -276,7 +277,10 @@ export async function dropFromOpenDrafts(tx: Queryable, ids: readonly string[], 
        attachment_ids = ARRAY(SELECT unnest(attachment_ids) EXCEPT SELECT unnest($1::uuid[])),
        revision = revision + 1, confirmed_revision = NULL, confirmed_fingerprint = NULL, confirmed_at = NULL,
        problem = $2::jsonb, updated_at = now()
-     WHERE attachment_ids && $1::uuid[] AND state NOT IN ('submitting', 'submitted')`,
+     WHERE attachment_ids && $1::uuid[] AND state NOT IN ('submitting', 'submitted')
+       -- A filing that may have reached Basecamp keeps its request as sent, so its receipt and its
+       -- "check status" note stay true to what was filed.
+       AND (problem IS NULL OR problem->>'action' IS DISTINCT FROM 'check_status')`,
     [ids, JSON.stringify({ message, action: 'none' })]);
   return updated.rowCount;
 }
@@ -334,22 +338,29 @@ export async function purgeExpiredAttachments(
   const system = { role: 'system' as const, actorId: null, audiences: [] };
   const dueAt = new Date(now).toISOString();
   const due = await db.transaction(system, async (tx) => {
+    // Crypto-shredding: at 30 days the key goes, for every file that is due, not only the ones this
+    // run has time to delete. Taking off a key is one cheap update, and a file past its 30 days must
+    // not stay readable because others are ahead of it in the queue.
+    const shredded = await tx.query<{ id: string; expires_at: Date }>(
+      `UPDATE idk.attachments SET bytes_header = NULL, ${FORGET_REMOVED_NAME}
+       WHERE cleanup_verified_at IS NULL AND (expires_at <= $1 OR delete_requested_at IS NOT NULL)
+         AND (bytes_header IS NOT NULL OR (delete_requested_at IS NOT NULL AND name_enc IS NOT NULL))
+       RETURNING id, expires_at`, [dueAt]);
+    await dropFromOpenDrafts(tx, shredded.rows.filter((row) => now >= time(row.expires_at)).map((row) => row.id), 'expired');
+    // A file whose deletion the store keeps failing would come first every day in date order and,
+    // fifty of them, hold up every other file for good. A random pick gets through all of them.
     const rows = await tx.query<{ id: string; object_key: string; expires_at: Date }>(
       `SELECT id, object_key, expires_at FROM idk.attachments
        WHERE cleanup_verified_at IS NULL AND (expires_at <= $1 OR delete_requested_at IS NOT NULL)
-       ORDER BY expires_at LIMIT $2 FOR UPDATE SKIP LOCKED`, [dueAt, limit]);
-    const expired = rows.rows.filter((row) => now >= time(row.expires_at)).map((row) => row.id);
-    // Crypto-shredding: at 30 days the key goes in this transaction, before anything else is tried.
-    await tx.query(`UPDATE idk.attachments SET bytes_header = NULL, ${FORGET_REMOVED_NAME}
-      WHERE id = ANY($1::uuid[]) AND (bytes_header IS NOT NULL OR (delete_requested_at IS NOT NULL AND name_enc IS NOT NULL))`,
-      [rows.rows.map((row) => row.id)]);
-    await dropFromOpenDrafts(tx, expired, 'expired');
+       ORDER BY random() LIMIT $2 FOR UPDATE SKIP LOCKED`, [dueAt, limit]);
     return rows.rows;
   });
   let verified = 0;
   let retry = 0;
   for (const row of due) {
-    if (await finishRemoval(db, objects, system, row, now)) verified += 1;
+    // One file the database or the store fails on is tried again next run; the rest still go.
+    const done = await finishRemoval(db, objects, system, row, now).catch(() => false);
+    if (done) verified += 1;
     else retry += 1;
   }
   return { verified, retry };

@@ -11,6 +11,24 @@ afterAll(async () => h.db.close());
 
 const count = async (sql: string, params: unknown[] = []) => Number((await h.db.admin<{ n: number }>(sql, params))[0]?.n);
 
+describe('a failure inside a route', () => {
+  it('answers 500 unavailable as JSON, and nothing of the error leaves the service', async () => {
+    const original = h.db.transaction.bind(h.db);
+    h.db.transaction = (() => Promise.reject(new Error('relation "idk.synthetic_internal" does not exist'))) as typeof h.db.transaction;
+    let response: Response;
+    try {
+      response = await h.call('ana', '/v1/knowledge/tree');
+    } finally {
+      h.db.transaction = original;
+    }
+    expect(response.status).toBe(500);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    const text = await response.text();
+    expect(JSON.parse(text)).toEqual({ error: 'unavailable' });
+    expect(text).not.toContain('synthetic_internal');
+  });
+});
+
 describe('signed out', () => {
   it('answers 401 signed_out and nothing else on every knowledge and personal route', async () => {
     const routes: [string, string][] = [
@@ -309,6 +327,12 @@ describe('the publisher', () => {
     expect(body.history.at(-1)?.note).toBe('The Friday change was wrong.');
     const nothing = await h.publisher.rollback({ actor: steward, articleId: A.guide, expectedRevisionId: await h.current(A.guide), reason: 'x' });
     expect(nothing).toMatchObject({ ok: false, reason: 'invalid' });
+  });
+
+  it('refuses a replacement that does not exist, as not found rather than an outage', async () => {
+    const missing = await h.publisher.deprecate({ worker: steward, articleId: A.guide, expectedRevisionId: await h.current(A.guide),
+      replacementId: '00000000-0000-4000-8000-00000000dead', reason: 'x' });
+    expect(missing).toMatchObject({ ok: false, reason: 'not-found' });
   });
 
   it('keeps the related link when the replaced variant becomes Inactive', async () => {

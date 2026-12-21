@@ -139,11 +139,21 @@ function onlyKeys(value: Obj, allowed: readonly string[]): string | null {
   return null;
 }
 
-/** Every string in a value, wherever it sits, except the block's own type tag. */
-function strings(value: unknown, out: string[] = []): string[] {
+/** Deeper than any block nests (a list item in a table cell is a few levels). */
+const MAX_DEPTH = 16;
+
+/**
+ * Every string in a value, wherever it sits, except the block's own type tag. Null when the value
+ * nests deeper than any block can: such a value is refused, rather than walked until the stack runs out.
+ */
+function strings(value: unknown, out: string[] = [], depth = 0): string[] | null {
+  if (depth > MAX_DEPTH) return null;
   if (typeof value === 'string') out.push(value);
-  else if (Array.isArray(value)) for (const v of value) strings(v, out);
-  else if (isObj(value)) for (const [k, v] of Object.entries(value)) if (k !== 't') strings(v, out);
+  else if (Array.isArray(value)) {
+    for (const v of value) if (strings(v, out, depth + 1) === null) return null;
+  } else if (isObj(value)) {
+    for (const [k, v] of Object.entries(value)) if (k !== 't' && strings(v, out, depth + 1) === null) return null;
+  }
   return out;
 }
 
@@ -390,6 +400,7 @@ export function blockProblem(block: unknown, ctx: ValidationContext): string | n
   if (keys) return keys;
   // Code is shown character for character and never read for marks, so its text may hold anything.
   const all = block.t === 'code' ? strings({ lang: block.lang, label: block.label }) : strings(block);
+  if (all === null) return 'nests deeper than any block can';
   if (all.some((s) => s.length > LIMITS.text)) return 'has text that is too long';
   if (all.some((s) => CONTROL.test(s))) return 'has a control character in its text';
   if (all.some((s) => MARKUP.test(s))) return 'contains markup. Articles are text, and markup is never run';

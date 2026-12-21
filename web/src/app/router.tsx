@@ -133,7 +133,10 @@ export function navigate(to: string, opts: { replace?: boolean; keep?: boolean }
   const target = href(to);
   const go = () => {
     const before = current;
-    if (opts.replace) history.replaceState(null, '', target);
+    // The address already shown is not a new place: pressing a link to it twice must not take two
+    // presses of back to leave. It still lands, so a link to the page at its top scrolls up.
+    const same = new URL(target, location.href).href === location.href;
+    if (opts.replace || same) history.replaceState(null, '', target);
     else history.pushState(null, '', target);
     // To the section, or to the top, but only after the destination is on the page (see useRoute).
     // An address that did not change renders nothing, so it lands now.

@@ -74,7 +74,8 @@ export type PersonHandler = (request: Request, params: Readonly<Record<string, s
 
 /**
  * A person route: same-origin for unsafe methods, a verified person session, then the handler.
- * Signed out answers 401 with nothing else. A body problem answers with its own response.
+ * Signed out answers 401 with nothing else. A body problem answers with its own response, and any
+ * other failure answers 500 `unavailable` (503 when identity could not be checked).
  */
 export function personRoute(auth: RequestAuthenticator, handler: PersonHandler) {
   return async (request: Request, params: Readonly<Record<string, string>>): Promise<Response> => {
@@ -91,7 +92,9 @@ export function personRoute(auth: RequestAuthenticator, handler: PersonHandler) 
       return await handler(request, params, person);
     } catch (error) {
       if (error instanceof BodyError) return error.response;
-      throw error;
+      // Like every other lane: an outage is said as one, and nothing of the error leaves the service.
+      if (error instanceof IdentityUnavailableError) return jsonResponse(503, { error: 'unavailable' });
+      return jsonResponse(500, { error: 'unavailable' });
     }
   };
 }

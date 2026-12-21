@@ -81,6 +81,21 @@ describe('the native Redis client', () => {
     expect(server.auths).toEqual([['ri-preview', PASSWORD]]);
   });
 
+  it('opens a new connection before a command after the old one sat idle, and not before', async () => {
+    const engine = new FakeUpstashTransport({ token: 'unused', now: () => NOW });
+    const server = new FakeRedisServer(engine, PASSWORD);
+    let clock = NOW;
+    const client = new RedisProtocolClient({ url: URL_, connector: server.connector, idleMs: 30_000, now: () => clock });
+    expect(await client.command(['SET', 'a', '1'])).toBe('OK');
+    clock += 10_000;
+    expect(await client.command(['GET', 'a'])).toBe('1');
+    expect(server.connections).toBe(1);
+    clock += 31_000;
+    expect(await client.command(['GET', 'a'])).toBe('1');
+    expect(server.connections).toBe(2);
+    expect(server.auths).toHaveLength(2);
+  });
+
   it('answers concurrent callers in order', async () => {
     const { client } = setup();
     const results = await Promise.all([

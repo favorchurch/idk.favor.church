@@ -20,6 +20,24 @@ export type ConnectionStatus =
   | { readonly status: 'not_connected' }
   | { readonly status: 'unavailable'; readonly detail: string };
 
+/** A failed membership check is kept for 10 seconds rather than the 30 a real answer is kept. */
+const FAILED_CHECK_SHORTER_MS = 20_000;
+
+/** A stored Basecamp token that is there, well formed and not past its expiry. */
+function tokenUsable(raw: string | null, now: number): boolean {
+  if (raw === null) return false;
+  let tokens: unknown;
+  try {
+    tokens = JSON.parse(raw);
+  } catch {
+    return false;
+  }
+  if (typeof tokens !== 'object' || tokens === null || !('accessToken' in tokens) ||
+    typeof tokens.accessToken !== 'string' || tokens.accessToken === '') return false;
+  return !('expiresAt' in tokens) || tokens.expiresAt === null ||
+    (typeof tokens.expiresAt === 'string' && Date.parse(tokens.expiresAt) > now);
+}
+
 export function basecampMembership(
   db: Database, secrets: SecretStore, settings: ConnectionSettings, now: () => number,
 ): (ownerId: string) => Promise<boolean> {
@@ -32,23 +50,23 @@ export function basecampMembership(
       [ownerId, settings.accountRef]))).rows[0];
     if (grant === undefined) return false;
     const raw = await secrets.get(grant.secret_ref, ownerId);
-    if (raw === null) return false;
-    const tokens: unknown = JSON.parse(raw);
-    if (typeof tokens !== 'object' || tokens === null || !('accessToken' in tokens) ||
-      typeof tokens.accessToken !== 'string' || tokens.accessToken === '') return false;
-    if ('expiresAt' in tokens && tokens.expiresAt !== null &&
-      (typeof tokens.expiresAt !== 'string' || !(Date.parse(tokens.expiresAt) > now()))) return false;
+    if (!tokenUsable(raw, now())) return false;
+    const tokens = JSON.parse(raw ?? '') as { accessToken: string };
     const key = `${ownerId}/${grant.secret_ref}`;
     const previous = cache.get(key);
     const start = now();
     if (previous !== undefined && start >= previous.at && start - previous.at < 30_000) return previous.member;
-    const member = await settings.authorizer.member?.(tokens.accessToken) === true;
+    // A check that fails (Basecamp down, slow or limiting) answers "not a member", as before, and is
+    // remembered too, for a shorter time: without that, every request this person makes during an
+    // outage waits on another call to Basecamp, and adds to the load that is limiting it.
+    const member = await Promise.resolve(settings.authorizer.member?.(tokens.accessToken))
+      .then((answer) => answer === true, () => null);
     if (cache.size >= 2000) {
       const oldest = cache.keys().next();
       if (!oldest.done) cache.delete(oldest.value);
     }
-    cache.set(key, { at: start, member });
-    return member;
+    cache.set(key, member === null ? { at: start - FAILED_CHECK_SHORTER_MS, member: false } : { at: start, member });
+    return member === true;
   };
 }
 
@@ -64,12 +82,18 @@ export class ConnectionService {
     if (this.deps.connections === undefined) {
       return { status: 'unavailable', detail: 'Connecting Basecamp is not set up here yet.' };
     }
-    const rows = await this.deps.db.transaction(scopeOf(person), (tx) => tx.query<{ display_name: string }>(
-      `SELECT display_name FROM idk.delegated_grants WHERE owner_id = $1 AND provider = 'basecamp' AND revoked_at IS NULL
+    const rows = await this.deps.db.transaction(scopeOf(person), (tx) => tx.query<{ display_name: string; secret_ref: string }>(
+      `SELECT display_name, secret_ref FROM idk.delegated_grants WHERE owner_id = $1 AND provider = 'basecamp' AND revoked_at IS NULL
          AND ($2::text IS NULL OR account_ref = $2)`, [person.principal.id, this.deps.connections?.accountRef ?? null]));
     const grant = rows.rows[0];
-    return grant === undefined || (this.deps.connections.accountRef !== undefined && !person.capabilities.has('request'))
-      ? { status: 'not_connected' } : { status: 'connected', account: grant.display_name };
+    if (grant === undefined || (this.deps.connections.accountRef !== undefined && !person.capabilities.has('request'))) {
+      return { status: 'not_connected' };
+    }
+    // The grant row outlives the token it points to: once the token has run out or been purged, the
+    // connection no longer works, so it is not shown as connected and the person is asked to connect
+    // again, rather than finding out when a filing fails.
+    const raw = await this.deps.secrets.get(grant.secret_ref, person.principal.id);
+    return tokenUsable(raw, this.now()) ? { status: 'connected', account: grant.display_name } : { status: 'not_connected' };
   }
 
   async start(person: PersonContext, returnPath: string): Promise<{ authorizeUrl: string } | null> {
@@ -131,6 +155,8 @@ export class ConnectionService {
          ON CONFLICT (owner_id, provider) DO UPDATE SET account_ref = EXCLUDED.account_ref, display_name = EXCLUDED.display_name,
            secret_ref = EXCLUDED.secret_ref, scopes = EXCLUDED.scopes, granted_at = EXCLUDED.granted_at, revoked_at = NULL`,
         [owner, exchanged.account.ref, exchanged.account.displayName, secretRef, [...exchanged.scopes], new Date(this.now()).toISOString()]);
+      // A request that waited for this connection can be filed now.
+      await tx.query(`UPDATE idk.request_drafts SET problem = NULL WHERE owner_id = $1 AND problem->>'action' = 'reconnect' AND state <> 'submitted'`, [owner]);
       return old.rows[0]?.secret_ref ?? null;
     });
     if (replaced !== null && replaced !== secretRef) await this.deps.secrets.remove(replaced, owner).catch(() => undefined);

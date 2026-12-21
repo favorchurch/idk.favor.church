@@ -22,6 +22,13 @@ export function withoutSslParameters(url: string): string {
   return parsed.toString();
 }
 
+/** BEGIN failed on a pooled connection: it was dead before the transaction started. */
+class StaleConnection extends Error {
+  constructor() {
+    super('A pooled database connection was closed before the transaction began.');
+  }
+}
+
 export class PgDatabase implements Database {
   readonly #pools = new Map<ActorScope['role'], pg.Pool>();
   readonly #lost: (error: Error) => void;
@@ -41,6 +48,9 @@ export class PgDatabase implements Database {
         idleTimeoutMillis: 10_000,
         connectionTimeoutMillis: 5_000,
         statement_timeout: 15_000,
+        // A connection kept in the pool while a serverless instance sleeps can be dead when it
+        // wakes. Keep-alive lets the operating system notice a silent drop instead of waiting.
+        keepAlive: true,
         application_name: `idk-${role}`,
       });
       pool.on('error', this.#lost);
@@ -51,6 +61,16 @@ export class PgDatabase implements Database {
   async transaction<T>(scope: ActorScope, work: (tx: Queryable) => Promise<T>): Promise<T> {
     const pool = this.#pools.get(scope.role);
     if (pool === undefined) throw new Error(`No database connection is configured for the ${scope.role} role.`);
+    try {
+      return await this.#run(pool, scope, work, true);
+    } catch (error) {
+      // The pooled connection was dead before anything was sent: once more, on a fresh one.
+      if (!(error instanceof StaleConnection)) throw error;
+      return this.#run(pool, scope, work, false);
+    }
+  }
+
+  async #run<T>(pool: pg.Pool, scope: ActorScope, work: (tx: Queryable) => Promise<T>, firstTry: boolean): Promise<T> {
     const client = await pool.connect();
     client.on('error', this.#lost);
     let broken: Error | undefined;
@@ -62,6 +82,15 @@ export class PgDatabase implements Database {
     };
     try {
       await client.query('BEGIN');
+    } catch (error) {
+      // Nothing of the transaction reached the server, so trying again cannot do anything twice.
+      // The connection is not given back to the pool.
+      client.removeListener('error', this.#lost);
+      client.release(error instanceof Error ? error : new Error('BEGIN failed.'));
+      if (firstTry) throw new StaleConnection();
+      throw error;
+    }
+    try {
       await applyScope(tx, scope);
       const value = await work(tx);
       await client.query('COMMIT');

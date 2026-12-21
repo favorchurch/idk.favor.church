@@ -87,13 +87,32 @@ function Field({
   // A help link is offered only when the requester may read the article it points to.
   const help = f.help ? readable(getState(), viewer, f.help) : null;
 
+  // What the field held when the edit opened. If idk changes the field while it is open and the
+  // person saves without touching it, the older value is not written back over the newer one.
+  const openedWith = useRef(f.value);
+  const editingNow = useRef(false);
+  editingNow.current = editing;
+  const tell = useRef(onEditing);
+  tell.current = onEditing;
+  // A field that goes away while open (the request was rewritten) is no longer being edited, so
+  // the panel's count must not stay up and hold "submit" disabled with nothing left to save.
+  useEffect(
+    () => () => {
+      if (editingNow.current) tell.current(false);
+    },
+    [],
+  );
+
   function open() {
+    openedWith.current = f.value;
     setValue(f.value);
     setEditing(true);
     onEditing(true);
   }
   function close(save: boolean) {
-    if (save) editField(convId, f.key, value.trim());
+    const untouched = value === openedWith.current;
+    const changedUnderneath = f.value !== openedWith.current;
+    if (save && !(untouched && changedUnderneath)) editField(convId, f.key, value.trim());
     setEditing(false);
     onEditing(false);
   }
@@ -156,17 +175,36 @@ interface Props {
   setConfirming: (v: boolean) => void;
   open: boolean;
   onClose: () => void;
+  /** Shown as a sheet over the conversation (narrow screens), rather than beside it. */
+  sheet?: boolean;
 }
 
-export function RequestPanel({ conv, confirming, setConfirming, open, onClose }: Props) {
+export function RequestPanel({ conv, confirming, setConfirming, open, onClose, sheet = false }: Props) {
   const a = conv.artifact!;
   const connected = useStore((s) => s.basecampConnected);
   const [editingCount, setEditingCount] = useState(0);
+  const [reconnectTrouble, setReconnectTrouble] = useState('');
   const [asked, setAsked] = useState<Confirmation | null>(null);
   const [asking, setAsking] = useState(false);
   const titleId = useId();
   const descId = useId();
   const submitBtn = useRef<HTMLButtonElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  // When the request moves on (filing starts, it is filed, or it needs something), the control that
+  // had focus is often gone with the old state. Focus then goes to the request's title, so a
+  // keyboard or screen reader user is still in the panel rather than back at the top of the page.
+  const lastState = useRef(conv.artifact?.state);
+  useEffect(() => {
+    const now = conv.artifact?.state;
+    if (lastState.current === now) return;
+    lastState.current = now;
+    if (!open) return;
+    const frame = requestAnimationFrame(() => {
+      const at = document.activeElement;
+      if (!at || at === document.body) titleRef.current?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [conv.artifact?.state, open]);
   // The question is withdrawn whenever the confirmation is: what is confirmed must be what is shown.
   useEffect(() => {
     if (!confirming) setAsked(null);
@@ -249,7 +287,19 @@ export function RequestPanel({ conv, confirming, setConfirming, open, onClose }:
   const askedWhere = asked ? `${asked.destination.project} › ${asked.destination.list}` : where;
 
   return (
-    <aside className="req" aria-label="Basecamp request" data-open={open || undefined}>
+    <aside
+      className="req"
+      aria-label="Basecamp request"
+      data-open={open || undefined}
+      onKeyDown={(e) => {
+        // As a sheet it covers the conversation, so Escape puts it away. A question inside it
+        // handles its own Escape first.
+        if (sheet && open && e.key === 'Escape' && !e.defaultPrevented) {
+          e.preventDefault();
+          onClose();
+        }
+      }}
+    >
       <header className="req__head">
         <span className="req__logo">
           <BasecampMark />
@@ -264,7 +314,9 @@ export function RequestPanel({ conv, confirming, setConfirming, open, onClose }:
       </header>
 
       <div className="req__body" ref={body}>
-        <h2 className="req__title">{a.title}</h2>
+        <h2 className="req__title" ref={titleRef} tabIndex={-1}>
+          {a.title}
+        </h2>
         <p className="req__count">
           {filled === required.length
             ? `All ${required.length} needed details are in`
@@ -393,7 +445,7 @@ export function RequestPanel({ conv, confirming, setConfirming, open, onClose }:
           </div>
         )}
 
-        {a.problem?.action === 'none' && (a.state === 'needs_information' || a.state === 'ready_for_review') && (
+        {(a.problem?.action === 'none' || a.problem?.action === 'retry') && (a.state === 'needs_information' || a.state === 'ready_for_review') && (
           <p className="quiet" role="status">
             {a.problem.message}
           </p>
@@ -403,10 +455,17 @@ export function RequestPanel({ conv, confirming, setConfirming, open, onClose }:
           <div className="problem" role="alert">
             <p>{a.problem.message}</p>
             {a.problem.action === 'reconnect' && (
-              <button className="btn btn--ink" onClick={() => void actions.setBasecamp(true)}>
+              <button
+                className="btn btn--ink"
+                onClick={() => {
+                  setReconnectTrouble('');
+                  void actions.setBasecamp(true).catch(() => setReconnectTrouble('Basecamp didn’t open. Try connecting again.'));
+                }}
+              >
                 connect Basecamp
               </button>
             )}
+            {a.problem.action === 'reconnect' && reconnectTrouble && <p>{reconnectTrouble}</p>}
             {a.problem.action === 'check_status' && (
               <button className="btn btn--ink" onClick={() => void checkStatus(conv.id)}>
                 check status

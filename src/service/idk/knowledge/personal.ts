@@ -2,7 +2,7 @@
 // knowledge: contribute a correction, stamp a version, decide an escalation in a section they own.
 // Every function runs inside the person's own transaction (app role), and touches an article only
 // after finding it readable for them. Something they may not read answers like something missing.
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { Block, Personal } from '../../../contract/idk.js';
 import { parseView, withinView, type Campus, type Tier } from '../../../domain/idk/access-v2.js';
 import { checklistOf, withHeadingIds } from '../../../domain/idk/blocks.js';
@@ -10,7 +10,7 @@ import type { Person } from '../../../ports/idk/access.js';
 import type { Queryable } from '../../../ports/idk/database.js';
 import { iso, SLUG } from './http.js';
 import { checkPublishable, publishInTx, revisionSources, validScope } from './publisher.js';
-import { findActive, legacyVisibility, loadRevision, readableArticles, summaryOf, type Reader } from './read.js';
+import { campusNames, findActive, legacyVisibility, loadRevision, readableArticles, summaryOf, type Reader } from './read.js';
 import { AudienceSettings, CampusSettings } from './settings.js';
 import { B3, type ContributionView, type EscalationView, type MyKnowledge, type Preferences } from './types.js';
 
@@ -83,8 +83,9 @@ export async function setTicks(tx: Queryable, reader: Reader, articleKey: string
   const revision = await loadRevision(tx, article.id, article.published_revision_id);
   const list = revision === null ? null : checklistOf(Array.isArray(revision.blocks) ? revision.blocks : [], checklistId);
   if (list === null) return fail('not_found');
-  const ticked = [...new Set(items as number[])].sort((a, b) => a - b);
-  if (ticked.some((n) => n >= list.items)) return fail('bad_request', 'A tick is on an item the checklist does not have.');
+  // A newer version may have shortened the list: ticks kept for items it no longer has are let go,
+  // rather than refusing every later tick on it.
+  const ticked = [...new Set(items as number[])].filter((n) => n < list.items).sort((a, b) => a - b);
   // Two quick taps on the same checklist would both delete and then both insert, and the second
   // insert would hit the first one's rows. One at a time, per person and checklist.
   await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended('idk.ticks:' || $1 || ':' || $2 || ':' || $3, 0))`,
@@ -155,7 +156,7 @@ const idList = (v: unknown, max: number): v is string[] =>
   Array.isArray(v) && v.length <= max && v.every((x) => typeof x === 'string' && x.length <= 120 && x.trim() !== '');
 
 export async function updatePreferences(tx: Queryable, reader: Reader, body: Record<string, unknown>, at: number): Promise<Result<Preferences>> {
-  const allowed = ['campus', 'historyPaused', 'suggestions', 'rockUsage', 'quickLinks', 'signalsOff', 'dismissed'];
+  const allowed = ['campus', 'historyPaused', 'suggestions', 'rockUsage', 'quickLinks', 'signalsOff', 'dismissed', 'dismiss'];
   const unknown = Object.keys(body).filter((k) => !allowed.includes(k));
   if (unknown.length > 0) return fail('bad_request', `Unknown preference: ${unknown.join(', ').slice(0, 80)}.`);
   // A change is merged into what is stored and written back whole, so two at once would each
@@ -163,10 +164,15 @@ export async function updatePreferences(tx: Queryable, reader: Reader, body: Rec
   await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended('idk.preferences:' || $1, 0))`, [reader.actorId]);
   const next = { ...await preferences(tx, reader) };
   if ('campus' in body) {
-    if (body.campus !== null && (typeof body.campus !== 'string' || !SLUG.test(body.campus) || body.campus.length > 60)) {
-      return fail('bad_request', 'A campus is a campus id, or null for none.');
+    // Articles name their campus as people read it ("Manila"), and the page offers those names, so
+    // a campus is one of those names. An id is still taken, as before.
+    const campus = body.campus;
+    if (campus !== null) {
+      if (typeof campus !== 'string') return fail('bad_request', 'A campus is a campus name, or null for none.');
+      const named = Object.values(campusNames).includes(campus);
+      if (!named && (!SLUG.test(campus) || campus.length > 60)) return fail('bad_request', 'A campus is a campus name, or null for none.');
     }
-    next.campus = body.campus;
+    next.campus = campus;
   }
   for (const key of ['historyPaused', 'suggestions', 'rockUsage'] as const) {
     if (key in body) {
@@ -185,6 +191,13 @@ export async function updatePreferences(tx: Queryable, reader: Reader, body: Rec
   if ('dismissed' in body) {
     if (!idList(body.dismissed, 500)) return fail('bad_request', 'dismissed is a list of ids.');
     next.dismissed = body.dismissed;
+  }
+  // One more suggestion set aside, added to what is stored rather than replacing it, so two tabs
+  // each keep theirs. The list keeps the newest 500; the oldest is forgotten first.
+  if ('dismiss' in body) {
+    const one = body.dismiss;
+    if (typeof one !== 'string' || one.trim() === '' || one.length > 120) return fail('bad_request', 'dismiss is one id.');
+    next.dismissed = [...next.dismissed.filter((id) => id !== one), one].slice(-500);
   }
   await tx.query(
     `INSERT INTO idk.preferences (owner_id, campus, history_paused, suggestions, rock_usage_personalization, quick_links,
@@ -257,8 +270,12 @@ export async function myKnowledge(tx: Queryable, reader: Reader): Promise<MyKnow
 
 async function contributionsOf(tx: Queryable, reader: Reader, readable: ReadonlyMap<string, { slug: string }>): Promise<ContributionView[]> {
   const rows = await tx.query<{ id: string; article_id: string; title: string; status: ContributionView['status']; outcome: string | null;
-    version: number | null; base: string | null; updated_at: unknown }>(
-    `SELECT c.id, c.article_id, r.title, c.status, c.outcome, b.version, r.base_revision_id AS base, c.updated_at
+    version: number | null; base: string | null; updated_at: unknown; summary: string | null; blocks: unknown; note: string | null }>(
+    // A correction B3 returned comes back with the writer's own words, so they fix it rather than start again.
+    `SELECT c.id, c.article_id, r.title, c.status, c.outcome, b.version, r.base_revision_id AS base, c.updated_at,
+       CASE WHEN c.status = 'returned' THEN r.summary END AS summary,
+       CASE WHEN c.status = 'returned' THEN r.blocks END AS blocks,
+       CASE WHEN c.status = 'returned' THEN r.note END AS note
      FROM idk.contributions c
      JOIN idk.revisions r ON r.article_id = c.article_id AND r.id = c.revision_id
      LEFT JOIN idk.revisions b ON b.article_id = r.article_id AND b.id = r.base_revision_id
@@ -266,10 +283,20 @@ async function contributionsOf(tx: Queryable, reader: Reader, readable: Readonly
   return rows.rows.map((r) => ({
     id: r.id, articleId: r.article_id, slug: readable.get(r.article_id)?.slug ?? null, title: r.title, status: r.status,
     outcome: r.outcome, from: r.version, at: iso(r.updated_at),
+    ...(r.status === 'returned' && Array.isArray(r.blocks) ? { summary: r.summary ?? '', blocks: r.blocks, note: r.note ?? '' } : {}),
   }));
 }
 
 // ------------------------------------------------------------------ contributions
+
+const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A contribution's id from its writer and the id their page made for it: the same pair, the same id. */
+function contributionIdFor(owner: string, clientId: string): string {
+  const h = createHash('sha256').update(`idk.contribution:${owner}:${clientId.toLowerCase()}`).digest('hex');
+  // Shaped as a version 8 (custom) UUID with the RFC variant bits.
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-${((parseInt(h.slice(16, 17), 16) & 0x3) | 0x8).toString(16)}${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
 
 /**
  * A person's correction, against the revision they had open. It is checked by the same rules as
@@ -277,9 +304,12 @@ async function contributionsOf(tx: Queryable, reader: Reader, readable: Readonly
  * publishes it (written by the person, published by B3) or returns it.
  */
 export async function contribute(tx: Queryable, reader: Reader, person: Person, body: Record<string, unknown>, at: number, linkHosts: readonly string[]): Promise<Result<ContributionView>> {
-  const { articleId, baseRevisionId, title, summary, blocks, note, audiences, campuses } = body;
+  const { articleId, baseRevisionId, title, summary, blocks, note, audiences, campuses, clientId } = body;
+  if (clientId !== undefined && (typeof clientId !== 'string' || !UUID_SHAPE.test(clientId))) {
+    return fail('bad_request', 'clientId is a UUID the writer\'s page makes once per correction.');
+  }
   if (typeof articleId !== 'string' || typeof baseRevisionId !== 'string' || typeof title !== 'string' ||
-      (summary !== undefined && typeof summary !== 'string') || !Array.isArray(blocks) ||
+      (summary !== undefined && typeof summary !== 'string') || !Array.isArray(blocks) || blocks.length > 400 ||
       (note !== undefined && typeof note !== 'string')) {
     return fail('bad_request', 'Send { articleId, baseRevisionId, title, summary, blocks, note }. New articles are not taken here yet.');
   }
@@ -306,12 +336,29 @@ export async function contribute(tx: Queryable, reader: Reader, person: Person, 
   }, linkHosts);
   if (problems.length > 0) return fail('invalid', ...problems);
   await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('idk:suggest:' || $1, 0))", [person.id]);
+  // The same correction sent again (a double press, a retry after a lost answer) is the one already
+  // taken, not a second one that would also count against the day's limit.
+  // Made from the writer and the page's id, so a retry finds the same row and nobody else's id can
+  // ever meet it.
+  const id = typeof clientId === 'string' ? contributionIdFor(person.id, clientId) : randomUUID();
+  if (typeof clientId === 'string') {
+    const had = await tx.query<{ owner_id: string; article_id: string; status: string; outcome: string | null; created_at: string | Date; title: string; version: number }>(
+      `SELECT c.owner_id, c.article_id, c.status, c.outcome, c.created_at, r.title, r.version
+       FROM idk.contributions c JOIN idk.revisions r ON r.article_id = c.article_id AND r.id = c.revision_id
+       WHERE c.id = $1 AND c.owner_id = $2`, [id, person.id]);
+    const row = had.rows[0];
+    if (row !== undefined) {
+      if (row.article_id !== article.id) return fail('bad_request', 'That correction id was used for another article.');
+      const createdAt = row.created_at instanceof Date ? row.created_at.toISOString() : new Date(row.created_at).toISOString();
+      return done({ id, articleId: article.id, slug: article.slug, title: row.title, status: row.status as ContributionView['status'],
+        outcome: row.outcome, from: row.version, at: createdAt });
+    }
+  }
   const count = await tx.query<{ n: number }>(
     'SELECT count(*)::int AS n FROM idk.contributions WHERE owner_id = $1 AND created_at >= $2::timestamptz',
     [person.id, new Date(at - 24 * 60 * 60 * 1000).toISOString()]);
   if ((count.rows[0]?.n ?? 0) >= 10) return fail('rate_limit', 'You can send up to 10 suggestions per day.');
   const revisionId = randomUUID();
-  const id = randomUUID();
   const when = new Date(at).toISOString();
   await tx.query(
     `INSERT INTO idk.revisions (article_id, id, title, schema_version, blocks, author_kind, author_id, created_at, version,
@@ -397,10 +444,15 @@ export async function decideEscalation(tx: Queryable, reader: Reader, person: Pe
   let version = row.current_version;
   if (choice === 'publish') {
     if (row.proposal_revision_id === null) return fail('invalid', 'There is no proposal to publish.');
-    const proposal = (await tx.query<{ title: string; summary: string; blocks: unknown; author_kind: 'person' | 'worker'; author_id: string; authorship: string | null; note: string }>(
-      'SELECT title, summary, blocks, author_kind, author_id, authorship, note FROM idk.revisions WHERE article_id = $1 AND id = $2',
+    const proposal = (await tx.query<{ title: string; summary: string; blocks: unknown; author_kind: 'person' | 'worker'; author_id: string; authorship: string | null; note: string; base_revision_id: string | null }>(
+      'SELECT title, summary, blocks, author_kind, author_id, authorship, note, base_revision_id FROM idk.revisions WHERE article_id = $1 AND id = $2',
       [row.article_id, row.proposal_revision_id])).rows[0];
     if (proposal === undefined) return fail('not_found');
+    // A proposal written against an older version would undo whatever was published since. The
+    // owner seeing the current version is not enough: the proposal must have been written on it too.
+    if (proposal.base_revision_id !== row.published_revision_id) {
+      return fail('stale', 'This proposal was written against an older version. Ask for it to be written again on the current one.');
+    }
     const outcome = await publishInTx(tx, {
       actor: person,
       author: person,

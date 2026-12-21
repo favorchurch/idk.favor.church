@@ -8,7 +8,7 @@ import * as api from '../api/client';
 import { ApiError } from '../api/http';
 import type { TurnEvent } from '../api/types';
 import type { Artifact, Attachment, Conversation, Message, RequestKind, RequestOffer } from '../data/types';
-import { actions, devicePreferred, getState, loadConversation, loadPrivacy, pastKeep, uid } from '../store/store';
+import { actions, devicePreferred, getState, loadConversation, loadPrivacy, onSignedOut, pastKeep, uid } from '../store/store';
 import { kindOfStep, publish, stop } from './activity';
 import { serverIdOf } from './attachments';
 import * as device from './device';
@@ -85,6 +85,14 @@ interface Running {
   stopped: boolean;
 }
 const running = new Map<string, Running>();
+// A sign-out stops every reply still being read here, so nothing of it reaches the signed-out page.
+onSignedOut(() => {
+  for (const token of running.values()) {
+    token.stopped = true;
+    token.controller.abort();
+  }
+  running.clear();
+});
 
 const touch = (c: Conversation): Conversation => ({ ...c, updatedAt: new Date().toISOString() });
 
@@ -154,7 +162,8 @@ export function applyTurnEvent(convId: string, e: TurnEvent, turn: { pending: st
       const { status, uncertain } = e.data;
       patchMessage(convId, at(e.data.replyId), (m) => ({
         ...m,
-        streaming: false,
+        // A resend that found its turn still being written: the reply is not finished yet.
+        streaming: status === 'streaming',
         ...(status === 'stopped' ? { stopped: true } : {}),
         ...(status === 'failed' ? { failed: true } : {}),
         ...(uncertain ? { uncertain: true } : {}),
@@ -182,9 +191,11 @@ async function stream(convId: string, turn: { pending: string; youPending?: stri
   running.set(convId, token);
   let ended = false;
   let unsent = false;
+  let stillWriting = false;
   try {
     await open((e) => {
       if (e.event === 'message') token.replyId = e.data.replyId;
+      if (e.event === 'done' && e.data.status === 'streaming') stillWriting = true;
       if (e.event === 'done' || e.event === 'error') ended = true;
       applyTurnEvent(convId, e, turn);
       // Device protection: the person's words are sealed and handed back as soon as they have an id,
@@ -199,13 +210,22 @@ async function stream(convId: string, turn: { pending: string; youPending?: stri
     // The service answered and refused a new turn before naming its reply: it kept nothing of it.
     // What the person wrote stays on screen, with why, and trying again sends it again.
     unsent = !stopped && turn.youPending !== undefined && turn.replyId === null && error instanceof ApiError;
-    const why = unsent && error instanceof ApiError ? notSent(error) : '';
+    // Device protection: the service may hold the person's message with no words yet, and this tab
+    // is the only place they are. Stopped or cut off before the service named it, the turn stays as
+    // not sent: what they wrote stays here, and trying again sends it with the same key, so the
+    // service names it and it is sealed. Reading the service's copy now would blank it for good.
+    const unnamedHere = turn.youPending !== undefined && turn.replyId === null &&
+      getState().conversations.find((c) => c.id === convId)?.protection === 'device';
+    const why = unsent && error instanceof ApiError ? notSent(error)
+      : unnamedHere && !unsent ? 'That may not have reached idk. Try it again to send it.' : '';
+    if (unnamedHere) unsent = true;
     patchMessage(convId, id, (m) => ({
       ...m,
-      ...(why ? { text: why, failureCode: (error as ApiError).code } : {}),
+      ...(why ? { text: why } : {}),
+      ...(why && error instanceof ApiError ? { failureCode: error.code } : {}),
       streaming: false,
-      failed: !stopped,
-      stopped,
+      failed: !stopped || unnamedHere,
+      stopped: stopped && !unnamedHere,
       steps: m.steps?.filter((s) => s.status !== 'running'),
     }));
   } finally {
@@ -213,8 +233,24 @@ async function stream(convId: string, turn: { pending: string; youPending?: stri
     stop(contextOf(convId));
     actions.patchConversation(convId, (c) => ({ ...c, busy: false }));
   }
+  // Signed out, or the conversation deleted, while it ran: nothing to seal or read back.
+  if (!getState().conversations.some((c) => c.id === convId)) return;
   // Nothing reached the service, so there is nothing to read back: reading now would blank what they wrote.
   if (unsent) return;
+  if (stillWriting) {
+    // The first send is still being answered, by the service (or, with device protection, by the tab
+    // that sent it, which seals and hands it back itself: nothing to seal or read back here).
+    if (getState().conversations.find((c) => c.id === convId)?.protection === 'device') return;
+    // Read the saved reply until it settles, so the page does not stay on a half-written answer.
+    for (let i = 0; i < SETTLE_READS && !running.has(convId); i += 1) {
+      await pause(SETTLE_EVERY_MS);
+      if (running.has(convId)) return;
+      await loadConversation(convId, true).catch(() => {});
+      const reply = getState().conversations.find((c) => c.id === convId)?.messages.find((m) => m.id === turn.replyId);
+      if (!reply?.streaming) return;
+    }
+    return;
+  }
   // Device protection: the service kept nothing of this turn it can read. Seal it here and hand it back.
   // If that fails, what this tab holds stays on screen: reading the service's copy now would blank it.
   if (!(await sealTurn(convId, turn))) return;
@@ -223,6 +259,9 @@ async function stream(convId: string, turn: { pending: string; youPending?: stri
 }
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** How often, and how many times, a reply still being written elsewhere is read back: about four minutes. */
+const SETTLE_EVERY_MS = 2_000;
+const SETTLE_READS = 120;
 
 /** Why a new message did not send, in the service's own words where it gave some. */
 function notSent(error: ApiError): string {

@@ -47,6 +47,7 @@ function harness(
     verified?: boolean;
     store?: StateStore;
     now?: () => number;
+    identify?: () => Promise<AskRockCaller>;
   } = {},
 ): Harness {
   let caller: AskRockCaller = ALEX;
@@ -68,7 +69,7 @@ function harness(
     environment: 'test',
     allowedOrigin: ORIGIN,
     store: options.store ?? new InMemoryStateStore(),
-    identify: () => Promise.resolve(caller),
+    identify: options.identify ?? (() => Promise.resolve(caller)),
     templates: catalog,
     gateway,
     model: 'synthetic-model',
@@ -286,6 +287,28 @@ describe('a turn', () => {
     failConversationReads = false;
     const retried = await events(await turn(h, 'More detail', 'turn-2', conversationId));
     expect(retried.at(-1)?.event).toBe('turn.completed');
+  });
+
+  it('goes on with a turn whose claim was stored though the store timed out answering', async () => {
+    const inner = new InMemoryStateStore();
+    let timeOutOnce = true;
+    const store: StateStore = {
+      get: (key) => inner.get(key),
+      set: (key, value, options) => inner.set(key, value, options),
+      setIfAbsent: async (key, value, options) => {
+        const stored = await inner.setIfAbsent(key, value, options);
+        if (timeOutOnce && key.startsWith('ask-rock:turn:')) {
+          timeOutOnce = false;
+          throw new Error('store timed out');
+        }
+        return stored;
+      },
+      delete: (key) => inner.delete(key),
+      applyIfUnchanged: (change) => inner.applyIfUnchanged(change),
+    };
+    const h = harness({ store });
+    const list = await events(await turn(h, 'The team page shows last week'));
+    expect(list.at(-1)?.event).toBe('turn.completed');
   });
 
   it('answers 422, not a crash, for a draft whose template has been retired', async () => {
@@ -1010,5 +1033,72 @@ describe('fencing and recovery', () => {
     t += 5 * 60 * 1000;
     const retried = await events(await turn(h, 'Another request', 'turn-down'));
     expect(retried.at(-1)?.event).toBe('turn.completed');
+  });
+});
+
+describe('an outage while checking who is asking, and a damaged record', () => {
+  it('answers 503 with the page’s headers when storage or Rock cannot check the sign-in', async () => {
+    for (const [failure, code] of [
+      [new StateStoreUnavailableError('synthetic outage'), 'storage_unavailable'],
+      [new Error('synthetic Rock timeout'), 'unavailable'],
+    ] as const) {
+      const h = harness({ identify: () => Promise.reject(failure) });
+      const response = await h.call('/readiness');
+      expect(response.status).toBe(503);
+      expect(response.headers.get('access-control-allow-origin')).toBe(ORIGIN);
+      const body = await response.json() as { error: string; message: string };
+      expect(body.error).toBe(code);
+      expect(body.message).not.toContain('synthetic');
+    }
+  });
+
+  it('reads a stored record that is not JSON as no record, never as a crash', async () => {
+    const store = new InMemoryStateStore();
+    await store.set('ask-rock:draft:synthetic-damaged', '{not json');
+    const h = harness({ store });
+    expect((await h.call('/drafts/synthetic-damaged')).status).toBe(404);
+  });
+});
+
+describe('a request and its conversation lapse together', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const clockedHarness = () => {
+    const clock = { t: Date.parse('2026-12-02T08:00:00Z') };
+    const store = new InMemoryStateStore(() => clock.t);
+    return { clock, h: harness({ store, now: () => clock.t }) };
+  };
+  const started = async (h: Harness, message: string, clientTurnId: string, conversationId: string | null = null) => {
+    const list = await events(await turn(h, message, clientTurnId, conversationId));
+    const first = list[0];
+    return { list, conversationId: first?.event === 'turn.started' ? first.data.conversationId : null };
+  };
+
+  it('keeps the conversation while its request is being edited, so sending it later still works', async () => {
+    const { clock, h } = clockedHarness();
+    const ready = await readyDraft(h);
+    clock.t += 20 * DAY;
+    const edited = AskRockDraftResponseSchema.parse(await (await edit(h, ready, 'link', 'https://site.example.test/team-2')).json()).artifact;
+    clock.t += 15 * DAY;
+    const sent = await submit(h, edited);
+    expect(sent.status).toBe(200);
+    expect(h.filer.filed.size).toBe(1);
+  });
+
+  it('ends a conversation whose request has lapsed, rather than starting a second request in it', async () => {
+    const { clock, h } = clockedHarness();
+    const { list, conversationId } = await started(h, 'The team page shows last week', 'turn-a');
+    const update = list.find((event) => event.event === 'artifact.updated');
+    if (update?.event !== 'artifact.updated') throw new Error('no artifact');
+    const ready = AskRockDraftResponseSchema.parse(
+      await (await edit(h, update.data.artifact, 'link', 'https://site.example.test/team')).json()).artifact;
+    expect((await submit(h, ready)).status).toBe(200);
+    // A sent request is never reworked, so turns keep the conversation alive but not the request.
+    clock.t += 29 * DAY;
+    await started(h, 'Any news?', 'turn-b', conversationId);
+    clock.t += 2 * DAY;
+    const { list: after } = await started(h, 'The team page shows last week again', 'turn-c', conversationId);
+    expect(after.at(-1)).toMatchObject({ event: 'turn.failed', data: { code: 'conversation_not_found' } });
+    expect(after.some((event) => event.event === 'artifact.updated')).toBe(false);
+    expect(h.filer.filed.size).toBe(1);
   });
 });

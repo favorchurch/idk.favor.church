@@ -316,15 +316,17 @@ export function createModelGateway(options: ModelGatewayOptions): ModelGateway {
         });
         throw error.cause;
       }
-      // The vendor may have billed this attempt. Record that it happened, with usage unknown.
+      // A request refused here, before anything was sent (no HTTP status), cost nothing. Any other
+      // failure may have been billed: record that it happened, with usage unknown.
+      const neverSent = error instanceof ModelProviderError && error.failure === 'invalid_request' && error.status === null;
       await record({
         outcome: 'failed',
         failure:
           error instanceof ModelProviderError ? error.failure : error instanceof ModelAbortedError ? 'aborted' : 'unknown',
-        inputTokens: null,
-        outputTokens: null,
-        cacheReadInputTokens: null,
-        cacheWriteInputTokens: null,
+        inputTokens: neverSent ? 0 : null,
+        outputTokens: neverSent ? 0 : null,
+        cacheReadInputTokens: neverSent ? 0 : null,
+        cacheWriteInputTokens: neverSent ? 0 : null,
         stopReason: null,
       });
       throw error;
