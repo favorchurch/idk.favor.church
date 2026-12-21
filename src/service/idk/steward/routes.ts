@@ -3,8 +3,10 @@ import { AgentVersionBody, AudienceSettings, SettingsBody, StateSetting } from '
 import { b3Kinds } from '../../../domain/idk/activity.js';
 import { gapResolutions, gapStatuses, gapTriages } from '../../../domain/idk/steward.js';
 import type { PublishOutcome } from '../../../ports/idk/publisher.js';
-import type { RequestAuthenticator } from '../../../ports/idk/request-context.js';
-import { jsonResponse, type RouteDefinition } from '../../router.js';
+import type { RequestAuthenticator, WorkerContext } from '../../../ports/idk/request-context.js';
+import { jsonResponse, type RouteDefinition, type RouteHandler } from '../../router.js';
+import { TOOLS } from '../mcp/tools.js';
+import type { StewardConfig } from './config.js';
 import { ASSET_MEDIA_TYPES, type StewardControlPlane } from './control-plane.js';
 import { fail, readJson, requireScope, uuidParam, workerRoute } from './http.js';
 
@@ -148,9 +150,43 @@ function gapFilter(url: URL) {
   };
 }
 
-export function stewardRoutes({ auth, plane }: { auth: RequestAuthenticator; plane: StewardControlPlane }): RouteDefinition[] {
+const ROUTE_TOOL_NAME = new Map<string, string>(
+  TOOLS.map((tool) => [`${tool.route.method} ${tool.route.pattern}`, tool.name]),
+);
+
+const sameStringSet = (a: readonly string[], b: readonly string[]): boolean => {
+  const left = new Set(a);
+  const right = new Set(b);
+  return left.size === right.size && [...left].every((item) => right.has(item));
+};
+
+export function stewardRoutes({ auth, plane, workerToolLimits }: {
+  auth: RequestAuthenticator;
+  plane: StewardControlPlane;
+  workerToolLimits?: StewardConfig['workerToolLimits'];
+}): RouteDefinition[] {
   const S = STEWARD_SCOPES;
-  return [
+  const checkPublishPolicy = async (worker: WorkerContext, input: z.infer<typeof Publish>): Promise<void> => {
+    if (workerToolLimits === undefined || !workerToolLimits.subjects.has(worker.principal.id)) return;
+    if (input.change === 'rolled-back' && !workerToolLimits.tools.has('knowledge_rollback')) fail(403, 'forbidden');
+    if (input.settings?.state === 'inactive' && !workerToolLimits.tools.has('knowledge_deprecate')) fail(403, 'forbidden');
+    if (input.gapCaseId !== undefined && !workerToolLimits.tools.has('questions_read')) fail(403, 'forbidden');
+    if (workerToolLimits.forbidAudienceChange && input.baseRevisionId !== null && input.settings !== undefined) {
+      let current: { audiences?: readonly string[]; campuses?: readonly string[] } | undefined;
+      try {
+        const read = await plane.article(worker, input.articleId) as { article?: { audiences?: readonly string[]; campuses?: readonly string[] } };
+        current = read.article;
+      } catch {
+        return;
+      }
+      if (current?.audiences !== undefined && current.campuses !== undefined &&
+          (!sameStringSet(current.audiences, input.settings.audiences) || !sameStringSet(current.campuses, input.settings.campuses))) {
+        fail(403, 'forbidden');
+      }
+    }
+  };
+
+  const rawRoutes: RouteDefinition[] = [
     {
       // What is waiting. Read-only: it leases nothing. Bananabot's queues and schedules live in Dots.
       pattern: '/v1/steward/work',
@@ -242,8 +278,11 @@ export function stewardRoutes({ auth, plane }: { auth: RequestAuthenticator; pla
     {
       pattern: '/v1/steward/publish',
       methods: {
-        POST: workerRoute(auth, S.knowledgePublish, async (worker, request) =>
-          published(await plane.publish(worker, await body(request, Publish, 262_144)))),
+        POST: workerRoute(auth, S.knowledgePublish, async (worker, request) => {
+          const input = await body(request, Publish, 262_144);
+          await checkPublishPolicy(worker, input);
+          return published(await plane.publish(worker, input));
+        }),
       },
     },
     {
@@ -344,4 +383,22 @@ export function stewardRoutes({ auth, plane }: { auth: RequestAuthenticator; pla
       },
     },
   ];
+  if (workerToolLimits === undefined) return rawRoutes;
+  return rawRoutes.map((route) => {
+    const wrapped: Record<string, RouteHandler> = {};
+    for (const [method, handler] of Object.entries(route.methods)) {
+      if (handler === undefined) continue;
+      const toolName = ROUTE_TOOL_NAME.get(`${method} ${route.pattern}`);
+      wrapped[method] = async (request, params) => {
+        const worker = await auth.worker(request);
+        if (worker !== null && workerToolLimits.subjects.has(worker.principal.id)) {
+          if (toolName === undefined || !workerToolLimits.tools.has(toolName)) {
+            return jsonResponse(403, { error: 'forbidden' });
+          }
+        }
+        return handler(request, params);
+      };
+    }
+    return { pattern: route.pattern, methods: wrapped };
+  });
 }

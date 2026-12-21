@@ -30,6 +30,8 @@ export interface BridgeIdentity {
   readonly redirectUris: readonly string[];
   /** The only tools it may list or call. Null: every tool its granted scopes allow (Bananabot). */
   readonly tools: ReadonlySet<string> | null;
+  /** When true, `knowledge_publish` on an existing article may not change its audiences or campuses. */
+  readonly forbidAudienceChange?: boolean;
 }
 
 export interface DotsBridgeConfig {
@@ -101,12 +103,24 @@ export function isMetadataDocumentClient(clientId: string): boolean {
   }
 }
 
+/** The exact callback URL for the built-in browser publisher flow on this origin. */
+export function browserCallbackUri(config: Pick<DotsBridgeConfig, 'issuer'>): string {
+  return `${config.issuer}/oauth/browser/callback`;
+}
+
+/** Configured identities explicitly allowlisted to use the built-in browser publisher callback. */
+export function browserIdentities(config: DotsBridgeConfig): readonly BridgeIdentity[] {
+  const callback = browserCallbackUri(config);
+  return config.identities.filter((identity) => identity.redirectUris.includes(callback));
+}
+
 const IdentityEntries = z.array(z.object({
   subject: z.string().regex(/^worker:[a-z0-9]+(-[a-z0-9]+)*$/).max(200),
   name: z.string().trim().min(1).max(80),
   clientId: z.string().min(1),
   redirectUris: z.array(z.string()).min(1).max(5),
   tools: z.array(z.string()).min(1),
+  forbidAudienceChange: z.boolean().optional(),
 }).strict()).max(10);
 
 /**
@@ -131,9 +145,35 @@ function additionalIdentities(raw: string | undefined): BridgeIdentity[] {
     if (unknown.length > 0) {
       throw new DotsBridgeConfigError(`IDK_MCP_IDENTITIES names an unknown tool for ${entry.subject}.`);
     }
-    return { subject: entry.subject, name: entry.name, clientIds: [entry.clientId], redirectUris: entry.redirectUris,
-      tools: new Set(entry.tools) };
+    return {
+      subject: entry.subject, name: entry.name, clientIds: [entry.clientId], redirectUris: entry.redirectUris,
+      tools: new Set(entry.tools),
+      ...(entry.forbidAudienceChange === true ? { forbidAudienceChange: true } : {}),
+    };
   });
+}
+
+function primaryTools(raw: string | undefined, hasPrimary: boolean): ReadonlySet<string> | null {
+  if (raw === undefined || raw.trim() === '') return null;
+  if (!hasPrimary) {
+    throw new DotsBridgeConfigError('IDK_MCP_TOOLS requires IDK_MCP_CLIENT_IDS and IDK_MCP_REDIRECT_URIS.');
+  }
+  const names = list(raw);
+  if (names.length === 0) throw new DotsBridgeConfigError('IDK_MCP_TOOLS must name at least one tool.');
+  const unknown = names.filter((name) => !TOOL_BY_NAME.has(name));
+  if (unknown.length > 0) throw new DotsBridgeConfigError('IDK_MCP_TOOLS names an unknown tool.');
+  return new Set(names);
+}
+
+function primaryForbidAudienceChange(raw: string | undefined, hasPrimary: boolean): boolean {
+  if (raw === undefined || raw.trim() === '') return false;
+  if (!hasPrimary) {
+    throw new DotsBridgeConfigError('IDK_MCP_FORBID_AUDIENCE_CHANGE requires IDK_MCP_CLIENT_IDS and IDK_MCP_REDIRECT_URIS.');
+  }
+  if (raw.trim() !== 'enabled') {
+    throw new DotsBridgeConfigError('IDK_MCP_FORBID_AUDIENCE_CHANGE must be "enabled" when set.');
+  }
+  return true;
 }
 
 /**
@@ -147,13 +187,20 @@ export function dotsBridgeConfigFromEnv(env: EnvSource, environment: GrantEnviro
   if ((clientIds.length === 0) !== (redirectUris.length === 0)) {
     throw new DotsBridgeConfigError('IDK_MCP_CLIENT_IDS and IDK_MCP_REDIRECT_URIS are set together or not at all.');
   }
+  const hasPrimary = clientIds.length > 0;
+  const tools = primaryTools(env['IDK_MCP_TOOLS'], hasPrimary);
+  const forbidAudienceChange = primaryForbidAudienceChange(env['IDK_MCP_FORBID_AUDIENCE_CHANGE'], hasPrimary);
+  const extra = additionalIdentities(env['IDK_MCP_IDENTITIES']);
   const identities: BridgeIdentity[] = [
-    ...(clientIds.length === 0 ? [] : [{ subject, name: 'Bananabot', clientIds, redirectUris, tools: null }]),
-    ...additionalIdentities(env['IDK_MCP_IDENTITIES']),
+    ...(!hasPrimary ? [] : [{
+      subject, name: 'Bananabot', clientIds, redirectUris, tools,
+      ...(forbidAudienceChange ? { forbidAudienceChange: true } : {}),
+    }]),
+    ...extra,
   ];
   if (identities.length === 0) return undefined;
   // Bananabot's subject stays its own even while only other bots are linked.
-  const subjects = identities.filter((identity) => identity.tools !== null).map((identity) => identity.subject);
+  const subjects = extra.map((identity) => identity.subject);
   if (subjects.includes(subject) || new Set(subjects).size !== subjects.length) {
     throw new DotsBridgeConfigError('Every MCP identity needs its own worker subject.');
   }

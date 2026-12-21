@@ -90,7 +90,10 @@ export function createSteward(deps: StewardDependencies) {
       db: deps.db, auth: deps.auth, serviceOrigin: deps.config.serviceOrigin, clock, config: deps.config, sealer: deps.sealer,
     }),
     ...b3ActivityRoutes({ db: deps.db, auth: deps.auth, clock }),
-    ...stewardRoutes({ auth: deps.auth, plane }),
+    ...stewardRoutes({
+      auth: deps.auth, plane,
+      ...(deps.config.workerToolLimits === undefined ? {} : { workerToolLimits: deps.config.workerToolLimits }),
+    }),
     ...cronRoutes({ secret: deps.cronSecret, batches }),
   ];
   return { routes, queue, intake, plane, runner, outbox, batches };

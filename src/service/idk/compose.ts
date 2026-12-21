@@ -219,7 +219,10 @@ export function createIdkApplication(deps: IdkApplicationDependencies): IdkAppli
     // Bring your own AI: the original Request Intelligence workflow, for a person's own agent.
     ...createOwnAgentRoutes({ authenticate: auth, templates: deps.templates }),
     // Dots bridge: an MCP tool call runs through `steward.routes` as the worker, with a minted credential.
-    ...(deps.dotsBridge === undefined ? [] : createDotsBridgeRoutes({ bridge: deps.dotsBridge, db: deps.db, auth, stewardRoutes: steward.routes, now })),
+    ...(deps.dotsBridge === undefined ? [] : createDotsBridgeRoutes({
+      bridge: deps.dotsBridge, db: deps.db, auth, stewardRoutes: steward.routes, now,
+      signOutPerson: (request) => identity.signOutPerson(request),
+    })),
   ];
   return { routes, headers: identity.policy.headers };
 }

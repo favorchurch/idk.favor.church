@@ -3,6 +3,7 @@ import type { RequestAuthenticator } from '../../../ports/idk/request-context.js
 import { jsonResponse, type RouteDefinition } from '../../router.js';
 import { createMcpRoutes } from '../mcp/server.js';
 import { personRoute, uuidParam } from '../steward/http.js';
+import { createBrowserBridgeRoutes } from './browser.js';
 import { createClientDirectory, type MetadataFetch } from './clients.js';
 import type { DotsBridgeConfig } from './config.js';
 import { createAuthorizationServerRoutes } from './server.js';
@@ -39,6 +40,7 @@ export function createDotsBridgeRoutes(deps: {
   readonly auth: RequestAuthenticator;
   readonly stewardRoutes: readonly RouteDefinition[];
   readonly now: () => number;
+  readonly signOutPerson?: (request: Request) => Promise<Response>;
   readonly log?: (message: string) => void;
 }): RouteDefinition[] {
   const { config, minter } = deps.bridge;
@@ -52,6 +54,11 @@ export function createDotsBridgeRoutes(deps: {
   return [
     ...createAuthorizationServerRoutes({ config, store, clients, auth: deps.auth }),
     ...createMcpRoutes({ config, store, minter, stewardRoutes: deps.stewardRoutes, ...(deps.log ? { log: deps.log } : {}) }),
+    ...createBrowserBridgeRoutes({
+      config, store, minter, auth: deps.auth, stewardRoutes: deps.stewardRoutes,
+      ...(deps.signOutPerson === undefined ? {} : { signOutPerson: deps.signOutPerson }),
+      ...(deps.log === undefined ? {} : { log: deps.log }),
+    }),
     {
       pattern: '/v1/admin/mcp/grants',
       methods: { GET: operatorOnly(async (operatorId) => jsonResponse(200, { grants: await store.listGrants(operatorId) })) },
