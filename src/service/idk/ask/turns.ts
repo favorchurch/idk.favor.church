@@ -24,6 +24,7 @@ import {
   selectMessages,
   type MessageDetail,
   type MessageRow,
+  STALE_STREAM_MS,
 } from './conversations.js';
 import type { AskDependencies, IdkAskTemplate } from './dependencies.js';
 import { DRAFT_COLUMNS, draftAttachments, mergeSuggestions, preparedState, sealDraft, selectDraft, type DraftRow } from './drafts.js';
@@ -41,7 +42,7 @@ import {
 } from './prompts.js';
 
 /** A reply still `streaming` after this long was left by a request that died. It is marked failed. */
-export const STALE_STREAM_MS = 5 * 60 * 1000;
+export { STALE_STREAM_MS } from './conversations.js';
 /** Earlier messages sent to the model, newest last. Older ones are dropped, never summarised. */
 const HISTORY_MESSAGES = 24;
 /** Characters of one text file read for the model. */

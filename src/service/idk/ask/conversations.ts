@@ -268,10 +268,23 @@ export async function savedAnswerReadable(
   }
 }
 
+/** A reply still `streaming` this long after its last write was left by a request that died. */
+export const STALE_STREAM_MS = 5 * 60 * 1000;
+
+/**
+ * The status a reply is shown with. One left streaming by a request that died reads as failed,
+ * interrupted, so the person is offered to try again rather than shown it writing forever. The row
+ * is marked failed for good when a turn or a retry next runs in the conversation.
+ */
+function shownStatus(row: MessageRow, now: number): { status: MessageRow['status']; interrupted: boolean } {
+  const interrupted = row.status === 'streaming' && now - new Date(row.updated_at).getTime() > STALE_STREAM_MS;
+  return { status: interrupted ? 'failed' : row.status, interrupted };
+}
+
 export async function projectMessage(
   tx: Queryable, deps: AskDependencies, person: PersonContext, row: MessageRow, files: ReadonlyMap<string, AttachmentRow>, now: number,
 ): Promise<Message> {
-  if (row.device === true) return projectDeviceMessage(tx, deps, person, row);
+  if (row.device === true) return projectDeviceMessage(tx, deps, person, row, now);
   if (row.role === 'person') {
     const attachments = (row.detail.attachmentIds ?? []).flatMap((id) => {
       const file = files.get(id);
@@ -284,6 +297,8 @@ export async function projectMessage(
     return { id: row.id, from: 'idk', text: WITHHELD_TEXT };
   }
   const detail = row.detail;
+  const { status, interrupted } = shownStatus(row, now);
+  const failureCode = interrupted ? 'interrupted' : detail.failure?.code;
   return {
     id: row.id,
     from: 'idk',
@@ -296,9 +311,9 @@ export async function projectMessage(
     ...(detail.opened === undefined ? {} : { opened: detail.opened }),
     ...(detail.gap === undefined ? {} : { gap: detail.gap }),
     ...(detail.followUp === undefined ? {} : { followUp: detail.followUp }),
-    ...(row.status === 'failed' ? { failed: true, ...(detail.failure ? { failureCode: detail.failure.code } : {}) } : {}),
-    ...(row.status === 'stopped' ? { stopped: true } : {}),
-    ...(row.status === 'streaming' ? { streaming: true } : {}),
+    ...(status === 'failed' ? { failed: true, ...(failureCode === undefined ? {} : { failureCode }) } : {}),
+    ...(status === 'stopped' ? { stopped: true } : {}),
+    ...(status === 'streaming' ? { streaming: true } : {}),
   };
 }
 
@@ -307,7 +322,7 @@ export async function projectMessage(
  * status the service keeps. A saved answer that may no longer be shown comes with no ciphertext at
  * all, so the browser has nothing to open.
  */
-async function projectDeviceMessage(tx: Queryable, deps: AskDependencies, person: PersonContext, row: MessageRow): Promise<Message> {
+async function projectDeviceMessage(tx: Queryable, deps: AskDependencies, person: PersonContext, row: MessageRow, now: number): Promise<Message> {
   const from = row.role === 'person' ? 'you' as const : 'idk' as const;
   if (row.detail.gap !== undefined) return { id: row.id, from, text: row.body, gap: row.detail.gap };
   if (row.detail.followUp !== undefined) return { id: row.id, from, text: row.body, followUp: row.detail.followUp };
@@ -319,9 +334,9 @@ async function projectDeviceMessage(tx: Queryable, deps: AskDependencies, person
     from,
     text: '',
     sealed: b64(row.client_sealed),
-    ...(row.status === 'failed' ? { failed: true } : {}),
+    ...(shownStatus(row, now).status === 'failed' ? { failed: true } : {}),
     ...(row.status === 'stopped' ? { stopped: true } : {}),
-    ...(row.status === 'streaming' ? { streaming: true } : {}),
+    ...(shownStatus(row, now).status === 'streaming' ? { streaming: true } : {}),
   };
 }
 
