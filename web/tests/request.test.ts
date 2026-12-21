@@ -84,3 +84,25 @@ describe('filing a request the service refuses', () => {
     expect(artifact()?.problem?.message ?? '').not.toMatch(/not filed/);
   });
 });
+
+describe('an edit to a request waiting on a status check', () => {
+  it('keeps the status check when the service refuses the edit', async () => {
+    const { fake } = await bootAs('staff');
+    await loadConversation('c-email', true);
+    const field = artifact()!.fields.find((f) => f.editable)!;
+    const json = (status: number, value: unknown) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
+    setFetch(async (input, init) => {
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (method === 'PATCH' && input.endsWith('/request')) return json(409, { error: 'locked' });
+      if (method === 'GET' && input.endsWith('/v1/conversations/c-email')) {
+        const body = (await (await fake.fetch(input, init)).json()) as { conversation: { artifact: Record<string, unknown> } };
+        body.conversation.artifact = { ...body.conversation.artifact, state: 'action_required',
+          problem: { message: 'idk could not tell whether Basecamp got this. Check its status before doing anything else.', action: 'check_status' } };
+        return json(200, body);
+      }
+      return fake.fetch(input, init);
+    });
+    await editField('c-email', field.key, 'Synthetic value');
+    expect(artifact()?.problem?.action).toBe('check_status');
+  });
+});
