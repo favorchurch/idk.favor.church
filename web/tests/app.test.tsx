@@ -375,6 +375,25 @@ describe('search', () => {
   });
 });
 
+describe('the search dialog’s own buttons', () => {
+  it('closes on Enter at its close button, without opening the first result', async () => {
+    const { unmount } = await open('/');
+    await act(async () => setSearching(true));
+    const input = document.querySelector<HTMLInputElement>('dialog input')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, 'basecamp');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await until(() => document.querySelector('.find__hit') !== null);
+    const esc = document.querySelector<HTMLButtonElement>('.find__esc')!;
+    await act(async () => { esc.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+    await settle(2);
+    expect(location.pathname).toBe('/');
+    await act(async () => setSearching(false));
+    await unmount();
+  });
+});
+
 describe('a search that could not reach the knowledge base', () => {
   it('says so, instead of saying nothing in the knowledge base matches', async () => {
     const { el, unmount, fake } = await open('/');
