@@ -740,7 +740,16 @@ export const actions = {
     const e = state.escalations.find((x) => x.id === id);
     const sawRevisionId = saw ?? e?.currentRevisionId;
     if (!e || !sawRevisionId) throw new ApiError(409, 'stale', ['The article moved on while you were reading. Look again.']);
-    await api.decide(id, { choice, ...(note ? { note } : {}), sawRevisionId });
+    try {
+      await api.decide(id, { choice, ...(note ? { note } : {}), sawRevisionId });
+    } catch (error) {
+      // The article moved on: read it and the list again, so what is on screen is what a decision
+      // is now about, and the next try names the revision that is current, not the same old one.
+      if (error instanceof ApiError && error.code === 'stale') {
+        await Promise.all([loadArticle(e.slug, true).catch(() => {}), loadEscalations().catch(() => {})]);
+      }
+      throw error;
+    }
     const decided: StewardEscalation = { ...e, status: 'decided', decision: { by, at: new Date().toISOString(), choice, note } };
     update((s) => ({ ...s, escalations: s.escalations.map((x) => (x.id === id ? decided : x)) }));
     await loadArticle(e.slug, true).catch(() => {});
