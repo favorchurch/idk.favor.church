@@ -11,7 +11,7 @@ import { ApiError } from '../api/http';
 import type { ArticleResponse, ArticleSummary, Capability, ChangeEntry, ConversationItem, MyKnowledgeResponse, Preferences, StewardEscalation } from '../api/types';
 import { forgetPeople, person, remember, VISITOR } from '../data/people';
 import { topicName } from '../data/taxonomy';
-import type { Article, Artifact, Attachment, Block, Contribution, Conversation, Escalation, Flag, Gap, Person, Personal, PrivacySettings, Signal, Source } from '../data/types';
+import type { Article, Artifact, Attachment, Block, Contribution, Conversation, DeviceKey, Escalation, Flag, Gap, Person, Personal, PrivacySettings, Signal, Source } from '../data/types';
 import { release } from '../services/attachments';
 import * as device from '../services/device';
 
@@ -674,6 +674,16 @@ export const actions = {
         loaded: { ...s.loaded, [conv.id]: true },
       };
     });
+  },
+  /**
+   * A passkey the service just registered. Protection is on from this moment, whether or not the
+   * privacy read that follows succeeds, so new conversations are device-protected straight away.
+   */
+  keyAdded(key: DeviceKey) {
+    update((s) => ({
+      ...s,
+      privacy: { deviceKeys: [...(s.privacy?.deviceKeys ?? []).filter((k) => k.id !== key.id), key], accessLog: s.privacy?.accessLog ?? [] },
+    }));
   },
   /**
    * A passkey this tab no longer holds (protection turned off): its conversations lock here at once,
