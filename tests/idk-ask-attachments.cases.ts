@@ -154,7 +154,7 @@ describe('attachments', () => {
     await h.call('ana', 'POST', `/v1/conversations/${id}/request/confirm`, { revision: ready.revision, fingerprint: ready.fingerprint });
     h.filing.next = 'uncertain-after-create';
     const sent = await json(await h.call('ana', 'POST', `/v1/conversations/${id}/request/submit`,
-      { revision: ready.revision, fingerprint: ready.fingerprint, idempotencyKey: 'idempotency-key-maybe-1' }));
+      { revision: ready.revision, fingerprint: ready.fingerprint, idempotencyKey: 'idempotency-key-0101' }));
     expect(sent.artifact).toMatchObject({ state: 'action_required', problem: { action: 'check_status' } });
     expect((await h.call('ana', 'DELETE', `/v1/attachments/${file}`)).status).toBe(200);
     const after = (await json(await h.call('ana', 'GET', `/v1/conversations/${id}`))).conversation.artifact;
