@@ -1,7 +1,7 @@
 // Edits to the request beside a conversation.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { setFetch } from '../src/api/http';
-import { confirm, editField } from '../src/services/request';
+import { confirm, editField, submit } from '../src/services/request';
 import { getState, loadConversation } from '../src/store/store';
 import { bootAs } from './helpers';
 
@@ -53,5 +53,34 @@ describe('checking a request before it is filed', () => {
     expect(artifact()?.revision).toBe(before.revision + 1);
     expect(artifact()?.fields.find((f) => f.key === field.key)?.value).toBe('Synthetic change elsewhere');
     expect(await confirm('c-email')).not.toBeNull();
+  });
+});
+
+describe('filing a request the service refuses', () => {
+  const refuse = async (code: string) => {
+    const { fake } = await bootAs('staff');
+    await loadConversation('c-email', true);
+    const confirmation = await confirm('c-email');
+    expect(confirmation).not.toBeNull();
+    setFetch(async (input, init) => input.endsWith('/request/submit')
+      ? new Response(JSON.stringify({ error: code }), { status: 409, headers: { 'content-type': 'application/json' } })
+      : fake.fetch(input, init));
+    await submit('c-email', confirmation!);
+  };
+
+  it('asks for a status check when an earlier filing has no answer yet, not to file again', async () => {
+    await refuse('filing_unresolved');
+    expect(artifact()?.problem?.action).toBe('check_status');
+    expect(artifact()?.problem?.message).not.toMatch(/not filed/);
+  });
+
+  it('offers to connect Basecamp when the connection is gone', async () => {
+    await refuse('not_connected');
+    expect(artifact()?.problem?.action).toBe('reconnect');
+  });
+
+  it('never says a request already filed was not filed', async () => {
+    await refuse('already_filed');
+    expect(artifact()?.problem?.message ?? '').not.toMatch(/not filed/);
   });
 });

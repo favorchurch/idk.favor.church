@@ -115,6 +115,25 @@ export async function submit(id: string, confirmation: Confirmation) {
       setArtifact(id, () => ({ ...a, state: 'action_required', problem: { message: said(error, 'Filing to Basecamp is not switched on here. Your request is kept; you can file it by hand.'), action: 'none' } }));
       return;
     }
+    if (error instanceof ApiError && error.code === 'not_connected') {
+      // Filed as the person or not at all: their Basecamp connection is gone, so they connect it first.
+      setArtifact(id, (x) => ({ ...x, state: 'action_required', problem: { message: said(error, 'Connect your Basecamp account so the request is filed as you.'), action: 'reconnect' } }));
+      return;
+    }
+    if (error instanceof ApiError && error.code === 'filing_unresolved') {
+      // An earlier filing of this request has no answer yet: Basecamp may have it. Check before anything else.
+      setArtifact(id, (x) => ({
+        ...x,
+        state: 'action_required',
+        problem: { message: 'idk could not tell whether Basecamp got this. Check its status before doing anything else.', action: 'check_status' },
+      }));
+      return;
+    }
+    if (error instanceof ApiError && (error.code === 'already_filed' || error.code === 'locked')) {
+      // Filed already, or being filed: the request is shown as the service holds it, never as not filed.
+      await recover(id);
+      return;
+    }
     if (error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408) {
       // The service refused before sending anything: the request is as it was, and says why.
       setArtifact(id, (x) => ({ ...x, state: 'action_required', problem: { message: said(error, 'This was not filed.'), action: error.code === 'basecamp_disconnected' ? 'reconnect' : 'retry' } }));
