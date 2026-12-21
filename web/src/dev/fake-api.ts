@@ -373,6 +373,8 @@ export function createFakeApi(opts: FakeOptions = {}) {
   const wireContribution = (c: Contribution): WireContribution => ({
     id: c.id, articleId: articleId(c.slug), slug: c.slug, title: c.title, status: c.status,
     outcome: c.outcome ?? null, from: c.from ?? null, at: c.at,
+    // As the server does: only a returned correction carries its own words back to its writer.
+    ...(c.status === 'returned' ? { summary: c.summary, blocks: c.blocks, note: c.note } : {}),
   });
   function wireEscalation(e: Escalation): WireEscalation {
     const current = db.articles[e.slug];
