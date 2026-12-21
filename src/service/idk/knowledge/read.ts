@@ -404,7 +404,9 @@ export async function readArticle(tx: Queryable, reader: Reader, key: string, li
        JOIN idk.revisions r ON r.article_id = e.article_id AND r.id = e.revision_id
      WHERE e.article_id = $1 AND e.endorser_kind = 'bot' AND e.withdrawn_at IS NULL ORDER BY e.endorsed_at DESC LIMIT 1`, [row.id])).rows[0];
   const checkRow = (await tx.query<{ checked_at: unknown; result: Check['result'] }>(
-    `SELECT checked_at, result FROM idk.article_checks WHERE article_id = $1 ORDER BY checked_at DESC LIMIT 1`, [row.id])).rows[0];
+    // Only a check of the version shown says anything about it: one of an older version is not shown.
+    `SELECT checked_at, result FROM idk.article_checks WHERE article_id = $1 AND revision_id = $2 ORDER BY checked_at DESC LIMIT 1`,
+    [row.id, revision.id])).rows[0];
   const related = await tx.query<{ slug: string }>(
     `SELECT a.slug FROM idk.article_related ar JOIN idk.articles a ON a.id = ar.related_id
      JOIN idk.revisions r ON r.article_id = a.id AND r.id = a.published_revision_id

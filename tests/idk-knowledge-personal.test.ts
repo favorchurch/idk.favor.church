@@ -396,3 +396,16 @@ describe('saved grounded answers', () => {
     expect([other.displayable.size, other.withheld.size]).toEqual([0, 0]);
   });
 });
+
+describe('a source check', () => {
+  it('is shown only for the version it checked', async () => {
+    const checked = await h.current(A.email);
+    await h.db.admin(`INSERT INTO idk.article_checks (article_id, revision_id, checked_at, result) VALUES ($1, $2, now(), 'changed')`, [A.email, checked]);
+    const before = await h.json<{ check: { result: string } | null }>('ana', '/v1/knowledge/articles/weekend-email');
+    expect(before.body.check).toMatchObject({ result: 'changed' });
+    // B3 publishes the fix: nothing has checked the new version yet.
+    await h.publish(A.email, [paragraph('Synthetic fix after the source changed.')], { title: 'The weekend email' });
+    const after = await h.json<{ check: unknown }>('ana', '/v1/knowledge/articles/weekend-email');
+    expect(after.body.check).toBeNull();
+  });
+});
