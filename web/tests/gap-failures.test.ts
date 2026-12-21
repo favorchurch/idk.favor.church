@@ -13,7 +13,10 @@ describe('a refused send', () => {
     );
     expect(sendFailure(new ApiError(429, 'too_many'))).toMatch(/as many questions as idk takes in a day/);
     expect(sendFailure(new ApiError(413, 'conversation_too_long', ['Send a summary instead.']))).toMatch(/too long to send whole/);
-    expect(sendFailure(new ApiError(400, 'summary_too_long', ['The summary is too long.']))).toBe('Nothing was sent. The summary is too long.');
+    // The service sends these as a code alone, with no words of its own.
+    expect(sendFailure(new ApiError(400, 'summary_too_long'))).toBe('Nothing was sent. The summary is too long. Keep it to 2,000 characters.');
+    expect(sendFailure(new ApiError(400, 'summary_required'))).toMatch(/Write a summary/);
+    expect(sendFailure(new ApiError(413, 'payload_too_large', ['Send a shorter summary instead.']))).toMatch(/shorter summary/);
   });
 
   it('says the service did not answer for an outage or a lost connection, not that anything changed', () => {
@@ -29,6 +32,8 @@ describe('a preview that did not come back', () => {
   it('says a long conversation needs a summary, and anything else is the service', () => {
     expect(previewFailure(new ApiError(413, 'conversation_too_long', ['Send a summary instead.']))).toMatch(/Send a summary instead/);
     expect(previewFailure(new ApiError(503, 'unavailable'))).toMatch(/could not put together what would go/);
+    expect(previewFailure(new ApiError(400, 'summary_too_long'))).toMatch(/Keep it to 2,000 characters/);
+    expect(previewFailure(new ApiError(413, 'payload_too_large', ['Send a shorter summary instead.']))).toMatch(/shorter summary/);
   });
 });
 
