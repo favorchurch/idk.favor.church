@@ -1116,6 +1116,51 @@ describe('deleting every conversation', () => {
     expect(getState().conversations).toHaveLength(before);
     await unmount();
   });
+
+  it('counts one the service no longer has as deleted, and goes on to the rest', async () => {
+    const { el, unmount, fake } = await open('/you');
+    expect(getState().conversations.length).toBeGreaterThan(1);
+    const { setFetch } = await import('../src/api/http');
+    let first = true;
+    setFetch(async (input, init) => {
+      if ((init?.method ?? 'GET').toUpperCase() === 'DELETE' && input.includes('/conversations/') && first) {
+        first = false;
+        return new Response(JSON.stringify({ error: 'not_found' }), { status: 404, headers: { 'content-type': 'application/json' } });
+      }
+      return fake.fetch(input, init);
+    });
+    const all = [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'delete all')!;
+    await act(async () => all.click());
+    const yes = [...document.querySelectorAll<HTMLButtonElement>('dialog button')].find((b) => b.textContent === 'delete all of them')!;
+    await act(async () => yes.click());
+    await settle(8);
+    expect(getState().conversations).toHaveLength(0);
+    expect(el.querySelector('[role="alert"]')?.textContent ?? '').not.toContain('didn’t delete');
+    await unmount();
+  });
+
+  it('tries every one even when one fails, and says so once', async () => {
+    const { el, unmount, fake } = await open('/you');
+    const before = getState().conversations.length;
+    expect(before).toBeGreaterThan(1);
+    const { setFetch } = await import('../src/api/http');
+    let first = true;
+    setFetch(async (input, init) => {
+      if ((init?.method ?? 'GET').toUpperCase() === 'DELETE' && input.includes('/conversations/') && first) {
+        first = false;
+        return new Response('{}', { status: 503, headers: { 'content-type': 'application/json' } });
+      }
+      return fake.fetch(input, init);
+    });
+    const all = [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'delete all')!;
+    await act(async () => all.click());
+    const yes = [...document.querySelectorAll<HTMLButtonElement>('dialog button')].find((b) => b.textContent === 'delete all of them')!;
+    await act(async () => yes.click());
+    await settle(8);
+    expect(getState().conversations).toHaveLength(1);
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain('didn’t delete');
+    await unmount();
+  });
 });
 
 describe('deleting one conversation from the sidebar', () => {
