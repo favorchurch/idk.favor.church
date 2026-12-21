@@ -173,9 +173,12 @@ function Editor({ slug }: { slug: string }) {
   const [reason, setReason] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
-  const [opened] = useState(article?.revisionId);
+  const [opened, setOpened] = useState(article?.revisionId);
   // One id for this correction, so sending it twice (a retry after a lost answer) is taken as one.
   const [clientId] = useState(() => crypto.randomUUID());
+  // B3 published a newer version while this was being written. The text stays; the writer chooses
+  // to send it as a change to that version, having seen that it moved.
+  const [newer, setNewer] = useState<{ revisionId: string; version: number } | null>(null);
   useEffect(() => setCorner({ context: `article:${slug}`, slot: null, inset: 0, pose: null }), [slug]);
 
   if (!article) return <NotFound />;
@@ -209,6 +212,11 @@ function Editor({ slug }: { slug: string }) {
       }
     } catch (failure) {
       setError(shownFailure(failure, 'The change did not save. Try again.'));
+      if (failure instanceof ApiError && failure.code === 'stale') {
+        await loadArticle(slug, true).catch(() => {});
+        const now = getState().articles[slug];
+        if (now?.revisionId && now.revisionId !== opened) setNewer({ revisionId: now.revisionId, version: now.version });
+      }
       setSending(false);
       return;
     }
@@ -239,6 +247,27 @@ function Editor({ slug }: { slug: string }) {
       <Title className="title--l">{direct ? 'Edit variant' : 'Suggest a change'}</Title>
       {!direct && <p className="quiet">Your suggestion goes to Bananabot for review. You can follow it in Your writing.</p>}
       {error && <p className="callout callout--warn" role="alert">{error}</p>}
+      {newer && (
+        <div className="callout">
+          <p>
+            B3 published version {newer.version} while you were writing. Your text is still here. Read the{' '}
+            <a href={`/${article.slug}`} target="_blank" rel="noreferrer">current version</a>, then send yours as a change to it.
+          </p>
+          <div className="acts">
+            <button
+              type="button"
+              className="btn btn--line"
+              onClick={() => {
+                setOpened(newer.revisionId);
+                setNewer(null);
+                setError('');
+              }}
+            >
+              write on version {newer.version}
+            </button>
+          </div>
+        </div>
+      )}
       <form className="form" onSubmit={(event) => { event.preventDefault(); if (ready) void send(); }}>
         <label htmlFor="e-title">Title</label>
         <input id="e-title" value={title} onChange={(event) => setTitle(event.target.value)} required maxLength={200} />
