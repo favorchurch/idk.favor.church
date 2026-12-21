@@ -29,6 +29,13 @@ describe('stars', () => {
     expect((await h.json<{ personal: { stars: string[] } }>('ana', '/v1/me/knowledge')).body.personal.stars).toEqual([]);
   });
 
+  it('takes a star off by the same slug it was put on by', async () => {
+    expect((await h.call('ana', '/v1/me/stars/weekend-email', { method: 'PUT' })).status).toBe(204);
+    expect((await h.json<{ personal: { stars: string[] } }>('ana', '/v1/me/knowledge')).body.personal.stars).toEqual(['weekend-email']);
+    expect((await h.call('ana', '/v1/me/stars/weekend-email', { method: 'DELETE' })).status).toBe(204);
+    expect((await h.json<{ personal: { stars: string[] } }>('ana', '/v1/me/knowledge')).body.personal.stars).toEqual([]);
+  });
+
   it('drops an article from the corner without a trace once the person may no longer read it', async () => {
     expect((await h.call('olu', `/v1/me/stars/${A.leaders}`, { method: 'PUT' })).status).toBe(204);
     expect((await h.call('olu', '/v1/me/reading', { method: 'POST', body: { articleId: A.leaders, version: 1, section: null, progress: 0.5 } })).status).toBe(200);
