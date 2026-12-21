@@ -154,6 +154,18 @@ describe('filing', () => {
     expect(h.filing.requests).toHaveLength(1);
   });
 
+  it('asks for a status check on a filing left pending by a request that died, instead of showing it as filing forever', async () => {
+    h = await harness();
+    const { id, artifact } = await confirmedDraft(h);
+    // The send never answers, as when the function that ran it was stopped.
+    h.filing.heldFile = new Promise(() => {});
+    void submit(id, artifact, 'idempotency-key-abandoned');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(await artifactOf(id)).toMatchObject({ state: 'submitting' });
+    h.clock.t += 16 * 60 * 1000;
+    expect(await artifactOf(id)).toMatchObject({ state: 'action_required', problem: { action: 'check_status' } });
+  });
+
   it('a late turn cannot change a request that is being filed or was filed', async () => {
     h = await harness();
     const { id, artifact } = await confirmedDraft(h);

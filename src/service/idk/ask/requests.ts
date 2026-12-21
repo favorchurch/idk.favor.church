@@ -18,10 +18,10 @@ import {
   type ArtifactView,
   type AttemptRow,
   type DraftRow,
+  STUCK_PENDING_MS,
 } from './drafts.js';
 
-/** A filing left `pending` this long was abandoned by a request that died; it is reconciled like an uncertain one. */
-export const STUCK_PENDING_MS = 15 * 60 * 1000;
+export { STUCK_PENDING_MS } from './drafts.js';
 
 const fingerprint = z.string().regex(/^[a-f0-9]{64}$/);
 export const EditBodySchema = z.object({
