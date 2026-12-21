@@ -55,7 +55,7 @@ export function createDotsBridgeRoutes(deps: {
     ...createAuthorizationServerRoutes({ config, store, clients, auth: deps.auth }),
     ...createMcpRoutes({ config, store, minter, stewardRoutes: deps.stewardRoutes, ...(deps.log ? { log: deps.log } : {}) }),
     ...createBrowserBridgeRoutes({
-      config, store, minter, stewardRoutes: deps.stewardRoutes,
+      config, store, minter, auth: deps.auth, stewardRoutes: deps.stewardRoutes,
       ...(deps.signOutPerson === undefined ? {} : { signOutPerson: deps.signOutPerson }),
       ...(deps.log === undefined ? {} : { log: deps.log }),
     }),

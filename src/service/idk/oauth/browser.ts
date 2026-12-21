@@ -1,10 +1,12 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { IdentityUnavailableError, type PersonContext, type RequestAuthenticator } from '../../../ports/idk/request-context.js';
 import { jsonResponse, type RouteDefinition, type RouteHandler } from '../../router.js';
 import { readAtMost } from '../ask/routes.js';
 import { cookieValue } from '../identity/sessions.js';
 import { createBridgeToolRunner } from '../mcp/server.js';
-import { describeTools } from '../mcp/tools.js';
+import { describeTools, TOOLS } from '../mcp/tools.js';
 import {
+  BRIDGE_SCOPES,
   browserCallbackUri,
   browserIdentities,
   identityOfClient,
@@ -13,7 +15,7 @@ import {
   type BridgeIdentity,
   type DotsBridgeConfig,
 } from './config.js';
-import type { BridgeStore, VerifiedAccess } from './store.js';
+import type { BridgeStore, PendingRequest, VerifiedAccess } from './store.js';
 import type { WorkerMinter } from './worker-minter.js';
 
 /**
@@ -42,6 +44,7 @@ export interface BrowserBridgeDependencies {
   readonly config: DotsBridgeConfig;
   readonly store: BridgeStore;
   readonly minter: WorkerMinter;
+  readonly auth: RequestAuthenticator;
   readonly stewardRoutes: readonly RouteDefinition[];
   readonly signOutPerson?: (request: Request) => Promise<Response>;
   readonly log?: (message: string) => void;
@@ -51,6 +54,35 @@ interface PkceCookie {
   readonly v: string;
   readonly s: string;
   readonly c: string;
+  readonly mode?: 'pair';
+}
+
+const PAIR_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+
+function newPairCode(): string {
+  const bytes = randomBytes(8);
+  let out = '';
+  for (let i = 0; i < 8; i++) out += PAIR_ALPHABET[(bytes[i] ?? 0) % PAIR_ALPHABET.length];
+  return `${out.slice(0, 4)}-${out.slice(4)}`;
+}
+
+function normalizePairCode(raw: string | null): string | null {
+  if (raw === null) return null;
+  const cleaned = raw.toUpperCase().replace(/[\s-]+/g, '');
+  if (!/^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{8}$/.test(cleaned)) return null;
+  return `${cleaned.slice(0, 4)}-${cleaned.slice(4)}`;
+}
+
+function pairStateTag(normalizedCode: string): string {
+  return `pair:${createHash('sha256').update(`pair:${normalizedCode}`, 'utf8').digest('hex')}`;
+}
+
+function scopeSummary(identity: BridgeIdentity, scope: string): string {
+  if (scope === OFFLINE_ACCESS) return 'Stay linked without asking again (refresh tokens)';
+  const { tools } = identity;
+  if (tools === null) return scope;
+  return TOOLS.filter((t) => tools.has(t.name) && (t.scopes as readonly string[]).includes(scope))
+    .map((t) => t.title).join(', ');
 }
 
 interface BrowserResult {
@@ -125,8 +157,10 @@ function parsePkceCookie(raw: string | null): PkceCookie | null {
     if (typeof parsed !== 'object' || parsed === null) return null;
     const obj = parsed as Record<string, unknown>;
     if (typeof obj['v'] !== 'string' || typeof obj['s'] !== 'string' || typeof obj['c'] !== 'string') return null;
-    if (obj['v'].length < 43 || obj['s'].length < 16 || obj['c'].length === 0) return null;
-    return { v: obj['v'], s: obj['s'], c: obj['c'] };
+    const mode = obj['mode'] === 'pair' ? 'pair' : undefined;
+    const minState = mode === 'pair' ? 8 : 16;
+    if (obj['v'].length < 43 || obj['s'].length < minState || obj['c'].length === 0) return null;
+    return { v: obj['v'], s: obj['s'], c: obj['c'], ...(mode === undefined ? {} : { mode }) };
   } catch {
     return null;
   }
@@ -170,7 +204,7 @@ function toolForm(name: string, title: string, description: string): string {
   }
 }
 
-function renderConnectPage(config: DotsBridgeConfig, allowed: readonly BridgeIdentity[], notice?: string): Response {
+function renderConnectPage(config: DotsBridgeConfig, allowed: readonly BridgeIdentity[], notice?: string, cookies: readonly string[] = []): Response {
   const items = allowed.map((identity) => {
     const clientId = identity.clientIds[0] ?? '';
     const tools = identity.tools === null ? 'All granted tools' : [...identity.tools].join(', ');
@@ -179,13 +213,85 @@ function renderConnectPage(config: DotsBridgeConfig, allowed: readonly BridgeIde
       `<dt>Worker subject</dt><dd><code>${escape(identity.subject)}</code></dd>` +
       `<dt>Client ID</dt><dd><code>${escape(clientId)}</code></dd>` +
       `<dt>Allowed tools</dt><dd><code>${escape(tools)}</code></dd></dl>` +
+      `<form method="post" action="/oauth/browser/pair"><input type="hidden" name="client_id" value="${escape(clientId)}">` +
+      `<button type="submit">Start pairing (operator approves in their own browser)</button></form>` +
       `<form method="post" action="/oauth/browser/connect"><input type="hidden" name="client_id" value="${escape(clientId)}">` +
-      `<button type="submit">Connect ${escape(identity.name)} (operator approval required)</button></form></div>`;
+      `<button type="submit" class="secondary">Connect ${escape(identity.name)} in this browser</button></form></div>`;
   }).join('');
   const banner = notice === undefined ? '' : `<p class="err" role="alert">${escape(notice)}</p>`;
   return htmlResponse(200, 'idk Browser Publisher', `<h1>idk Browser Publisher</h1>` +
-    `<p>This browser is not connected to a publishing grant. An idk operator must approve a scoped OAuth link below.</p>` +
-    `${banner}${items}`);
+    `<p>This browser is not connected to a publishing grant. Start pairing below to get a one-time code for an idk operator to approve in their own browser.</p>` +
+    `${banner}${items}`, cookies);
+}
+
+function renderPairingPage(input: {
+  readonly config: DotsBridgeConfig;
+  readonly identity: BridgeIdentity;
+  readonly clientId: string;
+  readonly pairCode: string;
+  readonly notice?: string;
+  readonly cookies?: readonly string[];
+}): Response {
+  const { config, identity, clientId, pairCode, notice } = input;
+  const approveUrl = `${config.issuer}/oauth/browser/approve`;
+  const banner = notice === undefined ? '' : `<p class="warn" role="status">${escape(notice)}</p>`;
+  const body = `<h1>Waiting for operator approval — ${escape(identity.name)}</h1>` +
+    `${banner}` +
+    `<div class="card"><p>Give this one-time pairing code to an idk operator. They approve it in <strong>their own browser</strong> (they never sign into this browser).</p>` +
+    `<dl><dt>Pairing code</dt><dd><strong id="pairing-code" style="font-size:1.4rem;letter-spacing:.08em">${escape(pairCode)}</strong></dd>` +
+    `<dt>Operator approval page</dt><dd><code>${escape(approveUrl)}</code></dd>` +
+    `<dt>Environment</dt><dd>${escape(config.environment)}</dd>` +
+    `<dt>Worker subject</dt><dd><code>${escape(identity.subject)}</code></dd>` +
+    `<dt>Client ID</dt><dd><code>${escape(clientId)}</code></dd></dl>` +
+    `<p>After the operator clicks <strong>Approve</strong>, click below within 2 minutes to finish connecting this browser:</p>` +
+    `<form method="post" action="/oauth/browser/complete"><button type="submit">Complete connection</button></form>` +
+    `<form method="post" action="/oauth/browser/pair"><input type="hidden" name="client_id" value="${escape(clientId)}">` +
+    `<button type="submit" class="secondary">Generate a new pairing code</button></form></div>`;
+  return htmlResponse(200, `Pair ${identity.name}`, body, input.cookies ?? []);
+}
+
+function renderApproveLookupPage(config: DotsBridgeConfig, operatorName: string, error?: string): Response {
+  const banner = error === undefined ? '' : `<p class="err" role="alert">${escape(error)}</p>`;
+  const body = `<h1>Approve browser publisher pairing</h1>` +
+    `<p>Signed in as <strong>${escape(operatorName)}</strong> (operator, <code>${escape(config.environment)}</code>).</p>` +
+    `${banner}` +
+    `<div class="card"><form method="post" action="/oauth/browser/approve">` +
+    `<input type="hidden" name="action" value="lookup">` +
+    `<label for="pair-code">Pairing code shown in the bot’s browser</label>` +
+    `<input id="pair-code" name="pair_code" required maxlength="16" placeholder="ABCD-EFGH" autocomplete="off">` +
+    `<button type="submit">Review pairing request</button></form></div>`;
+  return htmlResponse(error === undefined ? 200 : 400, 'Approve browser publisher pairing', body);
+}
+
+function renderApproveConsentPage(input: {
+  readonly config: DotsBridgeConfig;
+  readonly identity: BridgeIdentity;
+  readonly pending: PendingRequest;
+  readonly pairCode: string;
+  readonly operatorName: string;
+  readonly error?: string;
+}): Response {
+  const { config, identity, pending, pairCode, operatorName, error } = input;
+  const requested = new Set(pending.scopes);
+  const options = [...BRIDGE_SCOPES, OFFLINE_ACCESS].filter((scope) => requested.has(scope)).map((scope) =>
+    `<label><input type="checkbox" name="scope" value="${escape(scope)}" checked> <strong>${escape(scope)}</strong>: ` +
+    `${escape(scopeSummary(identity, scope))}</label>`).join('');
+  const banner = error === undefined ? '' : `<p class="err" role="alert">${escape(error)}</p>`;
+  const body = `<h1>Approve ${escape(identity.name)} browser pairing?</h1>` +
+    `<p>Hey, ${escape(operatorName)}! Approving lets the browser that displayed <strong>${escape(pairCode)}</strong> use idk’s tools <strong>as ${escape(identity.name)}</strong> (<code>${escape(identity.subject)}</code>), never as you.</p>` +
+    `<p class="warn">Only approve this if you see this exact pairing code in ${escape(identity.name)}’s browser right now. Your browser will not receive any bot tokens.</p>` +
+    `<dl><dt>Pairing code</dt><dd><code>${escape(pairCode)}</code></dd>` +
+    `<dt>Client ID</dt><dd><code>${escape(pending.clientId)}</code></dd>` +
+    `<dt>Environment</dt><dd>${escape(config.environment)}</dd>` +
+    `<dt>Tools at</dt><dd><code>${escape(config.resource)}</code></dd></dl>` +
+    `${banner}` +
+    `<form method="post" action="/oauth/browser/approve">` +
+    `<input type="hidden" name="action" value="decide">` +
+    `<input type="hidden" name="pair_code" value="${escape(pairCode)}">` +
+    `<fieldset><legend>What ${escape(identity.name)} may do (untick anything it should not)</legend>${options}</fieldset>` +
+    `<p><button type="submit" name="decision" value="approve">Approve</button> ` +
+    `<button type="submit" name="decision" value="deny" class="secondary">Deny</button></p></form>`;
+  return htmlResponse(error === undefined ? 200 : 400, `Approve ${identity.name}`, body);
 }
 
 function renderWorkspacePage(input: {
@@ -306,16 +412,175 @@ export function createBrowserBridgeRoutes(deps: BrowserBridgeDependencies): Rout
 
   const sameOrigin = (request: Request): boolean => request.headers.get('origin') === config.issuer;
 
+  const operatorOf = async (request: Request): Promise<PersonContext | null> => {
+    try {
+      return await deps.auth.person(request);
+    } catch (error) {
+      if (error instanceof IdentityUnavailableError) return null;
+      throw error;
+    }
+  };
+
   const home: RouteHandler = async (request) => {
     const auth = await authenticateBrowser(request);
     if (!auth.ok) {
-      const page = renderConnectPage(config, allowed);
-      if (!auth.hadCookie) return page;
-      const headers = new Headers(page.headers);
-      for (const c of clearSessionCookies()) headers.append('set-cookie', c);
-      return new Response(page.body, { status: page.status, headers });
+      const clearCookies = auth.hadCookie ? clearSessionCookies() : [];
+      const pkce = parsePkceCookie(cookieValue(request, BROWSER_PKCE_COOKIE));
+      if (pkce?.mode === 'pair') {
+        const identity = allowedClient(pkce.c);
+        const norm = normalizePairCode(pkce.s);
+        if (identity !== undefined && norm !== null) {
+          return renderPairingPage({ config, identity, clientId: pkce.c, pairCode: norm, cookies: clearCookies });
+        }
+      }
+      return renderConnectPage(config, allowed, undefined, clearCookies);
     }
     return renderWorkspacePage({ config, access: auth.access, identity: auth.identity, cookies: auth.cookies });
+  };
+
+  const startPairing: RouteHandler = async (request) => {
+    if (!sameOrigin(request)) {
+      return htmlResponse(403, 'Refused', '<h1>Refused</h1><p>This request must come from idk itself.</p>');
+    }
+    const bytes = await readAtMost(request, 8_192);
+    if (bytes === null) return htmlResponse(413, 'Request too large', '<h1>Request too large</h1>');
+    const form = new URLSearchParams(new TextDecoder('utf-8', { fatal: false }).decode(bytes));
+    const clientId = form.get('client_id') ?? '';
+    const identity = allowedClient(clientId);
+    if (identity === undefined) {
+      return htmlResponse(400, 'Unknown browser client', '<h1>Unknown browser client</h1><p>That client is not enabled for the browser publisher.</p>');
+    }
+    if (await store.switchedOff()) {
+      return renderConnectPage(config, allowed, 'Stewardship is currently switched off. Pairing cannot start.');
+    }
+    const verifier = randomBytes(48).toString('base64url');
+    const challenge = createHash('sha256').update(verifier, 'ascii').digest('base64url');
+    const pairCode = newPairCode();
+    const scopes = [...identityScopes(identity), OFFLINE_ACCESS];
+    try {
+      await store.createRequest({
+        clientId, clientName: identity.name, redirectUri: callbackUri,
+        state: pairStateTag(pairCode), scopes, codeChallenge: challenge,
+      });
+    } catch {
+      return htmlResponse(503, 'Unavailable', '<h1>Unavailable</h1><p>Could not start pairing right now. Try again.</p>');
+    }
+    const pkceCookie = Buffer.from(JSON.stringify({ v: verifier, s: pairCode, c: clientId, mode: 'pair' }), 'utf8').toString('base64url');
+    return renderPairingPage({
+      config, identity, clientId, pairCode,
+      cookies: [cookie(BROWSER_PKCE_COOKIE, pkceCookie, PKCE_SECONDS)],
+    });
+  };
+
+  const completePairing: RouteHandler = async (request) => {
+    if (!sameOrigin(request)) {
+      return htmlResponse(403, 'Refused', '<h1>Refused</h1><p>This request must come from idk itself.</p>');
+    }
+    const pkce = parsePkceCookie(cookieValue(request, BROWSER_PKCE_COOKIE));
+    const identity = pkce?.mode === 'pair' ? allowedClient(pkce.c) : undefined;
+    const pairCode = pkce === null ? null : normalizePairCode(pkce.s);
+    if (pkce === null || identity === undefined || pairCode === null) {
+      return renderConnectPage(config, allowed, 'No active pairing in this browser. Start pairing again.', [clear(BROWSER_PKCE_COOKIE)]);
+    }
+    if (await store.switchedOff()) {
+      return renderPairingPage({
+        config, identity, clientId: pkce.c, pairCode,
+        notice: 'Stewardship is currently switched off. Try again once it is enabled.',
+      });
+    }
+    const claimed = await store.claimPairedCode({
+      clientId: pkce.c, redirectUri: callbackUri, verifier: pkce.v, resource: config.resource,
+    });
+    if (claimed === 'pending') {
+      return renderPairingPage({
+        config, identity, clientId: pkce.c, pairCode,
+        notice: `Waiting for operator approval. Have an idk operator approve ${pairCode} at ${config.issuer}/oauth/browser/approve, then click Complete connection again.`,
+      });
+    }
+    if (typeof claimed === 'string') {
+      return renderConnectPage(config, allowed, `Pairing expired, was denied, or was already used (${claimed}). Start pairing again.`, [clear(BROWSER_PKCE_COOKIE)]);
+    }
+    const cookies: string[] = [
+      clear(BROWSER_PKCE_COOKIE),
+      cookie(BROWSER_ACCESS_COOKIE, claimed.accessToken, claimed.expiresIn),
+      ...(claimed.refreshToken === null ? [] : [cookie(BROWSER_REFRESH_COOKIE, claimed.refreshToken, config.refreshTokenSeconds)]),
+      cookie(BROWSER_CLIENT_COOKIE, pkce.c, config.refreshTokenSeconds),
+    ];
+    return redirect(`${config.issuer}/oauth/browser`, 303, cookies);
+  };
+
+  const approveGet: RouteHandler = async (request) => {
+    const person = await operatorOf(request);
+    if (person === null) {
+      return redirect(`${config.issuer}/auth/sign-in?return=${encodeURIComponent('/oauth/browser/approve')}`, 302);
+    }
+    if (!person.capabilities.has('operate')) {
+      return htmlResponse(403, 'This account cannot approve links', '<h1>This account cannot approve links</h1><p>Only an idk operator can approve browser publisher pairing.</p>');
+    }
+    return renderApproveLookupPage(config, person.displayName);
+  };
+
+  const approvePost: RouteHandler = async (request) => {
+    if (!sameOrigin(request)) {
+      return htmlResponse(403, 'Refused', '<h1>Refused</h1><p>This form must come from idk itself.</p>');
+    }
+    const person = await operatorOf(request);
+    if (person === null || !person.capabilities.has('operate')) {
+      return htmlResponse(403, 'This account cannot approve links', '<h1>This account cannot approve links</h1><p>Only an idk operator can approve browser publisher pairing.</p>');
+    }
+    const bytes = await readAtMost(request, 8_192);
+    if (bytes === null) return htmlResponse(413, 'Request too large', '<h1>Request too large</h1>');
+    const form = new URLSearchParams(new TextDecoder('utf-8', { fatal: false }).decode(bytes));
+    const action = form.get('action');
+    const pairCode = normalizePairCode(form.get('pair_code'));
+    if (pairCode === null) {
+      return renderApproveLookupPage(config, person.displayName, 'Enter the 8-character pairing code shown in the bot’s browser (for example ABCD-EFGH).');
+    }
+    const tag = pairStateTag(pairCode);
+    const pending = await store.readPairingRequest(tag, callbackUri);
+    const identity = pending === null ? undefined : allowedClient(pending.clientId);
+    if (pending === null || identity === undefined) {
+      return renderApproveLookupPage(config, person.displayName, 'That pairing code was not found, expired, or was already decided. Ask the bot to start pairing again.');
+    }
+    if (action === 'lookup') {
+      return renderApproveConsentPage({ config, identity, pending, pairCode, operatorName: person.displayName });
+    }
+    if (action !== 'decide') {
+      return renderApproveLookupPage(config, person.displayName, 'Invalid action.');
+    }
+    const decision = form.get('decision');
+    if (decision !== 'approve' && decision !== 'deny') {
+      return renderApproveConsentPage({ config, identity, pending, pairCode, operatorName: person.displayName, error: 'Choose Approve or Deny.' });
+    }
+    let approved: string[] | null = null;
+    if (decision === 'approve') {
+      const allowedScopes = new Set<string>([...identityScopes(identity), OFFLINE_ACCESS]);
+      approved = [...new Set(form.getAll('scope'))].filter((s) => pending.scopes.includes(s) && allowedScopes.has(s));
+      if (!approved.some((s) => s !== OFFLINE_ACCESS)) {
+        return renderApproveConsentPage({
+          config, identity, pending, pairCode, operatorName: person.displayName,
+          error: 'Choose at least one tool scope, or deny.',
+        });
+      }
+      if (await store.switchedOff()) {
+        return htmlResponse(503, 'Stewardship is switched off', '<h1>Stewardship is switched off</h1><p>Nothing was linked.</p>');
+      }
+    }
+    const decided = await store.decidePairing(person.principal.id, tag, callbackUri, approved).catch(() => null);
+    if (decided === null) {
+      return renderApproveLookupPage(config, person.displayName, 'That pairing request expired or was already decided.');
+    }
+    if (decided.grantId === null) {
+      return htmlResponse(200, 'Pairing denied', `<h1>Pairing denied</h1><p>No grant was created for <code>${escape(identity.subject)}</code>.</p>`);
+    }
+    return htmlResponse(200, 'Pairing approved',
+      `<h1>Pairing approved</h1>` +
+      `<div class="ok"><p>Approved <strong>${escape(identity.name)}</strong> (<code>${escape(identity.subject)}</code>) on <code>${escape(config.environment)}</code>.</p>` +
+      `<p>Have ${escape(identity.name)} click <strong>Complete connection</strong> in its own browser within <strong>2 minutes</strong>.</p></div>` +
+      `<dl><dt>Grant ID</dt><dd><code>${escape(decided.grantId)}</code></dd>` +
+      `<dt>Client ID</dt><dd><code>${escape(decided.clientId)}</code></dd>` +
+      `<dt>Approved scopes</dt><dd><code>${escape(decided.scopes.join(', '))}</code></dd></dl>` +
+      `<p>Your browser holds no bot tokens. You can revoke this grant at any time via <code>/v1/admin/mcp/grants/${escape(decided.grantId)}/revoke</code> or the <strong>steward</strong> kill switch.</p>`);
   };
 
   const connect: RouteHandler = async (request) => {
@@ -485,6 +750,9 @@ export function createBrowserBridgeRoutes(deps: BrowserBridgeDependencies): Rout
 
   return [
     { pattern: '/oauth/browser', methods: { GET: home } },
+    { pattern: '/oauth/browser/pair', methods: { POST: startPairing } },
+    { pattern: '/oauth/browser/complete', methods: { POST: completePairing } },
+    { pattern: '/oauth/browser/approve', methods: { GET: approveGet, POST: approvePost } },
     { pattern: '/oauth/browser/connect', methods: { POST: connect } },
     { pattern: '/oauth/browser/callback', methods: { GET: callback } },
     { pattern: '/oauth/browser/tool', methods: { POST: tool } },
