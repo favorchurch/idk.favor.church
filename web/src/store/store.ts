@@ -875,6 +875,24 @@ export function openableNow(s: Pick<State, 'locked' | 'conversations'>, id: stri
   return s.locked[id] === true && had !== undefined && device.keyFor(had.deviceKeyId) !== undefined;
 }
 
+/**
+ * A picture's preview lives only in this tab, so the service's copy of a conversation never has
+ * one. Read again, a conversation keeps the previews this tab already holds for the same files,
+ * or the pictures turn into icons and their previews are let go.
+ */
+function keepPreviews(c: Conversation, had: Conversation | undefined): Conversation {
+  const held = new Map((had?.messages ?? []).flatMap((m) => m.attachments ?? []).filter((a) => a.preview).map((a) => [a.id, a.preview]));
+  if (!held.size) return c;
+  return {
+    ...c,
+    messages: c.messages.map((m) =>
+      m.attachments?.some((a) => !a.preview && held.has(a.id))
+        ? { ...m, attachments: m.attachments.map((a) => (!a.preview && held.has(a.id) ? { ...a, preview: held.get(a.id) } : a)) }
+        : m,
+    ),
+  };
+}
+
 export function loadConversation(id: string, force = false): Promise<void> {
   if (!force && state.loaded[id] && !openableNow(state, id)) return Promise.resolve();
   return once(`conversation:${id}`, async () => {
@@ -900,7 +918,7 @@ export function loadConversation(id: string, force = false): Promise<void> {
             }),
           }
         : opened;
-      actions.putConversation(sweepFiles([{ ...c, busy: false }])[0]!);
+      actions.putConversation(sweepFiles([{ ...keepPreviews(c, had), busy: false }])[0]!);
       update((s) => ({ ...s, locked: { ...s.locked, [id]: locked } }));
     } catch (error) {
       if (error instanceof ApiError && error.notFound) {

@@ -8,7 +8,8 @@ import { runTurn } from '../src/services/ask';
 import { fromFile } from '../src/services/attachments';
 import { startLive } from '../src/services/live';
 import { submit } from '../src/services/request';
-import { actions, FILE_GONE, getState, localDate } from '../src/store/store';
+import { actions, FILE_GONE, getState, loadConversation, localDate } from '../src/store/store';
+import { setFetch } from '../src/api/http';
 import { bootAs, render, settle } from './helpers';
 
 const yesterday = () => localDate(Date.now() - 86400000);
@@ -53,6 +54,24 @@ describe('a picture preview', () => {
     await actions.deleteConversation('staff', 'c-email');
     expect(getState().conversations.some((x) => x.id === 'c-email')).toBe(false);
     expect(revoke).toHaveBeenCalledWith('blob:test/kept');
+  });
+
+  it('stays when its conversation is read again from the service, which never has it', async () => {
+    const { fake } = await bootAs('staff');
+    const revoke = vi.spyOn(URL, 'revokeObjectURL');
+    const c = withFile('c-reread', {});
+    setFetch(async (input, init) => {
+      if ((init?.method ?? 'GET').toUpperCase() === 'GET' && input.endsWith('/v1/conversations/c-reread')) {
+        return new Response(JSON.stringify({ conversation: withFile('c-reread', {}) }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return fake.fetch(input, init);
+    });
+    c.messages[0]!.attachments![0]!.preview = 'blob:test/reread';
+    actions.putConversation(c);
+    await loadConversation('c-reread', true);
+    const after = getState().conversations.find((x) => x.id === 'c-reread')!;
+    expect(after.messages[0]!.attachments![0]!.preview).toBe('blob:test/reread');
+    expect(revoke).not.toHaveBeenCalledWith('blob:test/reread');
   });
 
   it('is let go when its file passes its 30 days in an open tab', () => {
