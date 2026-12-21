@@ -11,7 +11,7 @@ import { ApiError } from '../api/http';
 import type { ArticleResponse, ArticleSummary, Capability, ChangeEntry, ConversationItem, MyKnowledgeResponse, Preferences, StewardEscalation } from '../api/types';
 import { forgetPeople, person, remember, VISITOR } from '../data/people';
 import { topicName } from '../data/taxonomy';
-import type { Article, Artifact, Attachment, Block, Contribution, Conversation, Escalation, Flag, Gap, Person, Personal, PrivacySettings, Signal, Source } from '../data/types';
+import type { Article, Artifact, Attachment, Block, Contribution, Conversation, DeviceKey, Escalation, Flag, Gap, Person, Personal, PrivacySettings, Signal, Source } from '../data/types';
 import { release } from '../services/attachments';
 import * as device from '../services/device';
 
@@ -676,6 +676,16 @@ export const actions = {
     });
   },
   /**
+   * A passkey the service just registered. Protection is on from this moment, whether or not the
+   * privacy read that follows succeeds, so new conversations are device-protected straight away.
+   */
+  keyAdded(key: DeviceKey) {
+    update((s) => ({
+      ...s,
+      privacy: { deviceKeys: [...(s.privacy?.deviceKeys ?? []).filter((k) => k.id !== key.id), key], accessLog: s.privacy?.accessLog ?? [] },
+    }));
+  },
+  /**
    * A passkey this tab no longer holds (protection turned off): its conversations lock here at once,
    * and what was opened with it is dropped from memory, not only from the list.
    */
@@ -722,12 +732,25 @@ export const actions = {
     update((s) => ({ ...s, conversations: s.conversations.filter((c) => c.id !== id) }));
     return r;
   },
+  /**
+   * One that the service no longer has (deleted in another tab) counts as deleted. One that fails
+   * does not stop the rest: they are all tried, and the failure is said once at the end.
+   */
   async deleteAllConversations(_who: string) {
+    let failure: unknown = null;
     for (const c of [...state.conversations]) {
-      await api.deleteConversation(c.id);
+      try {
+        await api.deleteConversation(c.id);
+      } catch (error) {
+        if (!(error instanceof ApiError && error.notFound)) {
+          failure ??= error;
+          continue;
+        }
+      }
       deleted.add(c.id);
       update((s) => ({ ...s, conversations: s.conversations.filter((x) => x.id !== c.id) }));
     }
+    if (failure) throw new Error('Some conversations were not deleted.', { cause: failure });
   },
 
   // ----- Shared knowledge -----
@@ -875,6 +898,24 @@ export function openableNow(s: Pick<State, 'locked' | 'conversations'>, id: stri
   return s.locked[id] === true && had !== undefined && device.keyFor(had.deviceKeyId) !== undefined;
 }
 
+/**
+ * A picture's preview lives only in this tab, so the service's copy of a conversation never has
+ * one. Read again, a conversation keeps the previews this tab already holds for the same files,
+ * or the pictures turn into icons and their previews are let go.
+ */
+function keepPreviews(c: Conversation, had: Conversation | undefined): Conversation {
+  const held = new Map((had?.messages ?? []).flatMap((m) => m.attachments ?? []).filter((a) => a.preview).map((a) => [a.id, a.preview]));
+  if (!held.size) return c;
+  return {
+    ...c,
+    messages: c.messages.map((m) =>
+      m.attachments?.some((a) => !a.preview && held.has(a.id))
+        ? { ...m, attachments: m.attachments.map((a) => (!a.preview && held.has(a.id) ? { ...a, preview: held.get(a.id) } : a)) }
+        : m,
+    ),
+  };
+}
+
 export function loadConversation(id: string, force = false): Promise<void> {
   if (!force && state.loaded[id] && !openableNow(state, id)) return Promise.resolve();
   return once(`conversation:${id}`, async () => {
@@ -900,7 +941,7 @@ export function loadConversation(id: string, force = false): Promise<void> {
             }),
           }
         : opened;
-      actions.putConversation(sweepFiles([{ ...c, busy: false }])[0]!);
+      actions.putConversation(sweepFiles([{ ...keepPreviews(c, had), busy: false }])[0]!);
       update((s) => ({ ...s, locked: { ...s.locked, [id]: locked } }));
     } catch (error) {
       if (error instanceof ApiError && error.notFound) {

@@ -13,7 +13,7 @@ import { accessLine, PASSKEY_TROUBLE, PRIVACY } from '../data/privacy';
 import { DeviceError, deviceSupported, enable, forget } from '../services/device';
 import { canSee, conversationsOf, gapsOf, VISIBILITY_LABEL } from '../store/access';
 import { setCorner } from '../store/layout';
-import { actions, devicePreferred, loadPrivacy, personalOf, refreshConversations, shownTitle, useStore, useViewer } from '../store/store';
+import { actions, devicePreferred, isLocked, loadPrivacy, personalOf, refreshConversations, shownTitle, useStore, useViewer } from '../store/store';
 
 type Asking = 'conversations' | 'reading' | 'basecamp' | 'device-on' | 'device-off' | null;
 
@@ -53,7 +53,9 @@ export function YouPage() {
     setPasskey({ busy: true, trouble: '' });
     let unlocked = true;
     try {
-      ({ unlocked } = await enable());
+      const { unlocked: opened, ...key } = await enable();
+      unlocked = opened;
+      actions.keyAdded(key);
     } catch (error) {
       setPasskey({ busy: false, trouble: PASSKEY_TROUBLE[error instanceof DeviceError ? error.code : 'refused'] ?? PASSKEY_TROUBLE.refused! });
       return;
@@ -370,7 +372,7 @@ export function YouPage() {
                 const conv = conversations.find((c) => c.id === entry.conversationId);
                 return (
                   <li key={entry.id}>
-                    <span>{accessLine(entry, conv ? shownTitle(conv, state.locked[conv.id]) : null)}</span>
+                    <span>{accessLine(entry, conv ? shownTitle(conv, isLocked(state, conv)) : null)}</span>
                   </li>
                 );
               })}

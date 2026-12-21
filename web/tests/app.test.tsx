@@ -162,6 +162,34 @@ describe('copying an answer', () => {
   });
 });
 
+describe('trying a reply again', () => {
+  const tryButtons = (el: HTMLElement) =>
+    [...el.querySelectorAll<HTMLButtonElement>('.msg__tools button')].filter((b) => /try again|retry/.test(b.textContent ?? ''));
+
+  it('offers no retry on a finished answer, which the service would refuse', async () => {
+    const { el, unmount } = await open('/ask/c-email');
+    expect(tryButtons(el)).toEqual([]);
+    await unmount();
+  });
+
+  it('offers it on a reply that failed, even after B3 wrote below it', async () => {
+    const { el, unmount } = await open('/ask/c-email');
+    const c = getState().conversations.find((x) => x.id === 'c-email')!;
+    const reply = c.messages.findLast((m) => m.from === 'idk')!;
+    await act(async () => actions.patchConversation('c-email', (x) => ({
+      ...x,
+      messages: [...x.messages.map((m) => (m.id === reply.id ? { ...m, failed: true } : m)),
+        { id: 'm-synthetic-follow-up', from: 'idk', text: 'Synthetic follow-up from B3.', followUp: 'gap-synthetic' }],
+    })));
+    await settle(4);
+    const buttons = tryButtons(el);
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]?.textContent?.trim()).toBe('try again');
+    expect(buttons[0]?.closest('li')?.textContent).not.toContain('Synthetic follow-up from B3.');
+    await unmount();
+  });
+});
+
 describe('editing a field of a request', () => {
   async function editing() {
     const view = await open('/ask/c-email');
@@ -436,6 +464,62 @@ describe('starting a conversation from the home page', () => {
     await act(async () => retry?.click());
     await settle(8);
     expect(starts()).toBe(2);
+    await unmount();
+  });
+});
+
+describe('a file attached on the home page and never sent', () => {
+  async function attachOnHome() {
+    const got = useFake('staff', 0.02);
+    update((s) => ({ ...s, phase: 'booting' }));
+    await act(async () => navigate('/'));
+    const view = await render(<App />);
+    await until(() => getState().phase !== 'booting');
+    await settle(6);
+    const before = new Set(getState().conversations.map((c) => c.id));
+    const pick = view.el.querySelector<HTMLInputElement>('input[type="file"]');
+    expect(pick).not.toBeNull();
+    await act(async () => {
+      Object.defineProperty(pick!, 'files', { configurable: true, value: [new File(['hello'], 'notes.txt', { type: 'text/plain' })] });
+      pick!.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await settle(6);
+    const made = getState().conversations.find((c) => !before.has(c.id));
+    expect(made).toBeDefined();
+    return { ...view, ...got, id: made!.id };
+  }
+
+  it('takes away the empty conversation started for it when the person leaves', async () => {
+    const { unmount, id } = await attachOnHome();
+    await act(async () => navigate('/knowledge'));
+    await settle(8);
+    expect(getState().conversations.some((c) => c.id === id)).toBe(false);
+    await unmount();
+  });
+
+  it('keeps it when the person opens that conversation', async () => {
+    const { unmount, id } = await attachOnHome();
+    await act(async () => navigate(`/ask/${id}`));
+    await settle(8);
+    expect(getState().conversations.some((c) => c.id === id)).toBe(true);
+    await unmount();
+  });
+});
+
+describe('the access log', () => {
+  it('names a locked conversation as the sidebar does', async () => {
+    const { el, unmount } = await open('/you');
+    const now = new Date().toISOString();
+    await act(async () =>
+      update((s) => ({
+        ...s,
+        conversations: [{ id: 'c-sealed', owner: s.viewerId, title: '', startedAt: now, updatedAt: now, busy: false, artifact: null, protection: 'device', deviceKeyId: 'key-held-elsewhere', messages: [] }, ...s.conversations],
+        privacy: { deviceKeys: s.privacy?.deviceKeys ?? [], accessLog: [{ id: 'log-sealed', conversationId: 'c-sealed', at: now, reason: 'a synthetic review', outcome: 'device-locked' }] },
+      })),
+    );
+    await settle(2);
+    const line = [...el.querySelectorAll('ul.access li')].map((x) => x.textContent).join(' ');
+    expect(line).toContain('“Locked conversation”');
     await unmount();
   });
 });
@@ -1050,6 +1134,51 @@ describe('deleting every conversation', () => {
     expect(getState().conversations).toHaveLength(before);
     await unmount();
   });
+
+  it('counts one the service no longer has as deleted, and goes on to the rest', async () => {
+    const { el, unmount, fake } = await open('/you');
+    expect(getState().conversations.length).toBeGreaterThan(1);
+    const { setFetch } = await import('../src/api/http');
+    let first = true;
+    setFetch(async (input, init) => {
+      if ((init?.method ?? 'GET').toUpperCase() === 'DELETE' && input.includes('/conversations/') && first) {
+        first = false;
+        return new Response(JSON.stringify({ error: 'not_found' }), { status: 404, headers: { 'content-type': 'application/json' } });
+      }
+      return fake.fetch(input, init);
+    });
+    const all = [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'delete all')!;
+    await act(async () => all.click());
+    const yes = [...document.querySelectorAll<HTMLButtonElement>('dialog button')].find((b) => b.textContent === 'delete all of them')!;
+    await act(async () => yes.click());
+    await settle(8);
+    expect(getState().conversations).toHaveLength(0);
+    expect(el.querySelector('[role="alert"]')?.textContent ?? '').not.toContain('didn’t delete');
+    await unmount();
+  });
+
+  it('tries every one even when one fails, and says so once', async () => {
+    const { el, unmount, fake } = await open('/you');
+    const before = getState().conversations.length;
+    expect(before).toBeGreaterThan(1);
+    const { setFetch } = await import('../src/api/http');
+    let first = true;
+    setFetch(async (input, init) => {
+      if ((init?.method ?? 'GET').toUpperCase() === 'DELETE' && input.includes('/conversations/') && first) {
+        first = false;
+        return new Response('{}', { status: 503, headers: { 'content-type': 'application/json' } });
+      }
+      return fake.fetch(input, init);
+    });
+    const all = [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'delete all')!;
+    await act(async () => all.click());
+    const yes = [...document.querySelectorAll<HTMLButtonElement>('dialog button')].find((b) => b.textContent === 'delete all of them')!;
+    await act(async () => yes.click());
+    await settle(8);
+    expect(getState().conversations).toHaveLength(1);
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain('didn’t delete');
+    await unmount();
+  });
 });
 
 describe('deleting one conversation from the sidebar', () => {
@@ -1072,6 +1201,21 @@ describe('deleting one conversation from the sidebar', () => {
     await settle(4);
     expect(row!.querySelector('[role="alert"]')?.textContent).toContain('couldn’t delete it');
     expect(getState().conversations).toHaveLength(before);
+    await unmount();
+  });
+
+  it('names a conversation with no title as the list does, not with empty quotes', async () => {
+    const { el, unmount } = await open('/');
+    const now = new Date().toISOString();
+    await act(async () =>
+      actions.putConversation({ id: 'c-untitled', owner: getState().viewerId, title: '', startedAt: now, updatedAt: now, busy: false, artifact: null, messages: [{ id: 'm-untitled', from: 'you', text: 'Synthetic question.' }] }),
+    );
+    const row = [...el.querySelectorAll<HTMLLIElement>('li.conv')].find((r) => r.textContent?.includes('New conversation'));
+    expect(row).toBeDefined();
+    await act(async () => row!.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!.click());
+    const remove = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent === 'Delete')!;
+    await act(async () => remove.click());
+    expect(document.querySelector('dialog')?.textContent).toContain('“New conversation” goes for good');
     await unmount();
   });
 });
