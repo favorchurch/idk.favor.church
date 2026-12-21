@@ -16,6 +16,8 @@ import { setCorner } from '../store/layout';
 import { useStore } from '../store/store';
 import { NotFound, NotLoaded } from './States';
 
+const messagesWord = (n: number) => `${n} ${n === 1 ? 'message' : 'messages'}`;
+
 const BASE = '/knowledge/b3-questions';
 
 const STATUS: Record<AdminGap['status'], string> = {
@@ -33,7 +35,7 @@ function gist(g: AdminGap): string {
   if (!g.shared) return g.status === 'withdrawn' ? 'The asker took this back. What they shared was deleted.' : 'Closed. What was shared was deleted.';
   if (g.shared.kind === 'summary') return g.shared.summary;
   const asked = [...g.shared.messages].reverse().find((m) => m.from === 'you')?.text ?? '';
-  return asked || `${g.shared.messages.length} messages`;
+  return asked || messagesWord(g.shared.messages.length);
 }
 
 export const useOperator = () => useStore((s) => s.capabilities.includes('operate'));
@@ -79,7 +81,7 @@ export function QuestionsPage() {
         <span className="row__main">
           <strong>{gist(g)}</strong>
           <span>
-            {g.shared ? (g.shared.kind === 'summary' ? 'A summary the asker approved' : `The conversation as it stood, ${g.shared.messages.length} messages`) : 'Nothing kept'}
+            {g.shared ? (g.shared.kind === 'summary' ? 'A summary the asker approved' : `The conversation as it stood, ${messagesWord(g.shared.messages.length)}`) : 'Nothing kept'}
             {g.answers > 0 ? `. ${g.answers} ${g.answers === 1 ? 'answer' : 'answers'} added.` : '.'}
           </span>
         </span>
