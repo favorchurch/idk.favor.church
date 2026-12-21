@@ -53,8 +53,13 @@ export const VISIBILITY_LABEL: Record<Visibility, string> = {
   staff: 'Staff only',
 };
 
+/**
+ * The words of a query, in any script: Korean or accented words are words too. A lone Latin letter
+ * or digit says nothing and is dropped; a lone character of another script (one hanja, one hangul
+ * syllable) can be a whole word, so it stays.
+ */
 function words(query: string) {
-  return query.toLowerCase().split(/\W+/).filter((w) => w.length > 1);
+  return query.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1 || (w !== '' && !/^[a-z0-9]$/.test(w)));
 }
 
 /**

@@ -117,12 +117,13 @@ export function Search() {
       e.preventDefault();
       if (all.length) setActive((i) => (i + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length);
     }
-    if (e.key === 'Enter') {
+    // Enter acts only from the search box: a button inside the dialog (close, a result reached with
+    // Tab) handles its own, and an Enter that confirms typed IME text is not a choice.
+    if (e.key === 'Enter' && e.target === input.current && !e.nativeEvent.isComposing) {
       const hit = all[active];
       if (hit) go(hit.to);
-      // Only once the search has answered and found nothing, and only from the search box: a
-      // button handles its own Enter.
-      else if (query && found !== null && e.target === input.current) ask();
+      // Only once the search has answered and found nothing.
+      else if (query && found !== null) ask();
     }
   }
 
