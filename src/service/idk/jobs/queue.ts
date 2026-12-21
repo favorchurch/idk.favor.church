@@ -122,11 +122,12 @@ export class JobQueue {
     const limit = Math.max(1, Math.min(50, Math.floor(input.limit)));
     await tx.query(
       `UPDATE idk.jobs SET state = 'dead', lease_holder = NULL, lease_until = NULL,
-         last_error = coalesce(last_error, 'lease expired with no attempts left'), updated_at = $2::timestamptz
+         last_error = coalesce(last_error, 'lease expired with no attempts left'), payload = ${FORGET_TEXT},
+         updated_at = $2::timestamptz
        WHERE kind = ANY ($1::text[]) AND state = 'running' AND lease_until < $2::timestamptz AND attempts >= max_attempts`,
       [input.kinds, at(now)],
     );
-    const leased = await tx.query<JobRow>(
+    const leased = await tx.query<JobRow & { run_at: string | Date; created_at: string | Date }>(
       `WITH due AS (
          SELECT id FROM idk.jobs
          WHERE kind = ANY ($1::text[])
@@ -138,10 +139,16 @@ export class JobQueue {
          fence = j.fence + 1, attempts = j.attempts + 1, updated_at = $2::timestamptz
        FROM due WHERE j.id = due.id
        RETURNING j.id, j.kind, j.payload, j.owner_kind, j.owner_id, j.lease_holder, j.fence, j.attempts,
-         j.max_attempts, j.lease_until`,
+         j.max_attempts, j.lease_until, j.run_at, j.created_at`,
       [input.kinds, at(now), limit, input.holder, at(now + this.#leaseMs)],
     );
-    return leased.rows.map((row) => ({
+    // Run in the order they were due, then made: a follow-up written after another is sent after it.
+    const order = (row: { run_at: string | Date; created_at: string | Date; id: string }) => [ms(row.run_at), ms(row.created_at), row.id] as const;
+    const rows = [...leased.rows].sort((a, b) => {
+      const [x, y] = [order(a), order(b)];
+      return x[0] - y[0] || x[1] - y[1] || (x[2] < y[2] ? -1 : x[2] > y[2] ? 1 : 0);
+    });
+    return rows.map((row) => ({
       id: row.id,
       kind: row.kind,
       payload: row.payload,
@@ -151,7 +158,7 @@ export class JobQueue {
       attempts: row.attempts,
       maxAttempts: row.max_attempts,
       leaseUntil: ms(row.lease_until),
-    })).sort((a, b) => (a.id < b.id ? -1 : 1));
+    }));
   }
 
   /** Marks the job done. False, and nothing written, unless this is the current unexpired lease. */
