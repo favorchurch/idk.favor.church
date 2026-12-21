@@ -48,6 +48,8 @@ describe('search ranking', () => {
       expect((await search(tx, 'rost', {}, 5, true, 'typed')).map((h) => h.article.slug)).toEqual(['synthetic-roster']);
       expect((await search(tx, 'team ros', {}, 5, true, 'typed')).map((h) => h.article.slug)).toEqual(['synthetic-roster']);
       expect(await search(tx, 'hymn ros', {}, 5, true, 'typed')).toEqual([]);
+      // "or" offers a choice: either word finds the article.
+      expect((await search(tx, 'hymn or roster', {}, 5, true, 'typed')).map((h) => h.article.slug)).toEqual(['synthetic-roster']);
     });
   });
 });
@@ -59,5 +61,8 @@ describe('the word still being typed', () => {
     expect(typedPrefix('team -ros')).toBeNull();
     expect(typedPrefix('"team ros')).toBeNull();
     expect(typedPrefix('team ')).toBeNull();
+    expect(typedPrefix('hymn or ros')).toBeNull();
+    expect(typedPrefix('hymn OR ros')).toBeNull();
+    expect(typedPrefix('orange ros')).toEqual({ rest: 'orange ', prefix: 'ros' });
   });
 });
