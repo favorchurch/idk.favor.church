@@ -204,6 +204,18 @@ describe('contributions', () => {
     expect(mine.body.contributions.find((c) => c.id === sent.body.id)).toMatchObject({ status: 'returned' });
     expect((await h.json<{ version: number }>('ana', '/v1/knowledge/articles/weekend-email')).body.version).toBe(4);
   });
+  it('takes a correction to a long article, as large as a direct edit may be', async () => {
+    // Within the 200-block limit, and over the 64 KiB this route used to read.
+    const long = Array.from({ length: 180 }, (_, i) => paragraph(`Synthetic paragraph ${i}: ${'words that make the article long. '.repeat(13)}`));
+    const sent = await h.json('ben', '/v1/knowledge/contributions', {
+      method: 'POST',
+      body: {
+        articleId: A.email, baseRevisionId: await h.current(A.email), title: 'The weekend email', summary: 'How the weekend email request works.',
+        blocks: [{ t: 'answer', text: 'Send the brief by **Monday noon**.[^1]' }, ...long], note: 'A long correction.',
+      },
+    });
+    expect(sent.status).toBe(201);
+  });
 });
 
 describe('endorsements', () => {

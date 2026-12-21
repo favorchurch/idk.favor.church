@@ -284,7 +284,7 @@ async function contributionsOf(tx: Queryable, reader: Reader, readable: Readonly
 export async function contribute(tx: Queryable, reader: Reader, person: Person, body: Record<string, unknown>, at: number, linkHosts: readonly string[]): Promise<Result<ContributionView>> {
   const { articleId, baseRevisionId, title, summary, blocks, note, audiences, campuses } = body;
   if (typeof articleId !== 'string' || typeof baseRevisionId !== 'string' || typeof title !== 'string' ||
-      (summary !== undefined && typeof summary !== 'string') || !Array.isArray(blocks) ||
+      (summary !== undefined && typeof summary !== 'string') || !Array.isArray(blocks) || blocks.length > 400 ||
       (note !== undefined && typeof note !== 'string')) {
     return fail('bad_request', 'Send { articleId, baseRevisionId, title, summary, blocks, note }. New articles are not taken here yet.');
   }
