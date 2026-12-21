@@ -72,6 +72,8 @@ async function save(id: string, key: string, value: string, before: Artifact) {
  * confirmation shows word for word, or null if the request changed and must be read again.
  */
 export async function confirm(id: string): Promise<Confirmation | null> {
+  // An edit still on its way would move the revision on: confirm what it leaves, not what was before it.
+  await edits.get(id)?.catch(() => {});
   // A file that passed its 30 days comes off first; that is a change, and voids this.
   actions.sweepFiles();
   const a = artifactOf(id);
