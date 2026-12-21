@@ -307,9 +307,11 @@ export async function rollbackInTx(tx: Queryable, input: {
   const target = (await tx.query<RevisionText>(
     `SELECT id, title, summary, blocks, author_kind, author_id, version, base_revision_id, note, audiences, campuses, article_kind, article_state, authorship,
        agent_path, agent_commit
-     FROM idk.revisions WHERE article_id = $1 AND change <> 'contribution' AND version < $2
-     ORDER BY version DESC LIMIT 1`, [input.articleId, current.current_version])).rows[0];
-  if (target === undefined) return refuse('invalid', 'There is no earlier version to roll back to.');
+     FROM idk.revisions WHERE article_id = $1 AND change <> 'contribution' AND version = $2
+     ORDER BY created_at DESC LIMIT 1`, [input.articleId, current.current_version - 1])).rows[0];
+  // Published versions are numbered one after another. The one before is the only one a rollback
+  // restores: one hidden from this person (outside their View) is not skipped for an older one.
+  if (target === undefined) return refuse('invalid', 'There is no earlier version you can roll back to.');
   return publishInTx(tx, {
     actor: input.actor,
     author: { kind: target.author_kind, id: target.author_id },
