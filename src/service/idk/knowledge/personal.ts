@@ -31,9 +31,16 @@ export async function star(tx: Queryable, reader: Reader, articleKey: string, at
   return done(null);
 }
 
-/** Unstarring never needs the article to be readable: a person may always clear their own state. */
-export async function unstar(tx: Queryable, reader: Reader, articleId: string): Promise<void> {
-  await tx.query('DELETE FROM idk.stars WHERE owner_id = $1 AND article_id::text = $2', [reader.actorId, articleId]);
+/**
+ * Unstarring never needs the article to be readable: a person may always clear their own state.
+ * It takes the same keys as starring: the article's id, its slug, or an old slug.
+ */
+export async function unstar(tx: Queryable, reader: Reader, articleKey: string): Promise<void> {
+  await tx.query(
+    `DELETE FROM idk.stars WHERE owner_id = $1 AND (article_id::text = $2
+       OR article_id IN (SELECT id FROM idk.articles WHERE slug = $2)
+       OR article_id IN (SELECT article_id FROM idk.article_slug_aliases WHERE slug = $2))`,
+    [reader.actorId, articleKey]);
 }
 
 // ------------------------------------------------------------------ was this useful?
