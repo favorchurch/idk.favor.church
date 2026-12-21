@@ -2,7 +2,7 @@
 // reading it again, so each other refusal says what it is.
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../src/api/http';
-import { previewFailure, sendFailure, whereItStands } from '../src/components/Gap';
+import { previewFailure, sendFailure, takeBackFailure, whereItStands } from '../src/components/Gap';
 import type { Gap } from '../src/data/types';
 
 describe('a refused send', () => {
@@ -48,5 +48,17 @@ describe('a sent question’s line', () => {
     expect(whereItStands(gap('withdrawn', 'B3 is looking into it.'))).not.toMatch(/looking into it/);
     expect(whereItStands(gap('received'))).toBe('B3 has it, and has not started yet.');
     expect(whereItStands(gap('answered', 'B3 added a section.'))).toBe('B3 added a section.');
+  });
+});
+
+describe('lasting refusals', () => {
+  it('does not ask to try again when the conversation is gone or the account cannot send', () => {
+    expect(sendFailure(new ApiError(404, 'not_found'))).toMatch(/no longer here/);
+    expect(previewFailure(new ApiError(403, 'forbidden'))).toMatch(/can’t send questions to B3/);
+    expect(sendFailure(new ApiError(404, 'not_found'))).not.toMatch(/try again/i);
+  });
+  it('says a question B3 already closed has nothing to take back', () => {
+    expect(takeBackFailure(new ApiError(409, 'not_open'))).toMatch(/already closed/);
+    expect(takeBackFailure(new ApiError(503, 'unavailable'))).toMatch(/try again/);
   });
 });
