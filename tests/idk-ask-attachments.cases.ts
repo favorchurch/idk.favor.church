@@ -68,6 +68,31 @@ describe('attachments', () => {
     expect(refused.status).toBe(400);
   });
 
+  it('keeps a file deleted during its upload on the purge list when its bytes could not be removed', async () => {
+    h = await harness();
+    const id = await newConversation(h);
+    const reserved = await json(await h.call('ana', 'POST', '/v1/attachments', { conversationId: id, name: 'error-log.txt', type: 'text/plain', size: TEXT.byteLength }));
+    const file = reserved.id as string;
+    const put = h.objects.put.bind(h.objects);
+    // Deleted while the upload is on its way, and the store then fails to remove what the upload wrote.
+    h.objects.put = async (key, bytes, type) => {
+      expect((await h.call('ana', 'DELETE', `/v1/attachments/${file}`)).status).toBeLessThan(300);
+      h.objects.failRemovals = true;
+      return put(key, bytes, type);
+    };
+    try {
+      expect((await h.call('ana', 'PUT', `/v1/attachments/${file}/content`, TEXT)).status).toBe(404);
+    } finally {
+      h.objects.put = put;
+      h.objects.failRemovals = false;
+    }
+    expect(h.objects.objects.size).toBe(1);
+    const [row] = await db.admin<{ cleanup_verified_at: unknown }>('SELECT cleanup_verified_at FROM idk.attachments WHERE id = $1', [file]);
+    expect(row?.cleanup_verified_at).toBeNull();
+    await purgeExpiredAttachments(db, h.objects, START + DAY);
+    expect(h.objects.objects.size).toBe(0);
+  });
+
   it('lets a file be uploaded again after storing it failed part way', async () => {
     h = await harness();
     const id = await newConversation(h);
