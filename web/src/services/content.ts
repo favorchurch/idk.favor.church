@@ -143,7 +143,7 @@ export interface Issue {
 }
 
 /** Limits that keep one article from being a wall, or a way to hang a browser. PROPOSED numbers. */
-export const LIMITS = { blocks: 200, text: 4000, items: 40, columns: 8, marks: 9, facts: 4 };
+export const LIMITS = { blocks: 200, text: 4000, items: 40, columns: 8, marks: 9, facts: 4, title: 200, summary: 400 };
 
 interface Context {
   sources: Pick<Source, 'title'>[];

@@ -14,6 +14,7 @@ import { person } from '../data/people';
 import type { ArticleAuthorship, KnowledgeCampus, ViewTier, VariantState, Contribution, EscalationReason } from '../data/types';
 import { contribute, editVariant, myKnowledge, preferences, rollbackVariant } from '../api/client';
 import { ArticleBody, diffLines, fromText, plainLines, toText } from '../components/ArticleBody';
+import { LIMITS } from '../services/content';
 import { ago, Byline, Confirm, fmtDate, Icon, Stripe, Title } from '../components/ui';
 import { contributionsOf, escalationFor, escalationsFor, readable, VISIBILITY_LABEL } from '../store/access';
 import { setCorner } from '../store/layout';
@@ -187,8 +188,11 @@ function Editor({ slug }: { slug: string }) {
     !sameOptions(campuses, article.campuses ?? CAMPUS_CODES);
   const changed = moved || title !== article.title || summary !== article.summary || body !== toText(article.blocks) ||
     (direct && (kind !== article.kind || articleState !== article.state || authorship !== article.authorship));
+  // The service refuses an article of more parts than this, so the page says so before it is sent.
+  const parts = fromText(body, from?.blocks).length;
+  const tooLong = parts > LIMITS.blocks;
   const ready = Boolean(opened && title.trim() && summary.trim() && body.trim() && audiences.length && campuses.length &&
-    (!direct || (kind.trim() && authorship)) && changed);
+    (!direct || (kind.trim() && authorship)) && changed && !tooLong);
 
   function changeAudience(tier: ViewTier, checked: boolean) {
     setAudiences((list) => checked
@@ -270,9 +274,9 @@ function Editor({ slug }: { slug: string }) {
       )}
       <form className="form" onSubmit={(event) => { event.preventDefault(); if (ready) void send(); }}>
         <label htmlFor="e-title">Title</label>
-        <input id="e-title" value={title} onChange={(event) => setTitle(event.target.value)} required maxLength={200} />
+        <input id="e-title" value={title} onChange={(event) => setTitle(event.target.value)} required maxLength={LIMITS.title} />
         <label htmlFor="e-sum">Summary</label>
-        <input id="e-sum" value={summary} onChange={(event) => setSummary(event.target.value)} required maxLength={600} />
+        <input id="e-sum" value={summary} onChange={(event) => setSummary(event.target.value)} required maxLength={LIMITS.summary} />
         <fieldset className="variant-settings">
           <legend>View by audience</legend>
           {AUDIENCES.map((tier) => (
@@ -322,6 +326,11 @@ function Editor({ slug }: { slug: string }) {
           You can use <code>## heading</code>, <code>- list</code>, and <code>**bold**</code>. A line such as <code>{'{{ steps #1 }}'}</code> keeps an existing block.
         </p>
         <textarea id="e-body" className="mono" rows={16} value={body} onChange={(event) => setBody(event.target.value)} aria-describedby="e-body-help" required />
+        {tooLong && (
+          <p className="help" role="status">
+            This comes to {parts} parts, and an article can have up to {LIMITS.blocks}. Join or cut some paragraphs to send it.
+          </p>
+        )}
         <label htmlFor="e-note">What changed?</label>
         <input id="e-note" value={note} onChange={(event) => setNote(event.target.value)} maxLength={1000} />
         <div className="acts">
