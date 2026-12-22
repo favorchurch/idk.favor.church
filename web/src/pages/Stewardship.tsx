@@ -14,6 +14,7 @@ import { person } from '../data/people';
 import type { ArticleAuthorship, KnowledgeCampus, ViewTier, VariantState, Contribution, EscalationReason } from '../data/types';
 import { contribute, editVariant, myKnowledge, preferences, rollbackVariant } from '../api/client';
 import { ArticleBody, diffLines, fromText, plainLines, toText } from '../components/ArticleBody';
+import { LIMITS } from '../services/content';
 import { ago, Byline, Confirm, fmtDate, Icon, Stripe, Title } from '../components/ui';
 import { contributionsOf, escalationFor, escalationsFor, readable, VISIBILITY_LABEL } from '../store/access';
 import { setCorner } from '../store/layout';
@@ -38,13 +39,16 @@ export function YoursPage() {
   const all = contributionsOf(state, viewer);
   const open = all.filter((c) => c.status === 'draft' || c.status === 'returned' || c.status === 'checking' || c.status === 'escalated');
   const done = all.filter((c) => c.status === 'published');
+  // A returned correction the writer has already sent again: sending it once more would make a second copy.
+  const sentAgain = (c: Contribution) => c.status === 'returned' &&
+    all.some((o) => o.id !== c.id && o.slug === c.slug && o.status !== 'draft' && Date.parse(o.at) > Date.parse(c.at));
 
   const row = (c: Contribution) => (
     <li key={c.id} className="row row--static">
       <span className="row__main">
         <strong>{c.title}</strong>
         <span>{c.outcome ?? c.note}</span>
-        {(c.status === 'draft' || c.status === 'returned') && c.slug && (
+        {(c.status === 'draft' || c.status === 'returned') && c.slug && !sentAgain(c) && (
           <span className="row__acts">
             <Link className="btn btn--line btn--s" to={`/${c.slug}/edit?draft=${c.id}`}>
               {c.status === 'returned' ? 'fix it and send again' : 'keep writing'}
@@ -89,12 +93,6 @@ export function YoursPage() {
         Your drafts, what you sent, and what came of it. Only you see this page. What you publish is shared: it carries
         your name as its writer.
       </p>
-      <div className="acts">
-        <Link className="btn btn--ink" to="/knowledge/new">
-          <Icon name="plus" size={16} /> write a new article
-        </Link>
-      </div>
-
       <section aria-labelledby="y-open">
         <Title as="h2" className="title--m" id="y-open">
           in progress
@@ -164,6 +162,10 @@ function Editor({ slug }: { slug: string }) {
   const [title, setTitle] = useState(from?.title ?? '');
   const [summary, setSummary] = useState(from?.summary ?? '');
   const [body, setBody] = useState(from ? toText(from.blocks) : '');
+  // The blocks the text was made from. A line such as {{ steps #2 }} names a block by its place in
+  // these, so it keeps meaning the same block after a newer version arrives and the writer chooses to
+  // write on it, where the second block may be a different one.
+  const [kept] = useState(() => from?.blocks ?? []);
   const [note, setNote] = useState(draft?.note ?? '');
   const [audiences, setAudiences] = useState<readonly ViewTier[]>(article?.audiences ?? [article?.visibility ?? 'signed-in']);
   const [campuses, setCampuses] = useState<readonly KnowledgeCampus[]>(article?.campuses ?? CAMPUS_CODES);
@@ -187,8 +189,11 @@ function Editor({ slug }: { slug: string }) {
     !sameOptions(campuses, article.campuses ?? CAMPUS_CODES);
   const changed = moved || title !== article.title || summary !== article.summary || body !== toText(article.blocks) ||
     (direct && (kind !== article.kind || articleState !== article.state || authorship !== article.authorship));
+  // The service refuses an article of more parts than this, so the page says so before it is sent.
+  const parts = fromText(body, from?.blocks).length;
+  const tooLong = parts > LIMITS.blocks;
   const ready = Boolean(opened && title.trim() && summary.trim() && body.trim() && audiences.length && campuses.length &&
-    (!direct || (kind.trim() && authorship)) && changed);
+    (!direct || (kind.trim() && authorship)) && changed && !tooLong);
 
   function changeAudience(tier: ViewTier, checked: boolean) {
     setAudiences((list) => checked
@@ -200,7 +205,7 @@ function Editor({ slug }: { slug: string }) {
     if (!opened || !article) return;
     setSending(true);
     setError('');
-    const text = { title: title.trim(), summary: summary.trim(), blocks: fromText(body, from?.blocks), note: note.trim() };
+    const text = { title: title.trim(), summary: summary.trim(), blocks: fromText(body, kept), note: note.trim() };
     try {
       if (rollback) {
         await rollbackVariant(slug, opened, reason.trim());
@@ -270,9 +275,9 @@ function Editor({ slug }: { slug: string }) {
       )}
       <form className="form" onSubmit={(event) => { event.preventDefault(); if (ready) void send(); }}>
         <label htmlFor="e-title">Title</label>
-        <input id="e-title" value={title} onChange={(event) => setTitle(event.target.value)} required maxLength={200} />
+        <input id="e-title" value={title} onChange={(event) => setTitle(event.target.value)} required maxLength={LIMITS.title} />
         <label htmlFor="e-sum">Summary</label>
-        <input id="e-sum" value={summary} onChange={(event) => setSummary(event.target.value)} required maxLength={600} />
+        <input id="e-sum" value={summary} onChange={(event) => setSummary(event.target.value)} required maxLength={LIMITS.summary} />
         <fieldset className="variant-settings">
           <legend>View by audience</legend>
           {AUDIENCES.map((tier) => (
@@ -322,6 +327,11 @@ function Editor({ slug }: { slug: string }) {
           You can use <code>## heading</code>, <code>- list</code>, and <code>**bold**</code>. A line such as <code>{'{{ steps #1 }}'}</code> keeps an existing block.
         </p>
         <textarea id="e-body" className="mono" rows={16} value={body} onChange={(event) => setBody(event.target.value)} aria-describedby="e-body-help" required />
+        {tooLong && (
+          <p className="help" role="status">
+            This comes to {parts} parts, and an article can have up to {LIMITS.blocks}. Join or cut some paragraphs to send it.
+          </p>
+        )}
         <label htmlFor="e-note">What changed?</label>
         <input id="e-note" value={note} onChange={(event) => setNote(event.target.value)} maxLength={1000} />
         <div className="acts">

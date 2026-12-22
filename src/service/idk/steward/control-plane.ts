@@ -490,7 +490,7 @@ export class StewardControlPlane {
     return this.options.publisher.publish({ ...input, actor: worker.principal });
   }
 
-  async rollback(worker: WorkerContext, input: { articleId: string; expectedRevisionId: string; reason: string }): Promise<PublishOutcome> {
+  async rollback(worker: WorkerContext, input: { articleId: string; expectedRevisionId: string; reason: string; keepScope?: boolean }): Promise<PublishOutcome> {
     await this.#write(worker, async () => undefined);
     return this.options.publisher.rollback({ ...input, actor: worker.principal });
   }

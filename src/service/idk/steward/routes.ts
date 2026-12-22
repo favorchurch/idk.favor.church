@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { AgentVersionBody, AudienceSettings, SettingsBody, StateSetting } from '../knowledge/settings.js';
 import { b3Kinds } from '../../../domain/idk/activity.js';
+import { LIMITS } from '../../../domain/idk/blocks.js';
 import { gapResolutions, gapStatuses, gapTriages } from '../../../domain/idk/steward.js';
 import type { PublishOutcome } from '../../../ports/idk/publisher.js';
 import type { RequestAuthenticator, WorkerContext } from '../../../ports/idk/request-context.js';
@@ -8,7 +9,7 @@ import { jsonResponse, type RouteDefinition, type RouteHandler } from '../../rou
 import { TOOLS } from '../mcp/tools.js';
 import type { StewardConfig } from './config.js';
 import { ASSET_MEDIA_TYPES, type StewardControlPlane } from './control-plane.js';
-import { fail, readJson, requireScope, uuidParam, workerRoute } from './http.js';
+import { fail, HttpError, readJson, requireScope, uuidParam, workerRoute } from './http.js';
 
 /**
  * `/v1/steward/*`: Bananabot's control plane, version 1. Worker credential only, one scope per
@@ -72,13 +73,14 @@ const Publish = z.object({
   settings: SettingsBody.extend({ agentVersion: AgentVersionBody.nullable().optional() }).optional(),
   create: z.object({ slug: slugId, familyOf: uuid.optional(), nodeId: slugId.optional(), proposerId: text(150).optional() }).strict().optional(),
   title: text(200),
-  summary: z.string().max(600),
-  blocks: z.array(z.unknown()).max(400),
+  summary: z.string().max(LIMITS.summary),
+  blocks: z.array(z.unknown()).max(LIMITS.blocks),
   change: z.enum(['published', 'updated', 'corrected', 'rolled-back']),
   note: z.string().max(600),
-  sources: z.array(z.object({ sourceId: text(120), sourceVersion: text(120), evidenceId: text(200) }).strict()).max(50),
+  sources: z.array(z.object({ sourceId: text(120), sourceVersion: text(120), evidenceId: text(200) }).strict()).max(40),
 }).strict();
-const Rollback = z.object({ articleId: uuid, expectedRevisionId: uuid, reason: text(600) }).strict();
+// keepScope only narrows: a caller that may not change who reads an article asks for it.
+const Rollback = z.object({ articleId: uuid, expectedRevisionId: uuid, reason: text(600), keepScope: z.literal(true).optional() }).strict();
 const Deprecate = z.object({ articleId: uuid, expectedRevisionId: uuid, replacementId: uuid.nullable().default(null),
   reason: text(600) }).strict();
 const Source = z.object({
@@ -176,8 +178,11 @@ export function stewardRoutes({ auth, plane, workerToolLimits }: {
       try {
         const read = await plane.article(worker, input.articleId) as { article?: { audiences?: readonly string[]; campuses?: readonly string[] } };
         current = read.article;
-      } catch {
-        return;
+      } catch (error) {
+        // A refusal (no such article) stands. Otherwise the check could not be made, so the change
+        // is not let through unchecked.
+        if (error instanceof HttpError) throw error;
+        fail(503, 'unavailable');
       }
       if (current?.audiences !== undefined && current.campuses !== undefined &&
           (!sameStringSet(current.audiences, input.settings.audiences) || !sameStringSet(current.campuses, input.settings.campuses))) {
@@ -294,8 +299,12 @@ export function stewardRoutes({ auth, plane, workerToolLimits }: {
     {
       pattern: '/v1/steward/rollback',
       methods: {
-        POST: workerRoute(auth, S.knowledgePublish, async (worker, request) =>
-          published(await plane.rollback(worker, await body(request, Rollback)))),
+        POST: workerRoute(auth, S.knowledgePublish, async (worker, request) => {
+          const { keepScope, ...input } = await body(request, Rollback);
+          const locked = workerToolLimits !== undefined && workerToolLimits.subjects.has(worker.principal.id) &&
+            workerToolLimits.forbidAudienceChange;
+          return published(await plane.rollback(worker, { ...input, ...(locked || keepScope === true ? { keepScope: true } : {}) }));
+        }),
       },
     },
     {
