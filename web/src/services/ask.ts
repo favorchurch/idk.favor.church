@@ -195,7 +195,12 @@ async function stream(convId: string, turn: { pending: string; youPending?: stri
   let stillWriting = false;
   try {
     await open((e) => {
-      if (e.event === 'message') token.replyId = e.data.replyId;
+      if (e.event === 'message') {
+        token.replyId = e.data.replyId;
+        // Stop was pressed before the service named the reply: stop it there now, so the model call
+        // ends too and the page hears "stopped" from the service as usual.
+        if (token.stopped) void stopNamed(convId, token);
+      }
       if (e.event === 'done' && e.data.status === 'streaming') stillWriting = true;
       if (e.event === 'done' || e.event === 'error') ended = true;
       applyTurnEvent(convId, e, turn);
@@ -365,20 +370,30 @@ export async function runTurn(id: string, text: string, files: Attachment[] = []
   );
 }
 
-/** Stops the reply being written, by its id. What has arrived stays, and is marked stopped. */
+/**
+ * Stops the reply being written, by its id. What has arrived stays, and is marked stopped. Before
+ * the service has named the reply, the stop waits for the name: cutting the read alone would leave
+ * the service writing (and the model running) with the page showing nothing of it.
+ */
 export async function stopTurn(id: string) {
   const token = running.get(id);
-  if (!token) return;
+  if (!token || token.stopped) return;
   token.stopped = true;
-  if (token.replyId) {
-    try {
-      await api.stopTurn(id, token.replyId);
-      return;
-    } catch {
-      // The service did not hear it. Stop reading here, so the page stops changing.
-    }
+  if (token.replyId) return stopNamed(id, token);
+  // A service that never names it: stop reading after a while, as before.
+  setTimeout(() => { if (token.replyId === null) token.controller.abort(); }, STOP_UNNAMED_MS);
+}
+
+/** How long a stop waits for the service to name the reply before it stops reading instead. */
+const STOP_UNNAMED_MS = 3_000;
+
+async function stopNamed(convId: string, token: Running) {
+  try {
+    await api.stopTurn(convId, token.replyId!);
+  } catch {
+    // The service did not hear it. Stop reading here, so the page stops changing.
+    token.controller.abort();
   }
-  token.controller.abort();
 }
 
 /** The reply to the last thing the person said. Anything B3 sent since is not it. */
