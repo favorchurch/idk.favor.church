@@ -106,6 +106,8 @@ export function patchMessage(convId: string, messageId: string, fn: (m: Message)
 function settleArtifact(c: Conversation, next: Artifact | null | undefined): Conversation {
   if (next === undefined) return c;
   if (locked(c.artifact) && next && !locked(next) && c.artifact?.draftId === next.draftId) return c;
+  // An edit's answer may have landed with a newer revision of the same draft first.
+  if (next && c.artifact && c.artifact.draftId === next.draftId && c.artifact.revision > next.revision) return c;
   return { ...c, artifact: next };
 }
 
