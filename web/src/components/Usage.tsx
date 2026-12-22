@@ -2,14 +2,20 @@ import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { Icon } from './ui';
 import './usage.css';
 
-/** Reset time is displayed in the viewer's local timezone, in Favor's format: "Fri 6AM". */
-export function formatUsageReset(value: string): string {
+const WEEK_MS = 6 * 24 * 60 * 60 * 1000;
+
+/** Reset time is displayed in the viewer's local timezone, in Favor's format: "Fri 6AM". The
+ *  period is monthly, so a reset more than six days off names its date ("Jan 23 6AM"): a weekday
+ *  alone would read as this week. */
+export function formatUsageReset(value: string, now: number = Date.now()): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '';
-  const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'short' }).format(date);
+  const day = Math.abs(date.getTime() - now) > WEEK_MS
+    ? new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(date)
+    : new Intl.DateTimeFormat('en-US', { weekday: 'short' }).format(date);
   const hour = date.getHours();
   const minutes = date.getMinutes();
-  return `${weekday} ${hour % 12 || 12}${minutes ? `:${String(minutes).padStart(2, '0')}` : ''}${hour < 12 ? 'AM' : 'PM'}`;
+  return `${day} ${hour % 12 || 12}${minutes ? `:${String(minutes).padStart(2, '0')}` : ''}${hour < 12 ? 'AM' : 'PM'}`;
 }
 
 /** A small disclosure, not a hover tip, so it works by touch and keyboard. Escape or a tap
@@ -21,9 +27,14 @@ export function UsageTooltip({ nearLimit }: { nearLimit: boolean }) {
     if (!el) return;
     const close = (event: Event) => {
       if (!el.open) return;
-      if (event instanceof KeyboardEvent ? event.key === 'Escape' : !el.contains(event.target as Node)) {
+      if (event instanceof KeyboardEvent) {
+        // Escape elsewhere, as in the composer, belongs to that place: it neither closes the tip
+        // nor pulls focus here.
+        if (event.key !== 'Escape' || !el.contains(document.activeElement)) return;
         el.open = false;
-        if (event instanceof KeyboardEvent) el.querySelector('summary')?.focus();
+        el.querySelector('summary')?.focus();
+      } else if (!el.contains(event.target as Node)) {
+        el.open = false;
       }
     };
     document.addEventListener('keydown', close);
