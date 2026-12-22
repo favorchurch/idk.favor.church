@@ -48,4 +48,37 @@ describe('a link to a renamed section', () => {
     history.replaceState(null, '', '/');
     await unmount();
   });
+
+  it('lands on the section once the article arrives, however long its read takes', async () => {
+    const got = useFake('staff', 0.02);
+    let release: () => void = () => {};
+    setFetch(async (input, init) => {
+      if (/\/v1\/knowledge\/articles\/first-week$/.test(input)) {
+        const answer = await got.fake.fetch(input, init);
+        return new Promise<Response>((done) => { release = () => done(answer); });
+      }
+      return got.fake.fetch(input, init);
+    });
+    const landed: string[] = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) { landed.push(this.id); };
+    try {
+      // Not read yet in this tab.
+      update((s) => ({ ...s, phase: 'booting', full: {} }));
+      await act(async () => navigate('/first-week#your-team'));
+      const { el, unmount } = await render(<App />);
+      await until(() => getState().phase !== 'booting');
+      // Long past the frames the address looks for its section.
+      await act(async () => { await new Promise((done) => setTimeout(done, 1200)); });
+      expect(landed).not.toContain('your-team');
+      await act(async () => release());
+      await until(() => el.querySelector('#your-team') !== null);
+      await settle(2);
+      expect(landed).toContain('your-team');
+      history.replaceState(null, '', '/');
+      await unmount();
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
 });

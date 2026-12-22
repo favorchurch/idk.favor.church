@@ -615,9 +615,17 @@ function ArticleView({ slug }: { slug: string }) {
 
   // A link to a section whose heading was reworded names its old anchor. When that anchor is not on
   // the page, the service says where the section is now, and the page moves there.
+  // The section is on the page now: land on it. A link followed while the article was still being
+  // read may have stopped looking for it before the article arrived.
   useEffect(() => {
     const id = fragmentOf(location.href);
-    if (!id || document.getElementById(id)) return;
+    if (!id) return;
+    const at = document.getElementById(id);
+    if (at) {
+      at.scrollIntoView({ block: 'start' });
+      at.focus?.({ preventScroll: true });
+      return;
+    }
     let live = true;
     sectionAnchor(slug, id)
       .then((found) => {
