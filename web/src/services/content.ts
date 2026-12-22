@@ -434,6 +434,12 @@ export function fromText(text: string, kept: Block[] = []): Block[] {
     .split(/\n{2,}/)
     .map((chunk) => chunk.trim())
     .filter(Boolean)
+    // A heading is one line. Text typed on the line under it is the next block, not part of the
+    // heading: kept in the heading it would publish as one long heading, or be refused as one.
+    .flatMap((chunk) => {
+      const [first = '', ...rest] = chunk.split('\n');
+      return /^#{2,4} /.test(first) && rest.some((l) => l.trim()) ? [first.trim(), rest.join('\n').trim()] : [chunk];
+    })
     .map((chunk): Block => {
       const lines = chunk.split('\n').map((l) => l.trim());
       const holder = HOLDER.exec(chunk);
