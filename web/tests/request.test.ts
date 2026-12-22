@@ -79,9 +79,54 @@ describe('filing a request the service refuses', () => {
     expect(artifact()?.problem?.action).toBe('reconnect');
   });
 
+  it('says in words why the service would not file, never its short names', async () => {
+    const { fake } = await bootAs('staff');
+    await loadConversation('c-email', true);
+    const confirmation = await confirm('c-email');
+    setFetch(async (input, init) => input.endsWith('/request/submit')
+      ? new Response(JSON.stringify({ error: 'refused', detail: ['template-source-changed', 'unknowns-outstanding'] }), { status: 422, headers: { 'content-type': 'application/json' } })
+      : fake.fetch(input, init));
+    await submit('c-email', confirmation!);
+    const message = artifact()?.problem?.message ?? '';
+    expect(message).toMatch(/The request form changed since you read it/);
+    expect(message).toMatch(/idk still has questions/);
+    expect(message).not.toMatch(/template-source-changed|unknowns-outstanding/);
+  });
+
+  it('says a file passed its 30 days, instead of a bare "not filed"', async () => {
+    const { fake } = await bootAs('staff');
+    await loadConversation('c-email', true);
+    const confirmation = await confirm('c-email');
+    setFetch(async (input, init) => input.endsWith('/request/submit')
+      ? new Response(JSON.stringify({ error: 'attachment_expired' }), { status: 422, headers: { 'content-type': 'application/json' } })
+      : fake.fetch(input, init));
+    await submit('c-email', confirmation!);
+    expect(artifact()?.problem?.message).toMatch(/passed its 30 days/);
+  });
+
   it('never says a request already filed was not filed', async () => {
     await refuse('already_filed');
     expect(artifact()?.problem?.message ?? '').not.toMatch(/not filed/);
+  });
+});
+
+describe('an edit answered after a newer draft arrived', () => {
+  it('keeps the newer draft', async () => {
+    const { fake } = await bootAs('staff');
+    await loadConversation('c-email', true);
+    const before = artifact()!;
+    const field = before.fields.find((f) => f.editable)!;
+    setFetch(async (input, init) => {
+      const answer = await fake.fetch(input, init);
+      if ((init?.method ?? 'GET').toUpperCase() !== 'PATCH' || !input.endsWith('/request')) return answer;
+      // A reply's newer draft lands first, while this edit's answer is on its way.
+      const { actions } = await import('../src/store/store');
+      actions.patchConversation('c-email', (c) => ({ ...c, artifact: c.artifact ? { ...c.artifact, revision: before.revision + 5, title: 'Synthetic newer draft' } : c.artifact }));
+      return answer;
+    });
+    await editField('c-email', field.key, 'Synthetic edit');
+    expect(artifact()?.revision).toBe(before.revision + 5);
+    expect(artifact()?.title).toBe('Synthetic newer draft');
   });
 });
 
