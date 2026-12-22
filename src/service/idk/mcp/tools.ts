@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { AgentVersionBody, SettingsBody, StateSetting } from '../knowledge/settings.js';
 import { b3Kinds } from '../../../domain/idk/activity.js';
+import { LIMITS } from '../../../domain/idk/blocks.js';
 import type { WorkerScope } from '../../../domain/idk/authorization.js';
 import { gapResolutions, gapStatuses, gapTriages } from '../../../domain/idk/steward.js';
 import type { RouteMethod } from '../../router.js';
@@ -114,11 +115,11 @@ export const TOOLS: readonly ToolDefinition[] = [
       settings: SettingsBody.extend({ agentVersion: AgentVersionBody.nullable().optional() }).optional(),
       create: z.object({ slug, familyOf: uuid.optional(), nodeId: slug.optional(), proposerId: text(150).optional() }).strict().optional(),
       title: text(200),
-      summary: z.string().max(600),
-      blocks: z.array(z.unknown()).max(400),
+      summary: z.string().max(LIMITS.summary),
+      blocks: z.array(z.unknown()).max(LIMITS.blocks),
       change: z.enum(['published', 'updated', 'corrected', 'rolled-back']),
       note: z.string().max(600),
-      sources: z.array(z.object({ sourceId: text(120), sourceVersion: text(120), evidenceId: text(200) }).strict()).max(50),
+      sources: z.array(z.object({ sourceId: text(120), sourceVersion: text(120), evidenceId: text(200) }).strict()).max(40),
     }).strict(),
     amountsTo: (args) => {
       const settings = args['settings'] as { state?: unknown } | undefined;
