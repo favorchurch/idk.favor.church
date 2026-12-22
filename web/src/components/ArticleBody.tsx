@@ -36,6 +36,32 @@ export function uniqueAnchors(names: readonly string[], fallback: string): strin
 export const headingId = (b: { text: string; id?: string }) => b.id ?? anchor(b.text);
 
 /**
+ * Ids the article page gives its own parts. The service keeps new headings off them
+ * (`PAGE_ANCHORS` in src/domain/idk/blocks.ts); the two lists are the same.
+ */
+export const PAGE_ANCHORS = ['changes', 'useful', 'src', 'toc', 'rel', 'shelf'] as const;
+
+/**
+ * The anchors of every troubleshooting entry, by block position. One pass over the whole article,
+ * so an entry never takes an id a heading, another entry or the page itself already has: the
+ * address would otherwise jump to whichever came first.
+ */
+export function troubleAnchors(blocks: readonly Block[]): (string[] | undefined)[] {
+  const taken = new Set<string>(PAGE_ANCHORS);
+  for (const b of blocks) if (b.t === 'h2' || b.t === 'h3' || b.t === 'h4') taken.add(headingId(b));
+  return blocks.map((b) => {
+    if (b.t !== 'trouble') return undefined;
+    return b.items.map((x) => {
+      const base = anchor(x.symptom) || 'issue';
+      let id = base;
+      for (let n = 2; taken.has(id); n += 1) id = `${base}-${n}`;
+      taken.add(id);
+      return id;
+    });
+  });
+}
+
+/**
  * The words of the section a reader stopped at. Reading history keeps the heading's anchor, not
  * its words: they come from the article when its text is held, and otherwise from the anchor
  * itself ("first-steps" reads "First steps").
@@ -342,6 +368,7 @@ function CopyLink({ to, section }: { to: string; section: string }) {
 
 export function ArticleBody({ blocks, sources = [], share, article, inert }: Props) {
   const ctx = { sources };
+  const issues = troubleAnchors(blocks);
   return (
     <>
       {blocks.map((b, i): ReactNode => {
@@ -456,7 +483,7 @@ export function ArticleBody({ blocks, sources = [], share, article, inert }: Pro
           case 'checklist':
             return <Checklist key={i} id={b.id} article={article} title={b.title} items={b.items} inert={inert} />;
           case 'trouble': {
-            const ids = uniqueAnchors(b.items.map((x) => x.symptom), 'issue');
+            const ids = issues[i] ?? [];
             return (
               <div key={i} className="ab-trouble">
                 {b.items.map((x, j) => (
@@ -691,13 +718,14 @@ export function ArticleBody({ blocks, sources = [], share, article, inert }: Pro
 /** The outline of an article: its sections, and the headings inside each. For "On this page". */
 export function outline(blocks: Block[]): { text: string; id: string; subs: { text: string; id: string }[] }[] {
   const out: { text: string; id: string; subs: { text: string; id: string }[] }[] = [];
-  for (const b of blocks) {
+  const issues = troubleAnchors(blocks);
+  blocks.forEach((b, i) => {
     if (b.t === 'h2') out.push({ text: plain(b.text), id: headingId(b), subs: [] });
     else if (b.t === 'h3' && out.length) out.at(-1)!.subs.push({ text: plain(b.text), id: headingId(b) });
     else if (b.t === 'trouble' && out.length) {
-      const ids = uniqueAnchors(b.items.map((x) => x.symptom), 'issue');
+      const ids = issues[i] ?? [];
       out.at(-1)!.subs.push(...b.items.map((x, j) => ({ text: plain(x.symptom), id: ids[j] ?? 'issue' })));
     }
-  }
+  });
   return out;
 }
