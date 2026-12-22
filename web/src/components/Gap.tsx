@@ -47,6 +47,9 @@ function usePreview(conversationId: string, choice: Choice) {
  * Refusals the service sends as a code alone. Each says what to change: asking again would only be
  * refused again.
  */
+/** The most files one question carries. The service refuses more. */
+export const FILES_MAX = 10;
+
 const REFUSED: Record<string, string> = {
   summary_required: 'Write a summary to send, or send the conversation instead.',
   summary_too_long: 'The summary is too long. Keep it to 2,000 characters.',
@@ -54,6 +57,7 @@ const REFUSED: Record<string, string> = {
   nothing_to_send: 'There is nothing you wrote in this conversation to send yet.',
   not_found: 'This conversation is no longer here, so there is nothing to send from it.',
   forbidden: 'Your account can’t send questions to B3.',
+  invalid_files: `Tick up to ${FILES_MAX} files to send with one question.`,
 };
 
 /** Why a question was not taken back. Only an outage is worth trying again. */
@@ -203,11 +207,13 @@ export function GapSheet({ conv, onClose }: { conv: Conversation; onClose: () =>
           {(offer.files.length > 0 || offer.gone.length > 0) && (
             <fieldset className="gapsheet__pick">
               <legend>Files</legend>
+              {offer.files.length > FILES_MAX && <p className="quiet">Tick up to {FILES_MAX}.</p>}
               {offer.files.map((f) => (
                 <label key={f.id}>
                   <input
                     type="checkbox"
                     checked={files.includes(f.id)}
+                    disabled={!files.includes(f.id) && chosen.length >= FILES_MAX}
                     onChange={() => setFiles(files.includes(f.id) ? files.filter((x) => x !== f.id) : [...files, f.id])}
                   />
                   <span>
@@ -413,12 +419,37 @@ function TakeBack({ gap }: { gap: Gap }) {
   );
 }
 
+/** Questions this tab has already read the list again for, so many receipts cost one read each. */
+const lookedFor = new Map<string, Promise<void>>();
+function lookFor(id: string): Promise<void> {
+  let read = lookedFor.get(id);
+  if (!read) {
+    read = refreshGaps().catch(() => {});
+    lookedFor.set(id, read);
+  }
+  return read;
+}
+
 /** The receipt, in the conversation the question came from. It updates as B3 works. */
 export function GapReceipt({ id }: { id: string }) {
   const viewer = useViewer();
   const gap = useStore((s) => s.gaps.find((g) => g.id === id));
   void viewer;
-  if (!gap) return <p className="quiet">This question is no longer with B3.</p>;
+  // Sent from another tab or device: this tab has not read it yet, so it reads the questions again
+  // once before saying the question is gone.
+  const [looked, setLooked] = useState(false);
+  const missing = !gap;
+  useEffect(() => {
+    if (!missing || looked) return;
+    let live = true;
+    void lookFor(id).finally(() => {
+      if (live) setLooked(true);
+    });
+    return () => {
+      live = false;
+    };
+  }, [id, missing, looked]);
+  if (!gap) return looked ? <p className="quiet">This question is no longer with B3.</p> : null;
   return (
     <div className="gap" role="status" aria-label="Your question to B3">
       <div className="gap__head">
