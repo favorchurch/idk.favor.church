@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { AgentVersionBody, AudienceSettings, SettingsBody, StateSetting } from '../knowledge/settings.js';
 import { b3Kinds } from '../../../domain/idk/activity.js';
+import { LIMITS } from '../../../domain/idk/blocks.js';
 import { gapResolutions, gapStatuses, gapTriages } from '../../../domain/idk/steward.js';
 import type { PublishOutcome } from '../../../ports/idk/publisher.js';
 import type { RequestAuthenticator, WorkerContext } from '../../../ports/idk/request-context.js';
@@ -72,11 +73,11 @@ const Publish = z.object({
   settings: SettingsBody.extend({ agentVersion: AgentVersionBody.nullable().optional() }).optional(),
   create: z.object({ slug: slugId, familyOf: uuid.optional(), nodeId: slugId.optional(), proposerId: text(150).optional() }).strict().optional(),
   title: text(200),
-  summary: z.string().max(600),
-  blocks: z.array(z.unknown()).max(400),
+  summary: z.string().max(LIMITS.summary),
+  blocks: z.array(z.unknown()).max(LIMITS.blocks),
   change: z.enum(['published', 'updated', 'corrected', 'rolled-back']),
   note: z.string().max(600),
-  sources: z.array(z.object({ sourceId: text(120), sourceVersion: text(120), evidenceId: text(200) }).strict()).max(50),
+  sources: z.array(z.object({ sourceId: text(120), sourceVersion: text(120), evidenceId: text(200) }).strict()).max(40),
 }).strict();
 // keepScope only narrows: a caller that may not change who reads an article asks for it.
 const Rollback = z.object({ articleId: uuid, expectedRevisionId: uuid, reason: text(600), keepScope: z.literal(true).optional() }).strict();
