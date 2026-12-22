@@ -277,8 +277,8 @@ function Code({ lang, label, text }: { lang: string; label?: string; text: strin
 function Downloads({ items }: { items: Extract<Block, { t: 'downloads' }>['items'] }) {
   return (
     <ul className="ab-files">
-      {items.map((f) => (
-        <li key={f.asset}>
+      {items.map((f, n) => (
+        <li key={n}>
           <Icon name="doc" size={22} />
           <span className="ab-files__text">
             <strong>{f.name}</strong>
@@ -520,8 +520,8 @@ export function ArticleBody({ blocks, sources = [], share, article, inert }: Pro
           case 'facts':
             return (
               <dl key={i} className="ab-facts">
-                {b.items.map((f) => (
-                  <div key={f.label}>
+                {b.items.map((f, n) => (
+                  <div key={n}>
                     <dt>{f.label}</dt>
                     <dd>{f.value}</dd>
                   </div>
@@ -535,8 +535,8 @@ export function ArticleBody({ blocks, sources = [], share, article, inert }: Pro
                   {b.caption && <caption>{b.caption}</caption>}
                   <thead>
                     <tr>
-                      {b.head.map((h) => (
-                        <th key={h} scope="col">
+                      {b.head.map((h, n) => (
+                        <th key={n} scope="col">
                           {h}
                         </th>
                       ))}
@@ -571,7 +571,7 @@ export function ArticleBody({ blocks, sources = [], share, article, inert }: Pro
                     <tr>
                       <td />
                       {b.options.map((o, c) => (
-                        <th key={o} scope="col" data-pick={b.pick === c || undefined}>
+                        <th key={c} scope="col" data-pick={b.pick === c || undefined}>
                           {o}
                           {b.pick === c && <span className="tag">Usually best</span>}
                         </th>
@@ -579,8 +579,8 @@ export function ArticleBody({ blocks, sources = [], share, article, inert }: Pro
                     </tr>
                   </thead>
                   <tbody>
-                    {b.rows.map((row) => (
-                      <tr key={row.label}>
+                    {b.rows.map((row, r) => (
+                      <tr key={r}>
                         <th scope="row">{row.label}</th>
                         {row.values.map((v, c) => (
                           <td key={c} data-pick={b.pick === c || undefined}>
@@ -611,8 +611,8 @@ export function ArticleBody({ blocks, sources = [], share, article, inert }: Pro
           case 'faq':
             return (
               <div key={i} className="ab-faq">
-                {b.items.map((f) => (
-                  <details key={f.q}>
+                {b.items.map((f, n) => (
+                  <details key={n}>
                     <summary>
                       <span><T text={f.q} /></span>
                       <Icon name="down" size={20} />
@@ -650,8 +650,8 @@ export function ArticleBody({ blocks, sources = [], share, article, inert }: Pro
           case 'params':
             return (
               <dl key={i} className="ab-params">
-                {b.items.map((p) => (
-                  <div key={p.name}>
+                {b.items.map((p, n) => (
+                  <div key={n}>
                     <dt>
                       <code>{p.name}</code>
                       <span className="tag">{p.type}</span>
@@ -679,7 +679,7 @@ export function ArticleBody({ blocks, sources = [], share, article, inert }: Pro
               <nav key={i} className="ab-links" aria-label={b.title ?? 'Links'}>
                 {b.title && <p className="ab-label">{b.title}</p>}
                 <ul>
-                  {b.items.map((l) => {
+                  {b.items.map((l, n) => {
                     const href = safeHref(l.href);
                     if (!href) return null;
                     const inner = (
@@ -692,7 +692,7 @@ export function ArticleBody({ blocks, sources = [], share, article, inert }: Pro
                       </>
                     );
                     return (
-                      <li key={l.href}>
+                      <li key={n}>
                         {href.kind === 'internal' ? (
                           <Link to={href.to}>{inner}</Link>
                         ) : (
