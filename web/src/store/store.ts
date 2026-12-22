@@ -463,6 +463,9 @@ async function rereadPersonal(viewer: string) {
   }
 }
 
+/** The helpfulness answer still on its way for each article, so the next one waits for it. */
+const rating = new Map<string, Promise<unknown>>();
+
 async function optimistic(apply: (s: State) => State, call: () => Promise<unknown>): Promise<boolean> {
   const viewer = state.viewerId;
   const before = personalOf(state, viewer);
@@ -583,13 +586,24 @@ export const actions = {
           return { ...p, useful: value ? { ...rest, [slug]: { value, version, at: today() } } : rest };
         }),
       async () => {
+        const send = async () => {
+          try {
+            await api.helpfulness(articleIdOf(state, slug), { version, value, ...(note ? { note } : {}) });
+          } catch (error) {
+            // B3 published a newer version that this tab has not heard of yet. Read the article again,
+            // so the page says so and offers the new version, instead of refusing every try in silence.
+            if (error instanceof ApiError && error.code === 'stale') void loadArticle(slug, true).catch(() => {});
+            throw error;
+          }
+        };
+        // Two quick taps send two answers. Each waits for the one before it, so the service keeps the
+        // last one, as the screen does, rather than whichever happened to arrive last.
+        const turn = (rating.get(slug) ?? Promise.resolve()).catch(() => {}).then(send);
+        rating.set(slug, turn);
         try {
-          await api.helpfulness(articleIdOf(state, slug), { version, value, ...(note ? { note } : {}) });
-        } catch (error) {
-          // B3 published a newer version that this tab has not heard of yet. Read the article again,
-          // so the page says so and offers the new version, instead of refusing every try in silence.
-          if (error instanceof ApiError && error.code === 'stale') void loadArticle(slug, true).catch(() => {});
-          throw error;
+          await turn;
+        } finally {
+          if (rating.get(slug) === turn) rating.delete(slug);
         }
       },
     );
