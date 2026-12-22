@@ -62,6 +62,11 @@ function words(query: string) {
   return query.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1 || (w !== '' && !/^[a-z0-9]$/.test(w)));
 }
 
+/** Whether a query has a word to search for. "a", "7" or "?" alone has none, so it filters nothing. */
+export function hasWords(query: string): boolean {
+  return words(query).length > 0;
+}
+
 /**
  * Narrows the listed articles by words, for the finder on Explore. It ranks only what the service
  * already returned; the search dialog asks the service itself (/v1/knowledge/search).
