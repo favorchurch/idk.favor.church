@@ -253,6 +253,27 @@ describe('the request as a sheet on a narrow screen', () => {
   });
 });
 
+describe('Escape in a request field being edited', () => {
+  it('cancels the edit and leaves the sheet open, with focus on the field', async () => {
+    const { el, unmount } = await open('/ask/c-email');
+    const toggle = [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'request')!;
+    if (toggle.getAttribute('aria-pressed') !== 'true') {
+      await act(async () => toggle.click());
+      await settle(4);
+    }
+    const pencil = el.querySelector<HTMLButtonElement>('.field__pencil')!;
+    await act(async () => pencil.click());
+    await settle(2);
+    const input = el.querySelector<HTMLElement>('.field__edit input, .field__edit textarea, .field__edit select')!;
+    await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+    await settle(4);
+    expect(el.querySelector('.field__edit')).toBeNull();
+    expect(el.querySelector('.req')?.hasAttribute('data-open')).toBe(true);
+    expect(document.activeElement?.classList.contains('field__pencil')).toBe(true);
+    await unmount();
+  });
+});
+
 describe('filing a request', () => {
   it('asks a second yes in a labelled, described dialog that names what the service said would be filed', async () => {
     const { el, unmount, calls } = await open('/ask/c-email');
