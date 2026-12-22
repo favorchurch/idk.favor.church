@@ -763,9 +763,12 @@ export class StewardControlPlane {
         (article.published_revision_id === null || input.revisionId !== article.published_revision_id)) {
         fail(409, 'not_published');
       }
-      const mark = await tx.query<{ sequence: number | string; issued_at: string | Date }>(
-        'SELECT sequence, issued_at FROM idk.activity_watermarks WHERE article_id = $1 FOR UPDATE', [input.articleId]);
-      const last = mark.rows[0];
+      const mark = await tx.query<{ sequence: number | string; issued_at: string | Date; expires_at: string | Date }>(
+        'SELECT sequence, issued_at, expires_at FROM idk.activity_watermarks WHERE article_id = $1 FOR UPDATE', [input.articleId]);
+      // The order only matters while the last event lives. After that a new job, or a restarted B3
+      // that counts from 1 again, starts afresh; an old event delayed past its own expiry is
+      // refused above as expired.
+      const last = mark.rows.find((row) => new Date(row.expires_at).getTime() > now);
       if (last !== undefined && (input.sequence <= Number(last.sequence) || input.issuedAt < new Date(last.issued_at).getTime())) {
         return { accepted: false, reason: 'stale' };
       }

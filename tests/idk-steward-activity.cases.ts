@@ -62,6 +62,15 @@ describe('B3 activity', () => {
       expect((await emit(event({ sequence: 12 }))).status).toBe(201);
     });
 
+    it('starts the order afresh once the article\'s last event has expired', async () => {
+      expect((await emit(event({ sequence: 50, expiresAt: w.now.ms + 1_000 }))).status).toBe(201);
+      expect((await emit(event({ sequence: 1 }))).status).toBe(409);
+      w.now.ms += 2_000;
+      // A new job, or B3 after a restart, counting from 1 again.
+      expect((await emit(event({ sequence: 1, issuedAt: w.now.ms, expiresAt: w.now.ms + 10_000 }))).status).toBe(201);
+      expect((await emit(event({ sequence: 1, issuedAt: w.now.ms, expiresAt: w.now.ms + 10_000 }))).status).toBe(409);
+    });
+
     it('caps expiry at 30 seconds, and 5 seconds for published', async () => {
       expect((await emit(event({ expiresAt: w.now.ms + 31_000 }))).status).toBe(400);
       expect((await emit(event({ kind: 'published', revisionId: OPEN_REVISION, expiresAt: w.now.ms + 6_000 }))).status).toBe(400);
