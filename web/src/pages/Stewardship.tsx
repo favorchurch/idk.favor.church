@@ -165,6 +165,10 @@ function Editor({ slug }: { slug: string }) {
   const [title, setTitle] = useState(from?.title ?? '');
   const [summary, setSummary] = useState(from?.summary ?? '');
   const [body, setBody] = useState(from ? toText(from.blocks) : '');
+  // The blocks the text was made from. A line such as {{ steps #2 }} names a block by its place in
+  // these, so it keeps meaning the same block after a newer version arrives and the writer chooses to
+  // write on it, where the second block may be a different one.
+  const [kept] = useState(() => from?.blocks ?? []);
   const [note, setNote] = useState(draft?.note ?? '');
   const [audiences, setAudiences] = useState<readonly ViewTier[]>(article?.audiences ?? [article?.visibility ?? 'signed-in']);
   const [campuses, setCampuses] = useState<readonly KnowledgeCampus[]>(article?.campuses ?? CAMPUS_CODES);
@@ -204,7 +208,7 @@ function Editor({ slug }: { slug: string }) {
     if (!opened || !article) return;
     setSending(true);
     setError('');
-    const text = { title: title.trim(), summary: summary.trim(), blocks: fromText(body, from?.blocks), note: note.trim() };
+    const text = { title: title.trim(), summary: summary.trim(), blocks: fromText(body, kept), note: note.trim() };
     try {
       if (rollback) {
         await rollbackVariant(slug, opened, reason.trim());
