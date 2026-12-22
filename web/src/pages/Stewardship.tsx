@@ -18,7 +18,7 @@ import { LIMITS } from '../services/content';
 import { ago, Byline, Confirm, fmtDate, Icon, Stripe, Title } from '../components/ui';
 import { contributionsOf, escalationFor, escalationsFor, readable, VISIBILITY_LABEL } from '../store/access';
 import { setCorner } from '../store/layout';
-import { actions, getState, loadArticle, loadEscalations, setPersonal, update, useStore, useViewer } from '../store/store';
+import { actions, getState, loadArticle, loadEscalations, refreshPersonal, setPersonal, update, useStore, useViewer } from '../store/store';
 import { NotAllowed, NotFound, NotLoaded } from './States';
 
 const STATUS: Record<Contribution['status'], { word: string; tone: 'plain' | 'good' | 'warn' | 'bad' }> = {
@@ -34,6 +34,10 @@ export function YoursPage() {
   const state = useStore((s) => s);
   const [deleting, setDeleting] = useState<Contribution | null>(null);
   useEffect(() => setCorner({ context: 'knowledge', slot: null, inset: 0, pose: null }), []);
+  // B3 publishes or returns what was sent while the person is elsewhere: read it again on each visit.
+  useEffect(() => {
+    if (viewer.canWrite) void refreshPersonal();
+  }, [viewer.canWrite]);
 
   if (!viewer.canWrite) return <NotFound />;
   const all = contributionsOf(state, viewer);

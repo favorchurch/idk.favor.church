@@ -454,6 +454,11 @@ let touches = 0;
 let pending = 0;
 let reread = false;
 
+/** Reads the person's own records again (writing sent, stars, history), unless a change is on its way. */
+export function refreshPersonal(): Promise<void> {
+  return rereadPersonal(state.viewerId);
+}
+
 async function rereadPersonal(viewer: string) {
   try {
     const [mk, prefs] = await Promise.all([api.myKnowledge(viewer), api.preferences()]);
