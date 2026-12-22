@@ -25,6 +25,7 @@ import {
   openFlags,
   quickLinksFor,
   readable,
+  storedQuickLinks,
   suggestionsFor,
   usefulOf,
   VISIBILITY_LABEL,
@@ -83,6 +84,7 @@ function QuickLinks() {
   const [editing, setEditing] = useState(false);
   const links = quickLinksFor(state, viewer);
   const ids = links.map((l) => l.id);
+  const stored = storedQuickLinks(state, viewer);
   const others = availableQuickLinks(state, viewer).filter((l) => !ids.includes(l.id));
 
   return (
@@ -120,7 +122,7 @@ function QuickLinks() {
               <button
                 className="iconbtn"
                 aria-label={`Remove ${l.label} from your quick links`}
-                onClick={() => actions.setQuickLinks(viewer.id, ids.filter((id) => id !== l.id))}
+                onClick={() => actions.setQuickLinks(viewer.id, stored.filter((id) => id !== l.id))}
               >
                 <Icon name="x" size={16} />
               </button>
@@ -132,7 +134,7 @@ function QuickLinks() {
       {editing && others.length > 0 && (
         <div className="quick__add" role="group" aria-label="Add a quick link">
           {others.map((l) => (
-            <button key={l.id} className="chip chip--paper chip--s" onClick={() => actions.setQuickLinks(viewer.id, [...ids, l.id])}>
+            <button key={l.id} className="chip chip--paper chip--s" onClick={() => actions.setQuickLinks(viewer.id, [...new Set([...stored, l.id])])}>
               <Icon name="plus" size={14} /> {l.label}
             </button>
           ))}

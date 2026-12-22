@@ -1,9 +1,11 @@
 // Quick changes to a person's own settings reach the service in the order they were made, and
 // "delete all" reaches conversations past the first page the service lists. Synthetic data only.
+import { act, createElement } from 'react';
 import { describe, expect, it } from 'vitest';
 import { setFetch } from '../src/api/http';
-import { actions, getState } from '../src/store/store';
-import { bootAs, settle } from './helpers';
+import { MyKnowledgePage } from '../src/pages/Knowledge';
+import { actions, getState, update } from '../src/store/store';
+import { bootAs, render, settle } from './helpers';
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
@@ -63,5 +65,29 @@ describe('deleting all conversations', () => {
     await actions.deleteAllConversations('staff');
     expect(deletedIds).toEqual([...loaded, 'c-older-synthetic']);
     expect(lists).toBe(2);
+  });
+});
+
+describe('editing quick links', () => {
+  it('keeps a stored link that is hidden today when another is removed', async () => {
+    const { fake } = await bootAs('staff');
+    const sent: unknown[] = [];
+    setFetch(async (input, init) => {
+      if ((init?.method ?? 'GET').toUpperCase() === 'PATCH' && input.endsWith('/v1/me/preferences')) sent.push(JSON.parse(String(init?.body)));
+      return fake.fetch(input, init);
+    });
+    // "Captains, start here" is kept, but its article is not readable to this person today.
+    update((s) => {
+      const { ['captains-start-here']: _hidden, ...articles } = s.articles;
+      return { ...s, articles, personal: { ...s.personal, [s.viewerId]: { ...s.personal[s.viewerId]!, quickLinks: ['rock', 'captains', 'ai'] } } };
+    });
+    const { el, unmount } = await render(createElement(MyKnowledgePage));
+    await settle(4);
+    const edit = [...el.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'edit');
+    await act(async () => edit?.click());
+    await act(async () => el.querySelector<HTMLButtonElement>('[aria-label="Remove Rock from your quick links"]')?.click());
+    await settle(4);
+    expect(sent.at(-1)).toEqual({ quickLinks: ['captains', 'ai'] });
+    await unmount();
   });
 });

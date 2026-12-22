@@ -176,9 +176,17 @@ export function suggestionsFor(s: State, p: Person): Suggestion[] {
   return out.slice(0, 4);
 }
 
+/**
+ * The quick links the person keeps, including any not shown now because they may not read the
+ * article today. A change is made to this list, so the hidden ones are not dropped with it.
+ */
+export function storedQuickLinks(s: State, p: Person): string[] {
+  return personalOf(s, p.id).quickLinks ?? defaultQuickLinks(p);
+}
+
 /** The person's quick links, minus any whose article they may not read. */
 export function quickLinksFor(s: State, p: Person): QuickLink[] {
-  const ids = personalOf(s, p.id).quickLinks ?? defaultQuickLinks(p);
+  const ids = storedQuickLinks(s, p);
   return ids
     .map((id) => QUICK_LINKS.find((l) => l.id === id))
     .filter((l): l is QuickLink => Boolean(l))
