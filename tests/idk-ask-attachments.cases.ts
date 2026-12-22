@@ -60,6 +60,14 @@ describe('attachments', () => {
     expect(new Uint8Array(await read.arrayBuffer())).toEqual(TEXT);
   });
 
+  it('takes at most five files on one message, as the composer sends', async () => {
+    h = await harness();
+    const id = await newConversation(h);
+    const six = await Promise.all(Array.from({ length: 6 }, () => upload(id)));
+    const refused = await h.call('ana', 'POST', `/v1/conversations/${id}/turns`, { clientKey: 'client-key-six', text: 'six files', attachmentIds: six });
+    expect(refused.status).toBe(400);
+  });
+
   it('lets a file be uploaded again after storing it failed part way', async () => {
     h = await harness();
     const id = await newConversation(h);

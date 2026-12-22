@@ -30,6 +30,9 @@ const ext = (name: string) => (name.includes('.') ? name.slice(name.lastIndexOf(
 export function refusal(a: Pick<Attachment, 'name' | 'size' | 'type'>): string | null {
   if (![...IMAGES, ...FILES].includes(a.type)) return `idk can't read ${ext(a.name)} files. Try a PDF, a picture, or a plain text file.`;
   if (a.size > MAX_BYTES) return `Too big at ${fmtSize(a.size)}. The limit is 10 MB.`;
+  // The service refuses these too, and no second try would change that.
+  if (a.size <= 0) return 'This file is empty.';
+  if (a.name.trim() === '' || a.name.trim().length > 255) return 'idk can’t use a file with that name.';
   return null;
 }
 
@@ -144,6 +147,10 @@ const REFUSED: Record<string, string> = {
   size_mismatch: 'The file changed while it was uploading. Try again.',
   expired: 'This file passed its 30 days before it finished uploading.',
   invalid: 'idk can’t use a file with that name.',
+  // These would be refused the same way on every try, so none of them says to try again.
+  device_protected: 'Files can’t be added to a conversation locked to your devices.',
+  not_found: 'This conversation is gone, so the file wasn’t added.',
+  invalid_request: 'idk can’t use this file. Check that it isn’t empty and its name isn’t too long.',
 };
 
 /**
