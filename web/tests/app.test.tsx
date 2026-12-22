@@ -1329,3 +1329,17 @@ describe('deleting one conversation from the sidebar', () => {
     await unmount();
   });
 });
+
+describe('moving between pages', () => {
+  it('moves focus to the new page’s heading when the pressed link went away with its page', async () => {
+    const { el, unmount } = await open('/knowledge');
+    const link = [...el.querySelectorAll<HTMLAnchorElement>('.view a[href="/basecamp-101"]')][0];
+    if (!link) throw new Error('no link to the article');
+    link.focus();
+    await act(async () => link.click());
+    await until(() => el.querySelector('.view h1')?.textContent?.includes('Basecamp 101') === true);
+    await until(() => document.activeElement?.tagName === 'H1');
+    expect(document.activeElement?.textContent).toContain('Basecamp 101');
+    await unmount();
+  });
+});
