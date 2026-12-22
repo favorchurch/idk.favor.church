@@ -511,7 +511,7 @@ function Flagging({ slug, version }: { slug: string; version: number }) {
         }}
       >
         <label htmlFor="wrong">What was missing or wrong?</label>
-        <textarea id="wrong" rows={3} value={note} onChange={(e) => setNote(e.target.value)} required autoFocus />
+        <textarea id="wrong" rows={3} value={note} onChange={(e) => setNote(e.target.value)} required autoFocus maxLength={2000} />
         {trouble && <p role="alert">{trouble}</p>}
         <p className="help">
           Your note goes to B3, which checks the sources and fixes the article or says why it stands. Other readers do not
