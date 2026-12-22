@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { STEWARD_KILL_SWITCH } from '../../../domain/idk/authorization.js';
 import type { ActorScope, Database, Queryable } from '../../../ports/idk/database.js';
 import type { DotsBridgeConfig } from './config.js';
-import { identityOfClient, OFFLINE_ACCESS } from './config.js';
+import { approvedTools, identityOfClient, OFFLINE_ACCESS } from './config.js';
 import { credentialFits, digest, newCredential, pkceMatches } from './tokens.js';
 
 /**
@@ -38,6 +38,8 @@ export interface VerifiedAccess {
   readonly subject: string;
   readonly scopes: readonly string[];
   readonly resource: string;
+  /** The tools approved with this link, or null for a link approved before they were recorded. */
+  readonly tools: readonly string[] | null;
 }
 
 export type TokenError = 'invalid_grant' | 'invalid_scope' | 'invalid_target' | 'temporarily_unavailable';
@@ -172,8 +174,9 @@ export class BridgeStore {
          FROM idk.oauth_requests WHERE id_hash = $1 AND environment = $2 FOR UPDATE`, [idHash, this.#config.environment]);
       const row = found.rows[0];
       if (row === undefined || row.decided_at !== null || past(row.expires_at, now)) return null;
-      const subject = this.#subjectOf(row.client_id);
-      if (subject === undefined) return null;
+      const identity = identityOfClient(this.#config, row.client_id);
+      const subject = identity?.subject;
+      if (identity === undefined || subject === undefined) return null;
       await tx.query('UPDATE idk.oauth_requests SET decided_at = $2::timestamptz, decided_by = $3 WHERE id_hash = $1',
         [idHash, iso(now), operatorId]);
       const base = { clientId: row.client_id, clientName: row.client_name, redirectUri: row.redirect_uri, state: row.state };
@@ -191,10 +194,12 @@ export class BridgeStore {
          WHERE environment = $1 AND client_id = $2 AND subject = $3 AND revoked_at IS NULL`,
         [this.#config.environment, row.client_id, subject, iso(now)]);
       const grantId = randomUUID();
+      // The tools the consent page showed. A tool added to the bot's list later needs a new approval.
+      const tools = approvedTools(identity, approved);
       await tx.query(
-        `INSERT INTO idk.oauth_grants (id, environment, client_id, subject, scopes, resource, approved_by, approved_at)
-         VALUES ($1, $2, $3, $4, $5::text[], $6, $7, $8::timestamptz)`,
-        [grantId, this.#config.environment, row.client_id, subject, [...approved], row.resource, operatorId, iso(now)]);
+        `INSERT INTO idk.oauth_grants (id, environment, client_id, subject, scopes, resource, approved_by, approved_at, tools)
+         VALUES ($1, $2, $3, $4, $5::text[], $6, $7, $8::timestamptz, $9::text[])`,
+        [grantId, this.#config.environment, row.client_id, subject, [...approved], row.resource, operatorId, iso(now), tools]);
       const code = newCredential('code', this.#config.environment);
       await tx.query(
         `INSERT INTO idk.oauth_codes (code_hash, grant_id, environment, client_id, redirect_uri, code_challenge, created_at, expires_at)
@@ -202,7 +207,7 @@ export class BridgeStore {
         [digest(code), grantId, this.#config.environment, row.client_id, row.redirect_uri, row.code_challenge, iso(now),
           iso(now + codeSeconds * 1000)]);
       await auditOperator(tx, operatorId, iso(now), 'admin.oauth.approve', grantId, {
-        client: row.client_id, subject, scopes: approved, superseded: superseded.rowCount,
+        client: row.client_id, subject, scopes: approved, tools, superseded: superseded.rowCount,
       });
       return { ...base, scopes: approved, code, grantId };
     });
@@ -373,9 +378,9 @@ export class BridgeStore {
     try {
       return await this.#db.transaction(this.#lookup, async (tx) => {
         const found = await tx.query<{ grant_id: string; scopes: string[]; expires_at: string | Date; revoked_at: unknown;
-          client_id: string; subject: string; resource: string; grant_revoked: unknown }>(
+          client_id: string; subject: string; resource: string; grant_revoked: unknown; tools: string[] | null }>(
           `SELECT t.grant_id, t.scopes, t.expires_at, t.revoked_at, g.client_id, g.subject, g.resource,
-             g.revoked_at AS grant_revoked
+             g.revoked_at AS grant_revoked, g.tools
            FROM idk.oauth_tokens t JOIN idk.oauth_grants g ON g.id = t.grant_id
            WHERE t.token_hash = $1 AND t.environment = $2 AND g.environment = $2 AND t.kind = 'access'`,
           [digest(token), this.#config.environment]);
@@ -385,7 +390,8 @@ export class BridgeStore {
         }
         // The client must still be configured, and still act as the bot it was approved for.
         if (this.#subjectOf(row.client_id) !== row.subject) return null;
-        return { grantId: row.grant_id, clientId: row.client_id, subject: row.subject, scopes: row.scopes, resource: row.resource };
+        return { grantId: row.grant_id, clientId: row.client_id, subject: row.subject, scopes: row.scopes, resource: row.resource,
+          tools: row.tools };
       });
     } catch {
       return null;
@@ -403,12 +409,12 @@ export class BridgeStore {
     const scope: ActorScope = { role: 'worker', actorId: operatorId, audiences: [] };
     return this.#db.transaction(scope, async (tx) => {
       const found = await tx.query<{ id: string; client_id: string; subject: string; scopes: string[]; approved_by: string;
-        approved_at: string | Date }>(
-        `SELECT id, client_id, subject, scopes, approved_by, approved_at FROM idk.oauth_grants
+        approved_at: string | Date; tools: string[] | null }>(
+        `SELECT id, client_id, subject, scopes, approved_by, approved_at, tools FROM idk.oauth_grants
          WHERE environment = $1 AND revoked_at IS NULL ORDER BY approved_at DESC LIMIT 50`, [this.#config.environment]);
       await auditOperator(tx, operatorId, iso(this.#now()), 'admin.oauth.list', 'grants', { count: found.rows.length });
       return found.rows.map((r) => ({
-        id: r.id, clientId: r.client_id, subject: r.subject, scopes: r.scopes, approvedBy: r.approved_by,
+        id: r.id, clientId: r.client_id, subject: r.subject, scopes: r.scopes, tools: r.tools, approvedBy: r.approved_by,
         approvedAt: (r.approved_at instanceof Date ? r.approved_at : new Date(r.approved_at)).toISOString(),
       }));
     });
