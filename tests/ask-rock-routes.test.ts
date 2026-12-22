@@ -564,6 +564,43 @@ describe('submitting', () => {
     expect(h.filer.calls).toBe(1);
   });
 
+  it('does not say a request changed when it was sent while the turn was answering', async () => {
+    const base = createModelGateway({
+      env: { RI_ENVIRONMENT: 'test' },
+      mockProvider: new MockModelProvider({ [SCOPE_PURPOSE]: '{"kind":"in_scope"}', [DRAFT_PURPOSE]: DRAFT_ANSWER }),
+    });
+    let sendMeanwhile: (() => Promise<void>) | null = null;
+    const gateway: ModelGateway = {
+      ...base,
+      async complete(request) {
+        const result = await base.complete(request);
+        if (request.purpose === DRAFT_PURPOSE && sendMeanwhile !== null) {
+          const send = sendMeanwhile;
+          sendMeanwhile = null;
+          await send();
+        }
+        return result;
+      },
+    };
+    const h = harness({ gateway });
+    const first = await events(await turn(h, 'The team page shows last week'));
+    const conversationId = first[0]?.event === 'turn.started' ? first[0].data.conversationId : '';
+    const created = first.find((e) => e.event === 'artifact.updated');
+    if (created?.event !== 'artifact.updated') throw new Error('no artifact');
+    const ready = AskRockDraftResponseSchema.parse(
+      await (await edit(h, created.data.artifact, 'link', 'https://site.example.test/team')).json(),
+    ).artifact;
+    sendMeanwhile = async () => { expect((await submit(h, ready)).status).toBe(200); };
+
+    const next = await events(await turn(h, 'Also the date is wrong', 'turn-2', conversationId));
+    expect(next.at(-1)?.event).toBe('turn.completed');
+    expect(next.some((e) => e.event === 'artifact.updated')).toBe(false);
+    const said = next.flatMap((e) => (e.event === 'message.delta' ? [e.data.text] : [])).join('');
+    expect(said).toContain('sent or closed while I was answering');
+    expect(said).not.toContain('Where does this happen?');
+    expect(h.filer.calls).toBe(1);
+  });
+
   it('keeps only the turns it reads back in a stored conversation', async () => {
     const store = new InMemoryStateStore();
     const h = harness({ store });
