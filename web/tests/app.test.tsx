@@ -411,6 +411,23 @@ describe('the sidebar as a drawer', () => {
   });
 });
 
+describe('the page behind the drawer', () => {
+  it('cannot be reached while the drawer is open, and can again once it closes', async () => {
+    const { el, unmount } = await open('/knowledge?embed=rock');
+    const stage = () => el.querySelector('.stagearea');
+    expect(stage()?.hasAttribute('inert')).toBe(false);
+    await act(async () => el.querySelector<HTMLButtonElement>('[aria-label="Open the sidebar"]')!.click());
+    await settle(2);
+    expect(stage()?.hasAttribute('inert')).toBe(true);
+    await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+    await settle(2);
+    expect(stage()?.hasAttribute('inert')).toBe(false);
+    expect(document.activeElement).toBe(el.querySelector('[aria-label="Open the sidebar"]'));
+    await unmount();
+    history.replaceState(null, '', '/');
+  });
+});
+
 describe('Escape inside the drawer', () => {
   it('closes the search opened from the drawer, and leaves the drawer open', async () => {
     const { el, unmount } = await open('/knowledge?embed=rock');
