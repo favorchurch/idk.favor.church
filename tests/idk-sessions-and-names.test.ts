@@ -560,3 +560,17 @@ describe('the sessions.purge job', () => {
     expect((await service(new Request(`${ORIGIN}/internal/jobs/run?kind=sessions.purge`))).status).toBe(401);
   });
 });
+
+describe('a name for bylines', () => {
+  it('drops characters that change how it reads without showing, and never cuts a character in half', () => {
+    // A right-to-left override would show "Ana Synthetic\u202eB3" with its end reversed.
+    expect(cleanName('Ana\u202e Synthetic\u2066\u200b')).toBe('Ana Synthetic');
+    expect(cleanName('\ufeffBen\u200f Synthetic')).toBe('Ben Synthetic');
+    expect(cleanName('Cy\u0085Synthetic\u2028x')).toBe('Cy Synthetic x');
+    // The zero-width joiner holds an emoji sequence together.
+    expect(cleanName('Dee \u{1F469}\u200D\u{1F4BB}')).toBe('Dee \u{1F469}\u200D\u{1F4BB}');
+    const long = 'a'.repeat(119) + '\u{1F600}\u{1F600}';
+    expect(Array.from(cleanName(long))).toHaveLength(120);
+    expect(cleanName(long).endsWith('\u{1F600}')).toBe(true);
+  });
+});

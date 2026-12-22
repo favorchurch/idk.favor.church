@@ -5,6 +5,7 @@ import type { GrantEnvironment } from '../../../ports/idk/identity.js';
 import type { PeopleNames } from '../../../ports/idk/people.js';
 import type { SignInProvider } from '../../../ports/sign-in.js';
 import { StateStoreUnavailableError, type StateStore } from '../../../ports/state-store.js';
+import { cleanName } from '../people.js';
 import type { WebPolicy } from './web-policy.js';
 
 /**
@@ -223,7 +224,8 @@ export function createPersonSessions(options: SessionOptions): PersonSessions {
       if (seconds <= 0) return failed('refused');
       const heldSeconds = Math.min(seconds, HELD_SECONDS);
       const id = token(32);
-      const signedInAs = result.displayName.trim().slice(0, 120);
+      // Shown as the byline everywhere, so the same rules as the names directory.
+      const signedInAs = cleanName(result.displayName);
       const record: SessionRecord = {
         v: 1,
         environment: options.environment,
