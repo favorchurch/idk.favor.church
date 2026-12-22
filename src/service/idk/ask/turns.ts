@@ -997,7 +997,7 @@ export async function modelCallsLatched(tx: Queryable): Promise<boolean> {
 export function failureOf(error: unknown): { code: string; message: string; retryable: boolean; reason?: 'budget' | 'provider' | 'paused'; resetsAt?: string } {
   if (error instanceof TurnFailure) return { code: error.code, message: error.message, retryable: error.retryable, ...(error.code === 'usage_exhausted' ? { reason: 'paused' as const } : {}) };
   if (error instanceof ModelSpendLimitError) {
-    return { code: 'usage_exhausted', reason: 'budget', resetsAt: error.periodEnd.toISOString(), message: "We've used this month's shared AI. It resets at " + error.periodEnd.toISOString() + '. Until then, you can keep going with your own ChatGPT or Claude.', retryable: false };
+    return { code: 'usage_exhausted', reason: 'budget', resetsAt: error.periodEnd.toISOString(), message: "We've used this month's shared AI. Until it resets, you can keep going with your own ChatGPT or Claude.", retryable: false };
   }
   if (error instanceof ModelUsageExhaustedError || (error instanceof ModelProviderError && error.failure === 'billing' && error.status === 402)) {
     return { code: 'usage_exhausted', reason: 'provider', message: 'Our shared AI is out of credit right now. You can keep going with your own ChatGPT or Claude.', retryable: false };
