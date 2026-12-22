@@ -419,7 +419,8 @@ export class BridgeStore {
     const scope: ActorScope = { role: 'worker', actorId: operatorId, audiences: [] };
     const now = this.#now();
     return this.#db.transaction(scope, async (tx) => {
-      const found = await tx.query('SELECT 1 FROM idk.oauth_grants WHERE id = $1 AND environment = $2 AND revoked_at IS NULL',
+      // Locked, so of two revokes at once only the first finds it live: one revocation, one audit row.
+      const found = await tx.query('SELECT 1 FROM idk.oauth_grants WHERE id = $1 AND environment = $2 AND revoked_at IS NULL FOR UPDATE',
         [grantId, this.#config.environment]);
       if (found.rows.length === 0) return false;
       await this.#revokeGrant(tx, grantId, 'operator', now);
