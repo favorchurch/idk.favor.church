@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { describe, expect, it } from 'vitest';
 import { setFetch } from '../src/api/http';
-import { EscalationPage } from '../src/pages/Stewardship';
+import { EscalationPage, YoursPage } from '../src/pages/Stewardship';
 import { getState, loadEscalations, update } from '../src/store/store';
 import { bootAs, render, settle, until, useFake } from './helpers';
 
@@ -48,6 +48,21 @@ describe('a proposal with nothing to publish', () => {
     expect(publish?.disabled).toBe(true);
     expect(keep?.checked).toBe(true);
     expect(el.querySelector<HTMLInputElement>('#d-note')?.maxLength).toBe(1000);
+    await unmount();
+  });
+});
+
+describe('your writing', () => {
+  it('is read again each time the page opens', async () => {
+    const { fake } = await bootAs('owner');
+    let reads = 0;
+    setFetch(async (input, init) => {
+      if (/\/v1\/me\/knowledge/.test(input)) reads += 1;
+      return fake.fetch(input, init);
+    });
+    const { unmount } = await render(<YoursPage />);
+    await settle(6);
+    expect(reads).toBe(1);
     await unmount();
   });
 });
