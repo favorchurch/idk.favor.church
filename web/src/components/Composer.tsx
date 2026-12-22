@@ -76,11 +76,15 @@ interface Props {
   noFiles?: string;
 }
 
+/** A stop this soon after a send is the second half of a double-click on send. */
+const STOP_AFTER_SEND_MS = 600;
+
 export function Composer({ value, onChange, onSend, onStop, hint, placeholder, busy, autoFocus, templates, conversationFor, noFiles }: Props) {
   const text = useRef<HTMLTextAreaElement>(null);
   const filePick = useRef<HTMLInputElement>(null);
   const photoPick = useRef<HTMLInputElement>(null);
   const cancels = useRef(new Map<string, () => void>());
+  const sentAt = useRef(0);
   const [files, setFiles] = useState<Attachment[]>([]);
   const [nudge, setNudge] = useState('');
   const [over, setOver] = useState(false);
@@ -224,6 +228,7 @@ export function Composer({ value, onChange, onSend, onStop, hint, placeholder, b
       forget(a.id, { deleteOnServer: true });
     });
     held.current = [];
+    sentAt.current = Date.now();
     onSend(message, files);
     onChange('');
     setFiles([]);
@@ -300,7 +305,12 @@ export function Composer({ value, onChange, onSend, onStop, hint, placeholder, b
           {nudge || hint}
         </span>
         {busy && onStop ? (
-          <button className="send send--stop" onClick={onStop} aria-label="Stop the reply">
+          <button
+            className="send send--stop"
+            // Send and Stop share one place: the second click of a double-click on send is not a stop.
+            onClick={() => { if (Date.now() - sentAt.current > STOP_AFTER_SEND_MS) onStop(); }}
+            aria-label="Stop the reply"
+          >
             <Icon name="stop" size={22} />
           </button>
         ) : (

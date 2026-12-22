@@ -62,6 +62,24 @@ describe('a streamed reply', () => {
     expect(conv(id).artifact).toBeNull();
   });
 
+  it('stops at the service a reply stopped before the service named it, instead of only on screen', async () => {
+    const { fake } = await bootAs('staff');
+    const id = await startConversation('What does Awaiting Reply mean?');
+    const stops: string[] = [];
+    setFetch(async (input, init) => {
+      if ((init?.method ?? 'GET').toUpperCase() === 'POST' && /\/stop$/.test(input)) stops.push(input);
+      return fake.fetch(input, init);
+    });
+    const running = runTurn(id, 'What does Awaiting Reply mean?');
+    // Pressed at once, before the first event.
+    await stopTurn(id);
+    await running;
+    expect(stops).toHaveLength(1);
+    const reply = conv(id).messages.at(-1)!;
+    expect(reply.stopped).toBe(true);
+    expect(reply.streaming).toBeFalsy();
+  });
+
   it('is tried again into the same reply id, and keeps the person’s message as it was', async () => {
     const id = await startConversation('What does Awaiting Reply mean?');
     const running = runTurn(id, 'What does Awaiting Reply mean?');
