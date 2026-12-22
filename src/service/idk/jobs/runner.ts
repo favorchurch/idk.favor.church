@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { ActorScope, Database } from '../../../ports/idk/database.js';
+import type { ActorScope, Database, Queryable } from '../../../ports/idk/database.js';
 import type { JobQueue, Lease } from './queue.js';
 
 /** Thrown by a handler for a failure that will not get better by trying again. */
@@ -25,6 +25,8 @@ export interface BatchSummary {
   readonly unrecorded: number;
   /** Not started: the batch ran so long that too little of the lease was left. It runs again once its lease ends. */
   readonly deferred: number;
+  /** Nothing was leased because the runner's work is switched off. The jobs wait, attempts unspent. */
+  readonly paused: boolean;
 }
 
 /**
@@ -42,6 +44,11 @@ export interface JobRunnerOptions {
   /** The scope the runner leases and settles jobs under. Never a person's. */
   readonly scope: ActorScope;
   readonly batchSize?: number;
+  /**
+   * Whether this runner's work is switched off. Read in the transaction that would lease, so nothing
+   * starts once the switch is engaged, and the queued jobs keep their attempts for when it is let go.
+   */
+  readonly paused?: (tx: Queryable) => Promise<boolean>;
 }
 
 /**
@@ -68,7 +75,10 @@ export class JobRunner {
     if (handler === undefined) throw new Error(`No handler is registered for jobs of kind ${kind}.`);
     const holder = `runner:${randomUUID()}`;
     const { db, queue, scope } = this.options;
-    const leases = await db.transaction(scope, (tx) => queue.lease(tx, { kinds: [kind], holder, limit }));
+    const { paused } = this.options;
+    const leases = await db.transaction(scope, async (tx) =>
+      paused !== undefined && await paused(tx) ? null : queue.lease(tx, { kinds: [kind], holder, limit }));
+    if (leases === null) return { kind, leased: 0, done: 0, retried: 0, dead: 0, stale: 0, unrecorded: 0, deferred: 0, paused: true };
     let done = 0;
     let retried = 0;
     let dead = 0;
@@ -106,7 +116,7 @@ export class JobRunner {
         unrecorded += 1;
       }
     }
-    return { kind, leased: leases.length, done, retried, dead, stale, unrecorded, deferred };
+    return { kind, leased: leases.length, done, retried, dead, stale, unrecorded, deferred, paused: false };
   }
 
   /** The registered kinds as named batches, for the internal cron route. */
