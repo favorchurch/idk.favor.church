@@ -897,9 +897,11 @@ function once(key: string, run: () => Promise<void>): Promise<void> {
 /** Reads an article in full. A 404 marks it missing, which the page shows as "idk that page". */
 export function loadArticle(slug: string, force = false): Promise<void> {
   if (!force && state.full[slug]) return Promise.resolve();
+  const started = session;
   return once(`article:${slug}`, async () => {
     try {
       const a = await api.article(slug);
+      if (started !== session) return;
       update((s) => {
         const next = knownArticle(s, a);
         // The address was an old slug: remember it points at the current one, so the page can move
@@ -909,6 +911,7 @@ export function loadArticle(slug: string, force = false): Promise<void> {
           : next;
       });
     } catch (error) {
+      if (started !== session) return;
       if (error instanceof ApiError && error.notFound) update((s) => ({ ...s, missing: { ...s.missing, [slug]: true } }));
       else throw error;
     }
@@ -981,8 +984,11 @@ export function loadConversation(id: string, force = false): Promise<void> {
 }
 
 export function loadChanges(): Promise<void> {
+  const started = session;
   return once('changes', async () => {
     const r = await api.changes();
+    // Signed out meanwhile: what came back was the last person's, and is dropped.
+    if (started !== session) return;
     remember(r.people);
     update((s) => ({ ...s, changes: r.changes, changesBefore: r.before ?? null }));
   });
@@ -1003,8 +1009,10 @@ export function loadOlderChanges(): Promise<void> {
 }
 
 export function loadEscalations(): Promise<void> {
+  const started = session;
   return once('escalations', async () => {
     const r = await api.escalations();
+    if (started !== session) return;
     remember(r.people);
     // Decisions made in this tab stay listed; the service lists only what is still open.
     update((s) => ({
