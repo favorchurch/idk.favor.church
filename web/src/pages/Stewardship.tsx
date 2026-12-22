@@ -89,12 +89,6 @@ export function YoursPage() {
         Your drafts, what you sent, and what came of it. Only you see this page. What you publish is shared: it carries
         your name as its writer.
       </p>
-      <div className="acts">
-        <Link className="btn btn--ink" to="/knowledge/new">
-          <Icon name="plus" size={16} /> write a new article
-        </Link>
-      </div>
-
       <section aria-labelledby="y-open">
         <Title as="h2" className="title--m" id="y-open">
           in progress
