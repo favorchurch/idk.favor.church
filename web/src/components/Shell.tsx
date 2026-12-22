@@ -327,6 +327,12 @@ function Sidebar({ onClose, embed, theme }: { onClose: () => void; embed: boolea
   );
 }
 
+/** Whether an Escape is for something above the drawer, which closes or cancels on its own. */
+function escapeTakenElsewhere(target: EventTarget | null): boolean {
+  if (document.querySelector('dialog[open], [role="menu"]')) return true;
+  return target instanceof Element && target.closest('input, textarea, select, [contenteditable="true"]') !== null;
+}
+
 export function Shell({ children }: { children: ReactNode }) {
   const route = useRoute();
   const viewer = useViewer();
@@ -372,7 +378,9 @@ export function Shell({ children }: { children: ReactNode }) {
         e.preventDefault();
         setSearching(true);
       }
-      if (e.key === 'Escape') setDrawer(false);
+      // Escape belongs to whatever is on top: an open dialog or menu, or a field being edited
+      // (renaming a conversation) closes or cancels itself, and the drawer stays.
+      if (e.key === 'Escape' && !e.defaultPrevented && !escapeTakenElsewhere(e.target)) setDrawer(false);
     };
     document.addEventListener('keydown', key);
     return () => document.removeEventListener('keydown', key);
