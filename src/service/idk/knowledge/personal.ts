@@ -117,6 +117,9 @@ export async function recordReading(tx: Queryable, reader: Reader, body: Record<
       (section !== null && section !== undefined && (typeof section !== 'string' || !SLUG.test(section) || section.length > 80))) {
     return fail('bad_request', 'Send { articleId, version, section, progress } with progress between 0 and 1.');
   }
+  // The same lock a preference change takes, so a pause that has been confirmed is never followed
+  // by one more entry from a reading that read the old setting.
+  await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended('idk.preferences:' || $1, 0))`, [reader.actorId]);
   const prefs = await tx.query<{ history_paused: boolean }>('SELECT history_paused FROM idk.preferences WHERE owner_id = $1', [reader.actorId]);
   if (prefs.rows[0]?.history_paused === true) return done({ recorded: false });
   const article = await findActive(tx, articleId);
