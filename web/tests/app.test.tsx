@@ -32,6 +32,8 @@ describe('signed out', () => {
     // Only the question "who is this" was asked. Nothing else was fetched.
     expect(calls.map((c) => c.path)).toEqual(['/v1/me']);
     expect(el.querySelector('nav[aria-label="idk"]')).toBeNull();
+    // The tab names the sign-in page, not the article that was asked for.
+    expect(document.title).toBe('sign in · idk.favor.church');
     await unmount();
   });
 
@@ -1340,6 +1342,20 @@ describe('moving between pages', () => {
     await until(() => el.querySelector('.view h1')?.textContent?.includes('Basecamp 101') === true);
     await until(() => document.activeElement?.tagName === 'H1');
     expect(document.activeElement?.textContent).toContain('Basecamp 101');
+    await unmount();
+  });
+});
+
+describe('the tab title', () => {
+  it('names the kind of page and never an article or conversation title', async () => {
+    const { unmount } = await open('/basecamp-101');
+    expect(document.title).toBe('article · idk.favor.church');
+    await act(async () => navigate('/knowledge'));
+    await settle(4);
+    expect(document.title).toBe('knowledge · idk.favor.church');
+    await act(async () => navigate('/'));
+    await settle(4);
+    expect(document.title).toBe('idk.favor.church');
     await unmount();
   });
 });
