@@ -186,7 +186,11 @@ export function createBridgeToolRunner(deps: McpDependencies): BridgeToolRunner 
     }
     const handler = handlers.get(`${tool.route.method} ${tool.route.pattern}`);
     if (handler === undefined) return { kind: 'result', status: 501, failed: true, payload: { error: 'not_mounted' } };
-    const call = tool.request(parsed.data);
+    const requested = tool.request(parsed.data);
+    // A rollback restores the earlier version's View settings too, so an identity that may not
+    // change who reads an article asks the service to refuse one that would.
+    const call = identity.forbidAudienceChange === true && tool.name === 'knowledge_rollback' && isObject(requested.body)
+      ? { ...requested, body: { ...requested.body, keepScope: true } } : requested;
     const path = tool.route.pattern.replace(/:([A-Za-z]+)/g, (_m, p: string) => encodeURIComponent(call.params[p] ?? ''));
     const url = new URL(`${config.issuer}${path}`);
     for (const [k, v] of Object.entries(call.query ?? {})) url.searchParams.set(k, v);
