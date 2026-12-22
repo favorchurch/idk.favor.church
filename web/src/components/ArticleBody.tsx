@@ -10,7 +10,7 @@ import { REQUEST_OPENER } from '../services/ask';
 import { fmtSize } from '../services/attachments';
 import { blockProblem, plain, safeHref } from '../services/content';
 import { actions, usePersonal, useViewer } from '../store/store';
-import { BasecampMark, Icon, Inline } from './ui';
+import { BasecampMark, Icon, Inline, SourcesShown } from './ui';
 import { OwnAIButton } from './OwnAI';
 
 export { diffLines, fromText, plainLines, toText } from '../services/content';
@@ -370,7 +370,8 @@ export function ArticleBody({ blocks, sources = [], share, article, inert }: Pro
   const ctx = { sources };
   const issues = troubleAnchors(blocks);
   return (
-    <>
+    // A preview (inert) shows no source list, so its citation numbers link nowhere.
+    <SourcesShown.Provider value={!inert}>
       {blocks.map((b, i): ReactNode => {
         // Checked again on the way out. The store is not the boundary.
         const problem = blockProblem(b, ctx);
@@ -429,7 +430,7 @@ export function ArticleBody({ blocks, sources = [], share, article, inert }: Pro
                   </p>
                 </blockquote>
                 <figcaption>
-                  From <a href={`#source-${b.source}`}>{source?.title}</a>
+                  From {inert ? source?.title : <a href={`#source-${b.source}`}>{source?.title}</a>}
                 </figcaption>
               </figure>
             );
@@ -711,7 +712,7 @@ export function ArticleBody({ blocks, sources = [], share, article, inert }: Pro
             return <Downloads key={i} items={b.items} />;
         }
       })}
-    </>
+    </SourcesShown.Provider>
   );
 }
 
