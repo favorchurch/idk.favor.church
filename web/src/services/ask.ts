@@ -280,6 +280,7 @@ const SETTLE_READS = 120;
 
 /** Why a new message did not send, in the service's own words where it gave some. */
 function notSent(error: ApiError): string {
+  if (error.notFound) return 'That did not send. This conversation is no longer here, perhaps deleted in another tab.';
   const detail = error.detail.join(' ').trim();
   return `That did not send. ${detail || 'Try it again.'}`;
 }
