@@ -463,8 +463,26 @@ async function rereadPersonal(viewer: string) {
   }
 }
 
+/** How many times "delete all" asks the service for more: 200 a time, far past anyone's count. */
+const DELETE_ALL_ROUNDS = 50;
+
 /** The helpfulness answer still on its way for each article, so the next one waits for it. */
 const rating = new Map<string, Promise<unknown>>();
+
+/**
+ * Changes of one kind sent one after the other: two quick taps reach the service in the order they
+ * were made, so it keeps the last, as the screen does, not whichever arrived last.
+ */
+const queues = new Map<string, Promise<unknown>>();
+async function inOrder<T>(key: string, send: () => Promise<T>): Promise<T> {
+  const turn = (queues.get(key) ?? Promise.resolve()).catch(() => {}).then(send);
+  queues.set(key, turn);
+  try {
+    return await turn;
+  } finally {
+    if (queues.get(key) === turn) queues.delete(key);
+  }
+}
 
 async function optimistic(apply: (s: State) => State, call: () => Promise<unknown>): Promise<boolean> {
   const viewer = state.viewerId;
@@ -507,7 +525,7 @@ function mine(s: State, fn: (p: Personal) => Personal): State {
 }
 
 async function prefs(patch: Partial<Preferences>, apply: (p: Personal) => Personal) {
-  await optimistic((s) => mine(s, apply), () => api.patchPreferences(patch));
+  await optimistic((s) => mine(s, apply), () => inOrder('preferences', () => api.patchPreferences(patch)));
 }
 
 interface Draft {
@@ -566,7 +584,7 @@ export const actions = {
     const on = !personalOf(state, state.viewerId).stars.includes(slug);
     void optimistic(
       (s) => mine(s, (p) => ({ ...p, stars: on ? [slug, ...p.stars] : p.stars.filter((x) => x !== slug) })),
-      () => api.star(articleIdOf(state, slug), on),
+      () => inOrder(`star:${slug}`, () => api.star(articleIdOf(state, slug), on)),
     );
   },
   /**
@@ -767,17 +785,32 @@ export const actions = {
    */
   async deleteAllConversations(_who: string) {
     let failure: unknown = null;
-    for (const c of [...state.conversations]) {
-      try {
-        await api.deleteConversation(c.id);
-      } catch (error) {
-        if (!(error instanceof ApiError && error.notFound)) {
-          failure ??= error;
-          continue;
+    const tried = new Set<string>();
+    // The service lists a person's newest conversations only (200 at a time): after those go, it is
+    // asked again for what is left, until nothing new comes back.
+    let ids = state.conversations.map((c) => c.id);
+    for (let round = 0; round < DELETE_ALL_ROUNDS; round += 1) {
+      const fresh = ids.filter((id) => !tried.has(id));
+      if (fresh.length === 0) break;
+      for (const id of fresh) {
+        tried.add(id);
+        try {
+          await api.deleteConversation(id);
+        } catch (error) {
+          if (!(error instanceof ApiError && error.notFound)) {
+            failure ??= error;
+            continue;
+          }
         }
+        deleted.add(id);
+        update((s) => ({ ...s, conversations: s.conversations.filter((x) => x.id !== id) }));
       }
-      deleted.add(c.id);
-      update((s) => ({ ...s, conversations: s.conversations.filter((x) => x.id !== c.id) }));
+      try {
+        ids = (await api.conversations(state.viewerId)).conversations.map((c) => c.id);
+      } catch (error) {
+        failure ??= error;
+        break;
+      }
     }
     if (failure) throw new Error('Some conversations were not deleted.', { cause: failure });
   },
