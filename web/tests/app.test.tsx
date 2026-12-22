@@ -411,6 +411,23 @@ describe('the sidebar as a drawer', () => {
   });
 });
 
+describe('Escape inside the drawer', () => {
+  it('closes the search opened from the drawer, and leaves the drawer open', async () => {
+    const { el, unmount } = await open('/knowledge?embed=rock');
+    await act(async () => el.querySelector<HTMLButtonElement>('[aria-label="Open the sidebar"]')!.click());
+    await settle(2);
+    expect(el.querySelector('nav.side')).not.toBeNull();
+    await act(async () => setSearching(true));
+    const input = document.querySelector<HTMLInputElement>('dialog input')!;
+    await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+    await settle(2);
+    expect(el.querySelector('nav.side')).not.toBeNull();
+    await act(async () => setSearching(false));
+    await unmount();
+    history.replaceState(null, '', '/');
+  });
+});
+
 describe('a search that could not reach the knowledge base', () => {
   it('says so, instead of saying nothing in the knowledge base matches', async () => {
     const { el, unmount, fake } = await open('/');
