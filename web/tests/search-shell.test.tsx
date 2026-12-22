@@ -77,6 +77,24 @@ describe('asking idk from search', () => {
   });
 });
 
+describe('moving through results with the arrow keys', () => {
+  it('tells a screen reader which result is highlighted', async () => {
+    const { unmount } = await boot('/', (fake) => (input, init) => fake.fetch(input, init));
+    await act(async () => setSearching(true));
+    const input = await typeIn('basecamp');
+    await until(() => document.querySelectorAll('.find__hit').length > 1);
+    await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })); });
+    const id = input.getAttribute('aria-activedescendant');
+    expect(id).toBeTruthy();
+    const option = document.getElementById(id ?? '');
+    expect(option?.getAttribute('role')).toBe('option');
+    expect(option?.getAttribute('aria-selected')).toBe('true');
+    expect(option).toBe(document.querySelectorAll('.find__hit')[1]);
+    await act(async () => setSearching(false));
+    await unmount();
+  });
+});
+
 describe('a sign-in problem in the address', () => {
   it('ignores a name that only an object has, instead of failing to draw the page', async () => {
     for (const code of ['__proto__', 'toString', 'constructor']) {
