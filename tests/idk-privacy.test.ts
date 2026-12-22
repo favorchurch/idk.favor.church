@@ -305,6 +305,13 @@ describe('device protection: the service keeps nothing it can read', () => {
     expect(marker).toEqual({ body_enc: null, client_sealed: null, marker: 'gap-sent' });
     // What was sent is sealed on the server like any question to B3: the person chose to share it.
     expect((await everythingAnAdministratorSees(h.db)).includes(SECRET.shared)).toBe(false);
+    // A long idk answer is measured with the rest, and too much says to send a summary.
+    const long = { shared: 'conversation', attachmentIds: [], messages: [{ from: 'you', text: SECRET.shared }, { from: 'idk', text: 'a'.repeat(12_000) }] };
+    expect((await steward(asPerson(ANA, 'POST', `/v1/conversations/${id}/gaps/preview`, long))).status).toBe(200);
+    const many = { ...long, messages: Array.from({ length: 201 }, () => ({ from: 'you', text: 'Synthetic.' })) };
+    const tooMany = await steward(asPerson(ANA, 'POST', `/v1/conversations/${id}/gaps/preview`, many));
+    expect(tooMany.status).toBe(413);
+    expect(await json(tooMany)).toMatchObject({ error: 'conversation_too_long' });
     // A standard conversation never takes messages from the browser.
     const standard = (await json(await h.call('ana', 'POST', '/v1/conversations', {}))).conversation.id as string;
     expect((await steward(asPerson(ANA, 'POST', `/v1/conversations/${standard}/gaps/preview`, choice))).status).toBe(400);

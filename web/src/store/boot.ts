@@ -81,7 +81,8 @@ export async function boot(): Promise<void> {
       api.myKnowledge(first.id),
       api.preferences(),
       caps.has('ask') ? api.conversations(first.id) : Promise.resolve({ conversations: [] }),
-      caps.has('ask') ? api.myGaps() : Promise.resolve({ gaps: [] }),
+      // Questions already sent stay the person's to read and take back, even without Ask now.
+      api.myGaps(),
       (first.idkRock || me.basecampAvailable === true) ? api.basecamp().catch(() => none) : Promise.resolve(none),
       // Device protection and the access log. Absent where the service does not offer them.
       caps.has('ask') ? readPrivacy() : Promise.resolve({ privacy: null, known: true }),

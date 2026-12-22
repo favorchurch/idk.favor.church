@@ -155,15 +155,23 @@ export function QuestionPage({ id }: { id: string }) {
   const [said, setSaid] = useState('');
   const saidLine = useRef<HTMLParagraphElement>(null);
   useEffect(() => setCorner({ context: 'knowledge', slot: null, inset: 0, pose: null }), []);
-  const load = () =>
-    api
-      .adminGap(id)
-      .then((r) => setGot({ gap: r.gap, answers: r.answers, missing: false }))
+  // The question this page shows now: a read for another one that answers late is dropped.
+  const shown = useRef(id);
+  shown.current = id;
+  const load = () => {
+    const asked = id;
+    return api
+      .adminGap(asked)
+      .then((r) => {
+        if (shown.current === asked) setGot({ gap: r.gap, answers: r.answers, missing: false });
+      })
       // Only a 404 is "not there"; anything else is the service not answering this time.
       .catch((error: unknown) => {
+        if (shown.current !== asked) return;
         const gone = error instanceof ApiError && error.notFound;
         setGot({ gap: null, answers: [], missing: gone, failed: !gone });
       });
+  };
   useEffect(() => {
     if (operator) void load();
   }, [operator, id]);
@@ -285,15 +293,18 @@ export function QuestionPage({ id }: { id: string }) {
                     setSaid('Added. B3 reads it next time it works on this question. The list did not refresh; reload the page to see it.'),
                   );
               })
-              .catch((error: unknown) =>
+              .catch((error: unknown) => {
+                // Taken back or closed meanwhile: read it again, so the page stops offering the form
+                // and no longer shows words that were deleted.
+                if (error instanceof ApiError && error.code === 'not_kept') void load();
                 setSaid(
                   error instanceof ApiError && error.code === 'too_many'
                     ? 'You have added as many answers as idk takes in a day. Try again tomorrow.'
                     : error instanceof ApiError && error.detail.length
                       ? error.detail.join(' ')
                       : 'That answer was not added. Try again.',
-                ),
-              )
+                );
+              })
               .finally(() => {
                 setSending(false);
                 // The button was disabled while it ran, which can drop focus: keep it at the result.
