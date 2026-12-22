@@ -752,7 +752,11 @@ export const actions = {
    * Basecamp, and a question already sent to B3 is not taken back: the answer says so, in words.
    */
   async deleteConversation(_who: string, id: string) {
-    const r = await api.deleteConversation(id);
+    // Already gone (deleted in another tab): that is what was asked, so it leaves the list here too.
+    const r = await api.deleteConversation(id).catch((error: unknown) => {
+      if (error instanceof ApiError && error.notFound) return { sentQuestions: 0, note: '' };
+      throw error;
+    });
     deleted.add(id);
     update((s) => ({ ...s, conversations: s.conversations.filter((c) => c.id !== id) }));
     return r;
