@@ -83,7 +83,11 @@ export async function boot(): Promise<void> {
       caps.has('ask') ? api.conversations(first.id) : Promise.resolve({ conversations: [] }),
       // Questions already sent stay the person's to read and take back, even without Ask now.
       api.myGaps(),
-      (first.idkRock || me.basecampAvailable === true) ? api.basecamp().catch(() => none) : Promise.resolve(none),
+      (first.idkRock || me.basecampAvailable === true) ? api.basecamp().catch((error: unknown) => {
+        // Signed out meanwhile: boot stops, as for every other read. Anything else: no connection shown.
+        if (error instanceof ApiError && error.signedOut) throw error;
+        return none;
+      }) : Promise.resolve(none),
       // Device protection and the access log. Absent where the service does not offer them.
       caps.has('ask') ? readPrivacy() : Promise.resolve({ privacy: null, known: true }),
     ]);
