@@ -49,9 +49,10 @@ export function shorten(text: string, max: number): string {
  * nothing said yet (a file added first), the service titles it from the first message instead.
  */
 export async function startConversation(text: string, files: Pick<Attachment, 'name'>[] = []): Promise<string> {
-  // Whether this must be device-protected is unknown after a failed read: read again, and start
-  // nothing rather than guess "standard".
-  if (getState().privacyUnknown) await loadPrivacy();
+  // Read whether this must be device-protected now, not as it was when the tab opened: protection
+  // may have been turned on or off in another tab or on another device since. A failed read keeps
+  // what the tab knew, and after one with nothing known, nothing starts rather than guess "standard".
+  await loadPrivacy();
   if (getState().privacyUnknown) throw new PrivacyUnknownError();
   const conv = devicePreferred(getState())
     ? await api.startDeviceConversation(await deviceKeyForNew())
