@@ -156,7 +156,8 @@ export async function tree(tx: Queryable, reader: Reader): Promise<{ categories:
 export async function resolveNode(tx: Queryable, raw: string, articles?: readonly Placed[]): Promise<string | null> {
   const found = await tx.query<{ id: string }>(
     `SELECT n.id FROM idk.taxonomy_nodes n WHERE n.retired_at IS NULL AND (n.id = $1 OR n.id IN
-       (SELECT node_id FROM idk.taxonomy_aliases WHERE alias = $1)) LIMIT 1`, [raw]);
+       (SELECT node_id FROM idk.taxonomy_aliases WHERE alias = $1))
+     ORDER BY (n.id = $1) DESC LIMIT 1`, [raw]);
   const id = found.rows[0]?.id;
   if (id === undefined) return null;
   const list = articles ?? await readableArticles(tx);
@@ -451,7 +452,8 @@ export async function readArticle(tx: Queryable, reader: Reader, key: string, li
     keywords: [],
     answer: answer === undefined ? revision.summary : plain(answer.text),
     ...(request === undefined ? {} : { startsRequest: request.kind }),
-    anchors: anchorsOf(stored),
+    // The sections of the blocks shown, so a heading left out above is not offered as a place to land.
+    anchors: anchorsOf(blocks),
     aiAuthored: summary.aiAuthored,
     revisionId: revision.id,
     state: row.state,
