@@ -45,9 +45,12 @@ export function YouPage() {
   const protectedOn = devicePreferred(state);
   const canAsk = state.capabilities.includes('ask');
 
+  // Read for everyone signed in: a person who can no longer ask still has the conversations they
+  // had, may still have a passkey on, and is still owed their access log.
   useEffect(() => {
-    if (canAsk) void loadPrivacy();
-  }, [canAsk]);
+    void loadPrivacy();
+  }, []);
+  const showPrivacy = canAsk || Boolean(privacy && (privacy.accessLog.length > 0 || protectedOn));
 
   async function turnOn() {
     setPasskey({ busy: true, trouble: '' });
@@ -311,7 +314,7 @@ export function YouPage() {
         </p>
       </section>
 
-      {canAsk && (
+      {showPrivacy && (
         <section aria-labelledby="privacy">
           <Title as="h2" className="title--m" id="privacy">
             your privacy
@@ -346,7 +349,7 @@ export function YouPage() {
                 <button className="btn btn--line btn--s" disabled={passkey.busy} onClick={() => setAsking('device-off')}>
                   turn off
                 </button>
-              ) : (
+              ) : canAsk && (
                 <button
                   className="btn btn--ink btn--s"
                   disabled={passkey.busy || !deviceSupported() || privacy === null}
