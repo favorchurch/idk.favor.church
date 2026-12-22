@@ -45,7 +45,8 @@ export function ModelPage() {
   // form filled with made-up values could save them. Once the operator starts typing, a later
   // reading does not overwrite what they typed.
   const [usageConfig, setUsageConfig] = useState<OperatorUsage['settings'] | null>(null);
-  const [usageTyped, setUsageTyped] = useState(false);
+  // A ref, not state: a reading that answers after the operator started typing must see that they did.
+  const usageTyped = useRef(false);
   const [usageSaved, setUsageSaved] = useState<{ ok: boolean; said: string } | null>(null);
   const [savingUsage, setSavingUsage] = useState(false);
   // Usage is read on a timer, on asking and after a save. An answer to a read that started before
@@ -146,7 +147,7 @@ export function ModelPage() {
   // Usage read now, rather than at the next minute: after the admin key changes, the service reads
   // it from another source.
   const refreshUsage = () =>
-    void readUsage((value) => { setUsage(value); setUsageError(false); if (!usageTyped) setUsageConfig(value.settings); }, () => setUsageError(true));
+    void readUsage((value) => { setUsage(value); setUsageError(false); if (!usageTyped.current) setUsageConfig(value.settings); }, () => setUsageError(true));
 
   function saveAdmin() {
     const input = adminField.current;
@@ -321,7 +322,7 @@ export function ModelPage() {
                 .then((value) => {
                   setUsage(value);
                   setUsageConfig(value.settings);
-                  setUsageTyped(false);
+                  usageTyped.current = false;
                   setUsageError(false);
                   setUsageSaved({ ok: true, said: 'Usage settings saved.' });
                 })
@@ -336,7 +337,7 @@ export function ModelPage() {
                   }),
                 )
                 .finally(() => setSavingUsage(false));
-            }} onChange={() => setUsageTyped(true)}>
+            }} onChange={() => { usageTyped.current = true; }}>
               <label>Monthly organisation limit (US$)<input type="number" min="0.01" max="1000000" step="0.01" value={Number.isNaN(usageConfig.limitUsd) ? '' : usageConfig.limitUsd} onChange={(event) => setUsageConfig({ ...usageConfig, limitUsd: event.target.value === '' ? Number.NaN : Number(event.target.value) })} /></label>
               <label>Reset day (UTC)<input type="number" min="1" max="31" step="1" value={Number.isNaN(usageConfig.resetDay) ? '' : usageConfig.resetDay} onChange={(event) => setUsageConfig({ ...usageConfig, resetDay: event.target.value === '' ? Number.NaN : Number(event.target.value) })} /></label>
               <label>Reset time (UTC)<input type="time" value={`${String(usageConfig.resetHour).padStart(2, '0')}:${String(usageConfig.resetMinute).padStart(2, '0')}`} onChange={(event) => { const [hour, minute] = event.target.value.split(':').map(Number); if (hour !== undefined && minute !== undefined) setUsageConfig({ ...usageConfig, resetHour: hour, resetMinute: minute }); }} /></label>
