@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { STEWARD_KILL_SWITCH } from '../../../domain/idk/authorization.js';
+import { botSwitch, STEWARD_KILL_SWITCH } from '../../../domain/idk/authorization.js';
 import type { ActorScope, Database, Queryable } from '../../../ports/idk/database.js';
 import type { DotsBridgeConfig } from './config.js';
 import { identityOfClient, OFFLINE_ACCESS } from './config.js';
@@ -40,6 +40,15 @@ export interface VerifiedAccess {
   readonly resource: string;
 }
 
+export interface BotState {
+  readonly subject: string;
+  readonly name: string;
+  readonly on: boolean;
+  readonly liveLinks: number;
+  readonly changedBy?: string;
+  readonly changedAt?: string;
+}
+
 export type TokenError = 'invalid_grant' | 'invalid_scope' | 'invalid_target' | 'temporarily_unavailable';
 
 interface GrantRow {
@@ -78,17 +87,71 @@ export class BridgeStore {
     return identityOfClient(this.#config, clientId)?.subject;
   }
 
-  /** Engaged or unreadable: both stop the bridge. */
-  async switchedOff(): Promise<boolean> {
+  /**
+   * The switch for every bot, and, given a bot, that bot's own. Engaged or unreadable: both stop it.
+   */
+  async switchedOff(subject?: string): Promise<boolean> {
+    const names = subject === undefined ? [STEWARD_KILL_SWITCH] : [STEWARD_KILL_SWITCH, botSwitch(subject)];
     try {
       return await this.#db.transaction(this.#lookup, async (tx) => {
-        const found = await tx.query<{ engaged: boolean }>('SELECT engaged FROM idk.kill_switches WHERE name = $1',
-          [STEWARD_KILL_SWITCH]);
-        return found.rows[0]?.engaged === true;
+        const found = await tx.query<{ engaged: boolean }>('SELECT engaged FROM idk.kill_switches WHERE name = ANY ($1::text[])',
+          [names]);
+        return found.rows.some((row) => row.engaged);
       });
     } catch {
       return true;
     }
+  }
+
+  /** Every configured bot, whether it is on, and how many live links it has, for the operator. */
+  async listBots(operatorId: string): Promise<{ readonly allStopped: boolean; readonly bots: readonly BotState[] }> {
+    const scope: ActorScope = { role: 'worker', actorId: operatorId, audiences: [] };
+    const identities = this.#config.identities;
+    return this.#db.transaction(scope, async (tx) => {
+      const switches = await tx.query<{ name: string; engaged: boolean; set_by: string; set_at: string | Date }>(
+        'SELECT name, engaged, set_by, set_at FROM idk.kill_switches WHERE name = ANY ($1::text[])',
+        [[STEWARD_KILL_SWITCH, ...identities.map((identity) => botSwitch(identity.subject))]]);
+      const links = await tx.query<{ subject: string; n: number | string }>(
+        `SELECT subject, count(*) AS n FROM idk.oauth_grants WHERE environment = $1 AND revoked_at IS NULL GROUP BY subject`,
+        [this.#config.environment]);
+      const byName = new Map(switches.rows.map((row) => [row.name, row]));
+      const linkCount = new Map(links.rows.map((row) => [row.subject, Number(row.n)]));
+      await auditOperator(tx, operatorId, iso(this.#now()), 'admin.bot.list', 'bots', { count: identities.length });
+      return {
+        allStopped: byName.get(STEWARD_KILL_SWITCH)?.engaged === true,
+        bots: identities.map((identity) => {
+          const own = byName.get(botSwitch(identity.subject));
+          return {
+            subject: identity.subject, name: identity.name, on: own?.engaged !== true,
+            liveLinks: linkCount.get(identity.subject) ?? 0,
+            ...(own === undefined ? {} : {
+              changedBy: own.set_by, changedAt: (own.set_at instanceof Date ? own.set_at : new Date(own.set_at)).toISOString(),
+            }),
+          };
+        }),
+      };
+    });
+  }
+
+  /**
+   * Turns one configured bot on or off, in the operator's own name, with an audit row in the same
+   * transaction. Off refuses the bot's tool calls, links and token renewals until it is on again;
+   * its link is kept, so turning it on needs no new approval. False for a bot that is not configured.
+   */
+  async setBot(operatorId: string, subject: string, on: boolean): Promise<boolean> {
+    if (!this.#config.identities.some((identity) => identity.subject === subject)) return false;
+    const scope: ActorScope = { role: 'worker', actorId: operatorId, audiences: [] };
+    const now = iso(this.#now());
+    const name = botSwitch(subject);
+    await this.#db.transaction(scope, async (tx) => {
+      await tx.query(
+        `INSERT INTO idk.kill_switches (name, engaged, reason, set_by, set_at) VALUES ($1, $2, $3, $4, $5::timestamptz)
+         ON CONFLICT (name) DO UPDATE SET engaged = EXCLUDED.engaged, reason = EXCLUDED.reason, set_by = EXCLUDED.set_by,
+           set_at = EXCLUDED.set_at`,
+        [name, !on, on ? '' : 'turned off by an operator', operatorId, now]);
+      await auditOperator(tx, operatorId, now, on ? 'admin.bot.on' : 'admin.bot.off', subject, { switch: name });
+    });
+    return true;
   }
 
   /** Records a validated authorization request; returns its single-use id. */
