@@ -274,12 +274,17 @@ async function settle(convId: string, replyId: string | null) {
 }
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
-/** How often, and how many times, a reply still being written elsewhere is read back: about four minutes. */
+/**
+ * How often, and how many times, a reply still being written elsewhere is read back: about six
+ * minutes, past the five after which the service calls a reply nobody is writing failed (and so
+ * offers to try it again).
+ */
 const SETTLE_EVERY_MS = 2_000;
-const SETTLE_READS = 120;
+const SETTLE_READS = 180;
 
 /** Why a new message did not send, in the service's own words where it gave some. */
 function notSent(error: ApiError): string {
+  if (error.code === 'busy' && error.detail.length === 0) return 'That did not send. idk is still writing the reply before it, here or in another tab. Send it again once that reply has finished.';
   if (error.notFound) return 'That did not send. This conversation is no longer here, perhaps deleted in another tab.';
   const detail = error.detail.join(' ').trim();
   return `That did not send. ${detail || 'Try it again.'}`;
