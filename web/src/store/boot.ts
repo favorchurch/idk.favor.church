@@ -39,9 +39,15 @@ export function personFrom(me: MeResponse, owned: string[] = []): Person {
 /** Campuses, as the readable articles name them. Central standards name none. */
 const campusesOf = (articles: ArticleSummary[]) => [...new Set(articles.flatMap((a) => (a.campus ? [a.campus] : [])))].sort();
 
-/** The names of the sections the tree marked as the reader's own. */
+/** The names of the places (categories, sections, subtopics) the tree marked as the reader's own. */
 const namesOf = (tree: TreeResponse, ids: string[]) =>
-  tree.categories.flatMap((c) => c.sections).filter((s) => ids.includes(s.slug)).map((s) => s.name);
+  tree.categories.flatMap((c) => [
+    ...(ids.includes(c.id) ? [c.name] : []),
+    ...c.sections.flatMap((s) => [
+      ...(ids.includes(s.slug) ? [s.name] : []),
+      ...s.subs.filter((x) => ids.includes(x.id)).map((x) => x.name),
+    ]),
+  ]);
 
 let started = false;
 
