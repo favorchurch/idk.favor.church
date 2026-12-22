@@ -370,6 +370,23 @@ describe('tokens over time', () => {
     expect(unknown.status).toBe(200);
   });
 
+  it('stops reading a form sent with no length at its limit', async () => {
+    let pulled = 0;
+    const chunk = new TextEncoder().encode('a'.repeat(1024));
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += chunk.length;
+        if (pulled > 1_000_000) controller.close();
+        else controller.enqueue(chunk);
+      },
+    });
+    const sent = await w.handler(new Request(`${ORIGIN}/oauth/token`, {
+      method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body, duplex: 'half',
+    } as RequestInit));
+    expect(sent.status).toBe(400);
+    expect(pulled).toBeLessThan(64 * 1024);
+  });
+
   it('lets an operator list and revoke links', async () => {
     const linked = await link(w);
     const cookie = await sessionCookie(w, OPERATOR_ROCK_ID);

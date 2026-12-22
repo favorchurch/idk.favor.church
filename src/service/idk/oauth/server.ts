@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { IdentityUnavailableError, type PersonContext, type RequestAuthenticator } from '../../../ports/idk/request-context.js';
 import { jsonResponse, type RouteDefinition, type RouteHandler } from '../../router.js';
+import { readAtMost } from '../ask/routes.js';
 import type { ClientDirectory } from './clients.js';
 import { BRIDGE_SCOPES, identityOfClient, identityScopes, OFFLINE_ACCESS, type DotsBridgeConfig } from './config.js';
 import { consentPage, messagePage } from './pages.js';
@@ -42,9 +43,10 @@ function single(params: URLSearchParams): Map<string, string> | null {
 async function readForm(request: Request): Promise<URLSearchParams | null> {
   if (!/^application\/x-www-form-urlencoded\b/i.test(request.headers.get('content-type') ?? '')) return null;
   if (Number(request.headers.get('content-length') ?? '0') > MAX_FORM_BYTES) return null;
-  const text = await request.text();
-  if (Buffer.byteLength(text, 'utf8') > MAX_FORM_BYTES) return null;
-  return new URLSearchParams(text);
+  // Stop reading at the limit: a body sent with no length (or a false one) is never read whole first.
+  const bytes = await readAtMost(request, MAX_FORM_BYTES);
+  if (bytes === null) return null;
+  return new URLSearchParams(new TextDecoder().decode(bytes));
 }
 
 function parseScope(raw: string | undefined): string[] | null {
