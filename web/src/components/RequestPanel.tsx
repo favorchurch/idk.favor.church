@@ -109,10 +109,20 @@ function Field({
     setEditing(true);
     onEditing(true);
   }
+  const pencil = useRef<HTMLButtonElement>(null);
+  const backToPencil = useRef(false);
+  useEffect(() => {
+    if (editing || !backToPencil.current) return;
+    backToPencil.current = false;
+    pencil.current?.focus();
+  }, [editing]);
+
   function close(save: boolean) {
     const untouched = value === openedWith.current;
     const changedUnderneath = f.value !== openedWith.current;
     if (save && !(untouched && changedUnderneath)) editField(convId, f.key, value.trim());
+    // The field and its buttons go away: focus goes back to the field's edit button, not the page.
+    backToPencil.current = true;
     setEditing(false);
     onEditing(false);
   }
@@ -128,7 +138,15 @@ function Field({
       </dt>
       <dd>
         {editing ? (
-          <div className="field__edit">
+          <div
+            className="field__edit"
+            onKeyDown={(e) => {
+              // Escape cancels this edit, not the whole request sheet around it.
+              if (e.key !== 'Escape' || e.defaultPrevented) return;
+              e.preventDefault();
+              close(false);
+            }}
+          >
             {f.kind === 'choice' ? (
               <select value={value} onChange={(e) => setValue(e.target.value)} aria-label={f.label} autoFocus>
                 <option value="">Choose one</option>
@@ -160,7 +178,7 @@ function Field({
         )}
         {/* Inside the dd: a dl group holds only dt and dd (axe definition-list). Still positioned against .field. */}
         {!editing && f.editable && !locked && (
-          <button className="iconbtn field__pencil" onClick={open} aria-label={`Edit ${f.label}`}>
+          <button ref={pencil} className="iconbtn field__pencil" onClick={open} aria-label={`Edit ${f.label}`}>
             <Icon name="edit" size={16} />
           </button>
         )}
