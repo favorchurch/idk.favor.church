@@ -13,7 +13,7 @@ import { topicName } from '../data/taxonomy';
 import { ago, Icon } from './ui';
 
 /** Results for what was typed, from the service, a moment after typing stops. */
-function useFound(query: string) {
+function useFound(query: string, canAsk: boolean) {
   // A place that did not answer is said, not shown as "nothing matches".
   const [found, setFound] = useState<{ q: string; talks: ConversationItem[]; articles: ArticleSummary[]; unsearched: string[] }>({ q: '', talks: [], articles: [], unsearched: [] });
   useEffect(() => {
@@ -21,7 +21,8 @@ function useFound(query: string) {
     const controller = new AbortController();
     const t = setTimeout(() => {
       void Promise.all([
-        api.conversations(getState().viewerId, query, controller.signal).catch(() => null),
+        // Conversations are Ask's: without it there are none to search, and the service refuses.
+        canAsk ? api.conversations(getState().viewerId, query, controller.signal).catch(() => null) : Promise.resolve({ conversations: [] }),
         api.search(query, 20, controller.signal).catch(() => null),
       ]).then(([c, k]) => {
         if (controller.signal.aborted) return;
@@ -37,7 +38,7 @@ function useFound(query: string) {
       clearTimeout(t);
       controller.abort();
     };
-  }, [query]);
+  }, [query, canAsk]);
   return found.q === query ? found : null;
 }
 
@@ -57,13 +58,19 @@ export function Search() {
   const input = useRef<HTMLInputElement>(null);
   const [q, setQ] = useState('');
   const [active, setActive] = useState(0);
+  const canAsk = state.capabilities.includes('ask');
+  // A conversation that did not start: the search opens again with what was typed, and says so.
+  const retry = useRef<string | null>(null);
+  const [notStarted, setNotStarted] = useState(false);
 
   useEffect(() => {
     const el = dialog.current;
     if (!el) return;
     if (open && !el.open) {
       asking.current = false;
-      setQ('');
+      setQ(retry.current ?? '');
+      setNotStarted(retry.current !== null);
+      retry.current = null;
       setActive(0);
       el.showModal();
       input.current?.focus();
@@ -74,7 +81,7 @@ export function Search() {
   const query = q.trim();
   const mine = personalOf(state, viewer.id);
 
-  const found = useFound(query);
+  const found = useFound(query, canAsk);
   // Device-protected titles are opened only in this tab, so they are searched here, never by the service.
   const lockedHere = query
     ? conversationsOf(state, viewer).filter((c) => c.protection === 'device' && c.title.toLowerCase().includes(query.toLowerCase()))
@@ -102,13 +109,16 @@ export function Search() {
     if (asking.current) return;
     asking.current = true;
     setSearching(false);
-    void startConversation(query).then((id) => {
+    const asked = query;
+    void startConversation(asked).then((id) => {
       navigate(`/ask/${id}`);
-      void runTurn(id, query);
+      void runTurn(id, asked);
     }, () => {
       // Nothing was started (a passkey that did not open, or privacy that could not be read): the
-      // search stays, and asking can be tried again.
+      // search opens again with what was typed, and asking can be tried again.
       asking.current = false;
+      retry.current = asked;
+      setSearching(true);
     });
   }
 
@@ -123,7 +133,7 @@ export function Search() {
       const hit = all[active];
       if (hit) go(hit.to);
       // Only once the search has answered and found nothing.
-      else if (query && found !== null) ask();
+      else if (query && found !== null && canAsk) ask();
     }
   }
 
@@ -175,6 +185,7 @@ export function Search() {
             value={q}
             onChange={(e) => {
               setQ(e.target.value);
+              setNotStarted(false);
               setActive(0);
             }}
             placeholder="Search your conversations and the knowledge base"
@@ -188,6 +199,11 @@ export function Search() {
           </button>
         </div>
         <div className="find__results" id="find-results" role="listbox" aria-label="Results">
+          {notStarted && (
+            <p className="find__hint" role="status">
+              The conversation did not start, so nothing was asked. You can ask again.
+            </p>
+          )}
           {list(query ? 'Your conversations' : 'Recent conversations', talks, 0)}
           {list(query ? 'Knowledge' : 'Your starred articles', articles, talks.length)}
           {query && found && found.unsearched.length > 0 && (
@@ -200,14 +216,16 @@ export function Search() {
               <p className="title title--m">idk.</p>
               <p>
                 {found.unsearched.length === 0
-                  ? `Nothing of yours, and nothing in the knowledge base, matches “${query}”.`
+                  ? canAsk ? `Nothing of yours, and nothing in the knowledge base, matches “${query}”.` : `Nothing in the knowledge base matches “${query}”.`
                   : found.unsearched.length === 1
                     ? `Nothing in ${found.unsearched[0] === 'your conversations' ? 'the knowledge base' : 'your conversations'} matches “${query}”.`
                     : `Nothing could be searched for “${query}”.`}
               </p>
-              <button className="btn btn--ink" onClick={ask}>
-                ask idk instead
-              </button>
+              {canAsk && (
+                <button className="btn btn--ink" onClick={ask}>
+                  ask idk instead
+                </button>
+              )}
             </div>
           )}
           {!query && all.length === 0 && <p className="find__hint">Type to search what you asked before, and what Favor knows.</p>}
