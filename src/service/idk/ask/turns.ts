@@ -60,7 +60,8 @@ export const TurnBodySchema = z.object({
   clientKey: z.string().trim().min(8).max(120),
   text: z.string().trim().min(1).max(8000),
   // The same file named twice is the same file once. Ids are compared as the database does, ignoring case.
-  attachmentIds: z.array(z.uuid()).max(10).default([]).transform((ids) => [...new Set(ids.map((value) => value.toLowerCase()))]),
+  // The composer sends at most five (MAX_FILES in web/src/services/attachments.ts).
+  attachmentIds: z.array(z.uuid()).max(5).default([]).transform((ids) => [...new Set(ids.map((value) => value.toLowerCase()))]),
   context: ContextSchema.optional(),
 }).strict();
 export type TurnBody = z.infer<typeof TurnBodySchema>;

@@ -4,6 +4,7 @@
 // own records only. Permissions are shown here and cannot be changed here: Rock Security owns them.
 import { useEffect, useState } from 'react';
 import * as api from '../api/client';
+import { ApiError } from '../api/http';
 import { Link, navigate } from '../app/router';
 import { SIGNAL_KIND } from '../data/people';
 import type { Signal } from '../data/types';
@@ -14,6 +15,19 @@ import { DeviceError, deviceSupported, enable, forget } from '../services/device
 import { canSee, conversationsOf, gapsOf, VISIBILITY_LABEL } from '../store/access';
 import { setCorner } from '../store/layout';
 import { actions, devicePreferred, isLocked, loadPrivacy, personalOf, refreshConversations, shownTitle, useStore, useViewer } from '../store/store';
+
+/**
+ * What went wrong turning a passkey on, as the page says it. The service's own refusals (too slow,
+ * too many) are said as themselves, and the service not answering is not blamed on the passkey.
+ */
+export function troubleOf(error: unknown): string {
+  if (error instanceof DeviceError) return error.code;
+  if (error instanceof ApiError) {
+    if (error.code === 'challenge_expired' || error.code === 'too_many_keys') return error.code;
+    return error.status === 0 || error.status >= 500 ? 'unavailable' : 'refused';
+  }
+  return 'refused';
+}
 
 type Asking = 'conversations' | 'reading' | 'basecamp' | 'device-on' | 'device-off' | null;
 
@@ -60,7 +74,7 @@ export function YouPage() {
       unlocked = opened;
       actions.keyAdded(key);
     } catch (error) {
-      setPasskey({ busy: false, trouble: PASSKEY_TROUBLE[error instanceof DeviceError ? error.code : 'refused'] ?? PASSKEY_TROUBLE.refused! });
+      setPasskey({ busy: false, trouble: PASSKEY_TROUBLE[troubleOf(error)] ?? PASSKEY_TROUBLE.refused! });
       return;
     }
     // Protection is on from here. A failed re-read is not the passkey failing: saying "nothing
