@@ -136,6 +136,8 @@ const DEFAULT_OUTCOME: Record<GapResolution | 'researching', string> = {
   'insufficient-evidence': 'B3 looked, but could not find enough to answer this with confidence. It keeps your question and may come back to it.',
   closed: 'B3 looked, and this is not something Favor’s knowledge base covers. What you shared has been deleted from B3’s side.',
 };
+/** A close in a deployment that keeps what people sent: nothing was deleted. */
+const CLOSED_KEPT_OUTCOME = 'B3 looked, and this is not something Favor’s knowledge base covers. B3 has closed it and keeps what you shared.';
 
 export const ASSET_MEDIA_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'application/pdf'] as const;
 
@@ -298,15 +300,12 @@ export class StewardControlPlane {
 
   /**
    * What came of it. `resolved` needs an active article with a published version; `closed`
-   * deletes what was shared at once, unless the deployment keeps submissions, when it is refused;
-   * `insufficient-evidence` keeps it. Nothing is said to the
+   * deletes what was shared at once, unless the deployment keeps submissions, when it closes the
+   * question and keeps everything; `insufficient-evidence` keeps it. Nothing is said to the
    * asker beyond their receipt unless Bananabot also posts a follow-up.
    */
   async resolve(worker: WorkerContext, caseId: string, input: Resolution) {
     const { clock, config } = this.options;
-    if (config.keepSubmissions === true && resolutionPurges(input.resolution)) {
-      fail(409, 'purge_disabled', ['This deployment keeps what people sent. Use insufficient-evidence instead of closed.']);
-    }
     return this.#write(worker, async (tx) => {
       const kase = await lockCase(tx, caseId);
       const now = at(clock());
@@ -319,7 +318,8 @@ export class StewardControlPlane {
         fail(400, 'article_only_when_resolved');
       }
       const status = statusForResolution(input.resolution);
-      const purge = resolutionPurges(input.resolution);
+      // Closed means closed; in a deployment that keeps what people sent, it is also kept.
+      const purge = resolutionPurges(input.resolution) && config.keepSubmissions !== true;
       await tx.query(`UPDATE idk.gap_cases SET status = $2, resolution = $3, triage = coalesce($4, triage),
           payload = CASE WHEN $5::boolean THEN NULL ELSE payload END,
           payload_enc = CASE WHEN $5::boolean THEN NULL ELSE payload_enc END,
@@ -327,7 +327,7 @@ export class StewardControlPlane {
           cleared_at = CASE WHEN $5::boolean THEN $6::timestamptz ELSE cleared_at END,
           expected_by = NULL, updated_at = $6::timestamptz
         WHERE id = $1`, [caseId, status, input.resolution, input.triage ?? null, purge, now]);
-      const outcome = (input.outcome ?? DEFAULT_OUTCOME[input.resolution]).slice(0, 600);
+      const outcome = (input.outcome ?? (input.resolution === 'closed' && !purge ? CLOSED_KEPT_OUTCOME : DEFAULT_OUTCOME[input.resolution])).slice(0, 600);
       // The worker may set the article link but not read it back (0005 grants it named columns). It is
       // set every time, so an outcome without an article never keeps one from an earlier outcome.
       const receipt = await tx.query<{ owner_id: string }>(
@@ -348,8 +348,8 @@ export class StewardControlPlane {
   async followUp(worker: WorkerContext, caseId: string, input: FollowUpInput) {
     const { clock, queue, config } = this.options;
     return this.#write(worker, async (tx) => {
-      const found = await tx.query<{ receipt_id: string; status: GapStatus; resolution: GapResolution | null; view_scope: unknown }>(
-        'SELECT receipt_id, status, resolution, view_scope FROM idk.gap_cases WHERE id = $1 FOR UPDATE', [caseId]);
+      const found = await tx.query<{ receipt_id: string; status: GapStatus; resolution: GapResolution | null; view_scope: unknown; kept: boolean }>(
+        'SELECT receipt_id, status, resolution, view_scope, cleared_at IS NULL AS kept FROM idk.gap_cases WHERE id = $1 FOR UPDATE', [caseId]);
       const kase = found.rows[0];
       if (kase === undefined) return fail(404, 'not_found');
       if (kase.status === 'withdrawn') return fail(409, 'case_closed');
@@ -363,7 +363,7 @@ export class StewardControlPlane {
         kind: FOLLOW_UP_KIND,
         dedupeKey: `${kase.receipt_id}:${input.key}`,
         payload: { receiptId: kase.receipt_id, caseId, text: input.text ?? null, articleId: input.articleId ?? null,
-          status: kase.status, resolution: kase.resolution },
+          status: kase.status, resolution: kase.resolution, kept: kase.kept },
         owner: { kind: 'person', id: owner },
       });
       if (created && Number(sent.rows[0]?.n ?? 0) >= config.followUpsPerQuestion) fail(429, 'too_many');
@@ -825,7 +825,7 @@ async function checkGapArticle(tx: Queryable, articleId: string, snapshot: unkno
   if (article === undefined || view === null || !views(view, article)) fail(409, 'not_published');
 }
 
-/** A kept question, locked. Taken back, or closed and deleted, answers 409: nothing more is written. */
+/** A kept question, locked. Taken back, or closed (kept or not), answers 409: nothing more is written. */
 async function lockCase(tx: Queryable, caseId: string): Promise<CaseRow> {
   const found = await tx.query<CaseRow>(
     'SELECT id, receipt_id, status, resolution, cleared_at, view_scope FROM idk.gap_cases WHERE id = $1 FOR UPDATE', [caseId]);

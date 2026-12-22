@@ -24,6 +24,7 @@ export const FOLLOW_UP_TEXT = {
   resolvedUnreadable: 'B3 is looking into the question you sent. Your receipt shows where it stands.',
   'insufficient-evidence': 'B3 looked into this, but could not find enough to answer it with confidence yet.\n\nB3 keeps your question and may come back to it. You can take it back at any time from your receipt.',
   closed: 'B3 looked into this, and it is not something Favor’s knowledge base covers. B3 did not write anything.\n\nWhat you shared has been deleted from B3’s side. Your conversation is still here.',
+  closedKept: 'B3 looked into this, and it is not something Favor’s knowledge base covers. B3 did not write anything.\n\nB3 has closed it and keeps what you shared. Your conversation is still here.',
 } as const;
 
 export interface FollowUpOptions {
@@ -40,10 +41,12 @@ interface Payload {
   readonly articleId: string | null;
   readonly status: GapStatus | null;
   readonly resolution: GapResolution | null;
+  /** Whether a closed question kept what was shared. Absent in jobs queued before it existed: not kept. */
+  readonly kept: boolean;
 }
 
 function payloadOf(lease: Lease): Payload {
-  const { receiptId, text, articleId, status, resolution } = lease.payload;
+  const { receiptId, text, articleId, status, resolution, kept } = lease.payload;
   if (typeof receiptId !== 'string') throw new PermanentJobError('A follow-up job is missing its receipt.');
   return {
     receiptId,
@@ -51,13 +54,14 @@ function payloadOf(lease: Lease): Payload {
     articleId: typeof articleId === 'string' ? articleId : null,
     status: typeof status === 'string' ? status as GapStatus : null,
     resolution: typeof resolution === 'string' ? resolution as GapResolution : null,
+    kept: kept === true,
   };
 }
 
 function standardText(payload: Payload, linked: boolean): string {
   if (payload.resolution === 'resolved') return linked ? FOLLOW_UP_TEXT.resolved : FOLLOW_UP_TEXT.resolvedUnreadable;
   if (payload.resolution === 'insufficient-evidence') return FOLLOW_UP_TEXT['insufficient-evidence'];
-  if (payload.resolution === 'closed') return FOLLOW_UP_TEXT.closed;
+  if (payload.resolution === 'closed') return payload.kept ? FOLLOW_UP_TEXT.closedKept : FOLLOW_UP_TEXT.closed;
   return FOLLOW_UP_TEXT.researching;
 }
 
