@@ -39,13 +39,16 @@ export function YoursPage() {
   const all = contributionsOf(state, viewer);
   const open = all.filter((c) => c.status === 'draft' || c.status === 'returned' || c.status === 'checking' || c.status === 'escalated');
   const done = all.filter((c) => c.status === 'published');
+  // A returned correction the writer has already sent again: sending it once more would make a second copy.
+  const sentAgain = (c: Contribution) => c.status === 'returned' &&
+    all.some((o) => o.id !== c.id && o.slug === c.slug && o.status !== 'draft' && Date.parse(o.at) > Date.parse(c.at));
 
   const row = (c: Contribution) => (
     <li key={c.id} className="row row--static">
       <span className="row__main">
         <strong>{c.title}</strong>
         <span>{c.outcome ?? c.note}</span>
-        {(c.status === 'draft' || c.status === 'returned') && c.slug && (
+        {(c.status === 'draft' || c.status === 'returned') && c.slug && !sentAgain(c) && (
           <span className="row__acts">
             <Link className="btn btn--line btn--s" to={`/${c.slug}/edit?draft=${c.id}`}>
               {c.status === 'returned' ? 'fix it and send again' : 'keep writing'}
