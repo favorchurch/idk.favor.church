@@ -27,4 +27,16 @@ describe('a conversation deleted in another tab', () => {
     expect(reply).toMatchObject({ failed: true });
     expect(reply?.text).toMatch(/no longer here/);
   });
+
+  it('says why a message was refused while another reply is still being written', async () => {
+    const { fake } = await bootAs('staff');
+    const id = await startConversation('Synthetic question');
+    setFetch(async (input, init) =>
+      (init?.method ?? 'GET').toUpperCase() === 'POST' && /\/turns$/.test(input)
+        ? new Response(JSON.stringify({ error: 'busy' }), { status: 409, headers: { 'content-type': 'application/json' } })
+        : fake.fetch(input, init));
+    await runTurn(id, 'Synthetic question');
+    const reply = getState().conversations.find((c) => c.id === id)?.messages.at(-1);
+    expect(reply?.text).toMatch(/still writing the reply before it/);
+  });
 });
