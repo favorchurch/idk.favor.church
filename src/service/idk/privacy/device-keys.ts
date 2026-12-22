@@ -81,7 +81,9 @@ export async function deviceKeysOf(tx: Queryable, owner: string): Promise<Device
 
 /** Whether a device key is the person's own and still turned on. A new device conversation needs one. */
 export async function activeDeviceKey(tx: Queryable, owner: string, id: string): Promise<boolean> {
-  const rows = await tx.query(`SELECT 1 FROM idk.device_keys WHERE owner_id = $1 AND id = $2 AND disabled_at IS NULL`, [owner, id]);
+  // Held until the new conversation is written, so turning the key off at the same moment waits for
+  // it, and a key already off is never bound to a new conversation.
+  const rows = await tx.query(`SELECT 1 FROM idk.device_keys WHERE owner_id = $1 AND id = $2 AND disabled_at IS NULL FOR SHARE`, [owner, id]);
   return rows.rows.length > 0;
 }
 
