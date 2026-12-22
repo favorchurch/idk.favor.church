@@ -77,6 +77,16 @@ describe('the tree and the index', () => {
     expect((await h.json('ben', '/v1/knowledge/index?node=payroll')).status).toBe(200);
   });
 
+  it('takes a node by its own id before an alias that names another node', async () => {
+    await h.db.admin(`INSERT INTO idk.taxonomy_aliases (alias, node_id) VALUES ('requests', 'work-with-tech')`);
+    try {
+      const own = await h.json<{ node: string }>('ana', '/v1/knowledge/index?node=requests');
+      expect(own.body.node).toBe('requests');
+    } finally {
+      await h.db.admin(`DELETE FROM idk.taxonomy_aliases WHERE alias = 'requests'`);
+    }
+  });
+
   it('resolves a node alias and filters by kind and campus within what the reader may read', async () => {
     const byAlias = await h.json<{ node: string; articles: { slug: string }[] }>('ana', '/v1/knowledge/index?node=tech');
     expect(byAlias.body.node).toBe('work-with-tech');
