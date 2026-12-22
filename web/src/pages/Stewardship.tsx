@@ -470,6 +470,8 @@ export function EscalationPage({ id }: { id: string }) {
   const [checked, setChecked] = useState(false);
   const [deciding, setDeciding] = useState(false);
   const [failed, setFailed] = useState('');
+  // Decided by someone else meanwhile: the list read again no longer has it, which is not "no such page".
+  const [decidedElsewhere, setDecidedElsewhere] = useState(false);
   useEffect(() => setCorner({ context: 'knowledge', slot: null, inset: 0, pose: null }), []);
   const loaded = useEscalations();
   // If the article changes while the owner is deciding, what they ticked was about another version.
@@ -493,6 +495,7 @@ export function EscalationPage({ id }: { id: string }) {
   }, [slugHere, attempt]);
 
   if (!e) {
+    if (decidedElsewhere) return <DecidedElsewhere />;
     // Only a list that was read and lacks it makes this an address that does not exist.
     if (loaded.status === 'failed') return <NotLoaded onRetry={loaded.retry} />;
     if (loaded.status === 'reading') {
@@ -520,7 +523,9 @@ export function EscalationPage({ id }: { id: string }) {
   const movedOn = !decided && article && e.proposal?.from !== undefined && article.version !== e.proposal.from ? e.proposal.from : null;
   // The service publishes a proposal only on the version it was written against, so one written on
   // an older version can only be kept or written again.
-  const decision = movedOn !== null ? 'keep' : choice;
+  // With no proposal there is nothing to publish: the service refuses it, so it is not offered.
+  const cannotPublish = movedOn !== null || !e.proposal;
+  const decision = cannotPublish ? 'keep' : choice;
 
   return (
     <div className="page__in page page--narrow">
@@ -663,7 +668,10 @@ export function EscalationPage({ id }: { id: string }) {
             setDeciding(true);
             setFailed('');
             void actions.decide(e.id, viewer.id, decision, note.trim(), article?.revisionId)
-              .catch((failure: unknown) => setFailed(shownFailure(failure, 'That decision did not save. Try again.')))
+              .catch((failure: unknown) => {
+                if (failure instanceof ApiError && failure.code === 'already_decided') setDecidedElsewhere(true);
+                setFailed(shownFailure(failure, 'That decision did not save. Try again.'));
+              })
               .finally(() => setDeciding(false));
           }}
         >
@@ -673,7 +681,7 @@ export function EscalationPage({ id }: { id: string }) {
           <fieldset className="choices">
             <legend className="sr">What should happen</legend>
             <label className="choice">
-              <input type="radio" name="choice" checked={decision === 'publish'} disabled={movedOn !== null} onChange={() => setChoice('publish')} />
+              <input type="radio" name="choice" checked={decision === 'publish'} disabled={cannotPublish} onChange={() => setChoice('publish')} />
               <span>
                 <strong>{article ? 'Publish the new version' : 'Publish this article'}</strong>
                 <small>It goes out under your decision, with {person(e.proposal?.writtenBy ?? 'b3').name} as its writer.</small>
@@ -689,7 +697,7 @@ export function EscalationPage({ id }: { id: string }) {
           </fieldset>
 
           <label htmlFor="d-note">A note for the history (optional)</label>
-          <input id="d-note" value={note} onChange={(ev) => setNote(ev.target.value)} />
+          <input id="d-note" value={note} maxLength={1000} onChange={(ev) => setNote(ev.target.value)} />
 
           {decision === 'publish' && (
             <>
@@ -720,5 +728,29 @@ export function EscalationPage({ id }: { id: string }) {
 
 /** The service's own words for a refusal, or a plain sentence. Never an error code. */
 function shownFailure(failure: unknown, fallback: string): string {
-  return failure instanceof ApiError && failure.detail.length ? failure.detail.join(' ') : fallback;
+  if (!(failure instanceof ApiError)) return fallback;
+  if (failure.detail.length) return failure.detail.join(' ');
+  // Refusals that trying again cannot change. Each says why, not "try again".
+  if (failure.status === 403) {
+    return 'You can’t make this change. It would publish to a campus or audience you don’t edit, or bring back a version that was taken down. Ask whoever owns the section.';
+  }
+  if (failure.status === 404) return 'This is no longer here for you to change. It may have been retired, or moved to another owner.';
+  if (failure.status === 413) return 'That is longer than idk takes. Shorten it, then try again.';
+  return fallback;
+}
+
+/** Said in place of the form once the service says someone already decided this. */
+function DecidedElsewhere() {
+  return (
+    <div className="page__in page page--narrow">
+      <p className="callout" role="status">
+        Someone already decided this, another owner or you in another tab. It no longer waits on anyone.
+      </p>
+      <div className="acts">
+        <Link className="btn btn--ghost" to="/knowledge/needs-a-person">
+          back to the list
+        </Link>
+      </div>
+    </div>
+  );
 }
