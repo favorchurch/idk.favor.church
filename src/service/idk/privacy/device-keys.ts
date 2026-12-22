@@ -90,6 +90,9 @@ export async function activeDeviceKey(tx: Queryable, owner: string, id: string):
 export type KeyOutcome<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly status: number; readonly error: string };
 const no = (status: number, error: string) => ({ ok: false as const, status, error });
 
+/** The most challenges one person has open at once. */
+export const OPEN_CHALLENGES = 5;
+
 export class DeviceKeys {
   readonly #rp: { origin: string; rpId: string };
 
@@ -106,6 +109,12 @@ export class DeviceKeys {
       // Old challenges go: each is good once, for five minutes.
       await tx.query(`DELETE FROM idk.device_challenges WHERE owner_id = $1 AND (expires_at < $2 OR used_at IS NOT NULL)`,
         [owner, new Date(now).toISOString()]);
+      // A few open at once is enough for a ceremony in each of a person's tabs. Asking again and
+      // again keeps only the newest, rather than a row for every request.
+      await tx.query(
+        `DELETE FROM idk.device_challenges WHERE owner_id = $1 AND id IN (
+           SELECT id FROM idk.device_challenges WHERE owner_id = $1 ORDER BY expires_at DESC, id DESC OFFSET $2)`,
+        [owner, OPEN_CHALLENGES - 1]);
       await tx.query(`INSERT INTO idk.device_challenges (owner_id, id, challenge, purpose, expires_at) VALUES ($1, $2, $3, $4, $5)`,
         [owner, id, bytes, purpose, new Date(now + CHALLENGE_TTL_MS).toISOString()]);
       const keys = await tx.query<{ id: string; credential_id: Uint8Array }>(

@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { PgliteDatabase } from '../src/adapters/postgres/pglite-database.js';
 import { ANSWER_PURPOSE } from '../src/service/idk/ask/prompts.js';
 import { DRAFT_PURPOSE } from '../src/service/ask-rock/prompts.js';
+import { OPEN_CHALLENGES } from '../src/service/idk/privacy/device-keys.js';
 import { TRACED_READS_PER_DAY } from '../src/service/idk/privacy/traced-read.js';
 import { createService } from '../src/service/router.js';
 import { createSteward } from '../src/service/idk/steward/index.js';
@@ -345,6 +346,19 @@ describe('passkeys for device protection', () => {
     } finally {
       capabilities.add('ask');
     }
+  });
+
+  it('keeps only the newest few open challenges for a person who asks again and again', async () => {
+    const h = await makeHarness({ db });
+    for (let n = 0; n < OPEN_CHALLENGES + 3; n += 1) {
+      expect((await h.call('ana', 'POST', '/v1/me/device-keys/challenge', { purpose: 'register' })).status).toBe(200);
+    }
+    const [open] = await h.db.admin<{ n: number }>(`SELECT count(*)::int AS n FROM idk.device_challenges`);
+    expect(open?.n).toBe(OPEN_CHALLENGES);
+    // The newest still works.
+    const passkey = new FakePasskey('EdDSA');
+    const challenge = await json(await h.call('ana', 'POST', '/v1/me/device-keys/challenge', { purpose: 'register' }));
+    expect((await h.call('ana', 'POST', '/v1/me/device-keys', { challengeId: challenge.challengeId, ...passkey.register(challenge.challenge) })).status).toBe(201);
   });
 
   it('registers once per challenge, checks an assertion, and turns a key off', async () => {
