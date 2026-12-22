@@ -4,8 +4,9 @@
 // what other people did. The other half, the whole tree, is pages/Explore.tsx.
 import { useEffect, useRef, useState } from 'react';
 import { useMedia } from '../app/media';
-import { sectionLink } from '../app/fragment';
+import { fragmentOf, sectionLink } from '../app/fragment';
 import { Link, navigate } from '../app/router';
+import { sectionAnchor } from '../api/client';
 import { isB3, SIGNAL_KIND } from '../data/people';
 import { CAMPUSES, CATEGORIES, kindDetails, subName } from '../data/taxonomy';
 import type { Article } from '../data/types';
@@ -611,6 +612,23 @@ function ArticleView({ slug }: { slug: string }) {
   const [dismissed, setDismissed] = useState(false);
   const [here, setHere] = useState<string | null>(null);
   const exists = Boolean(article);
+
+  // A link to a section whose heading was reworded names its old anchor. When that anchor is not on
+  // the page, the service says where the section is now, and the page moves there.
+  useEffect(() => {
+    const id = fragmentOf(location.href);
+    if (!id || document.getElementById(id)) return;
+    let live = true;
+    sectionAnchor(slug, id)
+      .then((found) => {
+        if (!live || found.anchor === id || fragmentOf(location.href) !== id) return;
+        navigate(`/${found.canonicalSlug}${location.search}#${encodeURIComponent(found.anchor)}`, { replace: true });
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [slug]);
 
   // On a phone the article has one bar along the bottom edge, and B3 stands in it beside the tools.
   const phone = useMedia('(max-width: 640px)');
