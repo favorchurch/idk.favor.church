@@ -414,7 +414,8 @@ export function Shell({ children }: { children: ReactNode }) {
       <div className="frame">
         {inside && open && overlay && <button className="scrim" aria-label="Close the sidebar" onClick={() => setDrawer(false)} />}
         {inside && open && <Sidebar onClose={toggle} embed={embed} theme={theme} />}
-        <div className="stagearea">
+        {/* With the drawer over it, the page behind the scrim cannot be reached by Tab or a screen reader. */}
+        <div className="stagearea" inert={drawerOpen || undefined}>
           {inside && (!open || overlay) && (
             <header className="topbar">
               <button ref={opener} className="iconbtn" onClick={toggle} aria-label="Open the sidebar">

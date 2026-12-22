@@ -122,6 +122,11 @@ export function Search() {
     });
   }
 
+  // The highlighted result stays in view as the arrow keys move it down a long list.
+  useEffect(() => {
+    document.getElementById(`find-opt-${active}`)?.scrollIntoView?.({ block: 'nearest' });
+  }, [active]);
+
   function key(e: React.KeyboardEvent) {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
@@ -139,12 +144,13 @@ export function Search() {
 
   const list = (label: string, hits: Hit[], offset: number) =>
     hits.length > 0 && (
-      <section aria-label={label}>
-        <h3 className="find__label">{label}</h3>
-        <ul>
+      <section role="group" aria-label={label}>
+        <h3 className="find__label" aria-hidden="true">{label}</h3>
+        <ul role="presentation">
           {hits.map((h, i) => (
-            <li key={h.key}>
+            <li key={h.key} role="presentation">
               <button
+                id={`find-opt-${offset + i}`}
                 role="option"
                 aria-selected={active === offset + i}
                 className="find__hit"
@@ -193,6 +199,9 @@ export function Search() {
             role="combobox"
             aria-expanded="true"
             aria-controls="find-results"
+            aria-autocomplete="list"
+            // The arrow keys move a highlight, not focus: this tells a screen reader which result it is on.
+            aria-activedescendant={all[active] ? `find-opt-${active}` : undefined}
           />
           <button className="find__esc" onClick={() => setSearching(false)}>
             esc
