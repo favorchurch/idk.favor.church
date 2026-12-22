@@ -73,6 +73,41 @@ t2=$(now_ms)
 t3=$(now_ms)
 after=$(counts 55442)
 [ "$before" = "$after" ] || { echo "Restore mismatch: before $before, after $after"; exit 1; }
+# The restored schema is the migrated one: every table, column, constraint, index, policy, function,
+# trigger and grant, by name and kind. Expression text is left out: restoring re-reads it, and
+# PostgreSQL then prints the same condition with different brackets.
+shape() {
+  psql_on "$1" -At <<'SQL'
+SELECT 'column ' || table_schema || '.' || table_name || '.' || column_name || ' ' || data_type || ' ' || is_nullable || ' ' || coalesce(column_default, '')
+  FROM information_schema.columns WHERE table_schema IN ('idk', 'idk_migrations')
+UNION ALL SELECT 'constraint ' || conrelid::regclass || ' ' || conname || ' ' || contype::text || ' ' || convalidated
+  FROM pg_constraint WHERE connamespace IN ('idk'::regnamespace, 'idk_migrations'::regnamespace)
+UNION ALL SELECT 'index ' || schemaname || '.' || indexname FROM pg_indexes WHERE schemaname IN ('idk', 'idk_migrations')
+UNION ALL SELECT 'policy ' || schemaname || '.' || tablename || ' ' || policyname || ' ' || cmd || ' ' || array_to_string(roles, ',')
+  FROM pg_policies WHERE schemaname = 'idk'
+UNION ALL SELECT 'rls ' || oid::regclass || ' ' || relrowsecurity || ' ' || relforcerowsecurity
+  FROM pg_class WHERE relnamespace = 'idk'::regnamespace AND relkind = 'r'
+UNION ALL SELECT 'function ' || oid::regprocedure || ' ' || prosecdef FROM pg_proc WHERE pronamespace = 'idk'::regnamespace
+UNION ALL SELECT 'trigger ' || tgrelid::regclass || ' ' || tgname FROM pg_trigger
+  WHERE NOT tgisinternal AND tgrelid IN (SELECT oid FROM pg_class WHERE relnamespace = 'idk'::regnamespace)
+UNION ALL SELECT 'grant ' || table_schema || '.' || table_name || ' ' || grantee || ' ' || privilege_type
+  FROM information_schema.role_table_grants WHERE table_schema = 'idk' AND grantee LIKE 'idk%'
+UNION ALL SELECT 'column grant ' || table_name || '.' || column_name || ' ' || grantee || ' ' || privilege_type
+  FROM information_schema.column_privileges WHERE table_schema = 'idk' AND grantee LIKE 'idk%'
+UNION ALL SELECT 'routine grant ' || routine_name || ' ' || grantee || ' ' || privilege_type
+  FROM information_schema.routine_privileges WHERE routine_schema = 'idk' AND grantee LIKE 'idk%'
+ORDER BY 1
+SQL
+}
+shape 55441 > "$temp/migrated.shape"
+shape 55442 > "$temp/restored.shape"
+cmp -s "$temp/migrated.shape" "$temp/restored.shape" || { diff "$temp/migrated.shape" "$temp/restored.shape" | head -20; echo "Restored schema differs from the migrated one"; exit 1; }
+objects=$(wc -l < "$temp/migrated.shape" | tr -d ' ')
+# For the test suite: IDK_TEST_SCHEMA_SQL=<this file> runs every test on the restored schema.
+if [ -n "${RESTORED_SCHEMA_OUT:-}" ]; then
+  "$bin/pg_dump" -h "$temp" -p 55442 -U idk_drill_admin -d postgres --schema=idk --schema=idk_migrations --schema-only --no-owner \
+    | grep -v '^\\\(un\)\?restrict ' > "$RESTORED_SCHEMA_OUT"
+fi
 ledger=$(psql_on 55442 -At -c "SELECT count(*) FROM idk_migrations.applied")
 [ "$ledger" = "$migrations" ] || { echo "Migration ledger not restored: $ledger of $migrations"; exit 1; }
 
@@ -85,7 +120,7 @@ psql_on 55441 -c "DELETE FROM idk.gap_cases WHERE receipt_id IN (SELECT id FROM 
 stale=$(psql_on 55442 -At -c "SELECT count(*) FROM idk.conversations WHERE owner_id = 'person:drill:1'")
 
 printf 'messages revisions conversations questions: %s\n' "$after"
-printf 'migrations recorded after restore: %s of %s\n' "$ledger" "$migrations"
+printf 'migrations recorded after restore: %s of %s; restored schema matches the migrated one (%s objects)\n' "$ledger" "$migrations" "$objects"
 printf 'idk schema size: %s; dump file: %s bytes\n' "$size" "$(wc -c < "$temp/idk.dump" | tr -d ' ')"
 printf 'dump: %s ms; restore: %s ms\n' "$((t1 - t0))" "$((t3 - t2))"
 printf 'row policies after restore: enforced; a conversation deleted after the dump is still in it: %s rows\n' "$stale"
