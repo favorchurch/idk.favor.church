@@ -797,7 +797,9 @@ export const actions = {
     } catch (error) {
       // The article moved on: read it and the list again, so what is on screen is what a decision
       // is now about, and the next try names the revision that is current, not the same old one.
-      if (error instanceof ApiError && error.code === 'stale') {
+      // Decided already (by another owner, or by this one when the answer was lost): read the list
+      // again too, so the open form goes and the decision that stands is shown.
+      if (error instanceof ApiError && (error.code === 'stale' || error.code === 'already_decided')) {
         await Promise.all([loadArticle(e.slug, true).catch(() => {}), loadEscalations().catch(() => {})]);
       }
       throw error;
