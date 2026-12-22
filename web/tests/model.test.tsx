@@ -353,4 +353,21 @@ describe('the usage settings', () => {
     expect(el.textContent).not.toContain('US$999');
     await unmount();
   });
+
+  it('keeps a limit typed while a reading was on its way', async () => {
+    const hold: { on: boolean; letGo?: () => void } = { on: false };
+    service({ adminCredential: { set: true, setAt: null, setBy: null } }, { read: 'ok', hold });
+    asOperator(true);
+    const { el, unmount } = await render(<ModelPage />);
+    await settle();
+    hold.on = true;
+    await click(buttonNamed(el, /^refresh usage$/));
+    const limit = [...el.querySelectorAll('label')].find((l) => /Monthly organisation limit/.test(l.textContent ?? ''))?.querySelector('input');
+    if (!limit) throw new Error('no limit field');
+    await type(el, limit, '450');
+    await act(async () => hold.letGo?.());
+    await settle();
+    expect(limit.value).toBe('450');
+    await unmount();
+  });
 });
