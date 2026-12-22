@@ -883,7 +883,8 @@ function ArticleView({ slug }: { slug: string }) {
           <Title as="h2" className="title--s" id="changes">
             how this has changed
           </Title>
-          <details className="versions" open={Boolean(updatedSince)}>
+          {/* Open when the address asks for it: the record's "what changed" and "See what changed" land here. */}
+          <details className="versions" open={Boolean(updatedSince) || fragmentOf(location.href) === 'changes'}>
             <summary>
               <Icon name="chev" size={14} />
               Version {article.version}, with {history.length} {history.length === 1 ? 'entry' : 'entries'} in its history

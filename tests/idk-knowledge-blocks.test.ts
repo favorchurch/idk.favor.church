@@ -143,6 +143,11 @@ describe('the closed block registry', () => {
     expect(movedAnchors([{ id: 'gone', level: 2, text: 'Gone' }], []).size).toBe(0);
   });
 
+  it('never gives a new heading an id the article page uses for its own parts', () => {
+    const ids = anchorsOf(withHeadingIds([{ t: 'h2', text: 'Changes' }, { t: 'h2', text: 'Useful' }])).map((a) => a.id);
+    expect(ids).toEqual(['changes-2', 'useful-2']);
+  });
+
   it('indexes words, never markup or addresses', () => {
     const text = plainText([{ t: 'p', text: 'Go to [the form](/form) **now**.[^1]' }, { t: 'figure', asset: 'synthetic-shot', alt: 'The form' }]);
     expect(text).toBe('Go to the form now.\nThe form');
