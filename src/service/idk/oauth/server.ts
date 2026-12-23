@@ -31,7 +31,7 @@ const MAX_FORM_BYTES = 8_192;
 const NO_STORE = { 'cache-control': 'no-store', pragma: 'no-cache' };
 
 /** Parameters, refusing any given twice (OAuth 2.1 section 3.1). */
-function single(params: URLSearchParams): Map<string, string> | null {
+export function single(params: URLSearchParams): Map<string, string> | null {
   const out = new Map<string, string>();
   for (const [key, value] of params) {
     if (out.has(key)) return null;
@@ -40,7 +40,7 @@ function single(params: URLSearchParams): Map<string, string> | null {
   return out;
 }
 
-async function readForm(request: Request): Promise<URLSearchParams | null> {
+export async function readForm(request: Request): Promise<URLSearchParams | null> {
   if (!/^application\/x-www-form-urlencoded\b/i.test(request.headers.get('content-type') ?? '')) return null;
   if (Number(request.headers.get('content-length') ?? '0') > MAX_FORM_BYTES) return null;
   // Stop reading at the limit: a body sent with no length (or a false one) is never read whole first.

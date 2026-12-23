@@ -1,4 +1,4 @@
-/* favor-chat-app 1.0.1 sha256:167ba429dcec152b9e5bd80a40a1918d922229cb68a0b2510932a4023e36c5e5. Generated: do not edit. */
+/* favor-chat-app 1.1.0 sha256:baf72fd89f54d7f2769a8c44a9fc7dfcf56e443195c7065b1272db2e7be361c4. Generated: do not edit. */
 var SCREEN_META_KEY = "church.favor/screen";
 
 var ChatAppError = class extends Error {
@@ -21,6 +21,7 @@ async function readBody(request) {
 }
 function createChatAppHandler(app, viewHtml) {
   const tools = new Map(app.tools.map((tool) => [tool.name, tool]));
+  const challenge = app.resourceMetadata === void 0 ? "Bearer" : `Bearer resource_metadata="${app.resourceMetadata}"`;
   const view2 = { uri: app.viewUri, name: app.viewUri, title: app.title, mimeType: VIEW_MIME, _meta: { ui: {} } };
   async function call(id, params, caller) {
     const tool = typeof params["name"] === "string" ? tools.get(params["name"]) : void 0;
@@ -52,7 +53,7 @@ function createChatAppHandler(app, viewHtml) {
       return { refuse: 503 };
     });
     if ("refuse" in who) {
-      return who.refuse === 401 ? respond(401, { error: "unauthorized" }, { "www-authenticate": "Bearer" }) : respond(who.refuse, { error: who.refuse === 403 ? "forbidden" : "unavailable" });
+      return who.refuse === 401 ? respond(401, { error: "unauthorized" }, { "www-authenticate": challenge }) : respond(who.refuse, { error: who.refuse === 403 ? "forbidden" : "unavailable" });
     }
     let message;
     try {

@@ -47,12 +47,6 @@ function header(token: string): { alg?: unknown; typ?: unknown; kid?: unknown } 
   }
 }
 
-/** Whether a token has the shape of a person's Auth0 sign-in: a signed RS256 JWT. Not a check of it. */
-export function isSignInToken(token: string): boolean {
-  if (token.length > MAX_TOKEN_LENGTH || !COMPACT_JWT.test(token)) return false;
-  return header(token)?.alg === 'RS256';
-}
-
 export function createWorkerTokenVerifier(options: WorkerCredentialOptions): WorkerTokenVerifier {
   if (options.issuer.trim() === '' || options.audience.trim() === '') {
     throw new TypeError('The worker credential issuer and audience are required.');

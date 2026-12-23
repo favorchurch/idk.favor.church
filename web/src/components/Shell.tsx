@@ -308,6 +308,8 @@ function Sidebar({ onClose, embed, overlay, theme }: { onClose: () => void; embe
             }
             items={[
               { label: 'What idk knows about you', icon: 'user', onSelect: () => navigate('/you') },
+              // The service's own page, not a route here: it is part of the sign-in assistants use.
+              ...(state.connectAi ? [{ label: 'Connected assistants', icon: 'link' as const, onSelect: () => window.location.assign('/oauth/reader/connections') }] : []),
               {
                 label: paused ? 'Resume B3’s motion' : 'Pause B3’s motion',
                 icon: paused ? 'play' : 'pause',

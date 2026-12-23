@@ -1,10 +1,12 @@
 // Reading idk from an assistant, over the composed application, the real migrations and row rules.
 // Synthetic people, tokens and articles only; Rock is a table of made-up answers.
+import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { AccessMapGrant, Campus } from '../src/domain/idk/access-v2.js';
+import type { StateStore } from '../src/ports/state-store.js';
 import { createModelGateway } from '../src/model-gateway/gateway.js';
+import { LINK_SECONDS, ReaderLinks } from '../src/service/idk/chat/links.js';
 import { createIdkApplication } from '../src/service/idk/compose.js';
-import type { IdentityDependencies } from '../src/service/idk/identity/index.js';
 import { stewardConfigFromEnv } from '../src/service/idk/steward/config.js';
 import { createService, type RouteDefinition, type ServiceHandler } from '../src/service/router.js';
 import { InMemoryStateStore } from '../src/testing/in-memory-state-store.js';
@@ -13,9 +15,9 @@ import { testCipher } from './idk-sealing-support.js';
 
 const ORIGIN = 'https://idk-preview.example.test';
 const READER = '/v1/reader/mcp';
-const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
-/** Shaped like a sign-in token, and worth nothing: only the made-up Rock below knows it. */
-const token = (who: string, alg = 'RS256') => `${encode({ alg })}.${encode({ who })}.c3ludGhldGlj`;
+const VERIFIER = 'synthetic-verifier-that-is-long-enough-for-pkce';
+const CHALLENGE = createHash('sha256').update(VERIFIER).digest('base64url');
+const RESOURCE_METADATA = `${ORIGIN}/.well-known/oauth-protected-resource${READER}`;
 
 const staffAt = (campus: Campus): AccessMapGrant => ({ grant: 'tier-staff', principalKind: 'SecurityRole', principalGuid: `staff-${campus}`, campus });
 const GRANTS: AccessMapGrant[] = [
@@ -37,13 +39,22 @@ let routes: RouteDefinition[];
 let service: ServiceHandler;
 let rock = start();
 let rockDown = false;
-let asked: string[] = [];
 const clock = { ms: Date.parse('2026-12-10T08:00:00Z') };
+const store = new InMemoryStateStore(() => clock.ms, { maxTtlSeconds: LINK_SECONDS });
+const links = new ReaderLinks(store, 'preview', () => clock.ms);
+/** The token of an assistant this person has connected. */
+async function token(who: string): Promise<string> {
+  const request = { clientId: 'synthetic', clientName: 'Synthetic', redirectUri: 'http://localhost/callback', state: null, challenge: CHALLENGE };
+  const answer = await links.decide(await links.begin(request), { rockPersonId: start()[who]?.id ?? '9999', displayName: 'Synthetic Person' });
+  const tokens = await links.exchange({ clientId: 'synthetic', code: answer?.code ?? '', redirectUri: request.redirectUri, verifier: VERIFIER });
+  if (tokens === null) throw new Error('no synthetic link');
+  return tokens.accessToken;
+}
 const byId = (id: string) => Object.values(rock).find((one) => one.id === id);
 
-function compose(extra: Partial<IdentityDependencies>) {
+function compose(extra: { readerLinks?: StateStore } = {}) {
   return createIdkApplication({
-    db: h.db, cipher: testCipher(), serviceOrigin: ORIGIN,
+    db: h.db, cipher: testCipher(), serviceOrigin: ORIGIN, now: () => clock.ms, ...extra,
     identity: {
       environment: 'preview', serviceOrigin: ORIGIN,
       signIn: { authorizeUrl: () => 'https://tenant.example.test/authorize', exchange: async () => ({ ok: false }) } as never,
@@ -52,13 +63,12 @@ function compose(extra: Partial<IdentityDependencies>) {
       memberships: { activeSecurityRoles: async () => new Set<number>() },
       personStanding: { isActivePerson: async (id) => byId(id)?.active === true },
       accessMap: {
-        forEnvironment: async () => GRANTS,
+        forEnvironment: async () => { if (rockDown) throw new Error('synthetic outage at https://rock.example.test'); return GRANTS; },
         familyCampus: async (id) => byId(id)?.campus ?? null,
         activePrincipals: async (id) => new Set((byId(id)?.roles ?? []).map((role) => `SecurityRole:${role}`)),
       },
       workerTokens: { verify: () => Promise.resolve(null) },
       now: () => clock.ms,
-      ...extra,
     },
     gateway: createModelGateway({ env: { RI_ENVIRONMENT: 'test' } }), model: 'mock', linkHosts: LINK_HOSTS,
     templates: { list: () => Promise.resolve([]) }, steward: stewardConfigFromEnv({ IDK_SERVICE_ORIGIN: ORIGIN }), cronSecret: undefined,
@@ -76,21 +86,11 @@ beforeAll(async () => {
     { t: 'h2', text: 'Who to ask', id: 'who-to-ask' },
     { t: 'campus', standard: 'Ask the communications team.', campuses: [{ name: 'Manila', text: 'Ask Pipit.' }, { name: 'Seoul', text: 'Ask Magpie.' }] },
   ], { title: 'The weekend email', summary: 'How the weekend email request works.' });
-  routes = compose({
-    tokenOwner: {
-      async ownerOf(presented) {
-        asked.push(presented);
-        if (rockDown) throw new Error('synthetic outage at https://rock.example.test');
-        const name = (JSON.parse(Buffer.from(presented.split('.')[1] ?? '', 'base64url').toString()) as { who: string }).who;
-        const person = rock[name];
-        return person === undefined ? null : { rockPersonId: person.id, displayName: 'Synthetic Person' };
-      },
-    },
-  }).routes;
+  routes = compose({ readerLinks: store }).routes;
   service = createService({ environment: 'test', modelMode: 'mock', routes });
 });
 afterAll(async () => h.db.close());
-beforeEach(() => { rock = start(); rockDown = false; asked = []; clock.ms += 120_000; });
+beforeEach(() => { rock = start(); rockDown = false; clock.ms += 120_000; });
 
 interface Answer {
   isError?: boolean;
@@ -104,7 +104,7 @@ const send = (bearer: string | null, body: unknown, headers: Record<string, stri
     headers: { 'content-type': 'application/json', ...(bearer === null ? {} : { authorization: `Bearer ${bearer}` }), ...headers },
   }));
 async function call(who: string, name: string, args: Record<string, unknown> = {}): Promise<Answer> {
-  const response = await send(token(who), { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } });
+  const response = await send(await token(who), { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } });
   expect(response.status).toBe(200);
   return ((await response.json()) as { result: Answer }).result;
 }
@@ -189,26 +189,29 @@ describe('reading an article from an assistant', () => {
 describe('who may read idk from an assistant', () => {
   const list = { jsonrpc: '2.0', id: 1, method: 'tools/list' };
 
-  it('needs the person’s own sign-in token, and sends Rock nothing else', async () => {
-    expect((await send(null, list)).status).toBe(401);
-    for (const other of ['opaque-bot-token', token('ana', 'EdDSA'), token('ana', 'none'), `${token('ana')}.extra`]) {
-      expect((await send(other, list)).status, other).toBe(401);
+  it('needs a connected assistant’s token, and says where to get one', async () => {
+    const jwt = ['{"alg":"RS256"}', '{"sub":"synthetic"}', 'synthetic'].map((part) => Buffer.from(part).toString('base64url')).join('.');
+    const good = await token('ana');
+    // No token, a sign-in token of the kind Rock takes, a bot's token, one from the other environment, and one never given out.
+    for (const other of [null, jwt, `idk_preview_at_${'a'.repeat(43)}`, good.replace('_preview_', '_production_'), `${good.slice(0, -1)}${good.endsWith('A') ? 'B' : 'A'}`]) {
+      const response = await send(other, list);
+      expect(response.status, String(other)).toBe(401);
+      expect(response.headers.get('www-authenticate')).toBe(`Bearer resource_metadata="${RESOURCE_METADATA}"`);
     }
-    expect(asked).toEqual([]);
-    expect((await send(token('stranger'), list)).status).toBe(401);
     // A signed-in browser's cookie is not a way in.
-    expect((await send(null, list, { cookie: 'idk_session=synthetic' })).status).toBe(401);
+    expect((await send(null, list, { cookie: '__Host-idk_session=synthetic' })).status).toBe(401);
+    expect((await send(good, list)).status).toBe(200);
   });
 
   it('refuses someone Rock no longer holds as active, before any query', async () => {
-    const response = await send(token('gone'), list);
+    const response = await send(await token('gone'), list);
     expect(response.status).toBe(403);
     expect(await response.text()).not.toContain('idk_');
   });
 
   it('stops at an outage, and says nothing about where', async () => {
     rockDown = true;
-    const response = await send(token('ben'), list);
+    const response = await send(await token('ben'), list);
     expect(response.status).toBe(503);
     expect(await response.text()).not.toContain('rock');
   });
@@ -219,8 +222,6 @@ describe('who may read idk from an assistant', () => {
     clock.ms += 60_000;
     expect((await call('ben', 'idk_read', { article: 'payroll-dates' })).isError).toBe(true);
     expect(names(await call('ben', 'idk_search'))).not.toContain('payroll-dates');
-    delete rock['ben'];
-    expect((await send(token('ben'), list)).status).toBe(401);
   });
 
   it('gives a bot’s Rock person no more than any signed-in person', async () => {
@@ -228,10 +229,10 @@ describe('who may read idk from an assistant', () => {
   });
 
   it('offers two tools that only read, and none of the bots’ or publishers’', async () => {
-    const { result } = (await (await send(token('ben'), list)).json()) as { result: { tools: { name: string; annotations: { readOnlyHint: boolean } }[] } };
+    const { result } = (await (await send(await token('ben'), list)).json()) as { result: { tools: { name: string; annotations: { readOnlyHint: boolean } }[] } };
     expect(result.tools.map((tool) => [tool.name, tool.annotations.readOnlyHint])).toEqual([['idk_search', true], ['idk_read', true]]);
     for (const name of ['knowledge_publish', 'knowledge_search', 'sources_list']) {
-      const response = await send(token('ben'), { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: {} } });
+      const response = await send(await token('ben'), { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: {} } });
       expect(await response.json()).toMatchObject({ error: { message: 'Unknown tool' } });
     }
   });
@@ -247,7 +248,7 @@ describe('the addresses', () => {
     expect(page.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
     expect(page.headers.get('cache-control')).toBe('private, no-store');
     expect(await page.text()).toContain('Codex');
-    for (const headers of [{ accept: 'text/event-stream' }, {}, { ...browser, authorization: `Bearer ${token('ana')}` }]) {
+    for (const headers of [{ accept: 'text/event-stream' }, {}, { ...browser, authorization: 'Bearer synthetic' }]) {
       const response = await get('/mcp', headers as Record<string, string>);
       expect(response.status).toBe(405);
       expect(response.headers.get('content-type')).toContain('application/json');
@@ -256,7 +257,7 @@ describe('the addresses', () => {
   });
 
   it('is not there at all until it is switched on', async () => {
-    const off = compose({}).routes;
+    const off = compose().routes;
     expect(off.map((route) => route.pattern)).not.toContain(READER);
     const handler = createService({ environment: 'test', modelMode: 'mock', routes: off });
     expect((await get('/mcp', browser, handler)).status).toBe(404);

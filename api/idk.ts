@@ -4,7 +4,7 @@
 // live in idk's own database (migration 0017): idk needs no Redis. Live model answers are decided per
 // call from the operator's settings (migration 0019, `src/service/idk/model/`); filing, delivery and
 // storage stay refused until their gates are opened in code review.
-import { PgDatabase, PostgresSessionStore, SUPABASE_ROOT_CA_2021 } from '../src/adapters/postgres/index.js';
+import { MAX_LINK_STORE_TTL_SECONDS, PgDatabase, PostgresSessionStore, SUPABASE_ROOT_CA_2021 } from '../src/adapters/postgres/index.js';
 import { PostgresCapabilityGrants } from '../src/adapters/postgres/identity-grants.js';
 import { LaunchpadAuthorizer } from '../src/adapters/basecamp/oauth.js';
 import { EncryptedDelegatedSecrets } from '../src/service/idk/ask/delegated-secrets.js';
@@ -15,7 +15,6 @@ import { createRockAccessMapV2 } from '../src/adapters/rock/access-map-v2.js';
 import { rockCampusGuids } from '../src/adapters/rock/campus-guids.js';
 import { createRockFamilyCampus } from '../src/adapters/rock/family-campus.js';
 import { createRockPrincipalMemberships, createRockRoleLabels } from '../src/adapters/rock/principal-memberships.js';
-import { createRockTokenOwner } from '../src/adapters/rock/token-owner.js';
 import { AesGcmEnvelopeCipher, keyringFromEnvironment } from '../src/adapters/crypto/aes-gcm-envelope.js';
 import type { DeployedEnvironment } from '../src/config/environment.js';
 import { PostgresSpendLedger } from '../src/adapters/postgres/spend-ledger.js';
@@ -216,6 +215,9 @@ export function createIdkFromEnv(
   return createIdkApplication({
     db,
     cipher,
+    ...(env['IDK_READER_MCP_ENABLED']?.trim() === 'true' ? {
+      readerLinks: new PostgresSessionStore({ db, cipher, environment: grantEnvironment, now, maxTtlSeconds: MAX_LINK_STORE_TTL_SECONDS }),
+    } : {}),
     ...basecamp,
     serviceOrigin,
     identity: {
@@ -240,8 +242,6 @@ export function createIdkFromEnv(
       grants: { forEnvironment: () => Promise.resolve([]), killSwitchEngaged: (name, reader) => switches.killSwitchEngaged(name, reader) },
       accessMap,
       ...(favorSkillsUrl === undefined ? {} : { favorSkillsUrl }),
-      ...(env['IDK_READER_MCP_ENABLED']?.trim() === 'true'
-        ? { tokenOwner: createRockTokenOwner({ apiUrl: rockUrl, transport: rockOptions.transport }) } : {}),
       memberships: rock.memberships,
       personStanding: rock.personStanding,
       workerTokens: eitherWorkerVerifier(workerTokens(env, now, log), dots?.minter.verifier),

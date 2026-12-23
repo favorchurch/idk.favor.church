@@ -83,6 +83,8 @@ export type ChatAppOptions<Caller> = {
   /** The app's `ui://` address for its screen. */
   viewUri: string;
   tools: ChatTool<Caller, any>[];
+  /** Where the app describes its own sign-in (RFC 9728). A 401 points there, so an assistant can start signing the person in. */
+  resourceMetadata?: string;
   /** Works out who is calling from this request alone. */
   authenticate(request: Request): Promise<Authentication<Caller>>;
   /** Told the tool name and the kind of failure, never what was asked or answered. */

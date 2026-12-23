@@ -10,9 +10,9 @@ import type { PersonAccessDirectory } from '../../../ports/idk/steward-runtime.j
 import type {
   CapabilityGrants,
   GrantEnvironment,
+  ReaderTokenOwner,
   RockGroupMemberships,
   RockPersonStanding,
-  RockTokenOwner,
 } from '../../../ports/idk/identity.js';
 import type { PeopleNames } from '../../../ports/idk/people.js';
 import { IdentityUnavailableError, type PersonContext, type RequestAuthenticator, type WorkerContext } from '../../../ports/idk/request-context.js';
@@ -22,7 +22,7 @@ import { jsonResponse, type RouteDefinition, type RouteHandler } from '../../rou
 import { createDecisions, type AccessMapDecisionSource, type Decisions, type ResolvedDecision } from './decisions.js';
 import { createPersonSessions, type SessionRecord } from './sessions.js';
 import { createWebPolicy, withHeaders, type WebPolicy } from './web-policy.js';
-import { bearerToken, isSignInToken, type WorkerTokenVerifier } from './worker-credentials.js';
+import { bearerToken, type WorkerTokenVerifier } from './worker-credentials.js';
 
 export { IDK_SESSION_COOKIE, IDK_SIGN_IN_COOKIE } from './sessions.js';
 export { MAX_DECISION_TTL_MS } from './decisions.js';
@@ -73,8 +73,8 @@ export interface IdentityDependencies {
   /** Account membership is checked apart from cached Rock grants, so disconnect takes effect immediately. */
   readonly basecampAvailable?: boolean;
   readonly favorSkillsUrl?: string;
-  /** Whose sign-in token it is, for reading idk from an assistant. Absent: that way in is off. */
-  readonly tokenOwner?: RockTokenOwner;
+  /** Who connected the assistant a token was given to. Absent: idk cannot be read from an assistant. */
+  readonly tokenOwner?: ReaderTokenOwner;
   readonly basecampMember?: (personId: string) => Promise<boolean>;
   readonly workerTokens: WorkerTokenVerifier;
   readonly now?: () => number;
@@ -100,8 +100,8 @@ export interface Identity {
    */
   readonly people: PersonAccessDirectory;
   /**
-   * The person whose own sign-in token the request carries, to read as and nothing more: the same
-   * current-grant decision as a session, without a cookie, and without anything that writes.
+   * The person who connected the assistant making this request, to read as and nothing more: the
+   * same current-grant decision as a session, without a cookie, and without anything that writes.
    */
   tokenReader(request: Request): Promise<{ readonly caller: PersonContext } | { readonly refuse: 401 | 403 | 503 }>;
 }
@@ -179,8 +179,7 @@ export function createIdentity(deps: IdentityDependencies): Identity {
 
   const tokenReader: Identity['tokenReader'] = async (request) => {
     const token = bearerToken(request);
-    // Anything but a person's sign-in token stops here, so a bot's credential never reaches Rock.
-    if (deps.tokenOwner === undefined || token === null || !isSignInToken(token)) return { refuse: 401 };
+    if (deps.tokenOwner === undefined || token === null) return { refuse: 401 };
     try {
       const owner = await deps.tokenOwner.ownerOf(token);
       if (owner === null) return { refuse: 401 };

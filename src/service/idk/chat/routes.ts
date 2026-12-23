@@ -2,13 +2,12 @@ import { randomBytes } from 'node:crypto';
 import { jsonResponse, type RouteDefinition } from '../../router.js';
 import { createReaderChat, type ChatDependencies } from './app.js';
 import { connectPage, connectPageCsp, isPageRequest } from './connect-page.js';
+import { createReaderSignInRoutes, READER_PATH, type ReaderSignInDependencies } from './sign-in.js';
 
-export const READER_PATH = '/v1/reader/mcp';
-
-/** The reader's own endpoint. It shares no address, credential or tool with the bots' `/mcp`. */
-export function createReaderRoutes(deps: ChatDependencies): RouteDefinition[] {
+/** The reader's own endpoint and sign-in. It shares no address, credential or tool with the bots' `/mcp`. */
+export function createReaderRoutes(deps: ChatDependencies & ReaderSignInDependencies): RouteDefinition[] {
   const answer = createReaderChat(deps);
-  return [{ pattern: READER_PATH, methods: { POST: (request) => answer(request) } }];
+  return [{ pattern: READER_PATH, methods: { POST: (request) => answer(request) } }, ...createReaderSignInRoutes(deps)];
 }
 
 /**

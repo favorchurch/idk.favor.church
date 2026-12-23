@@ -1,5 +1,5 @@
 'use client';
-/* favor-connect-ai 1.0.1. Generated: do not edit. */
+/* favor-connect-ai 1.1.0. Generated: do not edit. */
 import { createElement, useEffect, useRef } from 'react';
 
 export function ConnectAi({ config, ...attributes }) {
