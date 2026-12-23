@@ -48,6 +48,8 @@ export interface IdkApplicationDependencies {
   readonly templates: IdkAskTemplateCatalog;
   readonly steward: StewardConfig;
   readonly cronSecret: string | undefined;
+  /** Scheduled jobs switched on, one setting each (`scheduledJobsFromEnv`). Absent: none runs. */
+  readonly cronJobs?: ReadonlySet<string>;
   /** Bound once the storage decision is made (issue #56). Absent: uploads are refused. */
   readonly objects?: ObjectStore;
   readonly scanner?: UploadScanner;
@@ -165,6 +167,7 @@ export function createIdkApplication(deps: IdkApplicationDependencies): IdkAppli
     people: identity.people,
     config: deps.steward,
     cronSecret: deps.cronSecret,
+    ...(deps.cronJobs === undefined ? {} : { cronJobs: deps.cronJobs }),
     clock: now,
     sealer,
     savedAnswers,
