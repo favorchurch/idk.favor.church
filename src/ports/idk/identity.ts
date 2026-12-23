@@ -54,3 +54,11 @@ export interface RockPersonStanding {
    */
   isActivePerson(rockPersonId: string): Promise<boolean>;
 }
+
+export interface RockTokenOwner {
+  /**
+   * The person Rock itself says a sign-in token belongs to, or null when Rock does not accept the
+   * token. Throws when Rock cannot answer. Never answers for any person but the token's own.
+   */
+  ownerOf(token: string): Promise<{ readonly rockPersonId: string; readonly displayName: string } | null>;
+}

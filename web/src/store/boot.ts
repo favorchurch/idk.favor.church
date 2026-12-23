@@ -110,6 +110,7 @@ export async function boot(): Promise<void> {
       basecampAvailable: me.basecampAvailable,
       viewRoles: me.viewRoles,
       favorSkillsUrl: me.favorSkillsUrl,
+      connectAi: me.connectAi,
       basecampConnected: bc.connected,
       basecampUnavailable: bc.unavailable ?? null,
       privacy: privacy.privacy,

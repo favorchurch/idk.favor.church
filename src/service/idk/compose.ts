@@ -31,7 +31,7 @@ import { rewrapBatch } from './sealing-rewrap.js';
 import type { StewardConfig } from './steward/config.js';
 // Dots bridge (OAuth + MCP for Bananabot's dot): docs/architecture/idk-dots-bridge.md.
 import { createDotsBridgeRoutes, type DotsBridge } from './oauth/index.js';
-
+import { createReaderRoutes, withConnectPage } from './chat/routes.js';
 
 export interface IdkApplicationDependencies {
   readonly db: Database;
@@ -224,5 +224,13 @@ export function createIdkApplication(deps: IdkApplicationDependencies): IdkAppli
       signOutPerson: (request) => identity.signOutPerson(request),
     })),
   ];
-  return { routes, headers: identity.policy.headers };
+  // Reading idk from an assistant, as the person who signed in to it. Off unless the entrypoint says whose tokens are whose.
+  if (deps.identity.tokenOwner === undefined) return { routes, headers: identity.policy.headers };
+  return {
+    routes: withConnectPage([...routes, ...createReaderRoutes({
+      db: deps.db, serviceOrigin: deps.serviceOrigin, linkHosts: deps.linkHosts, reader: identity.tokenReader,
+      ...(deps.identity.log === undefined ? {} : { log: deps.identity.log }),
+    })]),
+    headers: identity.policy.headers,
+  };
 }

@@ -15,6 +15,7 @@ import { createRockAccessMapV2 } from '../src/adapters/rock/access-map-v2.js';
 import { rockCampusGuids } from '../src/adapters/rock/campus-guids.js';
 import { createRockFamilyCampus } from '../src/adapters/rock/family-campus.js';
 import { createRockPrincipalMemberships, createRockRoleLabels } from '../src/adapters/rock/principal-memberships.js';
+import { createRockTokenOwner } from '../src/adapters/rock/token-owner.js';
 import { AesGcmEnvelopeCipher, keyringFromEnvironment } from '../src/adapters/crypto/aes-gcm-envelope.js';
 import type { DeployedEnvironment } from '../src/config/environment.js';
 import { PostgresSpendLedger } from '../src/adapters/postgres/spend-ledger.js';
@@ -239,6 +240,8 @@ export function createIdkFromEnv(
       grants: { forEnvironment: () => Promise.resolve([]), killSwitchEngaged: (name, reader) => switches.killSwitchEngaged(name, reader) },
       accessMap,
       ...(favorSkillsUrl === undefined ? {} : { favorSkillsUrl }),
+      ...(env['IDK_READER_MCP_ENABLED']?.trim() === 'true'
+        ? { tokenOwner: createRockTokenOwner({ apiUrl: rockUrl, transport: rockOptions.transport }) } : {}),
       memberships: rock.memberships,
       personStanding: rock.personStanding,
       workerTokens: eitherWorkerVerifier(workerTokens(env, now, log), dots?.minter.verifier),

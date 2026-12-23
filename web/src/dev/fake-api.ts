@@ -752,7 +752,7 @@ export function createFakeApi(opts: FakeOptions = {}) {
       if (p.canWrite) caps.push('contribute');
       if (p.owns.length) caps.push('endorse', 'decide-escalation');
       const audiences = (['signed-in', 'leaders', 'staff'] as const).filter((v) => canSee(p, v));
-      return json({ person: { id: p.id, name: p.name, first: p.first, role: p.role }, capabilities: caps, audiences, ...(gated ? { basecampAvailable: true } : {}) } satisfies MeResponse);
+      return json({ person: { id: p.id, name: p.name, first: p.first, role: p.role }, capabilities: caps, audiences, connectAi: true, ...(gated ? { basecampAvailable: true } : {}) } satisfies MeResponse);
     }
 
     // ----- Knowledge -----

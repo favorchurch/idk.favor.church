@@ -12,16 +12,17 @@ import type {
   GrantEnvironment,
   RockGroupMemberships,
   RockPersonStanding,
+  RockTokenOwner,
 } from '../../../ports/idk/identity.js';
 import type { PeopleNames } from '../../../ports/idk/people.js';
 import { IdentityUnavailableError, type PersonContext, type RequestAuthenticator, type WorkerContext } from '../../../ports/idk/request-context.js';
 import type { InternalRockAccess, SignInProvider } from '../../../ports/sign-in.js';
 import { StateStoreUnavailableError, type StateStore } from '../../../ports/state-store.js';
 import { jsonResponse, type RouteDefinition, type RouteHandler } from '../../router.js';
-import { createDecisions, type AccessMapDecisionSource, type Decisions } from './decisions.js';
+import { createDecisions, type AccessMapDecisionSource, type Decisions, type ResolvedDecision } from './decisions.js';
 import { createPersonSessions, type SessionRecord } from './sessions.js';
 import { createWebPolicy, withHeaders, type WebPolicy } from './web-policy.js';
-import { bearerToken, type WorkerTokenVerifier } from './worker-credentials.js';
+import { bearerToken, isSignInToken, type WorkerTokenVerifier } from './worker-credentials.js';
 
 export { IDK_SESSION_COOKIE, IDK_SIGN_IN_COOKIE } from './sessions.js';
 export { MAX_DECISION_TTL_MS } from './decisions.js';
@@ -72,6 +73,8 @@ export interface IdentityDependencies {
   /** Account membership is checked apart from cached Rock grants, so disconnect takes effect immediately. */
   readonly basecampAvailable?: boolean;
   readonly favorSkillsUrl?: string;
+  /** Whose sign-in token it is, for reading idk from an assistant. Absent: that way in is off. */
+  readonly tokenOwner?: RockTokenOwner;
   readonly basecampMember?: (personId: string) => Promise<boolean>;
   readonly workerTokens: WorkerTokenVerifier;
   readonly now?: () => number;
@@ -96,6 +99,11 @@ export interface Identity {
    * follow-ups). Same current-grant decision as a request; null when unknown, revoked or unavailable.
    */
   readonly people: PersonAccessDirectory;
+  /**
+   * The person whose own sign-in token the request carries, to read as and nothing more: the same
+   * current-grant decision as a session, without a cookie, and without anything that writes.
+   */
+  tokenReader(request: Request): Promise<{ readonly caller: PersonContext } | { readonly refuse: 401 | 403 | 503 }>;
 }
 
 type Resolution =
@@ -141,32 +149,57 @@ export function createIdentity(deps: IdentityDependencies): Identity {
   async function resolve(request: Request): Promise<Resolution> {
     const session = await sessions.read(request);
     if (session === null) return { kind: 'signed-out' };
-    const decision = await decisions.decide(session.rockPersonId);
+    const { rockPersonId, displayName } = session;
+    const decision = await decisions.decide(rockPersonId);
     if (decision.kind === 'unavailable') return { kind: 'unavailable' };
     // Not an active Rock person now: no capability, no person context.
     if (decision.capabilities.size === 0) return { kind: 'no-access', session };
-    const displayName = session.displayName;
-    const principalId = personIdFor(deps.environment, session.rockPersonId);
+    const context = contextOf(rockPersonId, displayName, decision);
     const capabilities = new Set(decision.capabilities);
-    if (deps.accessMap !== undefined && await deps.basecampMember?.(principalId).catch(() => false) === true) {
+    if (deps.accessMap !== undefined && await deps.basecampMember?.(context.principal.id).catch(() => false) === true) {
       capabilities.add('ask');
       capabilities.add('request');
     }
+    return { kind: 'person', context: { ...context, capabilities } };
+  }
+
+  function contextOf(rockPersonId: string, displayName: string, decision: ResolvedDecision): PersonContext {
     return {
       kind: 'person',
-      context: {
-        kind: 'person',
-        principal: { kind: 'person', id: principalId },
-        displayName,
-        firstName: displayName.split(/\s+/)[0] ?? displayName,
-        capabilities,
-        capabilityScopes: decision.capabilityScopes,
-        audiences: decision.audiences ?? audiencesFrom(capabilities),
-        ...(decision.knowledge === undefined ? {} : { knowledge: decision.knowledge }),
-        ...(decision.viewRoles === undefined ? {} : { viewRoles: decision.viewRoles }),
-      },
+      principal: { kind: 'person', id: personIdFor(deps.environment, rockPersonId) },
+      displayName,
+      firstName: displayName.split(/\s+/)[0] ?? displayName,
+      capabilities: decision.capabilities,
+      capabilityScopes: decision.capabilityScopes,
+      audiences: decision.audiences ?? audiencesFrom(decision.capabilities),
+      ...(decision.knowledge === undefined ? {} : { knowledge: decision.knowledge }),
+      ...(decision.viewRoles === undefined ? {} : { viewRoles: decision.viewRoles }),
     };
   }
+
+  const tokenReader: Identity['tokenReader'] = async (request) => {
+    const token = bearerToken(request);
+    // Anything but a person's sign-in token stops here, so a bot's credential never reaches Rock.
+    if (deps.tokenOwner === undefined || token === null || !isSignInToken(token)) return { refuse: 401 };
+    try {
+      const owner = await deps.tokenOwner.ownerOf(token);
+      if (owner === null) return { refuse: 401 };
+      const decision = await decisions.decide(owner.rockPersonId);
+      if (decision.kind === 'unavailable') return { refuse: 503 };
+      const context = contextOf(owner.rockPersonId, owner.displayName, decision);
+      const reading = new Set([...decision.capabilities].filter((capability) => capability.startsWith('read-')));
+      if (reading.size === 0 || context.audiences.length === 0) return { refuse: 403 };
+      const { kind, principal, displayName, firstName, audiences, knowledge } = context;
+      return {
+        caller: {
+          kind, principal, displayName, firstName, audiences, capabilities: reading,
+          ...(knowledge === undefined ? {} : { knowledge: { ...knowledge, bot: false, editCampuses: [] } }),
+        },
+      };
+    } catch {
+      return { refuse: 503 };
+    }
+  };
 
   const authenticator: RequestAuthenticator = {
     async person(request) {
@@ -227,6 +260,7 @@ export function createIdentity(deps: IdentityDependencies): Identity {
           audiences: context.audiences,
           ...(deps.accessMap === undefined ? {} : { basecampAvailable: deps.basecampAvailable === true }),
           ...(deps.favorSkillsUrl === undefined ? {} : { favorSkillsUrl: deps.favorSkillsUrl }),
+          ...(deps.tokenOwner === undefined ? {} : { connectAi: true }),
           ...(context.viewRoles === undefined ? {} : { viewRoles: context.viewRoles }),
         });
       }
@@ -262,6 +296,7 @@ export function createIdentity(deps: IdentityDependencies): Identity {
 
   return {
     people,
+    tokenReader,
     authenticator,
     policy,
     forget: (rockPersonId) => decisions.forget(rockPersonId),
