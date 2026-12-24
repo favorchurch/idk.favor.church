@@ -128,6 +128,7 @@ export function createIdentity(deps: IdentityDependencies): Identity {
     ...(deps.log === undefined ? {} : { log: deps.log }),
   });
   const sessions = createPersonSessions({
+    ...(deps.log === undefined ? {} : { log: deps.log }),
     environment: deps.environment,
     store: deps.sessions,
     signIn: deps.signIn,

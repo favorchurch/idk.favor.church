@@ -169,7 +169,8 @@ export class PostgresSessionStore implements StateStore {
     try {
       return await this.#db.transaction(SCOPE, work);
     } catch (error) {
-      throw new StateStoreUnavailableError(`The session store could not be used${error instanceof Error ? ` (${error.name})` : ''}.`);
+      throw new StateStoreUnavailableError(`The session store could not be used${error instanceof Error ? ` (${error.name})` : ''}.`,
+        { cause: error });
     }
   }
 }
