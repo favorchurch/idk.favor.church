@@ -152,6 +152,10 @@ describe('the Postgres session store', () => {
     await expect(s.get('k')).rejects.toBeInstanceOf(StateStoreUnavailableError);
     await expect(s.set('k', 'v', { ttlSeconds: 5 })).rejects.toBeInstanceOf(StateStoreUnavailableError);
     await expect(s.delete('k')).rejects.toBeInstanceOf(StateStoreUnavailableError);
+    // It keeps what went wrong underneath, so a sign-in that fails can log the kind of failure.
+    const coded = Object.assign(new Error('synthetic'), { code: '08006' });
+    const s2 = new PostgresSessionStore({ db: { transaction: () => Promise.reject(coded), close: async () => undefined }, cipher, environment: 'preview' });
+    await expect(s2.set('k', 'v', { ttlSeconds: 5 })).rejects.toMatchObject({ cause: coded });
   });
 });
 

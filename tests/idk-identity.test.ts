@@ -553,6 +553,51 @@ describe('authorization: standing, Ask Rock’s rule, and explicit grants (idk #
     s.store.get = get;
   });
 
+  it('logs the kind of failure when a sign-in cannot be saved or read, and no value', async () => {
+    const logs: string[] = [];
+    const s = setup({ log: (message) => logs.push(message) });
+    // The kind of failure the Postgres store throws: its own error over the driver's, which has a code.
+    const outage = () => new StateStoreUnavailableError('synthetic store at secret-host:5432 for token abc123',
+      { cause: Object.assign(new Error('password secret-value refused for synthetic-person@example.test'), { code: '08006' }) });
+    const set = s.store.set.bind(s.store);
+    s.store.set = () => Promise.reject(outage());
+    const start = await s.handler(new Request(`${ORIGIN}/auth/sign-in?return=%2Fknowledge`));
+    // What the person sees has not changed.
+    expect(start.status).toBe(503);
+    expect(await start.json()).toEqual({ error: 'unavailable' });
+    expect(logs).toEqual(['Sign-in start: the pending sign-in could not be saved (StateStoreUnavailableError, caused by Error 08006).']);
+    s.store.set = set;
+
+    // The callback: reading the pending sign-in, then saving the session.
+    const begun = await s.handler(new Request(`${ORIGIN}/auth/sign-in?return=%2Fknowledge`));
+    const state = new URL(begun.headers.get('location') ?? '').searchParams.get('state') ?? '';
+    const signInCookie = begun.headers.getSetCookie()[0]?.split(';')[0] ?? '';
+    const callback = () => s.handler(new Request(`${ORIGIN}/auth/callback?code=synthetic-code&state=${state}`, { headers: { cookie: signInCookie } }));
+    const get = s.store.get.bind(s.store);
+    s.store.get = () => Promise.reject(new TypeError('fetch failed for secret-host'));
+    expect((await callback()).status).toBe(302);
+    s.store.get = get;
+    s.store.set = () => Promise.reject(Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' }));
+    expect((await callback()).status).toBe(503);
+    s.store.set = set;
+    expect(logs.slice(1)).toEqual([
+      'Sign-in finish: the pending sign-in could not be read (TypeError).',
+      'Sign-in finish: the session could not be saved (Error ETIMEDOUT).',
+    ]);
+    for (const line of logs) expect(line).not.toMatch(/secret|abc123|example\.test|5432|password|timeout|fetch failed|synthetic-code/);
+  });
+
+  it('names a failure by class and code only, and nothing that is not an error', async () => {
+    const { failureKind } = await import('../src/service/idk/identity/sessions.js');
+    expect(failureKind(new RangeError('value 42'))).toBe('RangeError');
+    expect(failureKind(Object.assign(new Error('x'), { code: 'lowercase-or-value 1' }))).toBe('Error');
+    expect(failureKind(Object.assign(new Error('x'), { name: 'Error: with a value' }))).toBe('Error');
+    expect(failureKind('a string with a token')).toBe('not an error');
+    expect(failureKind(undefined)).toBe('not an error');
+    const deep = new Error('a', { cause: new Error('b', { cause: new Error('c', { cause: new SyntaxError('d') }) }) });
+    expect(failureKind(deep)).toBe('Error, caused by Error, caused by Error');
+  });
+
   it('never stretches an old allow across an outage once it is older than the cache', async () => {
     const s = setup();
     const { cookie } = await signIn(s);
