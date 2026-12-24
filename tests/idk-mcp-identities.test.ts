@@ -161,7 +161,8 @@ describe('a bot with every article tool', () => {
       config: { identities: [steward, { ...editor, tools: new Set(ARTICLE_TOOLS) }] },
       publisher: new PostgresKnowledgePublisher({ db: w.db, now: () => (w.clock.ms += 1000), linkHosts: [] }),
     });
-    const { tokens } = await linkEditor();
+    // Approved with every article tool on the consent page.
+    const { tokens } = await link({ ...w, handler }, { clientId: EDITOR_CLIENT, redirect: EDITOR_REDIRECT });
     const run = async (name: string, args: Record<string, unknown>) => {
       const done = toolResult((await call(tokens.access_token, name, args, handler)).body);
       expect(done, `${name} ${JSON.stringify(done)}`).toMatchObject({ isError: false });
@@ -209,7 +210,7 @@ describe('a bot with every article tool', () => {
     const locked = w.build('preview', ORIGIN, {
       config: { identities: [steward, { ...editor, tools: new Set(ARTICLE_TOOLS), forbidAudienceChange: true }] }, publisher,
     });
-    const { tokens } = await linkEditor();
+    const { tokens } = await link({ ...w, handler: free }, { clientId: EDITOR_CLIENT, redirect: EDITOR_REDIRECT });
     const run = async (name: string, args: Record<string, unknown>, handler: typeof free) =>
       toolResult((await call(tokens.access_token, name, args, handler)).body);
     await run('sources_update', { sourceId: 'synthetic-sop', expectedVersion: null, version: '1', enabled: true,
@@ -316,6 +317,58 @@ describe('bots stay apart', () => {
     expect((await call(tokens.access_token, 'idk_health', {}, fewer)).status).toBe(200);
     expect(await w.db.admin(`SELECT 1 FROM idk.audit_log WHERE action = 'mcp.tool.call' AND target_id = 'knowledge_search'`))
       .toHaveLength(0);
+  });
+
+  it('gains no tool when its configured tool list grows: the new tool needs a fresh approval', async () => {
+    const { tokens } = await linkEditor();
+    const granted = await w.db.admin<{ tools: string[] | null }>(`SELECT tools FROM idk.oauth_grants WHERE subject = $1 AND revoked_at IS NULL`, [EDITOR]);
+    expect([...(granted[0]?.tools ?? [])].sort()).toEqual([...EDITOR_TOOLS].sort());
+    // The service's own login cannot widen a grant's list after approval.
+    await expect(w.db.transaction({ role: 'worker', actorId: EDITOR, audiences: [] }, (tx) =>
+      tx.query(`UPDATE idk.oauth_grants SET tools = tools || 'knowledge_age_articles'::text WHERE subject = $1`, [EDITOR])))
+      .rejects.toThrow(/permission denied/);
+
+    // The bot's list grows by a tool its link already holds the scope for.
+    const [steward, editor] = bridgeConfig().identities;
+    if (steward === undefined || editor === undefined) throw new Error('fixture');
+    const more = { config: { identities: [steward, { ...editor, tools: new Set([...EDITOR_TOOLS, 'knowledge_age_articles']) }] } };
+    const wider = w.build('preview', ORIGIN, more);
+    const names = async (token: string) =>
+      ((await (await wider(mcp(token, 'tools/list'))).json()) as { result: { tools: { name: string }[] } }).result.tools.map((t) => t.name);
+    expect(await names(tokens.access_token)).not.toContain('knowledge_age_articles');
+    const refused = await call(tokens.access_token, 'knowledge_age_articles', {}, wider);
+    expect(refused.body.error).toMatchObject({ code: -32602, message: 'Unknown tool' });
+    expect(await w.db.admin(`SELECT 1 FROM idk.audit_log WHERE action = 'mcp.tool.call' AND target_id = 'knowledge_age_articles'`))
+      .toHaveLength(0);
+    // Its other tools keep working.
+    expect((await call(tokens.access_token, 'idk_health', {}, wider)).status).toBe(200);
+
+    // An operator approves the link again: the new grant replaces the old one and carries the new tool.
+    const again = await link({ ...w, handler: wider }, { clientId: EDITOR_CLIENT, redirect: EDITOR_REDIRECT });
+    expect(await names(again.tokens.access_token)).toContain('knowledge_age_articles');
+    const ran = await call(again.tokens.access_token, 'knowledge_age_articles', {}, wider);
+    expect(ran.body.error).toBeUndefined();
+    expect((await call(tokens.access_token, 'idk_health', {}, wider)).status).toBe(401);
+  });
+
+  it('a link approved before grants recorded their tools keeps following the configured list', async () => {
+    const { tokens } = await linkEditor();
+    // As every link approved before this change: no recorded tools.
+    await w.db.admin(`UPDATE idk.oauth_grants SET tools = NULL WHERE subject = $1`, [EDITOR]);
+    const [steward, editor] = bridgeConfig().identities;
+    if (steward === undefined || editor === undefined) throw new Error('fixture');
+    const wider = w.build('preview', ORIGIN, { config: { identities: [steward, { ...editor, tools: new Set([...EDITOR_TOOLS, 'knowledge_age_articles']) }] } });
+    const listed = await (await wider(mcp(tokens.access_token, 'tools/list'))).json() as { result: { tools: { name: string }[] } };
+    expect(listed.result.tools.map((t) => t.name)).toContain('knowledge_age_articles');
+    const same = await (await w.handler(mcp(tokens.access_token, 'tools/list'))).json() as { result: { tools: { name: string }[] } };
+    expect(same.result.tools.map((t) => t.name).sort()).toEqual([...EDITOR_TOOLS].sort());
+  });
+
+  it('Bananabot\'s link records every tool its approved scopes reached, and only those', async () => {
+    await link(w, { approve: ['knowledge:read', 'health:read'] });
+    const granted = await w.db.admin<{ tools: string[] }>(`SELECT tools FROM idk.oauth_grants WHERE subject = $1 AND revoked_at IS NULL`, [BOT]);
+    const expected = TOOLS.filter((t) => t.scopes.some((scope) => scope === 'knowledge:read' || scope === 'health:read')).map((t) => t.name);
+    expect([...(granted[0]?.tools ?? [])].sort()).toEqual([...expected].sort());
   });
 
   it('a link stops working when its client is removed or moved to another bot', async () => {

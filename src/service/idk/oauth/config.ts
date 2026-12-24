@@ -61,6 +61,25 @@ export function identityOfClient(config: DotsBridgeConfig, clientId: string): Br
   return config.identities.find((identity) => identity.clientIds.includes(clientId));
 }
 
+/**
+ * The tools one link may list or call: those its operator approved with the link, while its bot is
+ * still configured for them. A link approved before grants recorded their tools (`approved` null)
+ * follows the configured list, as it always has. Tools added to the bot's list after approval need
+ * a new approval.
+ */
+export function linkTools(identity: BridgeIdentity, approved: readonly string[] | null): ReadonlySet<string> | null {
+  if (approved === null) return identity.tools;
+  const configured = identity.tools;
+  return new Set(approved.filter((name) => configured === null || configured.has(name)));
+}
+
+/** The tool names a new link is approved for: the bot's own tools that the approved scopes reach. */
+export function approvedTools(identity: BridgeIdentity, scopes: readonly string[]): string[] {
+  return [...TOOL_BY_NAME.values()]
+    .filter((tool) => (identity.tools === null || identity.tools.has(tool.name)) && tool.scopes.some((scope) => scopes.includes(scope)))
+    .map((tool) => tool.name);
+}
+
 /** The scopes an identity may ever be granted: all of them, or those its tools need. */
 export function identityScopes(identity: BridgeIdentity): readonly WorkerScope[] {
   const { tools } = identity;

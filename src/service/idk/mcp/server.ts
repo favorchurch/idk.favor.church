@@ -3,7 +3,7 @@ import { jsonResponse, type RouteDefinition, type RouteHandler } from '../../rou
 import { readAtMost } from '../ask/routes.js';
 import { bearerToken } from '../identity/worker-credentials.js';
 import type { BridgeIdentity, DotsBridgeConfig } from '../oauth/config.js';
-import { BRIDGE_SCOPES, identityOfClient } from '../oauth/config.js';
+import { BRIDGE_SCOPES, identityOfClient, linkTools } from '../oauth/config.js';
 import type { BridgeStore, VerifiedAccess } from '../oauth/store.js';
 import type { WorkerMinter } from '../oauth/worker-minter.js';
 import { describeTools, TOOL_BY_NAME, type ToolDefinition } from './tools.js';
@@ -143,6 +143,10 @@ export function createBridgeToolRunner(deps: McpDependencies): BridgeToolRunner 
     if (tool === undefined || identity.tools?.has(tool.name) === false) return { kind: 'unknown_tool' };
     const granted = tool.scopes.filter((scope) => access.scopes.includes(scope));
     if (granted.length === 0) return { kind: 'insufficient_scope', required: tool.scopes };
+    // Nor does one added to the bot's list after this link was approved, though the link holds its
+    // scope: it takes a new approval, which records the tool.
+    const allowed = linkTools(identity, access.tools);
+    if (allowed?.has(tool.name) === false) return { kind: 'unknown_tool' };
     const parsed = tool.input.safeParse(rawArgs ?? {});
     if (!parsed.success) {
       return {
@@ -153,7 +157,7 @@ export function createBridgeToolRunner(deps: McpDependencies): BridgeToolRunner 
         },
       };
     }
-    const limit = identity.tools;
+    const limit = allowed;
     const beyond = limit === null ? [] : (tool.amountsTo?.(parsed.data) ?? []).filter((other) => !limit.has(other));
     if (beyond.length > 0) {
       await store.auditToolCall(access, tool.name, { refused: 'not_allowed', needs: beyond }).catch(() => undefined);
@@ -361,7 +365,7 @@ export function createMcpRoutes(deps: McpDependencies): RouteDefinition[] {
         case 'ping':
           return result(id, mode, {});
         case 'tools/list':
-          return result(id, mode, { tools: describeTools(new Set(access.scopes), identity.tools) });
+          return result(id, mode, { tools: describeTools(new Set(access.scopes), linkTools(identity, access.tools)) });
         case 'tools/call':
           return await callTool(id, mode, access, identity, params);
         default:
