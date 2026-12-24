@@ -37,7 +37,9 @@ import {
   IDK_HELLO_TEXT,
   IDK_SCOPE_KINDS,
   IDK_SCOPE_MAX_OUTPUT_TOKENS,
+  IDK_SCOPE_STATE,
   IDK_SCOPE_SYSTEM,
+  isShortFollowUp,
   UNKNOWN_TEXT,
 } from './prompts.js';
 
@@ -624,11 +626,20 @@ export class TurnEngine {
     const fileParts = await this.#fileParts(usable);
     const current: ModelInputPart = { role: 'staff', text: plan.text };
     const ask = { model: deps.model };
+    // Where the conversation stands, read from idk's own records. A device-protected conversation
+    // keeps its history in the browser, so nothing is known about it here and nothing is assumed.
+    const standing = plan.device !== null ? null : await deps.db.transaction(scopeOf(plan.person), async (tx) => ({
+      drafting: (await this.#openDraft(tx, plan, false)) !== null,
+      answered: await this.#lastReplyFromArticles(tx, plan),
+    }));
+    const stateNote: ModelInputPart[] = standing === null ? []
+      : standing.drafting ? [{ role: 'untrusted-record', text: IDK_SCOPE_STATE.drafting }]
+        : standing.answered ? [{ role: 'untrusted-record', text: IDK_SCOPE_STATE.answered }] : [];
 
     step('scope', 'Checked what you are asking', 'running');
     // Thinking off: a one-word classification needs none, and thinking tokens would eat its small budget.
     const scopeResult = await deps.gateway.complete({
-      ...ask, purpose: SCOPE_PURPOSE, system: IDK_SCOPE_SYSTEM, input: [...context.history, ...fileParts, current],
+      ...ask, purpose: SCOPE_PURPOSE, system: IDK_SCOPE_SYSTEM, input: [...context.history, ...stateNote, ...fileParts, current],
       maxOutputTokens: IDK_SCOPE_MAX_OUTPUT_TOKENS, thinking: 'off', responseSchema: SCOPE_RESPONSE_SCHEMA,
     });
     const scope = parseModelJson(scopeResult.text, ScopeAnswerSchema, (reason) => deps.log?.(unreadable('scope', scopeResult)(reason)));
@@ -638,20 +649,21 @@ export class TurnEngine {
     }
     step('scope', 'Checked what you are asking', 'done');
     if (signal.aborted) throw new Stopped();
+    const kind = routedKind(scope.kind, standing, plan.text);
 
-    if (scope.kind === 'other_team' || scope.kind === 'unrelated') {
-      detail.scope = scope.kind;
-      await this.#write(plan, IDK_DECLINE_TEXT[scope.kind], emit, signal);
+    if (kind === 'other_team' || kind === 'unrelated') {
+      detail.scope = kind;
+      await this.#write(plan, IDK_DECLINE_TEXT[kind], emit, signal);
       return;
     }
 
-    if (scope.kind === 'hello') {
+    if (kind === 'hello') {
       await this.#write(plan, plan.person.capabilities.has('request') ? IDK_HELLO_TEXT.requests : IDK_HELLO_TEXT.questions, emit, signal);
       return;
     }
 
     // A question about how something works at Favor is answered from the articles, by anyone.
-    if (scope.kind === 'question' || !plan.person.capabilities.has('request')) {
+    if (kind === 'question' || !plan.person.capabilities.has('request')) {
       await this.#answerFromKnowledge(plan, context.history, fileParts, current, emit, step, detail, signal);
       return;
     }
@@ -707,7 +719,7 @@ export class TurnEngine {
       await this.#write(plan, answer.reply, emit, signal);
       return;
     }
-    if (open !== null || scope.kind === 'adjacent') {
+    if (open !== null || kind === 'adjacent') {
       await this.#write(plan, answer.reply, emit, signal);
       return;
     }
@@ -882,6 +894,16 @@ export class TurnEngine {
     if (reply.rows[0]?.status !== 'streaming' || reply.rows[0].ours !== true) throw new Stopped();
   }
 
+  /** Whether idk's latest reply before this turn was answered from the articles. */
+  async #lastReplyFromArticles(tx: Queryable, plan: TurnPlan): Promise<boolean> {
+    const found = await tx.query<{ assistant_provenance: string | null }>(
+      `SELECT assistant_provenance FROM idk.messages
+       WHERE owner_id = $1 AND conversation_id = $2 AND role = 'assistant' AND sent_at < $3 AND status IN ('complete', 'stopped')
+       ORDER BY sent_at DESC, id DESC LIMIT 1`,
+      [plan.person.principal.id, plan.conversationId, plan.personSentAt.toISOString()]);
+    return found.rows[0]?.assistant_provenance === 'knowledge';
+  }
+
   /** Earlier messages, as they stood before this turn's question. Saved answers that may no longer be shown are left out. */
   async #history(tx: Queryable, plan: TurnPlan): Promise<ModelInputPart[]> {
     // Bodies are sealed, so empty ones are dropped after opening; a few extra rows cover them.
@@ -1009,4 +1031,19 @@ export function failureOf(error: unknown): { code: string; message: string; retr
     return { code: 'busy', message: 'idk is busy right now. Try again in a minute.', retryable: true };
   }
   return { code: 'unavailable', message: 'idk could not answer just now. Try again in a moment.', retryable: true };
+}
+
+/**
+ * The scope step's answer, held to where the conversation stands for a short follow-up. The model
+ * is told the same, but a short message is where it guesses most, so the rule is also kept here:
+ * after an answer from the articles, with no request being drafted, a short follow-up is answered
+ * from the articles and never starts a request; while a request is being drafted, a short answer
+ * goes to the request even when it reads like a question. Anything longer is the model's call.
+ */
+export function routedKind<K extends string>(kind: K, standing: { readonly drafting: boolean; readonly answered: boolean } | null,
+  text: string): K | 'question' | 'in_scope' {
+  if (standing === null || !isShortFollowUp(text)) return kind;
+  if (!standing.drafting && standing.answered && kind === 'in_scope') return 'question';
+  if (standing.drafting && kind === 'question') return 'in_scope';
+  return kind;
 }
