@@ -189,17 +189,18 @@ describe('the control plane', () => {
       expect((await myGaps())[0]).toMatchObject({ status: 'closed', retention: { kept: false } });
     });
 
-    it('refuses to close and delete when the deployment keeps submissions, and keeps the question', async () => {
+    it('closes and keeps everything when the deployment keeps submissions, and tells the asker so', async () => {
       configure(w, { keepSubmissions: true });
       const { caseId } = await sendSummary(w);
-      const refused = await outcome(caseId, { resolution: 'closed', triage: 'neither' });
-      expect(refused.status).toBe(409);
-      expect(await json(refused)).toMatchObject({ error: 'purge_disabled' });
+      expect(await json(await outcome(caseId, { resolution: 'closed', triage: 'neither' }))).toMatchObject({ kept: true, status: 'closed', resolution: 'closed' });
       const kept = await caseRow(caseId);
-      expect(kept).toMatchObject({ status: 'received', resolution: null, cleared_at: null });
+      expect(kept).toMatchObject({ status: 'closed', resolution: 'closed', cleared_at: null });
       expect(kept?.payload).not.toBeNull();
-      expect(await json(await outcome(caseId, { resolution: 'insufficient-evidence' }))).toMatchObject({ kept: true });
-      expect(await caseRow(caseId)).toMatchObject({ status: 'closed', resolution: 'insufficient-evidence', cleared_at: null });
+      // Closed means closed: it does not move again.
+      expect((await outcome(caseId, { resolution: 'resolved', articleId: OPEN_ARTICLE })).status).toBe(409);
+      const receipt = (await myGaps())[0];
+      expect(receipt).toMatchObject({ status: 'closed', retention: { kept: true } });
+      expect(String(receipt?.['outcome'])).not.toMatch(/deleted/);
     });
 
     it('lets B3 say when it expects to come back, and shows the asker', async () => {
