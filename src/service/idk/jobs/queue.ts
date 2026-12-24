@@ -161,6 +161,22 @@ export class JobQueue {
     }));
   }
 
+  /**
+   * Hands a leased job back unrun: due again at once, and the attempt its lease took given back,
+   * so a job set aside is never dead-lettered for attempts it did not make. False, and nothing
+   * written, unless this is the current lease.
+   */
+  async release(tx: Queryable, lease: { id: string; fence: number; holder: string }): Promise<boolean> {
+    const now = this.#clock();
+    const result = await tx.query(
+      `UPDATE idk.jobs SET state = 'queued', lease_holder = NULL, lease_until = NULL,
+         attempts = greatest(attempts - 1, 0), updated_at = $4::timestamptz
+       WHERE id = $1 AND fence = $2 AND lease_holder = $3 AND state = 'running'`,
+      [lease.id, lease.fence, lease.holder, at(now)],
+    );
+    return result.rowCount === 1;
+  }
+
   /** Marks the job done. False, and nothing written, unless this is the current unexpired lease. */
   async complete(tx: Queryable, lease: { id: string; fence: number; holder: string }): Promise<boolean> {
     const now = this.#clock();

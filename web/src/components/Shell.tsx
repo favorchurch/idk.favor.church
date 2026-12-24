@@ -7,6 +7,7 @@ import { adminUsage } from '../api/client';
 import type { OperatorUsage } from '../api/types';
 import { formatUsageReset } from './Usage';
 import { useTheme } from '../app/theme';
+import { ConnectAi } from '../connect-ai/react';
 import type { Conversation } from '../data/types';
 import { conversationsOf, escalationsFor, signedIn } from '../store/access';
 import { setSearching, useCorner } from '../store/layout';
@@ -167,7 +168,7 @@ function ConversationItem({ c, current }: { c: Conversation; current: boolean })
           }}
         >
           <p>
-            “{c.title}” goes for good, with its messages{c.artifact && !filed ? ', its request draft' : ''}, and anything
+            “{title}” goes for good, with its messages{c.artifact && !filed ? ', its request draft' : ''}, and anything
             you attached.
           </p>
           {filed && <p>The request you filed from it stays in Basecamp. Deleting here does not touch it.</p>}
@@ -190,7 +191,7 @@ function OperatorUsageCompact() {
   return <Link to="/knowledge/model" className="side__link">Our usage · {reading.percent}% · Resets {formatUsageReset(reading.resetsAt)}</Link>;
 }
 
-function Sidebar({ onClose, embed, theme }: { onClose: () => void; embed: boolean; theme: ReturnType<typeof useTheme> }) {
+function Sidebar({ onClose, embed, overlay, theme }: { onClose: () => void; embed: boolean; overlay: boolean; theme: ReturnType<typeof useTheme> }) {
   const route = useRoute();
   const viewer = useViewer();
   const state = useStore((s) => s);
@@ -292,6 +293,7 @@ function Sidebar({ onClose, embed, theme }: { onClose: () => void; embed: boolea
 
       {!embed && (
         <div className="side__foot">
+          {state.connectAi && <ConnectAi variant={overlay ? 'row' : 'nav'} placement="right-start" className="side__ai" />}
           <button className="theme-toggle" onClick={theme.cycle} aria-label={`Colour theme: ${theme.selected}. Switch to ${theme.next}`}>Colour theme: {theme.selected}</button>
           <Menu
             label="Your account"
@@ -306,6 +308,8 @@ function Sidebar({ onClose, embed, theme }: { onClose: () => void; embed: boolea
             }
             items={[
               { label: 'What idk knows about you', icon: 'user', onSelect: () => navigate('/you') },
+              // The service's own page, not a route here: it is part of the sign-in assistants use.
+              ...(state.connectAi ? [{ label: 'Connected assistants', icon: 'link' as const, onSelect: () => window.location.assign('/oauth/reader/connections') }] : []),
               {
                 label: paused ? 'Resume B3’s motion' : 'Pause B3’s motion',
                 icon: paused ? 'play' : 'pause',
@@ -327,6 +331,12 @@ function Sidebar({ onClose, embed, theme }: { onClose: () => void; embed: boolea
   );
 }
 
+/** Whether an Escape is for something above the drawer, which closes or cancels on its own. */
+function escapeTakenElsewhere(target: EventTarget | null): boolean {
+  if (document.querySelector('dialog[open], [role="menu"]')) return true;
+  return target instanceof Element && target.closest('input, textarea, select, [contenteditable="true"]') !== null;
+}
+
 export function Shell({ children }: { children: ReactNode }) {
   const route = useRoute();
   const viewer = useViewer();
@@ -346,6 +356,17 @@ export function Shell({ children }: { children: ReactNode }) {
 
   useEffect(() => setDrawer(false), [route.path, overlay]);
 
+  // The drawer is a place focus goes to and comes back from: opened, focus moves into it; closed,
+  // with focus left on nothing (it was inside the drawer), focus goes back to the button that opens it.
+  const opener = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(false);
+  const drawerOpen = overlay && open;
+  useEffect(() => {
+    if (drawerOpen && !wasOpen.current) document.querySelector<HTMLElement>('nav.side a, nav.side button')?.focus();
+    if (!drawerOpen && wasOpen.current && (document.activeElement === null || document.activeElement === document.body)) opener.current?.focus();
+    wasOpen.current = drawerOpen;
+  }, [drawerOpen]);
+
   useEffect(() => {
     const el = main.current;
     if (!el) return;
@@ -361,7 +382,9 @@ export function Shell({ children }: { children: ReactNode }) {
         e.preventDefault();
         setSearching(true);
       }
-      if (e.key === 'Escape') setDrawer(false);
+      // Escape belongs to whatever is on top: an open dialog or menu, or a field being edited
+      // (renaming a conversation) closes or cancels itself, and the drawer stays.
+      if (e.key === 'Escape' && !e.defaultPrevented && !escapeTakenElsewhere(e.target)) setDrawer(false);
     };
     document.addEventListener('keydown', key);
     return () => document.removeEventListener('keydown', key);
@@ -394,11 +417,12 @@ export function Shell({ children }: { children: ReactNode }) {
       </a>
       <div className="frame">
         {inside && open && overlay && <button className="scrim" aria-label="Close the sidebar" onClick={() => setDrawer(false)} />}
-        {inside && open && <Sidebar onClose={toggle} embed={embed} theme={theme} />}
-        <div className="stagearea">
+        {inside && open && <Sidebar onClose={toggle} embed={embed} overlay={overlay} theme={theme} />}
+        {/* With the drawer over it, the page behind the scrim cannot be reached by Tab or a screen reader. */}
+        <div className="stagearea" inert={drawerOpen || undefined}>
           {inside && (!open || overlay) && (
             <header className="topbar">
-              <button className="iconbtn" onClick={toggle} aria-label="Open the sidebar">
+              <button ref={opener} className="iconbtn" onClick={toggle} aria-label="Open the sidebar">
                 <Icon name="sidebar" size={20} />
               </button>
               <Link to="/" className="wordmark" aria-label="idk, new conversation">

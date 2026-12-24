@@ -3,7 +3,7 @@
 // beside them when one is needed.
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ApiError } from '../api/http';
-import { Link, navigate, useRoute } from '../app/router';
+import { Link, navigate, parse, useRoute } from '../app/router';
 import type { Attachment, Conversation, Message } from '../data/types';
 import { AttachmentChip, Composer } from '../components/Composer';
 import { RequestPanel, STATE_LABEL, STATE_TONE } from '../components/RequestPanel';
@@ -12,10 +12,10 @@ import { OwnAIButton } from '../components/OwnAI';
 import { OutOfUsage, UsageMeter } from '../components/Usage';
 import { useUsage } from '../services/usage';
 import { ago, BasecampMark, Dots, Icon, Prose, Stripe } from '../components/ui';
-import { contextOf, PrivacyUnknownError, REQUEST_OPENER, retry, runTurn, startConversation, STARTERS, stopTurn, takeOffer } from '../services/ask';
+import { contextOf, followWriting, PrivacyUnknownError, replyToRetry, REQUEST_OPENER, retry, runTurn, startConversation, STARTERS, stopTurn, takeOffer } from '../services/ask';
 import { conversationsOf, readable, stampState } from '../store/access';
 import { setCorner, setSearching } from '../store/layout';
-import { actions, devicePreferred, isLocked, loadConversation, refreshConversations, shownTitle, useStore, useViewer } from '../store/store';
+import { actions, devicePreferred, getState, isLocked, loadConversation, refreshConversations, shownTitle, useStore, useViewer } from '../store/store';
 import { PASSKEY_TROUBLE, PRIVACY } from '../data/privacy';
 import { DeviceError, unlock } from '../services/device';
 import { Confirm } from '../components/ui';
@@ -77,6 +77,26 @@ export function HomePage() {
     });
     return starting;
   };
+  // Leaving the page without sending: a conversation started only to hold files has nothing in it,
+  // and the files go with the composer, so it goes too rather than sitting empty in the list.
+  // Leaving for that very conversation keeps it.
+  useEffect(
+    () => () => {
+      const pending = started.current;
+      if (!pending) return;
+      void pending
+        .then((cid) => {
+          const there = parse(location.href);
+          if (there.name === 'conversation' && there.id === cid) return;
+          const c = getState().conversations.find((x) => x.id === cid);
+          if (!c || c.messages.length || c.busy || c.artifact) return;
+          return actions.deleteConversation(viewer.id, cid);
+        })
+        .catch(() => {});
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once, when the page goes
+    [],
+  );
   // While a send is starting its conversation, a second send would start another one.
   const [sending, setSending] = useState(false);
 
@@ -555,10 +575,12 @@ function Reply({
               {copied === 'yes' ? 'copied' : copied === 'no' ? 'couldn’t copy' : 'copy'}
             </button>
           )}
-          {last && !conv.busy && !usageExhausted && (
+          {(m.failed || m.stopped) && m === replyToRetry(conv) && !conv.busy && !usageExhausted && (
+            // Only a reply that stopped or failed can be tried again (the service refuses any other),
+            // and only the one that answers the last message, even when B3 wrote after it.
             <button className="tool" onClick={() => void retry(conv.id)}>
               <Icon name="retry" size={15} />
-              {m.failed || m.stopped ? 'try again' : 'retry'}
+              try again
             </button>
           )}
           <span className="sr" role="status">
@@ -584,7 +606,9 @@ export function ConversationPage({ id }: { id: string }) {
   useEffect(() => {
     let live = true;
     setFailed(false);
-    loadConversation(id).catch((error: unknown) => {
+    loadConversation(id).then(() => {
+      if (live) void followWriting(id);
+    }, (error: unknown) => {
       if (!live) return;
       if (error instanceof ApiError && error.notFound) setMissing(true);
       else if (!(error instanceof ApiError && error.signedOut)) setFailed(true);

@@ -5,6 +5,7 @@ import type { GrantEnvironment } from '../../../ports/idk/identity.js';
 import type { PeopleNames } from '../../../ports/idk/people.js';
 import type { SignInProvider } from '../../../ports/sign-in.js';
 import { StateStoreUnavailableError, type StateStore } from '../../../ports/state-store.js';
+import { cleanName } from '../people.js';
 import type { WebPolicy } from './web-policy.js';
 
 /**
@@ -125,9 +126,14 @@ export function createPersonSessions(options: SessionOptions): PersonSessions {
   const sessionKey = (id: string) => `idk:session:${options.environment}:${hash(id)}`;
   const pendingKey = (state: string) => `idk:sign-in:${options.environment}:${hash(state)}`;
   // A failed callback is a page a person lands on, not an API answer: send them back to the sign-in
-  // page with one word saying what happened, never a raw error. No session is set.
+  // page with one word saying what happened, never a raw error. No session is set. Mark the browser
+  // for a fresh sign-in on account refusals so retrying asks Auth0 for an account instead of silently
+  // looping on the same refused session.
   const failed = (problem: SignInProblem) =>
-    redirect(`${options.policy.serviceOrigin}/?signin=${problem}`, [clear(IDK_SIGN_IN_COOKIE)]);
+    redirect(`${options.policy.serviceOrigin}/?signin=${problem}`, [
+      clear(IDK_SIGN_IN_COOKIE),
+      ...(problem === 'expired' ? [] : [cookie(IDK_SIGNED_OUT_COOKIE, '1', SIGNED_OUT_SECONDS)]),
+    ]);
 
   return {
     async read(request) {
@@ -166,14 +172,15 @@ export function createPersonSessions(options: SessionOptions): PersonSessions {
       const state = token(32);
       const verifier = token(32);
       const challenge = createHash('sha256').update(verifier).digest('base64url');
-      const returnTo = options.policy.returnPath(new URL(request.url).searchParams.get('return'));
+      const params = new URL(request.url).searchParams;
+      const returnTo = options.policy.returnPath(params.get('return'));
       try {
         await options.store.set(pendingKey(state), JSON.stringify({ environment: options.environment, verifier, returnTo }),
           { ttlSeconds: SIGN_IN_SECONDS });
       } catch {
         return json(503, { error: 'unavailable' });
       }
-      const fresh = cookieValue(request, IDK_SIGNED_OUT_COOKIE) === '1';
+      const fresh = cookieValue(request, IDK_SIGNED_OUT_COOKIE) === '1' || params.get('fresh') === '1';
       return redirect(options.signIn.authorizeUrl({ state, codeChallenge: challenge, redirectUri, fresh }), [
         cookie(IDK_SIGN_IN_COOKIE, hash(state), SIGN_IN_SECONDS),
       ]);
@@ -217,7 +224,8 @@ export function createPersonSessions(options: SessionOptions): PersonSessions {
       if (seconds <= 0) return failed('refused');
       const heldSeconds = Math.min(seconds, HELD_SECONDS);
       const id = token(32);
-      const signedInAs = result.displayName.trim().slice(0, 120);
+      // Shown as the byline everywhere, so the same rules as the names directory.
+      const signedInAs = cleanName(result.displayName);
       const record: SessionRecord = {
         v: 1,
         environment: options.environment,

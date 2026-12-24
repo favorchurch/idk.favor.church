@@ -14,10 +14,11 @@ import { person } from '../data/people';
 import type { ArticleAuthorship, KnowledgeCampus, ViewTier, VariantState, Contribution, EscalationReason } from '../data/types';
 import { contribute, editVariant, myKnowledge, preferences, rollbackVariant } from '../api/client';
 import { ArticleBody, diffLines, fromText, plainLines, toText } from '../components/ArticleBody';
+import { LIMITS } from '../services/content';
 import { ago, Byline, Confirm, fmtDate, Icon, Stripe, Title } from '../components/ui';
 import { contributionsOf, escalationFor, escalationsFor, readable, VISIBILITY_LABEL } from '../store/access';
 import { setCorner } from '../store/layout';
-import { actions, getState, loadArticle, loadEscalations, setPersonal, update, useStore, useViewer } from '../store/store';
+import { actions, getState, loadArticle, loadEscalations, refreshPersonal, setPersonal, update, useStore, useViewer } from '../store/store';
 import { NotAllowed, NotFound, NotLoaded } from './States';
 
 const STATUS: Record<Contribution['status'], { word: string; tone: 'plain' | 'good' | 'warn' | 'bad' }> = {
@@ -33,18 +34,25 @@ export function YoursPage() {
   const state = useStore((s) => s);
   const [deleting, setDeleting] = useState<Contribution | null>(null);
   useEffect(() => setCorner({ context: 'knowledge', slot: null, inset: 0, pose: null }), []);
+  // B3 publishes or returns what was sent while the person is elsewhere: read it again on each visit.
+  useEffect(() => {
+    if (viewer.canWrite) void refreshPersonal();
+  }, [viewer.canWrite]);
 
   if (!viewer.canWrite) return <NotFound />;
   const all = contributionsOf(state, viewer);
   const open = all.filter((c) => c.status === 'draft' || c.status === 'returned' || c.status === 'checking' || c.status === 'escalated');
   const done = all.filter((c) => c.status === 'published');
+  // A returned correction the writer has already sent again: sending it once more would make a second copy.
+  const sentAgain = (c: Contribution) => c.status === 'returned' &&
+    all.some((o) => o.id !== c.id && o.slug === c.slug && o.status !== 'draft' && Date.parse(o.at) > Date.parse(c.at));
 
   const row = (c: Contribution) => (
     <li key={c.id} className="row row--static">
       <span className="row__main">
         <strong>{c.title}</strong>
         <span>{c.outcome ?? c.note}</span>
-        {(c.status === 'draft' || c.status === 'returned') && c.slug && (
+        {(c.status === 'draft' || c.status === 'returned') && c.slug && !sentAgain(c) && (
           <span className="row__acts">
             <Link className="btn btn--line btn--s" to={`/${c.slug}/edit?draft=${c.id}`}>
               {c.status === 'returned' ? 'fix it and send again' : 'keep writing'}
@@ -89,12 +97,6 @@ export function YoursPage() {
         Your drafts, what you sent, and what came of it. Only you see this page. What you publish is shared: it carries
         your name as its writer.
       </p>
-      <div className="acts">
-        <Link className="btn btn--ink" to="/knowledge/new">
-          <Icon name="plus" size={16} /> write a new article
-        </Link>
-      </div>
-
       <section aria-labelledby="y-open">
         <Title as="h2" className="title--m" id="y-open">
           in progress
@@ -164,6 +166,10 @@ function Editor({ slug }: { slug: string }) {
   const [title, setTitle] = useState(from?.title ?? '');
   const [summary, setSummary] = useState(from?.summary ?? '');
   const [body, setBody] = useState(from ? toText(from.blocks) : '');
+  // The blocks the text was made from. A line such as {{ steps #2 }} names a block by its place in
+  // these, so it keeps meaning the same block after a newer version arrives and the writer chooses to
+  // write on it, where the second block may be a different one.
+  const [kept] = useState(() => from?.blocks ?? []);
   const [note, setNote] = useState(draft?.note ?? '');
   const [audiences, setAudiences] = useState<readonly ViewTier[]>(article?.audiences ?? [article?.visibility ?? 'signed-in']);
   const [campuses, setCampuses] = useState<readonly KnowledgeCampus[]>(article?.campuses ?? CAMPUS_CODES);
@@ -187,8 +193,11 @@ function Editor({ slug }: { slug: string }) {
     !sameOptions(campuses, article.campuses ?? CAMPUS_CODES);
   const changed = moved || title !== article.title || summary !== article.summary || body !== toText(article.blocks) ||
     (direct && (kind !== article.kind || articleState !== article.state || authorship !== article.authorship));
+  // The service refuses an article of more parts than this, so the page says so before it is sent.
+  const parts = fromText(body, from?.blocks).length;
+  const tooLong = parts > LIMITS.blocks;
   const ready = Boolean(opened && title.trim() && summary.trim() && body.trim() && audiences.length && campuses.length &&
-    (!direct || (kind.trim() && authorship)) && changed);
+    (!direct || (kind.trim() && authorship)) && changed && !tooLong);
 
   function changeAudience(tier: ViewTier, checked: boolean) {
     setAudiences((list) => checked
@@ -200,7 +209,7 @@ function Editor({ slug }: { slug: string }) {
     if (!opened || !article) return;
     setSending(true);
     setError('');
-    const text = { title: title.trim(), summary: summary.trim(), blocks: fromText(body, from?.blocks), note: note.trim() };
+    const text = { title: title.trim(), summary: summary.trim(), blocks: fromText(body, kept), note: note.trim() };
     try {
       if (rollback) {
         await rollbackVariant(slug, opened, reason.trim());
@@ -270,9 +279,9 @@ function Editor({ slug }: { slug: string }) {
       )}
       <form className="form" onSubmit={(event) => { event.preventDefault(); if (ready) void send(); }}>
         <label htmlFor="e-title">Title</label>
-        <input id="e-title" value={title} onChange={(event) => setTitle(event.target.value)} required maxLength={200} />
+        <input id="e-title" value={title} onChange={(event) => setTitle(event.target.value)} required maxLength={LIMITS.title} />
         <label htmlFor="e-sum">Summary</label>
-        <input id="e-sum" value={summary} onChange={(event) => setSummary(event.target.value)} required maxLength={600} />
+        <input id="e-sum" value={summary} onChange={(event) => setSummary(event.target.value)} required maxLength={LIMITS.summary} />
         <fieldset className="variant-settings">
           <legend>View by audience</legend>
           {AUDIENCES.map((tier) => (
@@ -322,6 +331,11 @@ function Editor({ slug }: { slug: string }) {
           You can use <code>## heading</code>, <code>- list</code>, and <code>**bold**</code>. A line such as <code>{'{{ steps #1 }}'}</code> keeps an existing block.
         </p>
         <textarea id="e-body" className="mono" rows={16} value={body} onChange={(event) => setBody(event.target.value)} aria-describedby="e-body-help" required />
+        {tooLong && (
+          <p className="help" role="status">
+            This comes to {parts} parts, and an article can have up to {LIMITS.blocks}. Join or cut some paragraphs to send it.
+          </p>
+        )}
         <label htmlFor="e-note">What changed?</label>
         <input id="e-note" value={note} onChange={(event) => setNote(event.target.value)} maxLength={1000} />
         <div className="acts">
@@ -460,6 +474,8 @@ export function EscalationPage({ id }: { id: string }) {
   const [checked, setChecked] = useState(false);
   const [deciding, setDeciding] = useState(false);
   const [failed, setFailed] = useState('');
+  // Decided by someone else meanwhile: the list read again no longer has it, which is not "no such page".
+  const [decidedElsewhere, setDecidedElsewhere] = useState(false);
   useEffect(() => setCorner({ context: 'knowledge', slot: null, inset: 0, pose: null }), []);
   const loaded = useEscalations();
   // If the article changes while the owner is deciding, what they ticked was about another version.
@@ -483,6 +499,7 @@ export function EscalationPage({ id }: { id: string }) {
   }, [slugHere, attempt]);
 
   if (!e) {
+    if (decidedElsewhere) return <DecidedElsewhere />;
     // Only a list that was read and lacks it makes this an address that does not exist.
     if (loaded.status === 'failed') return <NotLoaded onRetry={loaded.retry} />;
     if (loaded.status === 'reading') {
@@ -508,6 +525,11 @@ export function EscalationPage({ id }: { id: string }) {
   const decided = e.status === 'decided';
   // The article can change while a proposal waits. The owner decides knowing that.
   const movedOn = !decided && article && e.proposal?.from !== undefined && article.version !== e.proposal.from ? e.proposal.from : null;
+  // The service publishes a proposal only on the version it was written against, so one written on
+  // an older version can only be kept or written again.
+  // With no proposal there is nothing to publish: the service refuses it, so it is not offered.
+  const cannotPublish = movedOn !== null || !e.proposal;
+  const decision = cannotPublish ? 'keep' : choice;
 
   return (
     <div className="page__in page page--narrow">
@@ -522,8 +544,8 @@ export function EscalationPage({ id }: { id: string }) {
           <Icon name="retry" size={18} />
           <span>
             <strong>This article has changed since this was proposed.</strong> It was version {movedOn} then, and readers see
-            version {article.version} now. The comparison below is against what readers see today, so publishing this replaces
-            that version.
+            version {article.version} now. It can’t be published as it is: ask for it to be written again on the current
+            version, or keep the current version.
           </span>
         </p>
       )}
@@ -565,8 +587,8 @@ export function EscalationPage({ id }: { id: string }) {
               </tr>
             </thead>
             <tbody>
-              {e.evidence.map((ev) => (
-                <tr key={ev.source}>
+              {e.evidence.map((ev, n) => (
+                <tr key={n}>
                   <th scope="row">{ev.source}</th>
                   <td>
                     <span className="tag">{ev.kind}</span>
@@ -646,11 +668,14 @@ export function EscalationPage({ id }: { id: string }) {
             ev.preventDefault();
             // Once at a time, and a refusal is said, such as the article having moved on since. A
             // publish goes only once the owner has looked at the comparison, which has to be there.
-            if (deciding || (choice === 'publish' && (!checked || !comparable))) return;
+            if (deciding || (decision === 'publish' && (!checked || !comparable))) return;
             setDeciding(true);
             setFailed('');
-            void actions.decide(e.id, viewer.id, choice, note.trim(), article?.revisionId)
-              .catch((failure: unknown) => setFailed(shownFailure(failure, 'That decision did not save. Try again.')))
+            void actions.decide(e.id, viewer.id, decision, note.trim(), article?.revisionId)
+              .catch((failure: unknown) => {
+                if (failure instanceof ApiError && failure.code === 'already_decided') setDecidedElsewhere(true);
+                setFailed(shownFailure(failure, 'That decision did not save. Try again.'));
+              })
               .finally(() => setDeciding(false));
           }}
         >
@@ -660,14 +685,14 @@ export function EscalationPage({ id }: { id: string }) {
           <fieldset className="choices">
             <legend className="sr">What should happen</legend>
             <label className="choice">
-              <input type="radio" name="choice" checked={choice === 'publish'} onChange={() => setChoice('publish')} />
+              <input type="radio" name="choice" checked={decision === 'publish'} disabled={cannotPublish} onChange={() => setChoice('publish')} />
               <span>
                 <strong>{article ? 'Publish the new version' : 'Publish this article'}</strong>
                 <small>It goes out under your decision, with {person(e.proposal?.writtenBy ?? 'b3').name} as its writer.</small>
               </span>
             </label>
             <label className="choice">
-              <input type="radio" name="choice" checked={choice === 'keep'} onChange={() => setChoice('keep')} />
+              <input type="radio" name="choice" checked={decision === 'keep'} onChange={() => setChoice('keep')} />
               <span>
                 <strong>{article ? 'Keep the current version' : 'Do not publish it'}</strong>
                 <small>{article ? 'Nothing changes for readers. B3 stops raising this.' : 'It stays unpublished.'}</small>
@@ -676,9 +701,9 @@ export function EscalationPage({ id }: { id: string }) {
           </fieldset>
 
           <label htmlFor="d-note">A note for the history (optional)</label>
-          <input id="d-note" value={note} onChange={(ev) => setNote(ev.target.value)} />
+          <input id="d-note" value={note} maxLength={1000} onChange={(ev) => setNote(ev.target.value)} />
 
-          {choice === 'publish' && (
+          {decision === 'publish' && (
             <>
               <label className="check">
                 <input type="checkbox" checked={checked} onChange={(ev) => setChecked(ev.target.checked)} />
@@ -691,7 +716,7 @@ export function EscalationPage({ id }: { id: string }) {
 
           {failed && <p className="callout callout--warn" role="alert">{failed}</p>}
           <div className="acts">
-            {choice === 'publish' ? (
+            {decision === 'publish' ? (
               <button className="btn btn--go" disabled={!checked || deciding || !comparable}>
                 {article ? 'publish the new version' : 'publish this article'}
               </button>
@@ -707,5 +732,29 @@ export function EscalationPage({ id }: { id: string }) {
 
 /** The service's own words for a refusal, or a plain sentence. Never an error code. */
 function shownFailure(failure: unknown, fallback: string): string {
-  return failure instanceof ApiError && failure.detail.length ? failure.detail.join(' ') : fallback;
+  if (!(failure instanceof ApiError)) return fallback;
+  if (failure.detail.length) return failure.detail.join(' ');
+  // Refusals that trying again cannot change. Each says why, not "try again".
+  if (failure.status === 403) {
+    return 'You can’t make this change. It would publish to a campus or audience you don’t edit, or bring back a version that was taken down. Ask whoever owns the section.';
+  }
+  if (failure.status === 404) return 'This is no longer here for you to change. It may have been retired, or moved to another owner.';
+  if (failure.status === 413) return 'That is longer than idk takes. Shorten it, then try again.';
+  return fallback;
+}
+
+/** Said in place of the form once the service says someone already decided this. */
+function DecidedElsewhere() {
+  return (
+    <div className="page__in page page--narrow">
+      <p className="callout" role="status">
+        Someone already decided this, another owner or you in another tab. It no longer waits on anyone.
+      </p>
+      <div className="acts">
+        <Link className="btn btn--ghost" to="/knowledge/needs-a-person">
+          back to the list
+        </Link>
+      </div>
+    </div>
+  );
 }

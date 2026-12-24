@@ -113,9 +113,11 @@ export function applyFeed(events: FeedEvent[], slugOf: (articleId: string) => st
     // instant (verifying, then published) is new; the service always returns an article's newest.
     const last = seen.get(e.articleId);
     if (last !== undefined && (e.sequence < last.sequence || (e.sequence === last.sequence && e.kind === last.kind))) continue;
-    seen.set(e.articleId, { sequence: e.sequence, kind: e.kind });
+    // Not marked seen until it can be shown: an article this tab has no address for yet (published
+    // or opened to this person after the page loaded) shows it on a later poll, once it has one.
     const slug = e.slug ?? slugOf(e.articleId);
     if (!slug) continue;
+    seen.set(e.articleId, { sequence: e.sequence, kind: e.kind });
     const ttl = e.expiresAt - now;
     if (e.kind === 'idle' || ttl <= 0) stop(`article:${slug}`);
     else publish(`article:${slug}`, e.kind, { ttl });

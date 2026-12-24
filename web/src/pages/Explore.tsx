@@ -10,7 +10,7 @@ import { anchor, sectionName } from '../components/ArticleBody';
 import { GapRow } from '../components/Gap';
 import { ArticleRow, Crumbs, KnowBand } from '../components/Know';
 import { ago, Byline, fmtDate, Icon, Seal, Title } from '../components/ui';
-import { gapsOf, isNew, narrow, readable, recordFor, search, visibleArticles, type RecordEntry } from '../store/access';
+import { gapsOf, hasWords, isNew, narrow, readable, recordFor, search, visibleArticles, type RecordEntry } from '../store/access';
 import { setCorner } from '../store/layout';
 import { actions, loadChanges, loadOlderChanges, localDate, personalOf, useStore, useViewer } from '../store/store';
 import { NotFound } from './States';
@@ -44,7 +44,7 @@ function useFilters() {
     const tail = next.toString();
     navigate(`${route.path}${tail ? `?${tail}` : ''}`, { replace: true, keep: true });
   };
-  return { q, kind, campus, set, active: Boolean(q) || kind !== 'all' || campus !== 'all' };
+  return { q, kind, campus, set, active: hasWords(q) || kind !== 'all' || campus !== 'all' };
 }
 
 function FinderField({ label }: { label: string }) {
@@ -131,7 +131,7 @@ export function ExplorePage() {
   useCorner('explore');
   useChanges();
 
-  const found = narrow(f.q ? search(state, viewer, f.q) : all, f);
+  const found = narrow(hasWords(f.q) ? search(state, viewer, f.q) : all, f);
   const kinds = [...new Set(all.map((a) => a.kind))].sort();
   const paths = COLLECTIONS.map((c) => ({ c, n: c.slugs.filter((s) => readable(state, viewer, s)).length })).filter((x) => x.n > 1);
   const campus = mine.campus;

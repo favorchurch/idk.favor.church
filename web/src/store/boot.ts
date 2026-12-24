@@ -39,9 +39,15 @@ export function personFrom(me: MeResponse, owned: string[] = []): Person {
 /** Campuses, as the readable articles name them. Central standards name none. */
 const campusesOf = (articles: ArticleSummary[]) => [...new Set(articles.flatMap((a) => (a.campus ? [a.campus] : [])))].sort();
 
-/** The names of the sections the tree marked as the reader's own. */
+/** The names of the places (categories, sections, subtopics) the tree marked as the reader's own. */
 const namesOf = (tree: TreeResponse, ids: string[]) =>
-  tree.categories.flatMap((c) => c.sections).filter((s) => ids.includes(s.slug)).map((s) => s.name);
+  tree.categories.flatMap((c) => [
+    ...(ids.includes(c.id) ? [c.name] : []),
+    ...c.sections.flatMap((s) => [
+      ...(ids.includes(s.slug) ? [s.name] : []),
+      ...s.subs.filter((x) => ids.includes(x.id)).map((x) => x.name),
+    ]),
+  ]);
 
 let started = false;
 
@@ -81,8 +87,13 @@ export async function boot(): Promise<void> {
       api.myKnowledge(first.id),
       api.preferences(),
       caps.has('ask') ? api.conversations(first.id) : Promise.resolve({ conversations: [] }),
-      caps.has('ask') ? api.myGaps() : Promise.resolve({ gaps: [] }),
-      (first.idkRock || me.basecampAvailable === true) ? api.basecamp().catch(() => none) : Promise.resolve(none),
+      // Questions already sent stay the person's to read and take back, even without Ask now.
+      api.myGaps(),
+      (first.idkRock || me.basecampAvailable === true) ? api.basecamp().catch((error: unknown) => {
+        // Signed out meanwhile: boot stops, as for every other read. Anything else: no connection shown.
+        if (error instanceof ApiError && error.signedOut) throw error;
+        return none;
+      }) : Promise.resolve(none),
       // Device protection and the access log. Absent where the service does not offer them.
       caps.has('ask') ? readPrivacy() : Promise.resolve({ privacy: null, known: true }),
     ]);
@@ -99,6 +110,7 @@ export async function boot(): Promise<void> {
       basecampAvailable: me.basecampAvailable,
       viewRoles: me.viewRoles,
       favorSkillsUrl: me.favorSkillsUrl,
+      connectAi: me.connectAi,
       basecampConnected: bc.connected,
       basecampUnavailable: bc.unavailable ?? null,
       privacy: privacy.privacy,

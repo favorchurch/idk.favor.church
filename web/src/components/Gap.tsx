@@ -12,7 +12,7 @@ import type { Conversation, Gap, GapStatus } from '../data/types';
 import { fmtSize } from '../services/attachments';
 import { offerFor, preview, sendToB3, withdraw, type Choice } from '../services/gaps';
 import { readable } from '../store/access';
-import { useStore, useViewer } from '../store/store';
+import { refreshGaps, useStore, useViewer } from '../store/store';
 
 /**
  * The service's own preview of a choice. Asked again a moment after the choice changes, and only the
@@ -43,7 +43,34 @@ function usePreview(conversationId: string, choice: Choice) {
  * Why the preview did not come back, in words the person can act on. The service says when a
  * conversation is too long to send whole; anything else is it not answering this time.
  */
+/**
+ * Refusals the service sends as a code alone. Each says what to change: asking again would only be
+ * refused again.
+ */
+/** The most files one question carries. The service refuses more. */
+export const FILES_MAX = 10;
+
+const REFUSED: Record<string, string> = {
+  summary_required: 'Write a summary to send, or send the conversation instead.',
+  summary_too_long: 'The summary is too long. Keep it to 2,000 characters.',
+  payload_too_large: 'This is more than B3 takes in one question. Send a shorter summary instead.',
+  nothing_to_send: 'There is nothing you wrote in this conversation to send yet.',
+  not_found: 'This conversation is no longer here, so there is nothing to send from it.',
+  forbidden: 'Your account can’t send questions to B3.',
+  invalid_files: `Tick up to ${FILES_MAX} files to send with one question.`,
+};
+
+/** Why a question was not taken back. Only an outage is worth trying again. */
+export function takeBackFailure(e: unknown): string {
+  if (e instanceof ApiError && (e.code === 'not_open' || e.status === 404)) {
+    return 'B3 has already closed this question, so there is nothing to take back.';
+  }
+  return 'Your question wasn’t taken back. B3 still has it, so you can try again.';
+}
+
 export function previewFailure(e: unknown): string {
+  const refused = e instanceof ApiError ? REFUSED[e.code] : undefined;
+  if (refused) return refused;
   if (e instanceof ApiError && e.status === 413) return 'This conversation is too long to send whole. Send a summary instead.';
   if (e instanceof ApiError && e.status === 400 && e.detail.length) return e.detail.join(' ');
   return 'idk could not put together what would go. Nothing was sent.';
@@ -57,6 +84,8 @@ export function sendFailure(e: unknown): string {
     }
     if (e.status === 409) return 'Nothing was sent. What would go changed while you were reading. Read it again, then send.';
     if (e.status === 429) return 'Nothing was sent. You have sent B3 as many questions as idk takes in a day. Try again tomorrow.';
+    const refused = REFUSED[e.code];
+    if (refused) return `Nothing was sent. ${refused}`;
     if (e.status === 413) return 'Nothing was sent. This conversation is too long to send whole. Send a summary instead.';
     if (e.status === 400 && e.detail.length) return ['Nothing was sent.', ...e.detail].join(' ');
   }
@@ -107,7 +136,10 @@ export function GapSheet({ conv, onClose }: { conv: Conversation; onClose: () =>
   }, []);
 
   const device = conv.protection === 'device';
-  const choice: Choice = { shared, summary, files, ...(device ? { messages: offer.messages } : {}) };
+  // A ticked file that has since expired is no longer offered, and has no box left to untick: it
+  // stops being part of the choice, rather than having every preview and send refused for it.
+  const chosen = files.filter((fid) => offer.files.some((f) => f.id === fid));
+  const choice: Choice = { shared, summary, files: chosen, ...(device ? { messages: offer.messages } : {}) };
   const got = usePreview(conv.id, choice);
   const shown = got.preview;
   const [sending, setSending] = useState(false);
@@ -175,11 +207,13 @@ export function GapSheet({ conv, onClose }: { conv: Conversation; onClose: () =>
           {(offer.files.length > 0 || offer.gone.length > 0) && (
             <fieldset className="gapsheet__pick">
               <legend>Files</legend>
+              {offer.files.length > FILES_MAX && <p className="quiet">Tick up to {FILES_MAX}.</p>}
               {offer.files.map((f) => (
                 <label key={f.id}>
                   <input
                     type="checkbox"
                     checked={files.includes(f.id)}
+                    disabled={!files.includes(f.id) && chosen.length >= FILES_MAX}
                     onChange={() => setFiles(files.includes(f.id) ? files.filter((x) => x !== f.id) : [...files, f.id])}
                   />
                   <span>
@@ -211,7 +245,7 @@ export function GapSheet({ conv, onClose }: { conv: Conversation; onClose: () =>
                       <label className="sr" htmlFor={`${id}-sum`}>
                         Your summary
                       </label>
-                      <textarea id={`${id}-sum`} rows={3} value={summary} onChange={(e) => setSummary(e.target.value)} />
+                      <textarea id={`${id}-sum`} rows={3} maxLength={2000} value={summary} onChange={(e) => setSummary(e.target.value)} />
                     </>
                   ) : (
                     <ol className="gapsheet__log">
@@ -353,7 +387,7 @@ function Outcome({ gap }: { gap: Gap }) {
 
 function TakeBack({ gap }: { gap: Gap }) {
   const [asking, setAsking] = useState(false);
-  const [trouble, setTrouble] = useState(false);
+  const [trouble, setTrouble] = useState('');
   if (!open(gap)) return null;
   return (
     <>
@@ -361,7 +395,7 @@ function TakeBack({ gap }: { gap: Gap }) {
         take it back
       </button>
       {/* The dialog closes at once, so a refusal is said here, never left looking like it worked. */}
-      {trouble && <p role="alert">Your question wasn’t taken back. B3 still has it, so you can try again.</p>}
+      {trouble && <p role="alert">{trouble}</p>}
       {asking && (
         <Confirm
           title="take this question back?"
@@ -369,8 +403,12 @@ function TakeBack({ gap }: { gap: Gap }) {
           no="leave it with B3"
           onClose={() => setAsking(false)}
           onYes={() => {
-            setTrouble(false);
-            void withdraw(gap.id).catch(() => setTrouble(true));
+            setTrouble('');
+            void withdraw(gap.id).catch((e: unknown) => {
+              setTrouble(takeBackFailure(e));
+              // Closed by B3 meanwhile: read the questions again, so the receipt says how it ended.
+              if (e instanceof ApiError && (e.code === 'not_open' || e.status === 404)) void refreshGaps().catch(() => {});
+            });
           }}
         >
           <p>B3 stops working on it and deletes what you shared. Your conversation stays here.</p>
@@ -381,12 +419,37 @@ function TakeBack({ gap }: { gap: Gap }) {
   );
 }
 
+/** Questions this tab has already read the list again for, so many receipts cost one read each. */
+const lookedFor = new Map<string, Promise<void>>();
+function lookFor(id: string): Promise<void> {
+  let read = lookedFor.get(id);
+  if (!read) {
+    read = refreshGaps().catch(() => {});
+    lookedFor.set(id, read);
+  }
+  return read;
+}
+
 /** The receipt, in the conversation the question came from. It updates as B3 works. */
 export function GapReceipt({ id }: { id: string }) {
   const viewer = useViewer();
   const gap = useStore((s) => s.gaps.find((g) => g.id === id));
   void viewer;
-  if (!gap) return <p className="quiet">This question is no longer with B3.</p>;
+  // Sent from another tab or device: this tab has not read it yet, so it reads the questions again
+  // once before saying the question is gone.
+  const [looked, setLooked] = useState(false);
+  const missing = !gap;
+  useEffect(() => {
+    if (!missing || looked) return;
+    let live = true;
+    void lookFor(id).finally(() => {
+      if (live) setLooked(true);
+    });
+    return () => {
+      live = false;
+    };
+  }, [id, missing, looked]);
+  if (!gap) return looked ? <p className="quiet">This question is no longer with B3.</p> : null;
   return (
     <div className="gap" role="status" aria-label="Your question to B3">
       <div className="gap__head">
@@ -407,6 +470,15 @@ export function GapReceipt({ id }: { id: string }) {
 }
 
 /** The same question, in the person's own list. */
+/**
+ * One line on where a sent question stands. A question taken back keeps whatever B3 last said, so
+ * that is not shown as if B3 were still on it.
+ */
+export function whereItStands(gap: Gap): string {
+  if (gap.status === 'withdrawn') return 'B3 will not work on it now.';
+  return gap.outcome ?? (gap.status === 'received' ? 'B3 has it, and has not started yet.' : '');
+}
+
 export function GapRow({ gap, full }: { gap: Gap; full?: boolean }) {
   return (
     <li className="gaprow">
@@ -418,7 +490,7 @@ export function GapRow({ gap, full }: { gap: Gap; full?: boolean }) {
               {gap.question || (gap.status === 'withdrawn' ? 'A question you took back' : 'A question B3 closed')}
             </Link>
           </strong>
-          <span>{gap.outcome ?? 'B3 has it, and has not started yet.'}</span>
+          <span>{whereItStands(gap)}</span>
         </span>
         <span className="row__meta">
           <span className="pill" data-tone={statusOf(gap).tone}>

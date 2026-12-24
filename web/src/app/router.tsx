@@ -80,6 +80,24 @@ function emit() {
   listeners.forEach((l) => l());
 }
 
+/**
+ * The link that was pressed is gone with the page it was on, so focus has fallen to the body.
+ * It moves to the new page's heading, which a screen reader then reads out. Focus that is still
+ * somewhere, such as a search field that rewrote the address, is left alone.
+ */
+function focusNewPage(at = location.href, frames = 90) {
+  const active = document.activeElement;
+  if (location.href !== at || (active !== null && active !== document.body && active.isConnected)) return;
+  // A page that loads its data draws its heading a little later: it is waited for, briefly.
+  const heading = document.querySelector<HTMLElement>('.view h1');
+  if (heading === null) {
+    if (frames > 0) requestAnimationFrame(() => focusNewPage(at, frames - 1));
+    return;
+  }
+  if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
+  heading.focus({ preventScroll: true });
+}
+
 /** Ends on the fragment once the destination has rendered, or at the top when there is none. */
 const landing = lander({
   find: (id) => {
@@ -87,7 +105,10 @@ const landing = lander({
     if (el && !el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
     return el;
   },
-  toTop: () => window.scrollTo(0, 0),
+  toTop: () => {
+    window.scrollTo(0, 0);
+    focusNewPage();
+  },
   nextFrame: (fn) => requestAnimationFrame(fn),
 });
 const settle = (target: string) => landing.now(target);

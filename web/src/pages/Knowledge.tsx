@@ -4,8 +4,9 @@
 // what other people did. The other half, the whole tree, is pages/Explore.tsx.
 import { useEffect, useRef, useState } from 'react';
 import { useMedia } from '../app/media';
-import { sectionLink } from '../app/fragment';
+import { fragmentOf, sectionLink } from '../app/fragment';
 import { Link, navigate } from '../app/router';
+import { sectionAnchor } from '../api/client';
 import { isB3, SIGNAL_KIND } from '../data/people';
 import { CAMPUSES, CATEGORIES, kindDetails, subName } from '../data/taxonomy';
 import type { Article } from '../data/types';
@@ -24,6 +25,7 @@ import {
   openFlags,
   quickLinksFor,
   readable,
+  storedQuickLinks,
   suggestionsFor,
   usefulOf,
   VISIBILITY_LABEL,
@@ -82,6 +84,7 @@ function QuickLinks() {
   const [editing, setEditing] = useState(false);
   const links = quickLinksFor(state, viewer);
   const ids = links.map((l) => l.id);
+  const stored = storedQuickLinks(state, viewer);
   const others = availableQuickLinks(state, viewer).filter((l) => !ids.includes(l.id));
 
   return (
@@ -119,7 +122,7 @@ function QuickLinks() {
               <button
                 className="iconbtn"
                 aria-label={`Remove ${l.label} from your quick links`}
-                onClick={() => actions.setQuickLinks(viewer.id, ids.filter((id) => id !== l.id))}
+                onClick={() => actions.setQuickLinks(viewer.id, stored.filter((id) => id !== l.id))}
               >
                 <Icon name="x" size={16} />
               </button>
@@ -131,7 +134,7 @@ function QuickLinks() {
       {editing && others.length > 0 && (
         <div className="quick__add" role="group" aria-label="Add a quick link">
           {others.map((l) => (
-            <button key={l.id} className="chip chip--paper chip--s" onClick={() => actions.setQuickLinks(viewer.id, [...ids, l.id])}>
+            <button key={l.id} className="chip chip--paper chip--s" onClick={() => actions.setQuickLinks(viewer.id, [...new Set([...stored, l.id])])}>
               <Icon name="plus" size={14} /> {l.label}
             </button>
           ))}
@@ -511,7 +514,7 @@ function Flagging({ slug, version }: { slug: string; version: number }) {
         }}
       >
         <label htmlFor="wrong">What was missing or wrong?</label>
-        <textarea id="wrong" rows={3} value={note} onChange={(e) => setNote(e.target.value)} required autoFocus />
+        <textarea id="wrong" rows={3} value={note} onChange={(e) => setNote(e.target.value)} required autoFocus maxLength={2000} />
         {trouble && <p role="alert">{trouble}</p>}
         <p className="help">
           Your note goes to B3, which checks the sources and fixes the article or says why it stands. Other readers do not
@@ -611,6 +614,31 @@ function ArticleView({ slug }: { slug: string }) {
   const [dismissed, setDismissed] = useState(false);
   const [here, setHere] = useState<string | null>(null);
   const exists = Boolean(article);
+
+  // A link to a section whose heading was reworded names its old anchor. When that anchor is not on
+  // the page, the service says where the section is now, and the page moves there.
+  // The section is on the page now: land on it. A link followed while the article was still being
+  // read may have stopped looking for it before the article arrived.
+  useEffect(() => {
+    const id = fragmentOf(location.href);
+    if (!id) return;
+    const at = document.getElementById(id);
+    if (at) {
+      at.scrollIntoView({ block: 'start' });
+      at.focus?.({ preventScroll: true });
+      return;
+    }
+    let live = true;
+    sectionAnchor(slug, id)
+      .then((found) => {
+        if (!live || found.anchor === id || fragmentOf(location.href) !== id) return;
+        navigate(`/${found.canonicalSlug}${location.search}#${encodeURIComponent(found.anchor)}`, { replace: true });
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [slug]);
 
   // On a phone the article has one bar along the bottom edge, and B3 stands in it beside the tools.
   const phone = useMedia('(max-width: 640px)');
@@ -805,8 +833,8 @@ function ArticleView({ slug }: { slug: string }) {
           <nav className="toc" aria-label="On this page" id="toc">
             <h2 className="label">On this page</h2>
             <ol>
-              {sections.map((b) => (
-                <li key={b.text} data-here={here === b.text || undefined}>
+              {sections.map((b, n) => (
+                <li key={n} data-here={here === b.text || undefined}>
                   <span className="toc__line">
                     <a href={`#${b.id}`} aria-current={here === b.text ? 'location' : undefined}>
                       {b.text}
@@ -836,7 +864,7 @@ function ArticleView({ slug }: { slug: string }) {
           </Title>
           <ol className="sources">
             {article.sources.map((src, n) => (
-              <li key={src.title} id={`source-${n + 1}`} tabIndex={-1}>
+              <li key={n} id={`source-${n + 1}`} tabIndex={-1}>
                 <span>
                   <span className="ab-num" aria-hidden="true">
                     {n + 1}
@@ -865,7 +893,8 @@ function ArticleView({ slug }: { slug: string }) {
           <Title as="h2" className="title--s" id="changes">
             how this has changed
           </Title>
-          <details className="versions" open={Boolean(updatedSince)}>
+          {/* Open when the address asks for it: the record's "what changed" and "See what changed" land here. */}
+          <details className="versions" open={Boolean(updatedSince) || fragmentOf(location.href) === 'changes'}>
             <summary>
               <Icon name="chev" size={14} />
               Version {article.version}, with {history.length} {history.length === 1 ? 'entry' : 'entries'} in its history

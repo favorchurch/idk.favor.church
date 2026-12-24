@@ -8,9 +8,9 @@ import type { Block, CalloutTone, Figure, Item, RequestKind, Source } from '../d
 import * as api from '../api/client';
 import { REQUEST_OPENER } from '../services/ask';
 import { fmtSize } from '../services/attachments';
-import { blockProblem, safeHref } from '../services/content';
+import { blockProblem, plain, safeHref } from '../services/content';
 import { actions, usePersonal, useViewer } from '../store/store';
-import { BasecampMark, Icon, Inline } from './ui';
+import { BasecampMark, Icon, Inline, SourcesShown } from './ui';
 import { OwnAIButton } from './OwnAI';
 
 export { diffLines, fromText, plainLines, toText } from '../services/content';
@@ -36,13 +36,39 @@ export function uniqueAnchors(names: readonly string[], fallback: string): strin
 export const headingId = (b: { text: string; id?: string }) => b.id ?? anchor(b.text);
 
 /**
+ * Ids the article page gives its own parts. The service keeps new headings off them
+ * (`PAGE_ANCHORS` in src/domain/idk/blocks.ts); the two lists are the same.
+ */
+export const PAGE_ANCHORS = ['changes', 'useful', 'src', 'toc', 'rel', 'shelf'] as const;
+
+/**
+ * The anchors of every troubleshooting entry, by block position. One pass over the whole article,
+ * so an entry never takes an id a heading, another entry or the page itself already has: the
+ * address would otherwise jump to whichever came first.
+ */
+export function troubleAnchors(blocks: readonly Block[]): (string[] | undefined)[] {
+  const taken = new Set<string>(PAGE_ANCHORS);
+  for (const b of blocks) if (b.t === 'h2' || b.t === 'h3' || b.t === 'h4') taken.add(headingId(b));
+  return blocks.map((b) => {
+    if (b.t !== 'trouble') return undefined;
+    return b.items.map((x) => {
+      const base = anchor(x.symptom) || 'issue';
+      let id = base;
+      for (let n = 2; taken.has(id); n += 1) id = `${base}-${n}`;
+      taken.add(id);
+      return id;
+    });
+  });
+}
+
+/**
  * The words of the section a reader stopped at. Reading history keeps the heading's anchor, not
  * its words: they come from the article when its text is held, and otherwise from the anchor
  * itself ("first-steps" reads "First steps").
  */
 export function sectionName(blocks: readonly Block[], key: string): string {
   const heading = blocks.find((b) => (b.t === 'h2' || b.t === 'h3') && headingId(b) === key);
-  if (heading && 'text' in heading && typeof heading.text === 'string') return heading.text.replace(/[.?!]$/, '');
+  if (heading && 'text' in heading && typeof heading.text === 'string') return plain(heading.text).replace(/[.?!]$/, '');
   const words = key.replace(/-/g, ' ').trim();
   return words ? `${words[0]?.toUpperCase() ?? ''}${words.slice(1)}` : key;
 }
@@ -251,8 +277,8 @@ function Code({ lang, label, text }: { lang: string; label?: string; text: strin
 function Downloads({ items }: { items: Extract<Block, { t: 'downloads' }>['items'] }) {
   return (
     <ul className="ab-files">
-      {items.map((f) => (
-        <li key={f.asset}>
+      {items.map((f, n) => (
+        <li key={n}>
           <Icon name="doc" size={22} />
           <span className="ab-files__text">
             <strong>{f.name}</strong>
@@ -342,8 +368,10 @@ function CopyLink({ to, section }: { to: string; section: string }) {
 
 export function ArticleBody({ blocks, sources = [], share, article, inert }: Props) {
   const ctx = { sources };
+  const issues = troubleAnchors(blocks);
   return (
-    <>
+    // A preview (inert) shows no source list, so its citation numbers link nowhere.
+    <SourcesShown.Provider value={!inert}>
       {blocks.map((b, i): ReactNode => {
         // Checked again on the way out. The store is not the boundary.
         const problem = blockProblem(b, ctx);
@@ -351,20 +379,20 @@ export function ArticleBody({ blocks, sources = [], share, article, inert }: Pro
         switch (b.t) {
           case 'h2':
             return (
-              <h2 key={i} id={headingId(b)} data-section={b.text} data-anchor={headingId(b)}>
-                <span>{/[.?!]$/.test(b.text) ? b.text : `${b.text}.`}</span>
-                {share && <CopyLink to={share(headingId(b))} section={b.text} />}
+              <h2 key={i} id={headingId(b)} data-section={plain(b.text)} data-anchor={headingId(b)}>
+                <span><T text={b.text} />{/[.?!]$/.test(plain(b.text)) ? '' : '.'}</span>
+                {share && <CopyLink to={share(headingId(b))} section={plain(b.text)} />}
               </h2>
             );
           case 'h3':
             return (
-              <h3 key={i} id={headingId(b)} data-sub={b.text}>
-                <span>{b.text}</span>
-                {share && <CopyLink to={share(headingId(b))} section={b.text} />}
+              <h3 key={i} id={headingId(b)} data-sub={plain(b.text)}>
+                <span><T text={b.text} /></span>
+                {share && <CopyLink to={share(headingId(b))} section={plain(b.text)} />}
               </h3>
             );
           case 'h4':
-            return <h4 key={i}>{b.text}</h4>;
+            return <h4 key={i}><T text={b.text} /></h4>;
           case 'lead':
             return (
               <p key={i} className="ab-lead">
@@ -402,7 +430,7 @@ export function ArticleBody({ blocks, sources = [], share, article, inert }: Pro
                   </p>
                 </blockquote>
                 <figcaption>
-                  From <a href={`#source-${b.source}`}>{source?.title}</a>
+                  From {inert ? source?.title : <a href={`#source-${b.source}`}>{source?.title}</a>}
                 </figcaption>
               </figure>
             );
@@ -432,7 +460,7 @@ export function ArticleBody({ blocks, sources = [], share, article, inert }: Pro
                       {j + 1}
                     </span>
                     <div className="ab-steps__body">
-                      <p className="ab-steps__title">{s.title}</p>
+                      <p className="ab-steps__title"><T text={s.title} /></p>
                       {s.text && (
                         <p>
                           <T text={s.text} />
@@ -456,15 +484,15 @@ export function ArticleBody({ blocks, sources = [], share, article, inert }: Pro
           case 'checklist':
             return <Checklist key={i} id={b.id} article={article} title={b.title} items={b.items} inert={inert} />;
           case 'trouble': {
-            const ids = uniqueAnchors(b.items.map((x) => x.symptom), 'issue');
+            const ids = issues[i] ?? [];
             return (
               <div key={i} className="ab-trouble">
                 {b.items.map((x, j) => (
                   <section key={j} aria-labelledby={ids[j]}>
                     <div className="ab-trouble__row">
                       <span className="ab-label">You see</span>
-                      <h3 id={ids[j]} data-sub={x.symptom}>
-                        {x.symptom}
+                      <h3 id={ids[j]} data-sub={plain(x.symptom)}>
+                        <T text={x.symptom} />
                       </h3>
                     </div>
                     <div className="ab-trouble__row">
@@ -493,8 +521,8 @@ export function ArticleBody({ blocks, sources = [], share, article, inert }: Pro
           case 'facts':
             return (
               <dl key={i} className="ab-facts">
-                {b.items.map((f) => (
-                  <div key={f.label}>
+                {b.items.map((f, n) => (
+                  <div key={n}>
                     <dt>{f.label}</dt>
                     <dd>{f.value}</dd>
                   </div>
@@ -508,8 +536,8 @@ export function ArticleBody({ blocks, sources = [], share, article, inert }: Pro
                   {b.caption && <caption>{b.caption}</caption>}
                   <thead>
                     <tr>
-                      {b.head.map((h) => (
-                        <th key={h} scope="col">
+                      {b.head.map((h, n) => (
+                        <th key={n} scope="col">
                           {h}
                         </th>
                       ))}
@@ -544,7 +572,7 @@ export function ArticleBody({ blocks, sources = [], share, article, inert }: Pro
                     <tr>
                       <td />
                       {b.options.map((o, c) => (
-                        <th key={o} scope="col" data-pick={b.pick === c || undefined}>
+                        <th key={c} scope="col" data-pick={b.pick === c || undefined}>
                           {o}
                           {b.pick === c && <span className="tag">Usually best</span>}
                         </th>
@@ -552,8 +580,8 @@ export function ArticleBody({ blocks, sources = [], share, article, inert }: Pro
                     </tr>
                   </thead>
                   <tbody>
-                    {b.rows.map((row) => (
-                      <tr key={row.label}>
+                    {b.rows.map((row, r) => (
+                      <tr key={r}>
                         <th scope="row">{row.label}</th>
                         {row.values.map((v, c) => (
                           <td key={c} data-pick={b.pick === c || undefined}>
@@ -572,7 +600,7 @@ export function ArticleBody({ blocks, sources = [], share, article, inert }: Pro
               <dl key={i} className="ab-defs">
                 {b.items.map((d, j) => (
                   <div key={j}>
-                    <dt id={`term-${ids[j] ?? ''}`}>{d.term}</dt>
+                    <dt id={`term-${ids[j] ?? ''}`}><T text={d.term} /></dt>
                     <dd>
                       <T text={d.text} />
                     </dd>
@@ -584,10 +612,10 @@ export function ArticleBody({ blocks, sources = [], share, article, inert }: Pro
           case 'faq':
             return (
               <div key={i} className="ab-faq">
-                {b.items.map((f) => (
-                  <details key={f.q}>
+                {b.items.map((f, n) => (
+                  <details key={n}>
                     <summary>
-                      <span>{f.q}</span>
+                      <span><T text={f.q} /></span>
                       <Icon name="down" size={20} />
                     </summary>
                     <p>
@@ -623,8 +651,8 @@ export function ArticleBody({ blocks, sources = [], share, article, inert }: Pro
           case 'params':
             return (
               <dl key={i} className="ab-params">
-                {b.items.map((p) => (
-                  <div key={p.name}>
+                {b.items.map((p, n) => (
+                  <div key={n}>
                     <dt>
                       <code>{p.name}</code>
                       <span className="tag">{p.type}</span>
@@ -652,7 +680,7 @@ export function ArticleBody({ blocks, sources = [], share, article, inert }: Pro
               <nav key={i} className="ab-links" aria-label={b.title ?? 'Links'}>
                 {b.title && <p className="ab-label">{b.title}</p>}
                 <ul>
-                  {b.items.map((l) => {
+                  {b.items.map((l, n) => {
                     const href = safeHref(l.href);
                     if (!href) return null;
                     const inner = (
@@ -665,7 +693,7 @@ export function ArticleBody({ blocks, sources = [], share, article, inert }: Pro
                       </>
                     );
                     return (
-                      <li key={l.href}>
+                      <li key={n}>
                         {href.kind === 'internal' ? (
                           <Link to={href.to}>{inner}</Link>
                         ) : (
@@ -684,20 +712,21 @@ export function ArticleBody({ blocks, sources = [], share, article, inert }: Pro
             return <Downloads key={i} items={b.items} />;
         }
       })}
-    </>
+    </SourcesShown.Provider>
   );
 }
 
 /** The outline of an article: its sections, and the headings inside each. For "On this page". */
 export function outline(blocks: Block[]): { text: string; id: string; subs: { text: string; id: string }[] }[] {
   const out: { text: string; id: string; subs: { text: string; id: string }[] }[] = [];
-  for (const b of blocks) {
-    if (b.t === 'h2') out.push({ text: b.text, id: headingId(b), subs: [] });
-    else if (b.t === 'h3' && out.length) out.at(-1)!.subs.push({ text: b.text, id: headingId(b) });
+  const issues = troubleAnchors(blocks);
+  blocks.forEach((b, i) => {
+    if (b.t === 'h2') out.push({ text: plain(b.text), id: headingId(b), subs: [] });
+    else if (b.t === 'h3' && out.length) out.at(-1)!.subs.push({ text: plain(b.text), id: headingId(b) });
     else if (b.t === 'trouble' && out.length) {
-      const ids = uniqueAnchors(b.items.map((x) => x.symptom), 'issue');
-      out.at(-1)!.subs.push(...b.items.map((x, j) => ({ text: x.symptom, id: ids[j] ?? 'issue' })));
+      const ids = issues[i] ?? [];
+      out.at(-1)!.subs.push(...b.items.map((x, j) => ({ text: plain(x.symptom), id: ids[j] ?? 'issue' })));
     }
-  }
+  });
   return out;
 }

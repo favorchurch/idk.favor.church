@@ -324,6 +324,29 @@ describe('person sessions on the Postgres store', () => {
     expect(asked).toEqual([false, true]);
   });
 
+  it('asks for a fresh sign-in after a refused callback or ?fresh=1 so retries can switch accounts', async () => {
+    clock.now = T0;
+    const asked: boolean[] = [];
+    const base = fakeSignIn();
+    const recording: SignInProvider = {
+      authorizeUrl: (input) => {
+        asked.push(input.fresh === true);
+        return base.authorizeUrl(input);
+      },
+      exchange: async () => ({ ok: false, reason: 'missing-rock-person' }),
+    };
+    const { handler } = identityOn(store(), { signIn: recording });
+    const first = await start(handler);
+    const refused = await callback(handler, first.state, first.signInCookie);
+    expect(refused.headers.get('location')).toBe(`${ORIGIN}/?signin=not-in-rock`);
+    const marker = (refused.headers.getSetCookie().find((c) => c.startsWith(`${IDK_SIGNED_OUT_COOKIE}=1`)) ?? '').split(';')[0] ?? '';
+    expect(marker).toBe(`${IDK_SIGNED_OUT_COOKIE}=1`);
+
+    await handler(new Request(`${ORIGIN}/auth/sign-in`, { headers: { cookie: marker } }));
+    await handler(new Request(`${ORIGIN}/auth/sign-in?fresh=1`));
+    expect(asked).toEqual([false, true, true]);
+  });
+
   for (const [name, build] of [['Postgres', () => store()], ['in-memory', () => new InMemoryStateStore(() => clock.now)]] as const) {
     it(`lets exactly one of two concurrent callbacks use a sign-in state, and refuses a replay (${name})`, async () => {
       clock.now = T0;
@@ -535,5 +558,19 @@ describe('the sessions.purge job', () => {
     expect(body.result.removed).toBeGreaterThanOrEqual(1);
     expect(await db.admin('SELECT 1 FROM idk.sessions WHERE key_hash = $1', [sha('k:purge-me')])).toEqual([]);
     expect((await service(new Request(`${ORIGIN}/internal/jobs/run?kind=sessions.purge`))).status).toBe(401);
+  });
+});
+
+describe('a name for bylines', () => {
+  it('drops characters that change how it reads without showing, and never cuts a character in half', () => {
+    // A right-to-left override would show "Ana Synthetic\u202eB3" with its end reversed.
+    expect(cleanName('Ana\u202e Synthetic\u2066\u200b')).toBe('Ana Synthetic');
+    expect(cleanName('\ufeffBen\u200f Synthetic')).toBe('Ben Synthetic');
+    expect(cleanName('Cy\u0085Synthetic\u2028x')).toBe('Cy Synthetic x');
+    // The zero-width joiner holds an emoji sequence together.
+    expect(cleanName('Dee \u{1F469}\u200D\u{1F4BB}')).toBe('Dee \u{1F469}\u200D\u{1F4BB}');
+    const long = 'a'.repeat(119) + '\u{1F600}\u{1F600}';
+    expect(Array.from(cleanName(long))).toHaveLength(120);
+    expect(cleanName(long).endsWith('\u{1F600}')).toBe(true);
   });
 });

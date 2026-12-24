@@ -16,6 +16,8 @@ import { setCorner } from '../store/layout';
 import { useStore } from '../store/store';
 import { NotFound, NotLoaded } from './States';
 
+const messagesWord = (n: number) => `${n} ${n === 1 ? 'message' : 'messages'}`;
+
 const BASE = '/knowledge/b3-questions';
 
 const STATUS: Record<AdminGap['status'], string> = {
@@ -33,7 +35,7 @@ function gist(g: AdminGap): string {
   if (!g.shared) return g.status === 'withdrawn' ? 'The asker took this back. What they shared was deleted.' : 'Closed. What was shared was deleted.';
   if (g.shared.kind === 'summary') return g.shared.summary;
   const asked = [...g.shared.messages].reverse().find((m) => m.from === 'you')?.text ?? '';
-  return asked || `${g.shared.messages.length} messages`;
+  return asked || messagesWord(g.shared.messages.length);
 }
 
 export const useOperator = () => useStore((s) => s.capabilities.includes('operate'));
@@ -79,7 +81,7 @@ export function QuestionsPage() {
         <span className="row__main">
           <strong>{gist(g)}</strong>
           <span>
-            {g.shared ? (g.shared.kind === 'summary' ? 'A summary the asker approved' : `The conversation as it stood, ${g.shared.messages.length} messages`) : 'Nothing kept'}
+            {g.shared ? (g.shared.kind === 'summary' ? 'A summary the asker approved' : `The conversation as it stood, ${messagesWord(g.shared.messages.length)}`) : 'Nothing kept'}
             {g.answers > 0 ? `. ${g.answers} ${g.answers === 1 ? 'answer' : 'answers'} added.` : '.'}
           </span>
         </span>
@@ -153,15 +155,23 @@ export function QuestionPage({ id }: { id: string }) {
   const [said, setSaid] = useState('');
   const saidLine = useRef<HTMLParagraphElement>(null);
   useEffect(() => setCorner({ context: 'knowledge', slot: null, inset: 0, pose: null }), []);
-  const load = () =>
-    api
-      .adminGap(id)
-      .then((r) => setGot({ gap: r.gap, answers: r.answers, missing: false }))
+  // The question this page shows now: a read for another one that answers late is dropped.
+  const shown = useRef(id);
+  shown.current = id;
+  const load = () => {
+    const asked = id;
+    return api
+      .adminGap(asked)
+      .then((r) => {
+        if (shown.current === asked) setGot({ gap: r.gap, answers: r.answers, missing: false });
+      })
       // Only a 404 is "not there"; anything else is the service not answering this time.
       .catch((error: unknown) => {
+        if (shown.current !== asked) return;
         const gone = error instanceof ApiError && error.notFound;
         setGot({ gap: null, answers: [], missing: gone, failed: !gone });
       });
+  };
   useEffect(() => {
     if (operator) void load();
   }, [operator, id]);
@@ -283,15 +293,18 @@ export function QuestionPage({ id }: { id: string }) {
                     setSaid('Added. B3 reads it next time it works on this question. The list did not refresh; reload the page to see it.'),
                   );
               })
-              .catch((error: unknown) =>
+              .catch((error: unknown) => {
+                // Taken back or closed meanwhile: read it again, so the page stops offering the form
+                // and no longer shows words that were deleted.
+                if (error instanceof ApiError && error.code === 'not_kept') void load();
                 setSaid(
                   error instanceof ApiError && error.code === 'too_many'
                     ? 'You have added as many answers as idk takes in a day. Try again tomorrow.'
                     : error instanceof ApiError && error.detail.length
                       ? error.detail.join(' ')
                       : 'That answer was not added. Try again.',
-                ),
-              )
+                );
+              })
               .finally(() => {
                 setSending(false);
                 // The button was disabled while it ran, which can drop focus: keep it at the result.

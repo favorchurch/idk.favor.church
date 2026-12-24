@@ -11,7 +11,7 @@ import { ApiError } from '../api/http';
 import type { ArticleResponse, ArticleSummary, Capability, ChangeEntry, ConversationItem, MyKnowledgeResponse, Preferences, StewardEscalation } from '../api/types';
 import { forgetPeople, person, remember, VISITOR } from '../data/people';
 import { topicName } from '../data/taxonomy';
-import type { Article, Artifact, Attachment, Block, Contribution, Conversation, Escalation, Flag, Gap, Person, Personal, PrivacySettings, Signal, Source } from '../data/types';
+import type { Article, Artifact, Attachment, Block, Contribution, Conversation, DeviceKey, Escalation, Flag, Gap, Person, Personal, PrivacySettings, Signal, Source } from '../data/types';
 import { release } from '../services/attachments';
 import * as device from '../services/device';
 
@@ -30,6 +30,7 @@ export interface State {
   viewRoles?: Partial<Record<'signed-in' | 'leaders' | 'staff' | 'admins', readonly string[]>> | undefined;
   basecampAvailable?: boolean | undefined;
   favorSkillsUrl?: string | undefined;
+  connectAi?: boolean | undefined;
   /** By slug. A summary until the article is opened, then the full article. */
   articles: Record<string, Cached>;
   /** Slugs whose full text is loaded. */
@@ -206,8 +207,19 @@ export function localDate(ms: number): string {
   const d = new Date(ms);
   return new Date(ms - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 }
-const uid = (p: string) =>
-  `${p}-${typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : Math.random().toString(36).slice(2, 10)}`;
+/**
+ * An id this tab makes. Long enough everywhere: the service takes a filing key of 16 characters or
+ * more, and a browser without randomUUID (older Safari) still gets 32 random characters.
+ */
+function randomPart(): string {
+  const c = typeof crypto === 'undefined' ? undefined : crypto;
+  if (typeof c?.randomUUID === 'function') return c.randomUUID();
+  if (typeof c?.getRandomValues === 'function') {
+    return [...c.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  return Array.from({ length: 4 }, () => Math.random().toString(36).slice(2, 10).padEnd(8, '0')).join('');
+}
+const uid = (p: string) => `${p}-${randomPart()}`;
 
 /**
  * Counts sign-outs in this tab. A read that started before one must not write what it opened into
@@ -443,12 +455,38 @@ let touches = 0;
 let pending = 0;
 let reread = false;
 
+/** Reads the person's own records again (writing sent, stars, history), unless a change is on its way. */
+export function refreshPersonal(): Promise<void> {
+  return rereadPersonal(state.viewerId);
+}
+
 async function rereadPersonal(viewer: string) {
   try {
     const [mk, prefs] = await Promise.all([api.myKnowledge(viewer), api.preferences()]);
     if (state.viewerId === viewer && pending === 0) setPersonal(mk, prefs);
   } catch {
     // The page keeps what it shows. The next visit reads the records fresh.
+  }
+}
+
+/** How many times "delete all" asks the service for more: 200 a time, far past anyone's count. */
+const DELETE_ALL_ROUNDS = 50;
+
+/** The helpfulness answer still on its way for each article, so the next one waits for it. */
+const rating = new Map<string, Promise<unknown>>();
+
+/**
+ * Changes of one kind sent one after the other: two quick taps reach the service in the order they
+ * were made, so it keeps the last, as the screen does, not whichever arrived last.
+ */
+const queues = new Map<string, Promise<unknown>>();
+async function inOrder<T>(key: string, send: () => Promise<T>): Promise<T> {
+  const turn = (queues.get(key) ?? Promise.resolve()).catch(() => {}).then(send);
+  queues.set(key, turn);
+  try {
+    return await turn;
+  } finally {
+    if (queues.get(key) === turn) queues.delete(key);
   }
 }
 
@@ -493,7 +531,7 @@ function mine(s: State, fn: (p: Personal) => Personal): State {
 }
 
 async function prefs(patch: Partial<Preferences>, apply: (p: Personal) => Personal) {
-  await optimistic((s) => mine(s, apply), () => api.patchPreferences(patch));
+  await optimistic((s) => mine(s, apply), () => inOrder('preferences', () => api.patchPreferences(patch)));
 }
 
 interface Draft {
@@ -552,7 +590,7 @@ export const actions = {
     const on = !personalOf(state, state.viewerId).stars.includes(slug);
     void optimistic(
       (s) => mine(s, (p) => ({ ...p, stars: on ? [slug, ...p.stars] : p.stars.filter((x) => x !== slug) })),
-      () => api.star(articleIdOf(state, slug), on),
+      () => inOrder(`star:${slug}`, () => api.star(articleIdOf(state, slug), on)),
     );
   },
   /**
@@ -572,13 +610,24 @@ export const actions = {
           return { ...p, useful: value ? { ...rest, [slug]: { value, version, at: today() } } : rest };
         }),
       async () => {
+        const send = async () => {
+          try {
+            await api.helpfulness(articleIdOf(state, slug), { version, value, ...(note ? { note } : {}) });
+          } catch (error) {
+            // B3 published a newer version that this tab has not heard of yet. Read the article again,
+            // so the page says so and offers the new version, instead of refusing every try in silence.
+            if (error instanceof ApiError && error.code === 'stale') void loadArticle(slug, true).catch(() => {});
+            throw error;
+          }
+        };
+        // Two quick taps send two answers. Each waits for the one before it, so the service keeps the
+        // last one, as the screen does, rather than whichever happened to arrive last.
+        const turn = (rating.get(slug) ?? Promise.resolve()).catch(() => {}).then(send);
+        rating.set(slug, turn);
         try {
-          await api.helpfulness(articleIdOf(state, slug), { version, value, ...(note ? { note } : {}) });
-        } catch (error) {
-          // B3 published a newer version that this tab has not heard of yet. Read the article again,
-          // so the page says so and offers the new version, instead of refusing every try in silence.
-          if (error instanceof ApiError && error.code === 'stale') void loadArticle(slug, true).catch(() => {});
-          throw error;
+          await turn;
+        } finally {
+          if (rating.get(slug) === turn) rating.delete(slug);
         }
       },
     );
@@ -676,6 +725,16 @@ export const actions = {
     });
   },
   /**
+   * A passkey the service just registered. Protection is on from this moment, whether or not the
+   * privacy read that follows succeeds, so new conversations are device-protected straight away.
+   */
+  keyAdded(key: DeviceKey) {
+    update((s) => ({
+      ...s,
+      privacy: { deviceKeys: [...(s.privacy?.deviceKeys ?? []).filter((k) => k.id !== key.id), key], accessLog: s.privacy?.accessLog ?? [] },
+    }));
+  },
+  /**
    * A passkey this tab no longer holds (protection turned off): its conversations lock here at once,
    * and what was opened with it is dropped from memory, not only from the list.
    */
@@ -717,17 +776,49 @@ export const actions = {
    * Basecamp, and a question already sent to B3 is not taken back: the answer says so, in words.
    */
   async deleteConversation(_who: string, id: string) {
-    const r = await api.deleteConversation(id);
+    // Already gone (deleted in another tab): that is what was asked, so it leaves the list here too.
+    const r = await api.deleteConversation(id).catch((error: unknown) => {
+      if (error instanceof ApiError && error.notFound) return { sentQuestions: 0, note: '' };
+      throw error;
+    });
     deleted.add(id);
     update((s) => ({ ...s, conversations: s.conversations.filter((c) => c.id !== id) }));
     return r;
   },
+  /**
+   * One that the service no longer has (deleted in another tab) counts as deleted. One that fails
+   * does not stop the rest: they are all tried, and the failure is said once at the end.
+   */
   async deleteAllConversations(_who: string) {
-    for (const c of [...state.conversations]) {
-      await api.deleteConversation(c.id);
-      deleted.add(c.id);
-      update((s) => ({ ...s, conversations: s.conversations.filter((x) => x.id !== c.id) }));
+    let failure: unknown = null;
+    const tried = new Set<string>();
+    // The service lists a person's newest conversations only (200 at a time): after those go, it is
+    // asked again for what is left, until nothing new comes back.
+    let ids = state.conversations.map((c) => c.id);
+    for (let round = 0; round < DELETE_ALL_ROUNDS; round += 1) {
+      const fresh = ids.filter((id) => !tried.has(id));
+      if (fresh.length === 0) break;
+      for (const id of fresh) {
+        tried.add(id);
+        try {
+          await api.deleteConversation(id);
+        } catch (error) {
+          if (!(error instanceof ApiError && error.notFound)) {
+            failure ??= error;
+            continue;
+          }
+        }
+        deleted.add(id);
+        update((s) => ({ ...s, conversations: s.conversations.filter((x) => x.id !== id) }));
+      }
+      try {
+        ids = (await api.conversations(state.viewerId)).conversations.map((c) => c.id);
+      } catch (error) {
+        failure ??= error;
+        break;
+      }
     }
+    if (failure) throw new Error('Some conversations were not deleted.', { cause: failure });
   },
 
   // ----- Shared knowledge -----
@@ -749,7 +840,9 @@ export const actions = {
     } catch (error) {
       // The article moved on: read it and the list again, so what is on screen is what a decision
       // is now about, and the next try names the revision that is current, not the same old one.
-      if (error instanceof ApiError && error.code === 'stale') {
+      // Decided already (by another owner, or by this one when the answer was lost): read the list
+      // again too, so the open form goes and the decision that stands is shown.
+      if (error instanceof ApiError && (error.code === 'stale' || error.code === 'already_decided')) {
         await Promise.all([loadArticle(e.slug, true).catch(() => {}), loadEscalations().catch(() => {})]);
       }
       throw error;
@@ -847,9 +940,11 @@ function once(key: string, run: () => Promise<void>): Promise<void> {
 /** Reads an article in full. A 404 marks it missing, which the page shows as "idk that page". */
 export function loadArticle(slug: string, force = false): Promise<void> {
   if (!force && state.full[slug]) return Promise.resolve();
+  const started = session;
   return once(`article:${slug}`, async () => {
     try {
       const a = await api.article(slug);
+      if (started !== session) return;
       update((s) => {
         const next = knownArticle(s, a);
         // The address was an old slug: remember it points at the current one, so the page can move
@@ -859,6 +954,7 @@ export function loadArticle(slug: string, force = false): Promise<void> {
           : next;
       });
     } catch (error) {
+      if (started !== session) return;
       if (error instanceof ApiError && error.notFound) update((s) => ({ ...s, missing: { ...s.missing, [slug]: true } }));
       else throw error;
     }
@@ -873,6 +969,24 @@ export function loadArticle(slug: string, force = false): Promise<void> {
 export function openableNow(s: Pick<State, 'locked' | 'conversations'>, id: string): boolean {
   const had = s.conversations.find((c) => c.id === id);
   return s.locked[id] === true && had !== undefined && device.keyFor(had.deviceKeyId) !== undefined;
+}
+
+/**
+ * A picture's preview lives only in this tab, so the service's copy of a conversation never has
+ * one. Read again, a conversation keeps the previews this tab already holds for the same files,
+ * or the pictures turn into icons and their previews are let go.
+ */
+function keepPreviews(c: Conversation, had: Conversation | undefined): Conversation {
+  const held = new Map((had?.messages ?? []).flatMap((m) => m.attachments ?? []).filter((a) => a.preview).map((a) => [a.id, a.preview]));
+  if (!held.size) return c;
+  return {
+    ...c,
+    messages: c.messages.map((m) =>
+      m.attachments?.some((a) => !a.preview && held.has(a.id))
+        ? { ...m, attachments: m.attachments.map((a) => (!a.preview && held.has(a.id) ? { ...a, preview: held.get(a.id) } : a)) }
+        : m,
+    ),
+  };
 }
 
 export function loadConversation(id: string, force = false): Promise<void> {
@@ -900,7 +1014,7 @@ export function loadConversation(id: string, force = false): Promise<void> {
             }),
           }
         : opened;
-      actions.putConversation(sweepFiles([{ ...c, busy: false }])[0]!);
+      actions.putConversation(sweepFiles([{ ...keepPreviews(c, had), busy: false }])[0]!);
       update((s) => ({ ...s, locked: { ...s.locked, [id]: locked } }));
     } catch (error) {
       if (error instanceof ApiError && error.notFound) {
@@ -913,8 +1027,11 @@ export function loadConversation(id: string, force = false): Promise<void> {
 }
 
 export function loadChanges(): Promise<void> {
+  const started = session;
   return once('changes', async () => {
     const r = await api.changes();
+    // Signed out meanwhile: what came back was the last person's, and is dropped.
+    if (started !== session) return;
     remember(r.people);
     update((s) => ({ ...s, changes: r.changes, changesBefore: r.before ?? null }));
   });
@@ -935,8 +1052,10 @@ export function loadOlderChanges(): Promise<void> {
 }
 
 export function loadEscalations(): Promise<void> {
+  const started = session;
   return once('escalations', async () => {
     const r = await api.escalations();
+    if (started !== session) return;
     remember(r.people);
     // Decisions made in this tab stay listed; the service lists only what is still open.
     update((s) => ({

@@ -45,7 +45,8 @@ export function ModelPage() {
   // form filled with made-up values could save them. Once the operator starts typing, a later
   // reading does not overwrite what they typed.
   const [usageConfig, setUsageConfig] = useState<OperatorUsage['settings'] | null>(null);
-  const [usageTyped, setUsageTyped] = useState(false);
+  // A ref, not state: a reading that answers after the operator started typing must see that they did.
+  const usageTyped = useRef(false);
   const [usageSaved, setUsageSaved] = useState<{ ok: boolean; said: string } | null>(null);
   const [savingUsage, setSavingUsage] = useState(false);
   // Usage is read on a timer, on asking and after a save. An answer to a read that started before
@@ -108,12 +109,13 @@ export function ModelPage() {
   const s = got.settings;
 
   /** Run one change. Its answer is the new state; a refusal says why and changes nothing. */
-  async function run(change: () => Promise<ModelSettings>, done: string) {
+  async function run(change: () => Promise<ModelSettings>, done: string, after?: () => void) {
     setBusy(true);
     setNote('');
     try {
       setGot({ settings: await change(), failed: false });
       setNote(done);
+      after?.();
     } catch (error) {
       setNote(said(error));
     } finally {
@@ -142,6 +144,11 @@ export function ModelPage() {
     void run(() => api.saveModelKey(typed), 'Saved. idk keeps it sealed and will not show it again.');
   }
 
+  // Usage read now, rather than at the next minute: after the admin key changes, the service reads
+  // it from another source.
+  const refreshUsage = () =>
+    void readUsage((value) => { setUsage(value); setUsageError(false); if (!usageTyped.current) setUsageConfig(value.settings); }, () => setUsageError(true));
+
   function saveAdmin() {
     const input = adminField.current;
     if (!input || !input.value) return;
@@ -153,7 +160,7 @@ export function ModelPage() {
       input.focus();
       return;
     }
-    void run(() => api.saveAdminKey(typed), 'Admin key saved. idk will not show it again.');
+    void run(() => api.saveAdminKey(typed), 'Admin key saved. idk will not show it again.', refreshUsage);
   }
 
   const who = (by: string | null) => (by === null ? '' : by === viewer.id ? 'you' : 'another operator');
@@ -285,7 +292,7 @@ export function ModelPage() {
               <input id={adminId} ref={adminField} type="password" disabled={busy} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} data-1p-ignore="true" data-lpignore="true" className="mono" onChange={(event) => setHasAdminInput(event.target.value !== '')} />
               <div className="acts">
                 <button className="btn btn--ink" disabled={busy || !hasAdminInput}>save admin key</button>
-                {s.adminCredential.set && <button type="button" className="btn btn--line" disabled={busy} onClick={() => void run(() => api.clearAdminKey(), 'The admin key is cleared.')}>clear admin key</button>}
+                {s.adminCredential.set && <button type="button" className="btn btn--line" disabled={busy} onClick={() => void run(() => api.clearAdminKey(), 'The admin key is cleared.', refreshUsage)}>clear admin key</button>}
               </div>
             </form>
           </section>
@@ -300,7 +307,7 @@ export function ModelPage() {
               {usage.failed && <p className="quiet" role="status">The latest update failed. Showing the last available reading.</p>}
             </>}
             {usageError && <p role="status">Usage is not available right now.</p>}
-            <button type="button" className="btn btn--line" onClick={() => void readUsage((value) => { setUsage(value); setUsageError(false); if (!usageTyped) setUsageConfig(value.settings); }, () => setUsageError(true))}>refresh usage</button>
+            <button type="button" className="btn btn--line" onClick={refreshUsage}>refresh usage</button>
             {usageConfig === null ? (
               <p className="quiet">The usage settings can be changed once idk has read them.</p>
             ) : (
@@ -315,7 +322,7 @@ export function ModelPage() {
                 .then((value) => {
                   setUsage(value);
                   setUsageConfig(value.settings);
-                  setUsageTyped(false);
+                  usageTyped.current = false;
                   setUsageError(false);
                   setUsageSaved({ ok: true, said: 'Usage settings saved.' });
                 })
@@ -330,7 +337,7 @@ export function ModelPage() {
                   }),
                 )
                 .finally(() => setSavingUsage(false));
-            }} onChange={() => setUsageTyped(true)}>
+            }} onChange={() => { usageTyped.current = true; }}>
               <label>Monthly organisation limit (US$)<input type="number" min="0.01" max="1000000" step="0.01" value={Number.isNaN(usageConfig.limitUsd) ? '' : usageConfig.limitUsd} onChange={(event) => setUsageConfig({ ...usageConfig, limitUsd: event.target.value === '' ? Number.NaN : Number(event.target.value) })} /></label>
               <label>Reset day (UTC)<input type="number" min="1" max="31" step="1" value={Number.isNaN(usageConfig.resetDay) ? '' : usageConfig.resetDay} onChange={(event) => setUsageConfig({ ...usageConfig, resetDay: event.target.value === '' ? Number.NaN : Number(event.target.value) })} /></label>
               <label>Reset time (UTC)<input type="time" value={`${String(usageConfig.resetHour).padStart(2, '0')}:${String(usageConfig.resetMinute).padStart(2, '0')}`} onChange={(event) => { const [hour, minute] = event.target.value.split(':').map(Number); if (hour !== undefined && minute !== undefined) setUsageConfig({ ...usageConfig, resetHour: hour, resetMinute: minute }); }} /></label>

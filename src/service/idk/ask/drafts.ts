@@ -149,6 +149,9 @@ function fieldKind(kind: string): ArtifactField['kind'] {
 /** The contract's artifact plus the content fingerprint a confirmation is bound to (requested addition to `Artifact`). */
 export type ArtifactView = Artifact & { readonly fingerprint: string };
 
+/** A filing left `pending` this long was abandoned by a request that died; it is reconciled like an uncertain one. */
+export const STUCK_PENDING_MS = 15 * 60 * 1000;
+
 export function projectArtifact(input: {
   readonly row: DraftRow;
   readonly template: IdkAskTemplate | null;
@@ -208,6 +211,13 @@ export function projectArtifact(input: {
   let state: Artifact['state'] = view.state;
   let problem: Artifact['problem'] = view.problem === null ? null : { message: view.problem.message, action: view.problem.action };
   if (row.state === 'submitting' || row.state === 'submitted') state = row.state;
+  // A filing still pending long after it started was left by a request that died, maybe after it
+  // sent. Shown as filing forever it would offer nothing, so it asks for the status check that
+  // settles it, as an uncertain filing does.
+  if (state === 'submitting' && input.attempt?.state === 'pending' && input.now - new Date(input.attempt.started_at).getTime() > STUCK_PENDING_MS) {
+    state = 'action_required';
+    problem = { message: 'idk could not tell whether Basecamp got this. Check its status before doing anything else.', action: 'check_status' };
+  }
   if (row.problem !== null && state !== 'submitted') {
     problem = row.problem;
     // Only a filing that may have landed, or a missing connection, holds the request back. After a refused
