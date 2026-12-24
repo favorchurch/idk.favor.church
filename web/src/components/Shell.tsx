@@ -7,6 +7,7 @@ import { adminUsage } from '../api/client';
 import type { OperatorUsage } from '../api/types';
 import { formatUsageReset } from './Usage';
 import { useTheme } from '../app/theme';
+import { ConnectAi } from '../connect-ai/react';
 import type { Conversation } from '../data/types';
 import { conversationsOf, escalationsFor, signedIn } from '../store/access';
 import { setSearching, useCorner } from '../store/layout';
@@ -190,7 +191,7 @@ function OperatorUsageCompact() {
   return <Link to="/knowledge/model" className="side__link">Our usage · {reading.percent}% · Resets {formatUsageReset(reading.resetsAt)}</Link>;
 }
 
-function Sidebar({ onClose, embed, theme }: { onClose: () => void; embed: boolean; theme: ReturnType<typeof useTheme> }) {
+function Sidebar({ onClose, embed, overlay, theme }: { onClose: () => void; embed: boolean; overlay: boolean; theme: ReturnType<typeof useTheme> }) {
   const route = useRoute();
   const viewer = useViewer();
   const state = useStore((s) => s);
@@ -292,6 +293,7 @@ function Sidebar({ onClose, embed, theme }: { onClose: () => void; embed: boolea
 
       {!embed && (
         <div className="side__foot">
+          {state.connectAi && <ConnectAi variant={overlay ? 'row' : 'nav'} placement="right-start" className="side__ai" />}
           <button className="theme-toggle" onClick={theme.cycle} aria-label={`Colour theme: ${theme.selected}. Switch to ${theme.next}`}>Colour theme: {theme.selected}</button>
           <Menu
             label="Your account"
@@ -306,6 +308,8 @@ function Sidebar({ onClose, embed, theme }: { onClose: () => void; embed: boolea
             }
             items={[
               { label: 'What idk knows about you', icon: 'user', onSelect: () => navigate('/you') },
+              // The service's own page, not a route here: it is part of the sign-in assistants use.
+              ...(state.connectAi ? [{ label: 'Connected assistants', icon: 'link' as const, onSelect: () => window.location.assign('/oauth/reader/connections') }] : []),
               {
                 label: paused ? 'Resume B3’s motion' : 'Pause B3’s motion',
                 icon: paused ? 'play' : 'pause',
@@ -413,7 +417,7 @@ export function Shell({ children }: { children: ReactNode }) {
       </a>
       <div className="frame">
         {inside && open && overlay && <button className="scrim" aria-label="Close the sidebar" onClick={() => setDrawer(false)} />}
-        {inside && open && <Sidebar onClose={toggle} embed={embed} theme={theme} />}
+        {inside && open && <Sidebar onClose={toggle} embed={embed} overlay={overlay} theme={theme} />}
         {/* With the drawer over it, the page behind the scrim cannot be reached by Tab or a screen reader. */}
         <div className="stagearea" inert={drawerOpen || undefined}>
           {inside && (!open || overlay) && (

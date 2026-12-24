@@ -30,6 +30,7 @@ export interface State {
   viewRoles?: Partial<Record<'signed-in' | 'leaders' | 'staff' | 'admins', readonly string[]>> | undefined;
   basecampAvailable?: boolean | undefined;
   favorSkillsUrl?: string | undefined;
+  connectAi?: boolean | undefined;
   /** By slug. A summary until the article is opened, then the full article. */
   articles: Record<string, Cached>;
   /** Slugs whose full text is loaded. */

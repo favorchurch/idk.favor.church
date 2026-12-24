@@ -13,7 +13,7 @@ import type { InternalRockAccess } from '../../../ports/sign-in.js';
 export const MAX_DECISION_TTL_MS = 60_000;
 const MAX_CACHED_PEOPLE = 2_000;
 
-interface ResolvedDecision {
+export interface ResolvedDecision {
   readonly capabilities: ReadonlySet<Capability>;
   readonly capabilityScopes: CapabilityScopes;
   readonly knowledge?: KnowledgeAccess;

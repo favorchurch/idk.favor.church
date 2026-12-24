@@ -41,7 +41,8 @@ export interface MeResponse {
   viewRoles?: Record<ViewTier, readonly string[]>;
   basecampAvailable?: boolean;
   favorSkillsUrl?: string;
-
+  /** idk can be read from the person's own assistant, so the sidebar offers to connect one. */
+  connectAi?: boolean;
 }
 
 /** Someone named on an article, a history line or a stamp. Only a name and whether it is B3. */

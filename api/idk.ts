@@ -4,7 +4,7 @@
 // live in idk's own database (migration 0017): idk needs no Redis. Live model answers are decided per
 // call from the operator's settings (migration 0019, `src/service/idk/model/`); filing, delivery and
 // storage stay refused until their gates are opened in code review.
-import { PgDatabase, PostgresSessionStore, SUPABASE_ROOT_CA_2021 } from '../src/adapters/postgres/index.js';
+import { MAX_LINK_STORE_TTL_SECONDS, PgDatabase, PostgresSessionStore, SUPABASE_ROOT_CA_2021 } from '../src/adapters/postgres/index.js';
 import { PostgresCapabilityGrants } from '../src/adapters/postgres/identity-grants.js';
 import { LaunchpadAuthorizer } from '../src/adapters/basecamp/oauth.js';
 import { EncryptedDelegatedSecrets } from '../src/service/idk/ask/delegated-secrets.js';
@@ -215,6 +215,9 @@ export function createIdkFromEnv(
   return createIdkApplication({
     db,
     cipher,
+    ...(env['IDK_READER_MCP_ENABLED']?.trim() === 'true' ? {
+      readerLinks: new PostgresSessionStore({ db, cipher, environment: grantEnvironment, now, maxTtlSeconds: MAX_LINK_STORE_TTL_SECONDS }),
+    } : {}),
     ...basecamp,
     serviceOrigin,
     identity: {

@@ -185,6 +185,18 @@ function workerToken(claims: Record<string, unknown> = {}, header: Record<string
 const asWorker = (token: string, extra: Record<string, string> = {}) =>
   new Request(`${ORIGIN}/v1/steward/work`, { headers: { authorization: `Bearer ${token}`, ...extra } });
 
+describe('reading idk from an assistant', () => {
+  it('is offered only where the reader is on, and only to someone signed in', async () => {
+    const offered = async (s: Setup, cookie: string | null) =>
+      ((await (await s.handler(asPerson(cookie))).json()) as { connectAi?: boolean }).connectAi;
+    const off = setup();
+    expect(await offered(off, (await signIn(off)).cookie)).toBeUndefined();
+    const on = setup({ tokenOwner: { ownerOf: async () => null } });
+    expect(await offered(on, (await signIn(on)).cookie)).toBe(true);
+    expect(await offered(on, null)).toBeUndefined();
+  });
+});
+
 describe('person sessions', () => {
   it('treats a request with no session as signed out', async () => {
     const s = setup();
