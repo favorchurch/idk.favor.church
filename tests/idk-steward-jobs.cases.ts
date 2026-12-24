@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { backoffMs, canonicalJson, carriesSharedText, sharedDescription } from '../src/domain/idk/steward.js';
 import type { ActorScope } from '../src/ports/idk/database.js';
-import { cronRoutes, cronSecretFromEnv, cronSecretMatches } from '../src/service/idk/jobs/cron-route.js';
+import { cronRoutes, cronSecretFromEnv, cronSecretMatches, SCHEDULED_JOB_SETTINGS, scheduledJobsFromEnv } from '../src/service/idk/jobs/cron-route.js';
 import { JobQueue } from '../src/service/idk/jobs/queue.js';
 import { JobRunner, PermanentJobError } from '../src/service/idk/jobs/runner.js';
 import { switchedOff } from '../src/service/idk/steward/control-plane.js';
@@ -238,6 +238,72 @@ describe('the job queue and cron', () => {
       const response = await open(new Request(`${ORIGIN}/internal/jobs/run?kind=x`, { method: 'POST', headers: { authorization: 'Bearer ' } }));
       expect(response.status).toBe(503);
       expect(cronSecretMatches('short', 'short')).toBe(false);
+    });
+
+    describe('one setting per scheduled job', () => {
+      const SECRET = 's'.repeat(40);
+      const scheduled = Object.keys(SCHEDULED_JOB_SETTINGS);
+      const counted = () => {
+        const runs: string[] = [];
+        const batches = Object.fromEntries([...scheduled, 'data.rewrap'].map((kind) => [kind, async () => { runs.push(kind); return { ok: true }; }]));
+        return { runs, batches };
+      };
+      const route = (batches: Record<string, () => Promise<Record<string, unknown>>>, switchedOn?: ReadonlySet<string>) =>
+        createService({ environment: 'test', modelMode: 'mock', routes: cronRoutes({ secret: SECRET, batches, ...(switchedOn === undefined ? {} : { switchedOn }) }) });
+      const run = (service: (request: Request) => Promise<Response>, kind: string, secret = SECRET) =>
+        service(new Request(`${ORIGIN}/internal/jobs/run?kind=${kind}`, { headers: { authorization: `Bearer ${secret}` } }));
+
+      it('names exactly the four jobs vercel.json schedules', () => {
+        expect(scheduled.sort()).toEqual(['attachments.purge', 'gap.follow-up', 'sessions.purge', 'steward.outbox']);
+      });
+
+      it('starts nothing with the secret alone, and says which setting is off', async () => {
+        for (const service of [route(counted().batches), route(counted().batches, new Set())]) {
+          for (const kind of scheduled) {
+            const response = await run(service, kind);
+            expect(response.status).toBe(200);
+            expect(await response.json()).toEqual({ kind, ran: false, reason: 'switched_off', setting: SCHEDULED_JOB_SETTINGS[kind] });
+          }
+        }
+        const { runs, batches } = counted();
+        const service = route(batches);
+        for (const kind of scheduled) await run(service, kind);
+        expect(runs).toEqual([]);
+      });
+
+      it('runs only the job that is switched on', async () => {
+        const { runs, batches } = counted();
+        const service = route(batches, scheduledJobsFromEnv({ IDK_JOB_GAP_FOLLOW_UP: 'enabled' }));
+        for (const kind of scheduled) await run(service, kind);
+        expect(runs).toEqual(['gap.follow-up']);
+        expect(await (await run(service, 'gap.follow-up')).json()).toEqual({ kind: 'gap.follow-up', result: { ok: true } });
+      });
+
+      it('keeps refusing a call without the secret, whatever is switched on', async () => {
+        const { runs, batches } = counted();
+        const service = route(batches, new Set(scheduled));
+        expect((await run(service, 'attachments.purge', `${SECRET}x`)).status).toBe(401);
+        expect((await service(new Request(`${ORIGIN}/internal/jobs/run?kind=attachments.purge`))).status).toBe(401);
+        expect(runs).toEqual([]);
+      });
+
+      it('leaves a job that is not scheduled, run by hand, as it was', async () => {
+        const { runs, batches } = counted();
+        expect((await run(route(batches), 'data.rewrap')).status).toBe(200);
+        expect(runs).toEqual(['data.rewrap']);
+      });
+
+      it('reads a setting as on only when it is exactly enabled; missing or mistyped is off', () => {
+        expect([...scheduledJobsFromEnv({})]).toEqual([]);
+        for (const value of ['', ' ', 'true', '1', 'on', 'yes', 'enable', 'Enabled', 'ENABLED', 'enabled,', 'disabled']) {
+          expect([...scheduledJobsFromEnv({ IDK_JOB_ATTACHMENTS_PURGE: value })], value).toEqual([]);
+        }
+        // A mistyped name is a setting nobody reads.
+        expect([...scheduledJobsFromEnv({ IDK_JOBS_ATTACHMENTS_PURGE: 'enabled', IDK_JOB_ATTACHMENT_PURGE: 'enabled' })]).toEqual([]);
+        expect([...scheduledJobsFromEnv({ IDK_JOB_SESSIONS_PURGE: ' enabled ' })]).toEqual(['sessions.purge']);
+        expect([...scheduledJobsFromEnv(Object.fromEntries(Object.values(SCHEDULED_JOB_SETTINGS).map((name) => [name, 'enabled'])))].sort())
+          .toEqual(scheduled.sort());
+      });
     });
 
     it('takes the secret Vercel Cron sends, CRON_SECRET, and falls back to IDK_CRON_SECRET', () => {
