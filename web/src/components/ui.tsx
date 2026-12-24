@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, Fragment, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from '../app/router';
 import { person } from '../data/people';
 import { parseInline, safeHref } from '../services/content';
@@ -285,20 +285,29 @@ export function ago(iso: string): string {
  * parsed in services/content.ts. Article and reply text is data and is never set as markup: an
  * address that is not approved is shown as its words, with no link.
  */
+/** Whether the page shows the source list that `#source-N` links point to. A preview has none. */
+export const SourcesShown = createContext(true);
+
 export function Inline({ text, cites = false }: { text: string; cites?: boolean }) {
+  const linked = useContext(SourcesShown);
   return (
     <>
       {parseInline(text).map((t, i) => {
         if (t.k === 'bold') return <strong key={i}>{t.text}</strong>;
         if (t.k === 'code') return <code key={i}>{t.text}</code>;
         if (t.k === 'cite') {
-          return cites ? (
+          if (!cites) return null;
+          return (
             <sup key={i} className="cite">
-              <a href={`#source-${t.n}`} aria-label={`Source ${t.n}`}>
-                {t.n}
-              </a>
+              {linked ? (
+                <a href={`#source-${t.n}`} aria-label={`Source ${t.n}`}>
+                  {t.n}
+                </a>
+              ) : (
+                <span aria-label={`Source ${t.n}`}>{t.n}</span>
+              )}
             </sup>
-          ) : null;
+          );
         }
         if (t.k === 'link') {
           const href = safeHref(t.href);

@@ -21,9 +21,41 @@ function setArtifact(id: string, fn: (a: Artifact) => Artifact | null) {
   actions.patchConversation(id, (c: Conversation) => (c.artifact ? { ...c, artifact: fn(c.artifact), updatedAt: new Date().toISOString() } : c));
 }
 
+/**
+ * Why the service would not file, by the short names it gives in a refusal's detail. Each says what
+ * to do; a name not here is not shown as it is.
+ */
+const BLOCKERS: Record<string, string> = {
+  'draft-invalid': 'Something in the request is not filled in the way its form needs. Check the fields.',
+  'acting-person-is-not-requester': 'Only the person who asked can file this request.',
+  'template-source-changed': 'The request form changed since you read it. Read the request again, then file it.',
+  'unknowns-outstanding': 'idk still has questions about this request. Answer them in the conversation first.',
+  'required-field-missing': 'A field the request needs is empty. Fill it in first.',
+  'attestation-not-stated-by-requester': 'A confirmation only you can give is still missing. Say it in the conversation.',
+  'not-confirmed': 'The request changed after you checked it. Read it again before you file it.',
+  'confirmed-by-someone-else': 'The request changed after you checked it. Read it again before you file it.',
+  'confirmation-stale': 'The request changed after you checked it. Read it again before you file it.',
+};
+
+/** Refusals the service sends as a code alone. Each says what to change: the same request would only be refused again. */
+const CODES: Record<string, string> = {
+  attachment_expired: 'A file in this request passed its 30 days, so it cannot go. Read the request again without it.',
+  not_confirmed: BLOCKERS['not-confirmed']!,
+  template_gone: 'This kind of request is no longer offered here. Copy it into Basecamp the usual way.',
+};
+
 /** Words for a refusal, safe to show. */
-const said = (error: unknown, fallback: string) =>
-  error instanceof ApiError && error.detail.length ? error.detail.join(' ') : fallback;
+function said(error: unknown, fallback: string): string {
+  if (!(error instanceof ApiError)) return fallback;
+  if (error.detail.length) {
+    const named = error.detail.filter((d) => /^[a-z]+(-[a-z]+)+$/.test(d));
+    if (named.length === 0) return error.detail.join(' ');
+    // Codes, not words: say each once, in words, and drop any this page does not know.
+    const words = [...new Set(named.map((d) => BLOCKERS[d]).filter((w): w is string => w !== undefined))];
+    return words.length ? words.join(' ') : fallback;
+  }
+  return CODES[error.code] ?? fallback;
+}
 
 /** Edits waiting for the one before them, per conversation, so each is sent with the revision it follows. */
 const edits = new Map<string, Promise<void>>();
@@ -50,7 +82,8 @@ async function save(id: string, key: string, value: string, before: Artifact) {
   if (locked(current)) return;
   try {
     const next = await api.editRequest(id, current.revision, { [key]: value });
-    setArtifact(id, (x) => (locked(x) ? x : next));
+    // A reply's newer draft may have landed while this answer was on its way: an older one does not replace it.
+    setArtifact(id, (x) => (locked(x) || (x.draftId === next.draftId && x.revision > next.revision) ? x : next));
   } catch (error) {
     if (error instanceof ApiError && error.signedOut) {
       setArtifact(id, () => before);
@@ -59,7 +92,11 @@ async function save(id: string, key: string, value: string, before: Artifact) {
     // Read the request as the service holds it, so the next edit is sent with the right revision.
     const fresh = await api.conversation(id).then((c) => c.artifact).catch(() => null);
     setArtifact(id, () => fresh ?? before);
-    setArtifact(id, (x) => ({ ...x, problem: { message: said(error, 'That change did not save. Try it again.'), action: 'none' } }));
+    // A step the service still asks for (a status check, connecting Basecamp) stays on the request:
+    // the refused edit is not what the person has to deal with first.
+    setArtifact(id, (x) => (x.problem && x.problem.action !== 'none' && x.problem.action !== 'retry'
+      ? x
+      : { ...x, problem: { message: said(error, 'That change did not save. Try it again.'), action: 'none' } }));
   }
 }
 
@@ -68,6 +105,8 @@ async function save(id: string, key: string, value: string, before: Artifact) {
  * confirmation shows word for word, or null if the request changed and must be read again.
  */
 export async function confirm(id: string): Promise<Confirmation | null> {
+  // An edit still on its way would move the revision on: confirm what it leaves, not what was before it.
+  await edits.get(id)?.catch(() => {});
   // A file that passed its 30 days comes off first; that is a change, and voids this.
   actions.sweepFiles();
   const a = artifactOf(id);
@@ -113,6 +152,25 @@ export async function submit(id: string, confirmation: Confirmation) {
     if (error instanceof ApiError && error.code === 'filing_disabled') {
       // Filing is switched off in this deployment. Nothing was sent; the request is kept as it was.
       setArtifact(id, () => ({ ...a, state: 'action_required', problem: { message: said(error, 'Filing to Basecamp is not switched on here. Your request is kept; you can file it by hand.'), action: 'none' } }));
+      return;
+    }
+    if (error instanceof ApiError && error.code === 'not_connected') {
+      // Filed as the person or not at all: their Basecamp connection is gone, so they connect it first.
+      setArtifact(id, (x) => ({ ...x, state: 'action_required', problem: { message: said(error, 'Connect your Basecamp account so the request is filed as you.'), action: 'reconnect' } }));
+      return;
+    }
+    if (error instanceof ApiError && error.code === 'filing_unresolved') {
+      // An earlier filing of this request has no answer yet: Basecamp may have it. Check before anything else.
+      setArtifact(id, (x) => ({
+        ...x,
+        state: 'action_required',
+        problem: { message: 'idk could not tell whether Basecamp got this. Check its status before doing anything else.', action: 'check_status' },
+      }));
+      return;
+    }
+    if (error instanceof ApiError && (error.code === 'already_filed' || error.code === 'locked')) {
+      // Filed already, or being filed: the request is shown as the service holds it, never as not filed.
+      await recover(id);
       return;
     }
     if (error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408) {

@@ -5,6 +5,7 @@ import type { Database, Queryable } from '../../ports/idk/database.js';
 import type { FieldCipher } from '../../ports/idk/encryption.js';
 import type { FilingProvider, DelegatedAuthorizer, SecretStore } from '../../ports/idk/filing.js';
 import type { ObjectStore, UploadScanner } from '../../ports/idk/object-store.js';
+import type { StateStore } from '../../ports/state-store.js';
 import type { ModelGateway } from '../../model-gateway/gateway.js';
 import type { RouteDefinition } from '../router.js';
 import { createAskRoutes } from './ask/routes.js';
@@ -31,10 +32,13 @@ import { rewrapBatch } from './sealing-rewrap.js';
 import type { StewardConfig } from './steward/config.js';
 // Dots bridge (OAuth + MCP for Bananabot's dot): docs/architecture/idk-dots-bridge.md.
 import { createDotsBridgeRoutes, type DotsBridge } from './oauth/index.js';
-
+import { ReaderLinks } from './chat/links.js';
+import { createReaderRoutes, withConnectPage } from './chat/routes.js';
 
 export interface IdkApplicationDependencies {
   readonly db: Database;
+  /** Where the assistants people connect are kept (migration 0030). Absent: idk cannot be read from an assistant. */
+  readonly readerLinks?: StateStore;
   /**
    * The environment's key for private content (`IDK_DATA_KEYS`). Required: without it idk is not
    * mounted, so nothing private is ever written in clear.
@@ -145,8 +149,9 @@ export function createIdkApplication(deps: IdkApplicationDependencies): IdkAppli
   // A signed-in person's name goes to idk's own names directory, for bylines (migration 0017).
   const member = deps.connections === undefined || deps.secrets === undefined
     ? undefined : basecampMembership(deps.db, deps.secrets, deps.connections, now);
+  const links = deps.readerLinks === undefined ? undefined : new ReaderLinks(deps.readerLinks, deps.identity.environment, now);
   const identity = createIdentity({
-    ...deps.identity, ...(member === undefined ? {} : { basecampMember: member, basecampAvailable: true }),
+    ...deps.identity, ...(links === undefined ? {} : { tokenOwner: links }), ...(member === undefined ? {} : { basecampMember: member, basecampAvailable: true }),
     names: deps.identity.names ?? namesDirectory(deps.db, now),
   });
   const auth = identity.authenticator;
@@ -219,7 +224,19 @@ export function createIdkApplication(deps: IdkApplicationDependencies): IdkAppli
     // Bring your own AI: the original Request Intelligence workflow, for a person's own agent.
     ...createOwnAgentRoutes({ authenticate: auth, templates: deps.templates }),
     // Dots bridge: an MCP tool call runs through `steward.routes` as the worker, with a minted credential.
-    ...(deps.dotsBridge === undefined ? [] : createDotsBridgeRoutes({ bridge: deps.dotsBridge, db: deps.db, auth, stewardRoutes: steward.routes, now })),
+    ...(deps.dotsBridge === undefined ? [] : createDotsBridgeRoutes({
+      bridge: deps.dotsBridge, db: deps.db, auth, stewardRoutes: steward.routes, now,
+      signOutPerson: (request) => identity.signOutPerson(request),
+    })),
   ];
-  return { routes, headers: identity.policy.headers };
+  // Reading idk from an assistant, as the person who connected it.
+  if (links === undefined) return { routes, headers: identity.policy.headers };
+  return {
+    routes: withConnectPage([...routes, ...createReaderRoutes({
+      db: deps.db, serviceOrigin: deps.serviceOrigin, linkHosts: deps.linkHosts, reader: identity.tokenReader,
+      links, auth, environment: deps.identity.environment,
+      ...(deps.identity.log === undefined ? {} : { log: deps.identity.log }),
+    })]),
+    headers: identity.policy.headers,
+  };
 }

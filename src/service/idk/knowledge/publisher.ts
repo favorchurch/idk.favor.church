@@ -59,6 +59,9 @@ export interface CoreInput {
   readonly access?: KnowledgeAccess;
 }
 
+const sameSet = (a: readonly string[], b: readonly string[]): boolean =>
+  a.length === b.length && a.every((item) => b.includes(item));
+
 const refuse = (reason: Exclude<PublishOutcome, { ok: true }>['reason'], ...detail: string[]): PublishOutcome =>
   ({ ok: false, reason, detail });
 
@@ -294,12 +297,14 @@ const blocksOf = (value: unknown): unknown[] => (Array.isArray(value) ? value : 
 export async function rollbackInTx(tx: Queryable, input: {
   readonly actor: Principal;
   readonly gapCaseId?: string; readonly articleId: string; readonly expectedRevisionId: string; readonly reason: string; readonly access?: KnowledgeAccess;
+  /** Refuse a rollback that would change who can read the article (an identity that may not change it). */
+  readonly keepScope?: boolean;
 }, now: number, linkHosts: readonly string[]): Promise<PublishOutcome> {
   if (typeof input.reason !== 'string' || input.reason.trim() === '' || input.reason.length > 1000) {
     return refuse('invalid', 'A rollback needs a reason of at most 1000 characters.');
   }
-  const current = (await tx.query<{ current_version: number; published_revision_id: string | null }>(
-    'SELECT current_version, published_revision_id FROM idk.articles WHERE id = $1', [input.articleId])).rows[0];
+  const current = (await tx.query<{ current_version: number; published_revision_id: string | null; audiences: string[]; campuses: string[] }>(
+    'SELECT current_version, published_revision_id, audiences, campuses FROM idk.articles WHERE id = $1', [input.articleId])).rows[0];
   if (current === undefined) return refuse('not-found', 'There is no such article.');
   if (current.published_revision_id !== input.expectedRevisionId) {
     return refuse('stale', 'The article changed since the rollback was decided. Nothing was rolled back.');
@@ -307,9 +312,15 @@ export async function rollbackInTx(tx: Queryable, input: {
   const target = (await tx.query<RevisionText>(
     `SELECT id, title, summary, blocks, author_kind, author_id, version, base_revision_id, note, audiences, campuses, article_kind, article_state, authorship,
        agent_path, agent_commit
-     FROM idk.revisions WHERE article_id = $1 AND change <> 'contribution' AND version < $2
-     ORDER BY version DESC LIMIT 1`, [input.articleId, current.current_version])).rows[0];
-  if (target === undefined) return refuse('invalid', 'There is no earlier version to roll back to.');
+     FROM idk.revisions WHERE article_id = $1 AND change <> 'contribution' AND version = $2
+     ORDER BY created_at DESC LIMIT 1`, [input.articleId, current.current_version - 1])).rows[0];
+  // Published versions are numbered one after another. The one before is the only one a rollback
+  // restores: one hidden from this person (outside their View) is not skipped for an older one.
+  if (target === undefined) return refuse('invalid', 'There is no earlier version you can roll back to.');
+  if (input.keepScope === true && target.audiences !== null && target.campuses !== null &&
+      (!sameSet(target.audiences, current.audiences) || !sameSet(target.campuses, current.campuses))) {
+    return refuse('forbidden', 'The earlier version had other View settings, and rolling back to it would change who can read this article.');
+  }
   return publishInTx(tx, {
     actor: input.actor,
     author: { kind: target.author_kind, id: target.author_id },
@@ -408,7 +419,7 @@ export class PostgresKnowledgePublisher implements KnowledgePublisher {
     });
   }
 
-  async rollback(input: { actor: Principal; articleId: string; expectedRevisionId: string; reason: string }): Promise<PublishOutcome> {
+  async rollback(input: { actor: Principal; articleId: string; expectedRevisionId: string; reason: string; keepScope?: boolean }): Promise<PublishOutcome> {
     if (input.actor.kind !== 'worker') return refuse('forbidden', 'Only B3 rolls back through this door.');
     const worker = input.actor;
     return this.deps.db.transaction(workerScope(worker), async (tx) => await killSwitchEngaged(tx, STEWARD_SWITCH)

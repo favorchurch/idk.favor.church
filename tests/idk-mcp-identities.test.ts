@@ -201,6 +201,40 @@ describe('a bot with every article tool', () => {
     }
   });
 
+  it('cannot widen who reads an article by rolling back, when it may not change audience', async () => {
+    const [steward, editor] = bridgeConfig().identities;
+    if (steward === undefined || editor === undefined) throw new Error('fixture');
+    const publisher = new PostgresKnowledgePublisher({ db: w.db, now: () => (w.clock.ms += 1000), linkHosts: [] });
+    const free = w.build('preview', ORIGIN, { config: { identities: [steward, { ...editor, tools: new Set(ARTICLE_TOOLS) }] }, publisher });
+    const locked = w.build('preview', ORIGIN, {
+      config: { identities: [steward, { ...editor, tools: new Set(ARTICLE_TOOLS), forbidAudienceChange: true }] }, publisher,
+    });
+    const { tokens } = await linkEditor();
+    const run = async (name: string, args: Record<string, unknown>, handler: typeof free) =>
+      toolResult((await call(tokens.access_token, name, args, handler)).body);
+    await run('sources_update', { sourceId: 'synthetic-sop', expectedVersion: null, version: '1', enabled: true,
+      audienceKeys: ['signed-in', 'leaders', 'staff', 'admins'], campusKeys: [], coversCentral: true, connectorKey: 'synthetic' }, free);
+    const articleId = randomUUID();
+    const write = (baseRevisionId: unknown, extra: Record<string, unknown>) => ({ articleId, baseRevisionId, title: 'Synthetic locked guide',
+      summary: 'Synthetic.', blocks: [{ t: 'answer', text: 'Synthetic: here is how.[^1]' }], change: 'updated', note: 'synthetic',
+      sources: [{ sourceId: 'synthetic-sop', sourceVersion: '1', evidenceId: 'evidence-1' }], ...extra });
+    const settings = { ...open, state: 'active' };
+    const audiences = async () => (await w.db.admin<{ audiences: string[] }>('SELECT audiences FROM idk.articles WHERE id = $1', [articleId]))[0]?.audiences;
+
+    const created = await run('knowledge_publish', write(null, { change: 'published', create: { slug: 'synthetic-locked-guide' }, settings }), free);
+    const narrowed = await run('knowledge_publish', write(created.structuredContent?.['revisionId'], { settings: { ...settings, audiences: ['staff'] } }), free);
+    const refused = await run('knowledge_rollback', { articleId, expectedRevisionId: narrowed.structuredContent?.['revisionId'], reason: 'synthetic' }, locked);
+    expect(refused.isError).toBe(true);
+    expect(await audiences()).toEqual(['staff']);
+
+    // A rollback that keeps the same View settings is still allowed.
+    const again = await run('knowledge_publish', write(narrowed.structuredContent?.['revisionId'], { title: 'Synthetic locked guide, again',
+      settings: { ...settings, audiences: ['staff'] } }), free);
+    const back = await run('knowledge_rollback', { articleId, expectedRevisionId: again.structuredContent?.['revisionId'], reason: 'synthetic' }, locked);
+    expect(back.isError).toBe(false);
+    expect(await audiences()).toEqual(['staff']);
+  });
+
   it('is offered no question scope at consent', () => {
     const config = bridgeConfig();
     const editor = config.identities[1];

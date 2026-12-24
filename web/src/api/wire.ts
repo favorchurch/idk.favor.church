@@ -272,24 +272,31 @@ export function fromTree(w: WireTree): TreeResponse {
   const owned: string[] = [];
   const categories = w.categories
     .filter((c) => c.kind === 'category')
-    .map((c) => ({
-      id: c.id,
-      name: c.name,
-      blurb: c.summary,
-      count: c.count,
-      sections: c.children
-        .filter((s) => s.kind === 'section')
-        .map((s) => {
-          if (s.owned) owned.push(s.id);
-          return {
-            name: s.name,
-            slug: s.id,
-            blurb: s.summary,
-            count: s.count,
-            subs: s.children.filter((x) => x.kind === 'subtopic').map((x) => ({ id: x.id, name: x.name, count: x.count })),
-          };
-        }),
-    }));
+    .map((c) => {
+      // An owner may be named on a category or a subtopic too: the service lets them decide there.
+      if (c.owned) owned.push(c.id);
+      return {
+        id: c.id,
+        name: c.name,
+        blurb: c.summary,
+        count: c.count,
+        sections: c.children
+          .filter((s) => s.kind === 'section')
+          .map((s) => {
+            if (s.owned) owned.push(s.id);
+            return {
+              name: s.name,
+              slug: s.id,
+              blurb: s.summary,
+              count: s.count,
+              subs: s.children.filter((x) => x.kind === 'subtopic').map((x) => {
+                if (x.owned) owned.push(x.id);
+                return { id: x.id, name: x.name, count: x.count };
+              }),
+            };
+          }),
+      };
+    });
   return { categories, campuses: [], owned };
 }
 

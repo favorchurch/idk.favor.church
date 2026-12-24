@@ -357,6 +357,22 @@ describe('the turn engine', () => {
     expect(messages[1].stopped).toBeUndefined();
   });
 
+  it('shows a reply left writing by a request that died as interrupted, on reading and on sending again', async () => {
+    h = await harness();
+    const id = await newConversation(h);
+    const key = clientKey();
+    await readSse(await h.call('ana', 'POST', `/v1/conversations/${id}/turns`, { clientKey: key, text: 'When does Sunday setup start?' }));
+    const replyId = (await json(await h.call('ana', 'GET', `/v1/conversations/${id}`))).conversation.messages[1].id as string;
+    // The request writing it died: the row still says streaming, and nothing writes to it again.
+    await h.db.admin(`UPDATE idk.messages SET status = 'streaming' WHERE id = $1`, [replyId]);
+    expect((await json(await h.call('ana', 'GET', `/v1/conversations/${id}`))).conversation.messages[1]).toMatchObject({ streaming: true });
+    h.clock.t += 6 * 60 * 1000;
+    expect((await json(await h.call('ana', 'GET', `/v1/conversations/${id}`))).conversation.messages[1])
+      .toMatchObject({ id: replyId, failed: true, failureCode: 'interrupted' });
+    const again = await readSse(await h.call('ana', 'POST', `/v1/conversations/${id}/turns`, { clientKey: key, text: 'When does Sunday setup start?' }));
+    expect(again.at(-1)).toMatchObject({ event: 'done', data: { status: 'failed', replay: true } });
+  });
+
   it('an attempt stopped on another instance writes nothing over the retry that replaced it', async () => {
     h = await harness();
     await seedArticle(h);

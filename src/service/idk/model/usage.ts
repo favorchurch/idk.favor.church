@@ -86,8 +86,11 @@ export class UsageService {
         if (committed.rowCount > 0) { result.cost = reading.spentUsd; result.updated = new Date(reading.refreshedAt).toISOString(); result.vendorLimit = vendorLimit; result.failed = false; }
       }
     }
+    // A cost read before this period began is the last period's spending: kept for the operator, but
+    // no percent of this period is made from it, or the meter would open the new period nearly full.
+    const earlier = result.source === 'admin' && result.updated !== null && Date.parse(result.updated) < result.period.start.getTime();
     if (result.source === 'admin') return {
-      percent: result.cost === null ? null : Math.min(100, Math.max(0, Math.round(result.cost / (result.vendorLimit ?? result.configured.limitUsd) * 100))),
+      percent: result.cost === null || earlier ? null : Math.min(100, Math.max(0, Math.round(result.cost / (result.vendorLimit ?? result.configured.limitUsd) * 100))),
       resetsAt: result.period.end.toISOString(), updatedAt: result.updated, source: result.source,
       spentUsd: result.cost, limitUsd: result.vendorLimit ?? result.configured.limitUsd, failed: result.failed, settings: result.configured,
     };

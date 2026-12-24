@@ -24,6 +24,7 @@ import {
   selectMessages,
   type MessageDetail,
   type MessageRow,
+  STALE_STREAM_MS,
 } from './conversations.js';
 import type { AskDependencies, IdkAskTemplate } from './dependencies.js';
 import { DRAFT_COLUMNS, draftAttachments, mergeSuggestions, preparedState, sealDraft, selectDraft, type DraftRow } from './drafts.js';
@@ -41,7 +42,7 @@ import {
 } from './prompts.js';
 
 /** A reply still `streaming` after this long was left by a request that died. It is marked failed. */
-export const STALE_STREAM_MS = 5 * 60 * 1000;
+export { STALE_STREAM_MS } from './conversations.js';
 /** Earlier messages sent to the model, newest last. Older ones are dropped, never summarised. */
 const HISTORY_MESSAGES = 24;
 /** Characters of one text file read for the model. */
@@ -59,7 +60,8 @@ export const TurnBodySchema = z.object({
   clientKey: z.string().trim().min(8).max(120),
   text: z.string().trim().min(1).max(8000),
   // The same file named twice is the same file once. Ids are compared as the database does, ignoring case.
-  attachmentIds: z.array(z.uuid()).max(10).default([]).transform((ids) => [...new Set(ids.map((value) => value.toLowerCase()))]),
+  // The composer sends at most five (MAX_FILES in web/src/services/attachments.ts).
+  attachmentIds: z.array(z.uuid()).max(5).default([]).transform((ids) => [...new Set(ids.map((value) => value.toLowerCase()))]),
   context: ContextSchema.optional(),
 }).strict();
 export type TurnBody = z.infer<typeof TurnBodySchema>;
@@ -995,7 +997,7 @@ export async function modelCallsLatched(tx: Queryable): Promise<boolean> {
 export function failureOf(error: unknown): { code: string; message: string; retryable: boolean; reason?: 'budget' | 'provider' | 'paused'; resetsAt?: string } {
   if (error instanceof TurnFailure) return { code: error.code, message: error.message, retryable: error.retryable, ...(error.code === 'usage_exhausted' ? { reason: 'paused' as const } : {}) };
   if (error instanceof ModelSpendLimitError) {
-    return { code: 'usage_exhausted', reason: 'budget', resetsAt: error.periodEnd.toISOString(), message: "We've used this month's shared AI. It resets at " + error.periodEnd.toISOString() + '. Until then, you can keep going with your own ChatGPT or Claude.', retryable: false };
+    return { code: 'usage_exhausted', reason: 'budget', resetsAt: error.periodEnd.toISOString(), message: "We've used this month's shared AI. Until it resets, you can keep going with your own ChatGPT or Claude.", retryable: false };
   }
   if (error instanceof ModelUsageExhaustedError || (error instanceof ModelProviderError && error.failure === 'billing' && error.status === 402)) {
     return { code: 'usage_exhausted', reason: 'provider', message: 'Our shared AI is out of credit right now. You can keep going with your own ChatGPT or Claude.', retryable: false };

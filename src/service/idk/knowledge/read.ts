@@ -156,7 +156,8 @@ export async function tree(tx: Queryable, reader: Reader): Promise<{ categories:
 export async function resolveNode(tx: Queryable, raw: string, articles?: readonly Placed[]): Promise<string | null> {
   const found = await tx.query<{ id: string }>(
     `SELECT n.id FROM idk.taxonomy_nodes n WHERE n.retired_at IS NULL AND (n.id = $1 OR n.id IN
-       (SELECT node_id FROM idk.taxonomy_aliases WHERE alias = $1)) LIMIT 1`, [raw]);
+       (SELECT node_id FROM idk.taxonomy_aliases WHERE alias = $1))
+     ORDER BY (n.id = $1) DESC LIMIT 1`, [raw]);
   const id = found.rows[0]?.id;
   if (id === undefined) return null;
   const list = articles ?? await readableArticles(tx);
@@ -404,7 +405,9 @@ export async function readArticle(tx: Queryable, reader: Reader, key: string, li
        JOIN idk.revisions r ON r.article_id = e.article_id AND r.id = e.revision_id
      WHERE e.article_id = $1 AND e.endorser_kind = 'bot' AND e.withdrawn_at IS NULL ORDER BY e.endorsed_at DESC LIMIT 1`, [row.id])).rows[0];
   const checkRow = (await tx.query<{ checked_at: unknown; result: Check['result'] }>(
-    `SELECT checked_at, result FROM idk.article_checks WHERE article_id = $1 ORDER BY checked_at DESC LIMIT 1`, [row.id])).rows[0];
+    // Only a check of the version shown says anything about it: one of an older version is not shown.
+    `SELECT checked_at, result FROM idk.article_checks WHERE article_id = $1 AND revision_id = $2 ORDER BY checked_at DESC LIMIT 1`,
+    [row.id, revision.id])).rows[0];
   const related = await tx.query<{ slug: string }>(
     `SELECT a.slug FROM idk.article_related ar JOIN idk.articles a ON a.id = ar.related_id
      JOIN idk.revisions r ON r.article_id = a.id AND r.id = a.published_revision_id
@@ -449,7 +452,8 @@ export async function readArticle(tx: Queryable, reader: Reader, key: string, li
     keywords: [],
     answer: answer === undefined ? revision.summary : plain(answer.text),
     ...(request === undefined ? {} : { startsRequest: request.kind }),
-    anchors: anchorsOf(stored),
+    // The sections of the blocks shown, so a heading left out above is not offered as a place to land.
+    anchors: anchorsOf(blocks),
     aiAuthored: summary.aiAuthored,
     revisionId: revision.id,
     state: row.state,
