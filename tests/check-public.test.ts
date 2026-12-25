@@ -1,8 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, describe, expect, it } from 'vitest';
 // @ts-expect-error a plain script without type declarations
 import { checkFile, checkText, sha256 } from '../scripts/check-public.mjs';
 
-type Options = { approvals?: unknown[]; pins?: Record<string, string>; mode?: string };
+type Options = { approvals?: unknown[]; pins?: Record<string, string | string[]>; mode?: string; earlier?: boolean };
 const bytes = (text: string | Buffer): Buffer => Buffer.from(text as string);
 const check = (path: string, text: string | Buffer = 'export {};\n', options: Options = {}): string[] =>
   checkFile(path, bytes(text), options) as string[];
@@ -104,5 +109,115 @@ describe('public content check', () => {
     checkText('9'.repeat(2_000_000));
     checkText('a-'.repeat(1_000_000));
     expect(performance.now() - started).toBeLessThan(10_000);
+  });
+});
+
+describe('the range scan judges each older version by what the head or the base vouches for', () => {
+  const script = fileURLToPath(new URL('../scripts/check-public.mjs', import.meta.url));
+  const made: string[] = [];
+  afterEach(() => { for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true }); });
+
+  // A throwaway repository with made-up files: an allowed source file, one pinned certificate and the two settings files.
+  const repository = () => {
+    const dir = mkdtempSync(join(tmpdir(), 'check-public-range-'));
+    made.push(dir);
+    const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null',
+      GIT_AUTHOR_NAME: 'Sample', GIT_AUTHOR_EMAIL: 'sample@example.test', GIT_COMMITTER_NAME: 'Sample', GIT_COMMITTER_EMAIL: 'sample@example.test' };
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, env }).toString('utf8').trim();
+    const write = (path: string, text: string) => { mkdirSync(join(dir, dirname(path)), { recursive: true }); writeFileSync(join(dir, path), text); };
+    const remove = (path: string) => rmSync(join(dir, path));
+    const pins = (value: Record<string, string | string[]>) => write('.github/pinned-files.json', `${JSON.stringify(value)}\n`);
+    const approvals = (approved: { path: string; text: string }[]) => write('.github/public-approvals.json', `${JSON.stringify({
+      approved: approved.map(({ path, text }) => ({ path, sha256: sha256(Buffer.from(text)), approvedBy: 'sample-owner', approvedOn: '2026-01-01' })),
+    })}\n`);
+    const commit = (message: string) => { git('add', '-A'); git('commit', '-q', '--allow-empty', '-m', message); };
+    const scan = () => {
+      const run = spawnSync('node', [script, '--range', 'main..feature'], { cwd: dir, env: { ...env, CI: '' } });
+      return { passed: run.status === 0, output: `${run.stdout.toString()}${run.stderr.toString()}` };
+    };
+    git('init', '-q', '-b', 'main');
+    write('src/sample.ts', 'export {};\n');
+    write('db/certs/sample.crt', 'certificate one\n');
+    pins({ 'db/certs/sample.crt': sha256(Buffer.from('certificate one\n')) });
+    approvals([]);
+    commit('base');
+    git('checkout', '-q', '-b', 'feature');
+    return { write, remove, pins, approvals, commit, scan };
+  };
+  const hash = (text: string) => sha256(Buffer.from(text));
+  const cert = 'db/certs/sample.crt';
+
+  it('passes a pinned file updated in two commits once the head lists the version in between', () => {
+    const r = repository();
+    r.write(cert, 'certificate two\n'); r.pins({ [cert]: hash('certificate two\n') }); r.commit('update');
+    r.write(cert, 'certificate three\n'); r.pins({ [cert]: hash('certificate three\n') }); r.commit('update again');
+    // Pinned in its own commit only: still refused, as before.
+    expect(r.scan()).toMatchObject({ passed: false, output: expect.stringContaining('not-the-pinned-file') });
+    r.pins({ [cert]: [hash('certificate three\n'), hash('certificate two\n')] }); r.commit('vouch for the version in between');
+    expect(r.scan()).toMatchObject({ passed: true });
+  });
+
+  it('passes an older version already in the base, and nothing the base did not have', () => {
+    const r = repository();
+    r.write(cert, 'certificate two\n'); r.pins({ [cert]: hash('certificate two\n') }); r.commit('try a new one');
+    r.write(cert, 'certificate one\n'); r.pins({ [cert]: hash('certificate one\n') }); r.commit('back to the old one');
+    r.write(cert, 'certificate three\n'); r.pins({ [cert]: [hash('certificate three\n'), hash('certificate two\n')] }); r.commit('the new one');
+    expect(r.scan()).toMatchObject({ passed: true });
+    // Without the head's word for "two", only "one" is cleared, by the base.
+    r.pins({ [cert]: hash('certificate three\n') }); r.commit('drop the word for two');
+    const result = r.scan();
+    expect(result.passed).toBe(false);
+    expect(result.output.match(/not-the-pinned-file/g)).toHaveLength(1);
+  });
+
+  it('passes an approved release updated in two commits when the head keeps both approvals', () => {
+    const r = repository();
+    const path = 'docs/sample-release.md';
+    r.write(path, 'Release one.\n'); r.approvals([{ path, text: 'Release one.\n' }]); r.commit('release');
+    r.write(path, 'Release two.\n'); r.approvals([{ path, text: 'Release two.\n' }, { path, text: 'Release one.\n' }]); r.commit('release again');
+    expect(r.scan()).toMatchObject({ passed: true });
+  });
+
+  it('still catches a private file added with its own approval and removed again', () => {
+    const r = repository();
+    const path = 'docs/private-sample-notes.md';
+    r.write(path, 'Made-up private notes.\n'); r.approvals([{ path, text: 'Made-up private notes.\n' }]); r.commit('add');
+    r.remove(path); r.approvals([]); r.commit('remove');
+    expect(r.scan()).toMatchObject({ passed: false, output: expect.stringContaining(`${path} at`) });
+  });
+
+  it('still catches a private file at a pinned path, pinned in its own commit and removed again', () => {
+    const r = repository();
+    const path = '.claude/skills/impeccable/private-sample.md';
+    r.write(path, 'Made-up private notes.\n');
+    r.pins({ [cert]: hash('certificate one\n'), [path]: hash('Made-up private notes.\n') }); r.commit('add');
+    r.remove(path); r.pins({ [cert]: hash('certificate one\n') }); r.commit('remove');
+    expect(r.scan()).toMatchObject({ passed: false, output: expect.stringContaining(`${path} at`) });
+  });
+
+  it('still catches a pinned file swapped for private content and back, with its pin changed in the same range', () => {
+    const r = repository();
+    r.write(cert, 'Made-up private notes.\n'); r.pins({ [cert]: hash('Made-up private notes.\n') }); r.commit('swap');
+    r.write(cert, 'certificate one\n'); r.pins({ [cert]: hash('certificate one\n') }); r.commit('swap back');
+    expect(r.scan()).toMatchObject({ passed: false, output: expect.stringContaining('not-the-pinned-file') });
+    // The head can't vouch for it through a list in some later commit that is gone by the head either.
+    r.pins({ [cert]: [hash('certificate one\n'), hash('Made-up private notes.\n')] }); r.commit('vouch');
+    r.pins({ [cert]: hash('certificate one\n') }); r.commit('unvouch');
+    expect(r.scan().passed).toBe(false);
+  });
+
+  it('never clears a content rule, even for a version the head approves', () => {
+    const r = repository();
+    const path = 'docs/sample-release.md';
+    const leaky = 'Release one. Ask sample.person@favor.church.\n';
+    r.write(path, leaky); r.approvals([{ path, text: leaky }]); r.commit('release');
+    r.write(path, 'Release two.\n'); r.approvals([{ path, text: 'Release two.\n' }, { path, text: leaky }]); r.commit('fix');
+    expect(r.scan()).toMatchObject({ passed: false, output: expect.stringContaining('staff-address') });
+  });
+
+  it('holds the head to the first hash of a list: an earlier version is not the pinned file now', () => {
+    expect(check(cert, 'certificate two\n', { pins: { [cert]: [hash('certificate three\n'), hash('certificate two\n')] } })).toEqual(['not-the-pinned-file']);
+    expect(check(cert, 'certificate three\n', { pins: { [cert]: [hash('certificate three\n'), hash('certificate two\n')] } })).toEqual([]);
+    expect(check(cert, 'x', { pins: JSON.parse('{"__proto__": "x"}') })).toEqual(['not-the-pinned-file']);
   });
 });
