@@ -152,6 +152,7 @@ export function createIdkApplication(deps: IdkApplicationDependencies): IdkAppli
   const links = deps.readerLinks === undefined ? undefined : new ReaderLinks(deps.readerLinks, deps.identity.environment, now);
   const identity = createIdentity({
     ...deps.identity, ...(links === undefined ? {} : { tokenOwner: links }), ...(member === undefined ? {} : { basecampMember: member, basecampAvailable: true }),
+    basecampFiling: deps.filing !== undefined,
     names: deps.identity.names ?? namesDirectory(deps.db, now),
   });
   const auth = identity.authenticator;

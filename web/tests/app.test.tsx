@@ -112,26 +112,39 @@ describe('an article', () => {
 });
 
 describe('Ask before Basecamp is connected', () => {
-  it('is on the page, greyed out, with one button that connects Basecamp and comes back here', async () => {
+  it('links to knowledge and offers one connection button in the request section', async () => {
     const { el, unmount, calls } = await open('/', 'staff', 0.02, { basecamp: 'off' });
-    const box = el.querySelector('#ask-input') as HTMLTextAreaElement;
-    expect(box).not.toBeNull();
-    expect(box.disabled).toBe(true);
-    expect(el.querySelector('.composer')?.hasAttribute('data-locked')).toBe(true);
-    // Nothing can be sent or started yet: no Send, and the request starters wait too.
+    expect(el.querySelector('#ask-input')).toBeNull();
+    expect(el.querySelector('.home a[href="/knowledge"]')?.textContent).toBe('open your knowledge');
     expect(el.querySelector('button[aria-label="Send"]')).toBeNull();
-    const starters = [...el.querySelectorAll('[aria-labelledby="starts-req"] button')] as HTMLButtonElement[];
-    expect(starters.length).toBeGreaterThan(0);
-    expect(starters.every((b) => b.disabled)).toBe(true);
-    // One way forward, said once: the hint names why, the button does it.
-    const connect = [...el.querySelectorAll('button')].filter((b) => /basecamp/i.test(b.textContent ?? ''));
+    const connect = [...el.querySelectorAll<HTMLButtonElement>('[aria-labelledby="starts-req"] button')];
     expect(connect.map((b) => b.textContent?.trim())).toEqual(['connect your Basecamp']);
-    expect(document.getElementById('ask-hint')?.textContent).toContain('idk files your requests as you');
     await act(async () => connect[0]!.click());
     await settle(4);
     const start = calls.find((c) => c.path === '/v1/connections/basecamp/start');
     expect(start?.method).toBe('POST');
     expect(start?.body).toEqual({ return: '/' });
+    await unmount();
+  });
+
+  it('keeps an independently granted Ask composer enabled while offering to reconnect a request account', async () => {
+    const { el, unmount, calls } = await open('/?connection=denied', 'staff', 0.02, {
+      basecamp: 'reconnect', askWithoutBasecamp: true,
+    });
+    expect(el.querySelector<HTMLTextAreaElement>('#ask-input')?.disabled).toBe(false);
+    const requests = el.querySelector('[aria-labelledby="starts-req"]');
+    expect(requests?.querySelector('button')?.textContent?.trim()).toBe('reconnect Basecamp');
+    expect(requests?.querySelector('[role="status"]')?.textContent).toContain('connection was canceled');
+    expect(calls.some((call) => call.method === 'POST')).toBe(false);
+    await unmount();
+  });
+
+  it('explains an unavailable connection in settings without showing a connect action', async () => {
+    const { el, unmount, calls } = await open('/you#basecamp', 'staff', 0.02, { basecamp: 'unavailable' });
+    const settings = el.querySelector('[aria-labelledby="basecamp"]');
+    expect(settings?.textContent).toContain('You can file directly in Basecamp');
+    expect(settings?.querySelector('button')).toBeNull();
+    expect(calls.some((call) => call.path.startsWith('/v1/connections/basecamp'))).toBe(false);
     await unmount();
   });
 });

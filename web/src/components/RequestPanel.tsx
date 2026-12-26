@@ -17,7 +17,8 @@ import type { ArtifactField, ArtifactState, Conversation } from '../data/types';
 import { fmtSize } from '../services/attachments';
 import { checkStatus, confirm, editField, recover, submit } from '../services/request';
 import { readable } from '../store/access';
-import { actions, getState, useStore, useViewer } from '../store/store';
+import { getState, useStore, useViewer } from '../store/store';
+import { BasecampConnect, BasecampOutcome } from './BasecampConnect';
 import { BasecampMark, Dots, Icon } from './ui';
 
 /** Names in a sentence: "a", "a and b", "a, b, and c". */
@@ -200,8 +201,10 @@ interface Props {
 export function RequestPanel({ conv, confirming, setConfirming, open, onClose, sheet = false }: Props) {
   const a = conv.artifact!;
   const connected = useStore((s) => s.basecampConnected);
+  const reconnect = useStore((s) => s.basecampReconnect);
+  const connectionAvailable = useStore((s) => s.basecampAvailable !== false);
+  const filingAvailable = useStore((s) => s.basecampFiling !== false);
   const [editingCount, setEditingCount] = useState(0);
-  const [reconnectTrouble, setReconnectTrouble] = useState('');
   const [asked, setAsked] = useState<Confirmation | null>(null);
   const [asking, setAsking] = useState(false);
   const titleId = useId();
@@ -384,6 +387,7 @@ export function RequestPanel({ conv, confirming, setConfirming, open, onClose, s
       </div>
 
       <footer className="req__foot" ref={foot}>
+        <BasecampOutcome />
         {a.state === 'needs_information' && (
           <p>
             {required.length - filled} needed {required.length - filled === 1 ? 'detail is' : 'details are'} still
@@ -393,18 +397,21 @@ export function RequestPanel({ conv, confirming, setConfirming, open, onClose, s
 
         {a.state === 'ready_for_review' && !(confirming && asked) && (
           <>
-            {!connected && <p>Connect Basecamp to file this as you.</p>}
-            <button
+            {!connected && (connectionAvailable
+              ? <BasecampConnect className="btn btn--ink" reconnect={reconnect} />
+              : <p>Basecamp connections are unavailable here. You can file directly in Basecamp.</p>)}
+            {connected && !filingAvailable && <p>Filing from idk is unavailable here. You can file directly in Basecamp.</p>}
+            {connected && <button
               ref={submitBtn}
-              className="btn btn--go"
+              className={filingAvailable ? 'btn btn--go' : 'btn btn--line'}
               disabled={editingCount > 0}
               aria-disabled={asking || undefined}
               aria-busy={asking || undefined}
               onClick={() => void ask()}
             >
-              submit to Basecamp
-            </button>
-            {editingCount > 0 && <p className="quiet">Save or cancel your edit first.</p>}
+              {filingAvailable ? 'submit to Basecamp' : 'review request'}
+            </button>}
+            {connected && editingCount > 0 && <p className="quiet">Save or cancel your edit first.</p>}
           </>
         )}
 
@@ -418,10 +425,10 @@ export function RequestPanel({ conv, confirming, setConfirming, open, onClose, s
             onKeyDown={(e) => trapFocus(e, () => setConfirming(false))}
           >
             <p className="sr" id={titleId}>
-              Confirm filing
+              {filingAvailable ? 'Confirm filing' : 'Review request'}
             </p>
             <p id={descId}>
-              File this in <strong>{askedWhere}</strong> as <strong>{asked.actingAs.displayName}</strong>
+              {filingAvailable ? 'File this in' : 'This request is for'} <strong>{askedWhere}</strong> as <strong>{asked.actingAs.displayName}</strong>
               {asked.files.length > 0 && (
                 <>
                   , with {asked.files.length === 1 ? 'the file' : `${asked.files.length} files:`}{' '}
@@ -431,13 +438,13 @@ export function RequestPanel({ conv, confirming, setConfirming, open, onClose, s
               ? It goes in exactly as this request reads. Nothing else is sent.
             </p>
             <div className="confirm__acts">
-              <button
+              {filingAvailable && <button
                 className="btn btn--go"
                 aria-disabled={!armed || editingCount > 0}
                 onClick={() => armed && editingCount === 0 && void submit(conv.id, asked)}
               >
                 yes, submit to Basecamp
-              </button>
+              </button>}
               <button className="btn btn--line" autoFocus onClick={() => setConfirming(false)}>
                 keep editing
               </button>
@@ -473,18 +480,7 @@ export function RequestPanel({ conv, confirming, setConfirming, open, onClose, s
         {a.state === 'action_required' && a.problem && (
           <div className="problem" role="alert">
             <p>{a.problem.message}</p>
-            {a.problem.action === 'reconnect' && (
-              <button
-                className="btn btn--ink"
-                onClick={() => {
-                  setReconnectTrouble('');
-                  void actions.setBasecamp(true).catch(() => setReconnectTrouble('Basecamp didn’t open. Try connecting again.'));
-                }}
-              >
-                connect Basecamp
-              </button>
-            )}
-            {a.problem.action === 'reconnect' && reconnectTrouble && <p>{reconnectTrouble}</p>}
+            {a.problem.action === 'reconnect' && connectionAvailable && <BasecampConnect className="btn btn--ink" reconnect />}
             {a.problem.action === 'check_status' && (
               <button className="btn btn--ink" onClick={() => void checkStatus(conv.id)}>
                 check status
