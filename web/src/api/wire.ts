@@ -205,7 +205,7 @@ export interface WireFiling {
 }
 
 export interface WireConnection {
-  status: 'connected' | 'not_connected' | 'unavailable';
+  status: 'connected' | 'not_connected' | 'reconnect_required' | 'unavailable';
   account?: string;
   detail?: string;
 }
@@ -436,6 +436,7 @@ export function fromFiling(w: WireFiling, fallback: Artifact): FilingResult {
 
 export const fromConnection = (w: WireConnection): BasecampConnection => ({
   connected: w.status === 'connected',
+  ...(w.status === 'reconnect_required' ? { reconnect: true } : {}),
   ...(w.account ? { account: w.account } : {}),
   ...(w.status === 'unavailable' ? { unavailable: w.detail ?? 'Connecting Basecamp is not set up here yet.' } : {}),
 });

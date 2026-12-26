@@ -9,6 +9,7 @@ import { AttachmentChip, Composer } from '../components/Composer';
 import { RequestPanel, STATE_LABEL, STATE_TONE } from '../components/RequestPanel';
 import { GapReceipt, GapSheet } from '../components/Gap';
 import { OwnAIButton } from '../components/OwnAI';
+import { BasecampConnect, BasecampOutcome } from '../components/BasecampConnect';
 import { OutOfUsage, UsageMeter } from '../components/Usage';
 import { useUsage } from '../services/usage';
 import { ago, BasecampMark, Dots, Icon, Prose, Stripe } from '../components/ui';
@@ -126,40 +127,18 @@ export function HomePage() {
     document.getElementById('ask-input')?.focus();
   }
 
-  function connectBasecamp() {
-    setTrouble('');
-    void actions.setBasecamp(true).catch(() => setTrouble('Basecamp didn’t open. Try connecting again.'));
-  }
-
-  // Ask comes with a Basecamp connection. Without one, Ask is still here, greyed out, and one button
-  // connects it. Requests and answers go out as the person, so it is their Basecamp, not a shared one.
-  const locked = !canAsk;
-  // Connected, yet no Ask: the connection lapsed, or it is not the account the person uses at Favor.
-  const lapsed = locked && state.basecampConnected;
-  const lockedHint = trouble || (!state.basecampAvailable
-    ? 'Ask opens once Basecamp is set up for idk.'
-    : lapsed
-      ? 'Ask needs the Basecamp account you use at Favor. Connect it again to carry on.'
-      : 'Connect your Basecamp to start. idk files your requests as you.');
-
   return (
     <div className="home">
       <div className="home__in">
         <h1 className="title home__hi">what do you need, {viewer.first.toLowerCase()}?</h1>
         <p className="home__scope">
-          {viewer.idkRock || locked
+          {viewer.idkRock
             ? 'Tell idk what you need from Tech and it drafts the Basecamp request with you. Or ask how anything works at Favor.'
-            : 'Ask how anything works at Favor. idk answers from what B3 has checked, and says so when it does not know.'}
+            : canAsk
+              ? 'Ask how anything works at Favor. idk answers from what B3 has checked, and says so when it does not know.'
+              : 'Find answers in the knowledge B3 has checked.'}
         </p>
-        {locked ? <ConnectComposer
-          hint={lockedHint}
-          alert={trouble !== ''}
-          action={state.basecampAvailable ? (
-            <button className="btn btn--ink composer__connect" onClick={connectBasecamp}>
-              <BasecampMark size={18} /> {lapsed ? 'reconnect Basecamp' : 'connect your Basecamp'}
-            </button>
-          ) : null}
-        /> : <>{availability?.reason && <OutOfUsage reason={availability.reason} resetsAt={availability.resetsAt} action={<OwnAIButton className="btn btn--ink" label="use your own AI" question={text} />} />}<HeldWhileOut out={Boolean(availability?.reason)}><Composer
+        {!canAsk ? <Link className="btn btn--ink" to="/knowledge">open your knowledge</Link> : <>{availability?.reason && <OutOfUsage reason={availability.reason} resetsAt={availability.resetsAt} action={<OwnAIButton className="btn btn--ink" label="use your own AI" question={text} />} />}<HeldWhileOut out={Boolean(availability?.reason)}><Composer
           value={text}
           onChange={setText}
           onSend={send}
@@ -171,36 +150,42 @@ export function HomePage() {
           hint={trouble || (viewer.idkRock ? 'Nothing is filed until you confirm it.' : 'idk says so when it does not know.')}
           {...(protectedNew ? { noFiles: PRIVACY.noFiles } : {})}
         /></HeldWhileOut></>}
-        {!locked && <PrivacyLine device={protectedNew} />}
-        <div className="starts" data-locked={locked || undefined}>
+        {canAsk && <PrivacyLine device={protectedNew} />}
+        <div className="starts">
           <div className="starts__req" role="group" aria-labelledby="starts-req">
               <p className="starts__label" id="starts-req">
                 <BasecampMark size={16} /> Start a request to Tech
               </p>
-              <div className="starts__row">
-                {STARTERS.map((s) => (
-                  <button key={s.kind} className="chip chip--paper" disabled={!viewer.idkRock} onClick={() => fill(s.text)}>
-                    {s.label.replace(/^(report|request) /, '')}
-                  </button>
-                ))}
-              </div>
-              {!locked && <div className={viewer.idkRock ? 'starts__row starts__row--own' : 'starts__row starts__row--quiet'}>
-                {viewer.idkRock ? <>
-                  <span className="starts__or">or file it with</span>
-                  <OwnAIButton className={nearLimit && !availability?.reason ? 'btn btn--ink' : 'asklink'} label="your own AI" />
-                  {usage?.percent != null && <UsageMeter percent={usage.percent} resetsAt={usage.resetsAt} />}
-                </> : state.basecampAvailable
-                  ? <button className="asklink" onClick={connectBasecamp}>Connect Basecamp</button>
-                  : <span className="starts__or">Requests need a Basecamp connection.</span>}
-              </div>}
+              <BasecampOutcome />
+              {viewer.idkRock ? (
+                <>
+                  <div className="starts__row">
+                    {STARTERS.map((s) => (
+                      <button key={s.kind} className="chip chip--paper" onClick={() => fill(s.text)}>
+                        {s.label.replace(/^(report|request) /, '')}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="starts__row starts__row--own">
+                    <span className="starts__or">or file it with</span>
+                    <OwnAIButton className={nearLimit && !availability?.reason ? 'btn btn--ink' : 'asklink'} label="your own AI" />
+                    {usage?.percent != null && <UsageMeter percent={usage.percent} resetsAt={usage.resetsAt} />}
+                  </div>
+                </>
+              ) : state.basecampAvailable ? (
+                <div className="starts__row starts__row--quiet">
+                  <span className="starts__or">Connect your own Basecamp account to make requests to Tech.</span>
+                  <BasecampConnect className="btn btn--line" reconnect={state.basecampReconnect} />
+                </div>
+              ) : (
+                <div className="starts__row starts__row--quiet">
+                  <span className="starts__or">Basecamp connections are unavailable here. You can file directly in Basecamp.</span>
+                  <Link className="asklink" to="/you#basecamp">Basecamp settings</Link>
+                </div>
+              )}
             </div>
-          {!viewer.idkRock && !locked && <div className="starts__row starts__row--own"><OwnAIButton className={nearLimit && !availability?.reason ? 'btn btn--ink' : 'asklink'} label="use your own AI" question={text} />{usage?.percent != null && <UsageMeter percent={usage.percent} resetsAt={usage.resetsAt} />}</div>}
-          {locked ? (
-            <div className="starts__row">
-              <span className="starts__or">until then,</span>
-              <Link className="asklink" to="/knowledge">open your knowledge</Link>
-            </div>
-          ) : (
+          {!viewer.idkRock && canAsk && <div className="starts__row starts__row--own"><OwnAIButton className={nearLimit && !availability?.reason ? 'btn btn--ink' : 'asklink'} label="use your own AI" question={text} />{usage?.percent != null && <UsageMeter percent={usage.percent} resetsAt={usage.resetsAt} />}</div>}
+          {canAsk && (
             <div className="starts__row starts__row--quiet" role="group" aria-label={viewer.idkRock ? 'Or ask a question' : 'Things to ask'}>
               {viewer.idkRock && <span className="starts__or">or ask</span>}
               {questions.map((s) => (
@@ -222,27 +207,6 @@ export function HomePage() {
             </span>
           </Link>
         )}
-      </div>
-    </div>
-  );
-}
-
-/**
- * Ask before Basecamp is connected: the composer as it will be, greyed out, with the one thing to
- * do in place of Send. Nothing here can be typed, so nothing can be lost on the way to Basecamp.
- */
-function ConnectComposer({ hint, alert, action }: { hint: string; alert: boolean; action: ReactNode }) {
-  return (
-    <div className="composer" role="group" aria-label="Message to idk" data-locked="">
-      <label className="sr" htmlFor="ask-input">
-        Your message
-      </label>
-      <textarea id="ask-input" rows={1} disabled placeholder="Say what you need, or ask a question" aria-describedby="ask-hint" />
-      <div className="composer__foot">
-        <span id="ask-hint" className="composer__hint" role={alert ? 'alert' : undefined} data-nudge={alert ? '' : undefined}>
-          {hint}
-        </span>
-        {action}
       </div>
     </div>
   );

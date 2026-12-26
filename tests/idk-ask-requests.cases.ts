@@ -346,6 +346,17 @@ describe('the delegated connection', () => {
     const grant = await h.db.admin<{ secret_ref: string }>(`SELECT secret_ref FROM idk.delegated_grants WHERE owner_id = 'person:synthetic-ana'`);
     // The token ran out and was purged; the grant row is still there.
     h.secrets.values.delete(grant[0]?.secret_ref ?? '');
+    expect((await json(await h.call('ana', 'GET', '/v1/connections/basecamp'))).status).toBe('reconnect_required');
+  });
+
+  it('returns a canceled connection to the original settings section, with the result in the query', async () => {
+    h = await harness();
+    const started = await json(await h.call('ana', 'POST', '/v1/connections/basecamp/start', {
+      return: '/you?tab=account&connection=failed#basecamp',
+    }));
+    const state = new URL(started.authorizeUrl as string).searchParams.get('state') ?? '';
+    const canceled = await h.call('ana', 'GET', `/v1/connections/basecamp/callback?error=access_denied&state=${state}`);
+    expect(canceled.headers.get('location')).toBe('/you?tab=account&connection=denied#basecamp');
     expect((await json(await h.call('ana', 'GET', '/v1/connections/basecamp'))).status).toBe('not_connected');
   });
 
