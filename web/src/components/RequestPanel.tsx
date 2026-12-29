@@ -50,7 +50,7 @@ export function trapFocus(e: KeyboardEvent<HTMLElement>, onEscape: () => void) {
   }
 }
 
-export const STATE_LABEL: Record<ArtifactState, string> = {
+const STATE_LABEL: Record<ArtifactState, string> = {
   drafting: 'Drafting',
   needs_information: 'Needs information',
   ready_for_review: 'Ready for review',
@@ -58,6 +58,12 @@ export const STATE_LABEL: Record<ArtifactState, string> = {
   submitted: 'Submitted',
   action_required: 'Action required',
 };
+
+export function requestStatus(artifact: NonNullable<Conversation['artifact']>) {
+  const unrouted = artifact.state === 'needs_information' && !artifact.destination.verified &&
+    artifact.fields.every((field) => !field.required || Boolean(field.value));
+  return { unrouted, label: unrouted ? 'Routing unavailable' : STATE_LABEL[artifact.state] };
+}
 
 export const STATE_TONE: Record<ArtifactState, 'plain' | 'warn' | 'good' | 'bad'> = {
   drafting: 'plain',
@@ -301,6 +307,8 @@ export function RequestPanel({ conv, confirming, setConfirming, open, onClose, s
 
   const required = a.fields.filter((f) => f.required);
   const filled = required.filter((f) => f.value).length;
+  const missing = required.length - filled;
+  const { unrouted, label: statusLabel } = requestStatus(a);
   // Waiting on a status check, Basecamp may already have it as it reads: nothing changes until checked.
   const locked = a.state === 'submitting' || a.state === 'submitted' || a.problem?.action === 'check_status';
   const where = `${a.destination.project} › ${a.destination.list}`;
@@ -328,7 +336,7 @@ export function RequestPanel({ conv, confirming, setConfirming, open, onClose, s
         </span>
         <span className="req__kind">{a.template.label}</span>
         <span className="pill" data-tone={STATE_TONE[a.state]}>
-          {STATE_LABEL[a.state]}
+          {statusLabel}
         </span>
         <button className="iconbtn" onClick={onClose} aria-label="Close the request">
           <Icon name="x" size={18} />
@@ -347,7 +355,7 @@ export function RequestPanel({ conv, confirming, setConfirming, open, onClose, s
         <dl className="fields">
           <div className="field">
             <dt>Goes to</dt>
-            <dd>{where}</dd>
+            <dd>{unrouted ? 'Destination unverified' : where}</dd>
           </div>
           <div className="field">
             <dt>Filed as</dt>
@@ -388,10 +396,13 @@ export function RequestPanel({ conv, confirming, setConfirming, open, onClose, s
 
       <footer className="req__foot" ref={foot}>
         <BasecampOutcome />
-        {a.state === 'needs_information' && (
+        {unrouted && (
+          <p role="status">Review the details here and copy them into Basecamp to file this draft yourself.</p>
+        )}
+        {a.state === 'needs_information' && missing > 0 && (
           <p>
-            {required.length - filled} needed {required.length - filled === 1 ? 'detail is' : 'details are'} still
-            missing. Answer in the conversation or fill {required.length - filled === 1 ? 'it' : 'them'} in here.
+            {missing} needed {missing === 1 ? 'detail is' : 'details are'} still
+            missing. Answer in the conversation or fill {missing === 1 ? 'it' : 'them'} in here.
           </p>
         )}
 

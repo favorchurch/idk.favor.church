@@ -290,6 +290,33 @@ describe('Escape in a request field being edited', () => {
 });
 
 describe('filing a request', () => {
+  it('lets a person review a complete draft with an unverified destination for manual filing', async () => {
+    const { el, unmount, calls } = await open('/ask/c-email');
+    const { basecampFiling, conversations } = getState();
+    try {
+      const toggle = [...el.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'request')!;
+      if (toggle.getAttribute('aria-pressed') !== 'true') await act(async () => toggle.click());
+      await act(async () => update((s) => ({
+        ...s,
+        basecampFiling: false,
+        conversations: s.conversations.map((c) => c.id === 'c-email' && c.artifact ? {
+          ...c,
+          artifact: { ...c.artifact, state: 'needs_information', destination: { ...c.artifact.destination, verified: false } },
+        } : c),
+      })));
+      const panel = el.querySelector<HTMLElement>('.req')!;
+      expect(panel.querySelector('.pill')?.textContent).toBe('Routing unavailable');
+      expect(panel.textContent).toContain('Destination unverified');
+      expect(panel.textContent).toContain('copy them into Basecamp to file this draft yourself');
+      expect(panel.textContent).not.toContain('0 needed details');
+      expect([...panel.querySelectorAll('button')].some((b) => /review request|submit to Basecamp/.test(b.textContent ?? ''))).toBe(false);
+      expect(calls.some((c) => c.path.endsWith('/request/confirm') || c.path.endsWith('/request/submit'))).toBe(false);
+    } finally {
+      await unmount();
+      update((s) => ({ ...s, basecampFiling, conversations }));
+    }
+  });
+
   it('asks a second yes in a labelled, described dialog that names what the service said would be filed', async () => {
     const { el, unmount, calls } = await open('/ask/c-email');
     const toggle = [...el.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'request')!;

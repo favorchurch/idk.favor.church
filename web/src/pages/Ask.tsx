@@ -6,7 +6,7 @@ import { ApiError } from '../api/http';
 import { Link, navigate, parse, useRoute } from '../app/router';
 import type { Attachment, Conversation, Message } from '../data/types';
 import { AttachmentChip, Composer } from '../components/Composer';
-import { RequestPanel, STATE_LABEL, STATE_TONE } from '../components/RequestPanel';
+import { RequestPanel, requestStatus, STATE_TONE } from '../components/RequestPanel';
 import { GapReceipt, GapSheet } from '../components/Gap';
 import { OwnAIButton } from '../components/OwnAI';
 import { BasecampConnect, BasecampOutcome } from '../components/BasecampConnect';
@@ -203,7 +203,7 @@ export function HomePage() {
             </span>
             <Icon name="chev" size={16} />
             <span className="sr">
-              {STATE_LABEL[waiting.artifact.state]}. Pick up your {waiting.artifact.template.label.toLowerCase()}.
+              {requestStatus(waiting.artifact).label}. Pick up your {waiting.artifact.template.label.toLowerCase()}.
             </span>
           </Link>
         )}
@@ -346,7 +346,7 @@ function RequestCard({ conv, onOpen }: { conv: Conversation; onOpen: () => void 
         </span>
       </span>
       <span className="pill" data-tone={STATE_TONE[a.state]}>
-        {STATE_LABEL[a.state]}
+        {requestStatus(a).label}
       </span>
       <span className="reqcard__open">
         open <Icon name="chev" size={16} />
