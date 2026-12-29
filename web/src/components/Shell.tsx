@@ -280,11 +280,11 @@ function Sidebar({ onClose, embed, overlay, theme }: { onClose: () => void; embe
           <span>
             {state.basecampConnected ? (
               <>
-                Requests file to Basecamp <strong>as you</strong>
+                <strong>Basecamp connected</strong>
               </>
             ) : (
               <>
-                Basecamp is <strong>not connected</strong>
+                <strong>{state.basecampReconnect ? 'Reconnect Basecamp' : 'Connect Basecamp'}</strong>
               </>
             )}
           </span>

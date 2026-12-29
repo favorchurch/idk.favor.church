@@ -315,11 +315,12 @@ async function journeys(browser, base, unbound, viewport) {
     await shot(page, '22-retried');
   });
 
-  await step('a request is drafted, edited, and the confirmation names where, as whom and what files', page, async () => {
+  await step('a request is drafted, edited and reviewed with filing unavailable', page, async () => {
     await page.goto(`${base}/`);
     const start = page.getByRole('group', { name: 'Start a request to Tech' });
-    expect(await start.getByRole('button', { name: 'an issue' }).isDisabled(), 'requests were available before connecting');
-    await start.getByRole('button', { name: 'Connect Basecamp' }).click();
+    expect((await start.getByRole('button', { name: 'an issue' }).count()) === 0, 'requests were available before connecting');
+    expect(await page.locator('#ask-input').isEnabled(), 'the separate Ask grant was gated on Basecamp');
+    await start.getByRole('button', { name: 'connect your Basecamp' }).click();
     await page.waitForURL(/\/dev\/basecamp/);
     await page.getByRole('link', { name: /Allow idk to file as/ }).click();
     await page.waitForURL(/connection=connected/);
@@ -337,8 +338,9 @@ async function journeys(browser, base, unbound, viewport) {
     await panel.getByRole('button', { name: 'save' }).click();
     await panel.getByText('Check-in page shows last week', { exact: true }).first().waitFor();
     await shot(page, '30-request-edited');
-    await panel.getByRole('button', { name: 'submit to Basecamp' }).click();
-    const dialog = page.getByRole('alertdialog', { name: 'Confirm filing' });
+    await panel.getByText(/Filing from idk is unavailable here/).waitFor();
+    await panel.getByRole('button', { name: 'review request' }).click();
+    const dialog = page.getByRole('alertdialog', { name: 'Review request' });
     await dialog.waitFor();
     const words = await dialog.innerText();
     expect(/ROCK REQUEST PIPELINE/.test(words) && /\[FOR TRIAGE\]/.test(words), `no destination in "${words}"`);
@@ -347,9 +349,8 @@ async function journeys(browser, base, unbound, viewport) {
     expect((await page.evaluate(() => document.activeElement?.textContent?.trim())) === 'keep editing', '"keep editing" does not have focus');
     await shot(page, '31-confirm');
     await scan(page, 'confirm-dialog');
-    await page.waitForTimeout(800);
-    await dialog.getByRole('button', { name: 'yes, submit to Basecamp' }).click();
-    await panel.getByText(/Filing to Basecamp is not switched on here/).waitFor();
+    expect((await dialog.getByRole('button', { name: 'yes, submit to Basecamp' }).count()) === 0, 'filing was offered with its gate off');
+    await dialog.getByRole('button', { name: 'keep editing' }).click();
     await shot(page, '32-filing-off');
   });
 
@@ -605,7 +606,7 @@ async function keyboard(browser, base) {
     await page.keyboard.press('Enter');
     await page.waitForURL((u) => u.pathname !== '/which-request-template');
   });
-  await step('the filing confirmation is reached and left with the keyboard alone', page, async () => {
+  await step('the request review is reached and left with the keyboard alone', page, async () => {
     await page.goto(`${base}/`);
     await page.locator('#ask-input').focus();
     await page.keyboard.type('The check-in page is broken again.');
@@ -613,17 +614,16 @@ async function keyboard(browser, base) {
     await page.waitForURL(/\/ask\//);
     await idle(page);
     await openRequest(page);
-    await tabTo(() => document.activeElement?.textContent?.trim() === 'submit to Basecamp', 200);
+    await tabTo(() => document.activeElement?.textContent?.trim() === 'review request', 200);
     await page.keyboard.press('Enter');
-    // Sam connected Basecamp earlier on this service, so the second yes is asked, focused on the safe answer.
-    await page.getByRole('alertdialog', { name: 'Confirm filing' }).waitFor();
+    await page.getByRole('alertdialog', { name: 'Review request' }).waitFor();
     expect((await page.evaluate(() => document.activeElement?.textContent?.trim())) === 'keep editing', 'focus is not on "keep editing"');
     await page.keyboard.press('Tab');
     await page.keyboard.press('Tab');
     expect(await page.evaluate(() => Boolean(document.activeElement?.closest('[role="alertdialog"]'))), 'focus left the dialog');
     await page.keyboard.press('Escape');
-    await page.getByRole('alertdialog', { name: 'Confirm filing' }).waitFor({ state: 'detached' });
-    expect((await page.evaluate(() => document.activeElement?.textContent?.trim())) === 'submit to Basecamp', 'focus did not come back to "submit to Basecamp"');
+    await page.getByRole('alertdialog', { name: 'Review request' }).waitFor({ state: 'detached' });
+    expect((await page.evaluate(() => document.activeElement?.textContent?.trim())) === 'review request', 'focus did not come back to "review request"');
   });
   await context.close();
 }

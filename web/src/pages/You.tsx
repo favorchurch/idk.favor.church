@@ -9,6 +9,7 @@ import { Link, navigate } from '../app/router';
 import { SIGNAL_KIND } from '../data/people';
 import type { Signal } from '../data/types';
 import { Confirm, Switch, Title } from '../components/ui';
+import { BasecampConnect, BasecampOutcome } from '../components/BasecampConnect';
 import { CAMPUSES } from '../data/taxonomy';
 import { accessLine, PASSKEY_TROUBLE, PRIVACY } from '../data/privacy';
 import { DeviceError, deviceSupported, enable, forget } from '../services/device';
@@ -39,19 +40,15 @@ export function YouPage() {
   const [deleteTrouble, setDeleteTrouble] = useState('');
   const [passkey, setPasskey] = useState<{ busy: boolean; trouble: string }>({ busy: false, trouble: '' });
   const [basecamp, setBasecampState] = useState<{ busy: boolean; trouble: string }>({ busy: false, trouble: '' });
-  // Connecting leaves for Basecamp, and disconnecting reloads, so only a refusal comes back here.
-  // It is said next to the button rather than lost, and the button stays put for another try.
-  function basecampTo(on: boolean) {
+  function disconnectBasecamp() {
     if (basecamp.busy) return;
     setBasecampState({ busy: true, trouble: '' });
-    actions.setBasecamp(on).then(
+    actions.setBasecamp(false).then(
       () => setBasecampState({ busy: false, trouble: '' }),
       () =>
         setBasecampState({
           busy: false,
-          trouble: on
-            ? 'Basecamp didn’t open. Try connecting again.'
-            : 'idk couldn’t confirm the disconnect. Try again.',
+          trouble: 'idk couldn’t confirm the disconnect. Try again.',
         }),
     );
   }
@@ -423,54 +420,42 @@ export function YouPage() {
         </div>
       </section>
 
-      {(viewer.idkRock || state.basecampAvailable) && (
-        <section aria-labelledby="basecamp">
-          <Title as="h2" className="title--m" id="basecamp">
-            Basecamp
-          </Title>
-          <div className="settings">
-            <div className="setting">
-              <div className="switch__text">
-                <span className="switch__label">
-                  Your Basecamp account{' '}
-                  <span className="pill" data-tone={state.basecampConnected ? 'good' : 'warn'}>
-                    {state.basecampConnected ? 'Connected' : 'Not connected'}
-                  </span>
+      <section aria-labelledby="basecamp">
+        <Title as="h2" className="title--m" id="basecamp">
+          Basecamp
+        </Title>
+        <div className="settings">
+          <div className="setting">
+            <div className="switch__text">
+              <span className="switch__label">
+                Your Basecamp account{' '}
+                <span className="pill" data-tone={state.basecampConnected ? 'good' : 'warn'}>
+                  {state.basecampConnected ? 'Connected' : state.basecampReconnect ? 'Reconnect needed' : 'Not connected'}
                 </span>
-                <span className="switch__note">
-                  Requests are filed as you, through your own connection, and only after you confirm each one. B3 never files
-                  anything for you. <Link to="/connect-basecamp">How the connection works</Link>
-                  {basecamp.trouble && (
-                    <strong role="alert">
-                      {' '}
-                      {basecamp.trouble}
-                    </strong>
-                  )}
-                </span>
-              </div>
-              {state.basecampConnected ? (
-                <button
-                  className="btn btn--line btn--s"
-                  aria-busy={basecamp.busy || undefined}
-                  disabled={basecamp.busy}
-                  onClick={() => setAsking('basecamp')}
-                >
-                  disconnect
-                </button>
-              ) : (
-                <button
-                  className="btn btn--ink btn--s"
-                  aria-busy={basecamp.busy || undefined}
-                  disabled={basecamp.busy}
-                  onClick={() => basecampTo(true)}
-                >
-                  connect
-                </button>
-              )}
+              </span>
+              <span className="switch__note">
+                {state.basecampAvailable === false
+                  ? 'Basecamp connections are unavailable here. You can file directly in Basecamp.'
+                  : 'A request uses your own Basecamp account and needs your confirmation before it can be filed.'}
+                {basecamp.trouble && <strong role="alert"> {basecamp.trouble}</strong>}
+              </span>
+              <BasecampOutcome />
             </div>
+            {state.basecampConnected ? (
+              <button
+                className="btn btn--line btn--s"
+                aria-busy={basecamp.busy || undefined}
+                disabled={basecamp.busy}
+                onClick={() => setAsking('basecamp')}
+              >
+                disconnect
+              </button>
+            ) : (state.basecampAvailable ?? viewer.idkRock) && (
+              <BasecampConnect className="btn btn--ink btn--s" reconnect={state.basecampReconnect} />
+            )}
           </div>
-        </section>
-      )}
+        </div>
+      </section>
 
       <section aria-labelledby="y-b3">
         <Title as="h2" className="title--m" id="y-b3">
@@ -558,7 +543,7 @@ export function YouPage() {
           yes="disconnect"
           no="stay connected"
           onClose={() => setAsking(null)}
-          onYes={() => basecampTo(false)}
+          onYes={disconnectBasecamp}
         >
           <p>
             idk will not be able to file requests as you until you connect again. Your drafts stay here, and you can still

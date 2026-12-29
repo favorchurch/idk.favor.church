@@ -15,7 +15,7 @@ export interface Call {
 }
 
 /** A fake API, signed in as `as` (or signed out for null), with every request recorded. */
-export function useFake(as: string | null = 'staff', pace = 0.02, more: Pick<FakeOptions, 'basecamp'> = {}): { fake: FakeApi; calls: Call[] } {
+export function useFake(as: string | null = 'staff', pace = 0.02, more: Pick<FakeOptions, 'basecamp' | 'askWithoutBasecamp'> = {}): { fake: FakeApi; calls: Call[] } {
   const fake = createFakeApi({ as, pace, ...more });
   const calls: Call[] = [];
   setFetch(async (input, init) => {

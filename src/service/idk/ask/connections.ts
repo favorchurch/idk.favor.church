@@ -18,6 +18,7 @@ export function safeReturnPath(raw: unknown): string {
 export type ConnectionStatus =
   | { readonly status: 'connected'; readonly account: string }
   | { readonly status: 'not_connected' }
+  | { readonly status: 'reconnect_required' }
   | { readonly status: 'unavailable'; readonly detail: string };
 
 /** A failed membership check is kept for 10 seconds rather than the 30 a real answer is kept. */
@@ -86,14 +87,15 @@ export class ConnectionService {
       `SELECT display_name, secret_ref FROM idk.delegated_grants WHERE owner_id = $1 AND provider = 'basecamp' AND revoked_at IS NULL
          AND ($2::text IS NULL OR account_ref = $2)`, [person.principal.id, this.deps.connections?.accountRef ?? null]));
     const grant = rows.rows[0];
-    if (grant === undefined || (this.deps.connections.accountRef !== undefined && !person.capabilities.has('request'))) {
-      return { status: 'not_connected' };
+    if (grant === undefined) return { status: 'not_connected' };
+    if (this.deps.connections.accountRef !== undefined && !person.capabilities.has('request')) {
+      return { status: 'reconnect_required' };
     }
     // The grant row outlives the token it points to: once the token has run out or been purged, the
     // connection no longer works, so it is not shown as connected and the person is asked to connect
     // again, rather than finding out when a filing fails.
     const raw = await this.deps.secrets.get(grant.secret_ref, person.principal.id);
-    return tokenUsable(raw, this.now()) ? { status: 'connected', account: grant.display_name } : { status: 'not_connected' };
+    return tokenUsable(raw, this.now()) ? { status: 'connected', account: grant.display_name } : { status: 'reconnect_required' };
   }
 
   async start(person: PersonContext, returnPath: string): Promise<{ authorizeUrl: string } | null> {
@@ -129,7 +131,12 @@ export class ConnectionService {
     if (started === null) return '/?connection=failed';
     const verifier = await this.deps.secrets.get(started.verifier_ref, owner);
     await this.deps.secrets.remove(started.verifier_ref, owner);
-    const back = (outcome: string) => `${started.return_path}${started.return_path.includes('?') ? '&' : '?'}connection=${outcome}`;
+    const back = (outcome: string) => {
+      const target = new URL(safeReturnPath(started.return_path), this.deps.serviceOrigin);
+      target.searchParams.set('connection', outcome);
+      const path = safeReturnPath(target.pathname);
+      return path + target.search + target.hash;
+    };
     if (new Date(started.expires_at).getTime() <= this.now() || verifier === null) return back('failed');
     if (input.error !== null || input.code === null) return back('denied');
 

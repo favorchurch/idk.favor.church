@@ -112,26 +112,39 @@ describe('an article', () => {
 });
 
 describe('Ask before Basecamp is connected', () => {
-  it('is on the page, greyed out, with one button that connects Basecamp and comes back here', async () => {
+  it('links to knowledge and offers one connection button in the request section', async () => {
     const { el, unmount, calls } = await open('/', 'staff', 0.02, { basecamp: 'off' });
-    const box = el.querySelector('#ask-input') as HTMLTextAreaElement;
-    expect(box).not.toBeNull();
-    expect(box.disabled).toBe(true);
-    expect(el.querySelector('.composer')?.hasAttribute('data-locked')).toBe(true);
-    // Nothing can be sent or started yet: no Send, and the request starters wait too.
+    expect(el.querySelector('#ask-input')).toBeNull();
+    expect(el.querySelector('.home a[href="/knowledge"]')?.textContent).toBe('open your knowledge');
     expect(el.querySelector('button[aria-label="Send"]')).toBeNull();
-    const starters = [...el.querySelectorAll('[aria-labelledby="starts-req"] button')] as HTMLButtonElement[];
-    expect(starters.length).toBeGreaterThan(0);
-    expect(starters.every((b) => b.disabled)).toBe(true);
-    // One way forward, said once: the hint names why, the button does it.
-    const connect = [...el.querySelectorAll('button')].filter((b) => /basecamp/i.test(b.textContent ?? ''));
+    const connect = [...el.querySelectorAll<HTMLButtonElement>('[aria-labelledby="starts-req"] button')];
     expect(connect.map((b) => b.textContent?.trim())).toEqual(['connect your Basecamp']);
-    expect(document.getElementById('ask-hint')?.textContent).toContain('idk files your requests as you');
     await act(async () => connect[0]!.click());
     await settle(4);
     const start = calls.find((c) => c.path === '/v1/connections/basecamp/start');
     expect(start?.method).toBe('POST');
     expect(start?.body).toEqual({ return: '/' });
+    await unmount();
+  });
+
+  it('keeps an independently granted Ask composer enabled while offering to reconnect a request account', async () => {
+    const { el, unmount, calls } = await open('/?connection=denied', 'staff', 0.02, {
+      basecamp: 'reconnect', askWithoutBasecamp: true,
+    });
+    expect(el.querySelector<HTMLTextAreaElement>('#ask-input')?.disabled).toBe(false);
+    const requests = el.querySelector('[aria-labelledby="starts-req"]');
+    expect(requests?.querySelector('button')?.textContent?.trim()).toBe('reconnect Basecamp');
+    expect(requests?.querySelector('[role="status"]')?.textContent).toContain('connection was canceled');
+    expect(calls.some((call) => call.method === 'POST')).toBe(false);
+    await unmount();
+  });
+
+  it('explains an unavailable connection in settings without showing a connect action', async () => {
+    const { el, unmount, calls } = await open('/you#basecamp', 'staff', 0.02, { basecamp: 'unavailable' });
+    const settings = el.querySelector('[aria-labelledby="basecamp"]');
+    expect(settings?.textContent).toContain('You can file directly in Basecamp');
+    expect(settings?.querySelector('button')).toBeNull();
+    expect(calls.some((call) => call.path.startsWith('/v1/connections/basecamp'))).toBe(false);
     await unmount();
   });
 });
@@ -277,6 +290,33 @@ describe('Escape in a request field being edited', () => {
 });
 
 describe('filing a request', () => {
+  it('lets a person review a complete draft with an unverified destination for manual filing', async () => {
+    const { el, unmount, calls } = await open('/ask/c-email');
+    const { basecampFiling, conversations } = getState();
+    try {
+      const toggle = [...el.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'request')!;
+      if (toggle.getAttribute('aria-pressed') !== 'true') await act(async () => toggle.click());
+      await act(async () => update((s) => ({
+        ...s,
+        basecampFiling: false,
+        conversations: s.conversations.map((c) => c.id === 'c-email' && c.artifact ? {
+          ...c,
+          artifact: { ...c.artifact, state: 'needs_information', destination: { ...c.artifact.destination, verified: false } },
+        } : c),
+      })));
+      const panel = el.querySelector<HTMLElement>('.req')!;
+      expect(panel.querySelector('.pill')?.textContent).toBe('Routing unavailable');
+      expect(panel.textContent).toContain('Destination unverified');
+      expect(panel.textContent).toContain('copy them into Basecamp to file this draft yourself');
+      expect(panel.textContent).not.toContain('0 needed details');
+      expect([...panel.querySelectorAll('button')].some((b) => /review request|submit to Basecamp/.test(b.textContent ?? ''))).toBe(false);
+      expect(calls.some((c) => c.path.endsWith('/request/confirm') || c.path.endsWith('/request/submit'))).toBe(false);
+    } finally {
+      await unmount();
+      update((s) => ({ ...s, basecampFiling, conversations }));
+    }
+  });
+
   it('asks a second yes in a labelled, described dialog that names what the service said would be filed', async () => {
     const { el, unmount, calls } = await open('/ask/c-email');
     const toggle = [...el.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'request')!;
