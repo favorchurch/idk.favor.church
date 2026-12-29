@@ -72,6 +72,7 @@ export interface IdentityDependencies {
   readonly accessMap?: AccessMapDecisionSource;
   /** Account membership is checked apart from cached Rock grants, so disconnect takes effect immediately. */
   readonly basecampAvailable?: boolean;
+  readonly basecampFiling?: boolean;
   readonly favorSkillsUrl?: string;
   /** Who connected the assistant a token was given to. Absent: idk cannot be read from an assistant. */
   readonly tokenOwner?: ReaderTokenOwner;
@@ -258,6 +259,7 @@ export function createIdentity(deps: IdentityDependencies): Identity {
           capabilities: orderedCapabilities(context.capabilities),
           audiences: context.audiences,
           ...(deps.accessMap === undefined ? {} : { basecampAvailable: deps.basecampAvailable === true }),
+          ...(deps.accessMap === undefined ? {} : { basecampFiling: deps.basecampFiling === true }),
           ...(deps.favorSkillsUrl === undefined ? {} : { favorSkillsUrl: deps.favorSkillsUrl }),
           ...(deps.tokenOwner === undefined ? {} : { connectAi: true }),
           ...(context.viewRoles === undefined ? {} : { viewRoles: context.viewRoles }),

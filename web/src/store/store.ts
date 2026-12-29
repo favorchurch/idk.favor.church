@@ -29,6 +29,7 @@ export interface State {
   capabilities: Capability[];
   viewRoles?: Partial<Record<'signed-in' | 'leaders' | 'staff' | 'admins', readonly string[]>> | undefined;
   basecampAvailable?: boolean | undefined;
+  basecampFiling?: boolean | undefined;
   favorSkillsUrl?: string | undefined;
   connectAi?: boolean | undefined;
   /** By slug. A summary until the article is opened, then the full article. */
@@ -67,6 +68,7 @@ export interface State {
   unsealed: Record<string, boolean>;
   gaps: Gap[];
   basecampConnected: boolean;
+  basecampReconnect: boolean;
   /** Set when connecting Basecamp is not offered here, in the service's words. */
   basecampUnavailable: string | null;
   /** One record, the viewer's own. Keyed by id so the prototype's readers keep working. */
@@ -139,6 +141,7 @@ function blank(phase: Phase): State {
     unsealed: {},
     gaps: [],
     basecampConnected: false,
+    basecampReconnect: false,
     basecampUnavailable: null,
     personal: {},
     signals: [],
@@ -580,7 +583,7 @@ export const actions = {
       return;
     }
     await api.disconnectBasecamp();
-    update((s) => ({ ...s, basecampConnected: false, capabilities: s.capabilities.filter((cap) => cap !== 'request') }));
+    update((s) => ({ ...s, basecampConnected: false, basecampReconnect: false, capabilities: s.capabilities.filter((cap) => cap !== 'request') }));
     if (state.basecampAvailable) location.reload();
   },
 

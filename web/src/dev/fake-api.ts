@@ -58,11 +58,10 @@ export interface FakeOptions {
   pace?: number;
   /** Renders an approved asset as SVG. Given by the dev installer; tests leave it out. */
   drawAsset?: (id: string) => string | null;
-  /**
-   * Ask the way the service gives it: only with a Basecamp connection. 'off' starts unconnected and
-   * 'on' connected. Left out, every persona may Ask and Basecamp starts connected, as before.
-   */
-  basecamp?: 'off' | 'on';
+  /** The state of the synthetic Basecamp connection. Omit for the default development persona. */
+  basecamp?: 'off' | 'on' | 'reconnect' | 'unavailable';
+  /** This persona may use Ask through a separate access grant. */
+  askWithoutBasecamp?: boolean;
 }
 
 const RANK = { anonymous: 0, member: 1, leader: 2, staff: 3 } as const;
@@ -743,8 +742,7 @@ export function createFakeApi(opts: FakeOptions = {}) {
 
     // /v1/me
     if (area === 'me' && !x && method === 'GET') {
-      // The service gives Ask, and requests, only to someone whose Basecamp is connected.
-      const caps: MeResponse['capabilities'] = gated && !db.basecamp ? [] : ['ask'];
+      const caps: MeResponse['capabilities'] = gated && !db.basecamp && !opts.askWithoutBasecamp ? [] : ['ask'];
       if (canSee(p, 'signed-in')) caps.push('read-signed-in');
       if (canSee(p, 'leaders')) caps.push('read-leaders');
       if (canSee(p, 'staff')) caps.push('read-staff');
@@ -752,7 +750,8 @@ export function createFakeApi(opts: FakeOptions = {}) {
       if (p.canWrite) caps.push('contribute');
       if (p.owns.length) caps.push('endorse', 'decide-escalation');
       const audiences = (['signed-in', 'leaders', 'staff'] as const).filter((v) => canSee(p, v));
-      return json({ person: { id: p.id, name: p.name, first: p.first, role: p.role }, capabilities: caps, audiences, connectAi: true, ...(gated ? { basecampAvailable: true } : {}) } satisfies MeResponse);
+      return json({ person: { id: p.id, name: p.name, first: p.first, role: p.role }, capabilities: caps, audiences, connectAi: true,
+        ...(gated ? { basecampAvailable: opts.basecamp !== 'unavailable' } : {}) } satisfies MeResponse);
     }
 
     // ----- Knowledge -----
@@ -1098,7 +1097,9 @@ export function createFakeApi(opts: FakeOptions = {}) {
     // ----- Basecamp -----
     if (area === 'connections' && x === 'basecamp') {
       if (!p.idkRock && !gated) return NOT_FOUND();
-      if (!y && method === 'GET') return json(db.basecamp ? { status: 'connected', account: `${p.name} (synthetic Basecamp)` } : { status: 'not_connected' });
+      if (!y && method === 'GET') return json(db.basecamp
+        ? { status: 'connected', account: `${p.name} (synthetic Basecamp)` }
+        : { status: opts.basecamp === 'reconnect' ? 'reconnect_required' : 'not_connected' });
       if (y === 'start' && method === 'POST') {
         db.basecamp = true;
         // Basecamp's consent is a round trip; here it is already given, so it goes straight back.
