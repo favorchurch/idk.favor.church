@@ -154,6 +154,18 @@ describe('filing', () => {
     expect(h.filing.requests).toHaveLength(1);
   });
 
+  it('asks for a status check on a filing left pending by a request that died, instead of showing it as filing forever', async () => {
+    h = await harness();
+    const { id, artifact } = await confirmedDraft(h);
+    // The send never answers, as when the function that ran it was stopped.
+    h.filing.heldFile = new Promise(() => {});
+    void submit(id, artifact, 'idempotency-key-abandoned');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(await artifactOf(id)).toMatchObject({ state: 'submitting' });
+    h.clock.t += 16 * 60 * 1000;
+    expect(await artifactOf(id)).toMatchObject({ state: 'action_required', problem: { action: 'check_status' } });
+  });
+
   it('a late turn cannot change a request that is being filed or was filed', async () => {
     h = await harness();
     const { id, artifact } = await confirmedDraft(h);
@@ -334,6 +346,17 @@ describe('the delegated connection', () => {
     const grant = await h.db.admin<{ secret_ref: string }>(`SELECT secret_ref FROM idk.delegated_grants WHERE owner_id = 'person:synthetic-ana'`);
     // The token ran out and was purged; the grant row is still there.
     h.secrets.values.delete(grant[0]?.secret_ref ?? '');
+    expect((await json(await h.call('ana', 'GET', '/v1/connections/basecamp'))).status).toBe('reconnect_required');
+  });
+
+  it('returns a canceled connection to the original settings section, with the result in the query', async () => {
+    h = await harness();
+    const started = await json(await h.call('ana', 'POST', '/v1/connections/basecamp/start', {
+      return: '/you?tab=account&connection=failed#basecamp',
+    }));
+    const state = new URL(started.authorizeUrl as string).searchParams.get('state') ?? '';
+    const canceled = await h.call('ana', 'GET', `/v1/connections/basecamp/callback?error=access_denied&state=${state}`);
+    expect(canceled.headers.get('location')).toBe('/you?tab=account&connection=denied#basecamp');
     expect((await json(await h.call('ana', 'GET', '/v1/connections/basecamp'))).status).toBe('not_connected');
   });
 

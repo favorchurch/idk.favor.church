@@ -3,7 +3,7 @@
 //   WRITTEN  who wrote this version. Editorial provenance.
 //   CHECKED  when B3 last compared it with its sources. Automated verification.
 //   STAMPED  whether B3 endorsed this version. Endorsement is optional.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { person } from '../data/people';
 import type { Article } from '../data/types';
 import { stampState } from '../store/access';
@@ -40,13 +40,16 @@ export function Provenance({ article, newer }: { article: Article; newer?: Newer
 
   // On a phone the three claims fold into one line, still three, and open on a tap. Anything that
   // needs the reader's attention (a newer version or a check under way) keeps it open.
-  const [unfolded, setUnfolded] = useState(false);
-  const open = unfolded || Boolean(newer) || checking;
+  // The reader's own tap wins until what needs attention changes again.
+  const needsAttention = Boolean(newer) || checking;
+  const [choice, setChoice] = useState<boolean | null>(null);
+  useEffect(() => { setChoice(null); }, [needsAttention]);
+  const open = choice ?? needsAttention;
   const stampedBy = stamp === 'current' ? person(article.stamp!.by).name : null;
 
   return (
     <div className="prov" data-open={open || undefined}>
-      <button className="prov__fold" aria-expanded={open} onClick={() => setUnfolded(!unfolded)}>
+      <button className="prov__fold" aria-expanded={open} onClick={() => setChoice(!open)}>
         <span className="prov__facts">
           <span>
             {writer.isBot ? <Stripe>B3</Stripe> : <strong>{writer.name}</strong>} wrote it

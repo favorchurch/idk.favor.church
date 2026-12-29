@@ -1,7 +1,7 @@
 // The campus filter on Explore, the index and section pages, counted as the service counts it.
 import { describe, expect, it } from 'vitest';
 import type { Article } from '../src/data/types';
-import { narrow } from '../src/store/access';
+import { narrow, search } from '../src/store/access';
 
 const article = (slug: string, campuses?: string[], campus?: string) =>
   ({ slug, kind: 'guide', ...(campuses ? { campuses } : {}), ...(campus ? { campus } : {}) }) as unknown as Article;
@@ -25,5 +25,21 @@ describe('the campus filter', () => {
     const old = [article('synthetic-plain'), article('synthetic-brisbane', undefined, 'Brisbane')];
     expect(slugs(narrow(old, { campus: 'central' }))).toEqual(['synthetic-plain']);
     expect(slugs(narrow(old, { campus: 'Seoul' }))).toEqual(['synthetic-plain']);
+  });
+});
+
+describe('the finder’s words', () => {
+  const state = (title: string) => ({
+    articles: { x: { slug: 'x', title, summary: '', keywords: [], topic: '', updatedAt: '2026-12-01' } }, missing: {},
+  }) as unknown as Parameters<typeof search>[0];
+  const viewer = {} as Parameters<typeof search>[1];
+
+  it('finds Korean and accented words, not only English ones', () => {
+    expect(slugs(search(state('예배 안내'), viewer, '예배'))).toEqual(['x']);
+    expect(slugs(search(state('Café de Pâques'), viewer, 'pâques'))).toEqual(['x']);
+  });
+  it('keeps a one-character word of a script where that is a whole word, and drops a lone Latin letter', () => {
+    expect(slugs(search(state('예 안내'), viewer, '예'))).toEqual(['x']);
+    expect(search(state('A synthetic guide'), viewer, 'a')).toEqual([]);
   });
 });

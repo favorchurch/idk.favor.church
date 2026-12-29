@@ -53,8 +53,18 @@ export const VISIBILITY_LABEL: Record<Visibility, string> = {
   staff: 'Staff only',
 };
 
+/**
+ * The words of a query, in any script: Korean or accented words are words too. A lone Latin letter
+ * or digit says nothing and is dropped; a lone character of another script (one hanja, one hangul
+ * syllable) can be a whole word, so it stays.
+ */
 function words(query: string) {
-  return query.toLowerCase().split(/\W+/).filter((w) => w.length > 1);
+  return query.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1 || (w !== '' && !/^[a-z0-9]$/.test(w)));
+}
+
+/** Whether a query has a word to search for. "a", "7" or "?" alone has none, so it filters nothing. */
+export function hasWords(query: string): boolean {
+  return words(query).length > 0;
 }
 
 /**
@@ -166,9 +176,17 @@ export function suggestionsFor(s: State, p: Person): Suggestion[] {
   return out.slice(0, 4);
 }
 
+/**
+ * The quick links the person keeps, including any not shown now because they may not read the
+ * article today. A change is made to this list, so the hidden ones are not dropped with it.
+ */
+export function storedQuickLinks(s: State, p: Person): string[] {
+  return personalOf(s, p.id).quickLinks ?? defaultQuickLinks(p);
+}
+
 /** The person's quick links, minus any whose article they may not read. */
 export function quickLinksFor(s: State, p: Person): QuickLink[] {
-  const ids = personalOf(s, p.id).quickLinks ?? defaultQuickLinks(p);
+  const ids = storedQuickLinks(s, p);
   return ids
     .map((id) => QUICK_LINKS.find((l) => l.id === id))
     .filter((l): l is QuickLink => Boolean(l))

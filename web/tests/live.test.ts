@@ -45,6 +45,22 @@ describe('the activity feed', () => {
     off();
   });
 
+  it('shows an event once the article gets an address, though it came before', () => {
+    resetActivity();
+    const seen: Snapshot[] = [];
+    const off = subscribe('article:basecamp-202', (s) => seen.push(s));
+    let known = false;
+    const slugOf = (id: string) => (id === 'art-2' && known ? 'basecamp-202' : undefined);
+    const now = Date.now();
+    const event = { articleId: 'art-2', sequence: 3, kind: 'revising' as const, expiresAt: now + 10_000 };
+    // Published or opened to this person after the page loaded: no address yet.
+    expect(applyFeed([event], slugOf, now)).toBe(0);
+    known = true;
+    expect(applyFeed([event], slugOf, now)).toBe(1);
+    expect(current('article:basecamp-202')?.kind).toBe('revising');
+    off();
+  });
+
   it('asks only while the tab is visible, and goes on from the cursor', async () => {
     let visible = false;
     const asked: (string | undefined)[] = [];

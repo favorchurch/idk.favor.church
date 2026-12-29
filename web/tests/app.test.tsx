@@ -32,6 +32,8 @@ describe('signed out', () => {
     // Only the question "who is this" was asked. Nothing else was fetched.
     expect(calls.map((c) => c.path)).toEqual(['/v1/me']);
     expect(el.querySelector('nav[aria-label="idk"]')).toBeNull();
+    // The tab names the sign-in page, not the article that was asked for.
+    expect(document.title).toBe('sign in · idk.favor.church');
     await unmount();
   });
 
@@ -110,26 +112,39 @@ describe('an article', () => {
 });
 
 describe('Ask before Basecamp is connected', () => {
-  it('is on the page, greyed out, with one button that connects Basecamp and comes back here', async () => {
+  it('links to knowledge and offers one connection button in the request section', async () => {
     const { el, unmount, calls } = await open('/', 'staff', 0.02, { basecamp: 'off' });
-    const box = el.querySelector('#ask-input') as HTMLTextAreaElement;
-    expect(box).not.toBeNull();
-    expect(box.disabled).toBe(true);
-    expect(el.querySelector('.composer')?.hasAttribute('data-locked')).toBe(true);
-    // Nothing can be sent or started yet: no Send, and the request starters wait too.
+    expect(el.querySelector('#ask-input')).toBeNull();
+    expect(el.querySelector('.home a[href="/knowledge"]')?.textContent).toBe('open your knowledge');
     expect(el.querySelector('button[aria-label="Send"]')).toBeNull();
-    const starters = [...el.querySelectorAll('[aria-labelledby="starts-req"] button')] as HTMLButtonElement[];
-    expect(starters.length).toBeGreaterThan(0);
-    expect(starters.every((b) => b.disabled)).toBe(true);
-    // One way forward, said once: the hint names why, the button does it.
-    const connect = [...el.querySelectorAll('button')].filter((b) => /basecamp/i.test(b.textContent ?? ''));
+    const connect = [...el.querySelectorAll<HTMLButtonElement>('[aria-labelledby="starts-req"] button')];
     expect(connect.map((b) => b.textContent?.trim())).toEqual(['connect your Basecamp']);
-    expect(document.getElementById('ask-hint')?.textContent).toContain('idk files your requests as you');
     await act(async () => connect[0]!.click());
     await settle(4);
     const start = calls.find((c) => c.path === '/v1/connections/basecamp/start');
     expect(start?.method).toBe('POST');
     expect(start?.body).toEqual({ return: '/' });
+    await unmount();
+  });
+
+  it('keeps an independently granted Ask composer enabled while offering to reconnect a request account', async () => {
+    const { el, unmount, calls } = await open('/?connection=denied', 'staff', 0.02, {
+      basecamp: 'reconnect', askWithoutBasecamp: true,
+    });
+    expect(el.querySelector<HTMLTextAreaElement>('#ask-input')?.disabled).toBe(false);
+    const requests = el.querySelector('[aria-labelledby="starts-req"]');
+    expect(requests?.querySelector('button')?.textContent?.trim()).toBe('reconnect Basecamp');
+    expect(requests?.querySelector('[role="status"]')?.textContent).toContain('connection was canceled');
+    expect(calls.some((call) => call.method === 'POST')).toBe(false);
+    await unmount();
+  });
+
+  it('explains an unavailable connection in settings without showing a connect action', async () => {
+    const { el, unmount, calls } = await open('/you#basecamp', 'staff', 0.02, { basecamp: 'unavailable' });
+    const settings = el.querySelector('[aria-labelledby="basecamp"]');
+    expect(settings?.textContent).toContain('You can file directly in Basecamp');
+    expect(settings?.querySelector('button')).toBeNull();
+    expect(calls.some((call) => call.path.startsWith('/v1/connections/basecamp'))).toBe(false);
     await unmount();
   });
 });
@@ -158,6 +173,34 @@ describe('copying an answer', () => {
     expect(button?.textContent?.trim()).toBe('couldn’t copy');
     expect(el.querySelector('.msg__tools [role="status"]')?.textContent).toContain('did not let idk copy');
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+    await unmount();
+  });
+});
+
+describe('trying a reply again', () => {
+  const tryButtons = (el: HTMLElement) =>
+    [...el.querySelectorAll<HTMLButtonElement>('.msg__tools button')].filter((b) => /try again|retry/.test(b.textContent ?? ''));
+
+  it('offers no retry on a finished answer, which the service would refuse', async () => {
+    const { el, unmount } = await open('/ask/c-email');
+    expect(tryButtons(el)).toEqual([]);
+    await unmount();
+  });
+
+  it('offers it on a reply that failed, even after B3 wrote below it', async () => {
+    const { el, unmount } = await open('/ask/c-email');
+    const c = getState().conversations.find((x) => x.id === 'c-email')!;
+    const reply = c.messages.findLast((m) => m.from === 'idk')!;
+    await act(async () => actions.patchConversation('c-email', (x) => ({
+      ...x,
+      messages: [...x.messages.map((m) => (m.id === reply.id ? { ...m, failed: true } : m)),
+        { id: 'm-synthetic-follow-up', from: 'idk', text: 'Synthetic follow-up from B3.', followUp: 'gap-synthetic' }],
+    })));
+    await settle(4);
+    const buttons = tryButtons(el);
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]?.textContent?.trim()).toBe('try again');
+    expect(buttons[0]?.closest('li')?.textContent).not.toContain('Synthetic follow-up from B3.');
     await unmount();
   });
 });
@@ -225,7 +268,55 @@ describe('the request as a sheet on a narrow screen', () => {
   });
 });
 
+describe('Escape in a request field being edited', () => {
+  it('cancels the edit and leaves the sheet open, with focus on the field', async () => {
+    const { el, unmount } = await open('/ask/c-email');
+    const toggle = [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'request')!;
+    if (toggle.getAttribute('aria-pressed') !== 'true') {
+      await act(async () => toggle.click());
+      await settle(4);
+    }
+    const pencil = el.querySelector<HTMLButtonElement>('.field__pencil')!;
+    await act(async () => pencil.click());
+    await settle(2);
+    const input = el.querySelector<HTMLElement>('.field__edit input, .field__edit textarea, .field__edit select')!;
+    await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+    await settle(4);
+    expect(el.querySelector('.field__edit')).toBeNull();
+    expect(el.querySelector('.req')?.hasAttribute('data-open')).toBe(true);
+    expect(document.activeElement?.classList.contains('field__pencil')).toBe(true);
+    await unmount();
+  });
+});
+
 describe('filing a request', () => {
+  it('lets a person review a complete draft with an unverified destination for manual filing', async () => {
+    const { el, unmount, calls } = await open('/ask/c-email');
+    const { basecampFiling, conversations } = getState();
+    try {
+      const toggle = [...el.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'request')!;
+      if (toggle.getAttribute('aria-pressed') !== 'true') await act(async () => toggle.click());
+      await act(async () => update((s) => ({
+        ...s,
+        basecampFiling: false,
+        conversations: s.conversations.map((c) => c.id === 'c-email' && c.artifact ? {
+          ...c,
+          artifact: { ...c.artifact, state: 'needs_information', destination: { ...c.artifact.destination, verified: false } },
+        } : c),
+      })));
+      const panel = el.querySelector<HTMLElement>('.req')!;
+      expect(panel.querySelector('.pill')?.textContent).toBe('Routing unavailable');
+      expect(panel.textContent).toContain('Destination unverified');
+      expect(panel.textContent).toContain('copy them into Basecamp to file this draft yourself');
+      expect(panel.textContent).not.toContain('0 needed details');
+      expect([...panel.querySelectorAll('button')].some((b) => /review request|submit to Basecamp/.test(b.textContent ?? ''))).toBe(false);
+      expect(calls.some((c) => c.path.endsWith('/request/confirm') || c.path.endsWith('/request/submit'))).toBe(false);
+    } finally {
+      await unmount();
+      update((s) => ({ ...s, basecampFiling, conversations }));
+    }
+  });
+
   it('asks a second yes in a labelled, described dialog that names what the service said would be filed', async () => {
     const { el, unmount, calls } = await open('/ask/c-email');
     const toggle = [...el.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'request')!;
@@ -347,6 +438,76 @@ describe('search', () => {
   });
 });
 
+describe('the search dialog’s own buttons', () => {
+  it('closes on Enter at its close button, without opening the first result', async () => {
+    const { unmount } = await open('/');
+    await act(async () => setSearching(true));
+    const input = document.querySelector<HTMLInputElement>('dialog input')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, 'basecamp');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await until(() => document.querySelector('.find__hit') !== null);
+    const esc = document.querySelector<HTMLButtonElement>('.find__esc')!;
+    await act(async () => { esc.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+    await settle(2);
+    expect(location.pathname).toBe('/');
+    await act(async () => setSearching(false));
+    await unmount();
+  });
+});
+
+describe('the sidebar as a drawer', () => {
+  it('takes focus when it opens, and gives it back to its button when Escape closes it', async () => {
+    const { el, unmount } = await open('/knowledge?embed=rock');
+    const button = el.querySelector<HTMLButtonElement>('[aria-label="Open the sidebar"]')!;
+    expect(button).not.toBeNull();
+    await act(async () => button.click());
+    await settle(2);
+    expect(document.activeElement?.closest('nav.side')).not.toBeNull();
+    await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+    await settle(2);
+    expect(document.activeElement).toBe(el.querySelector('[aria-label="Open the sidebar"]'));
+    await unmount();
+    // The embed parameter follows every later address: leave it behind for the next test.
+    history.replaceState(null, '', '/');
+  });
+});
+
+describe('the page behind the drawer', () => {
+  it('cannot be reached while the drawer is open, and can again once it closes', async () => {
+    const { el, unmount } = await open('/knowledge?embed=rock');
+    const stage = () => el.querySelector('.stagearea');
+    expect(stage()?.hasAttribute('inert')).toBe(false);
+    await act(async () => el.querySelector<HTMLButtonElement>('[aria-label="Open the sidebar"]')!.click());
+    await settle(2);
+    expect(stage()?.hasAttribute('inert')).toBe(true);
+    await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+    await settle(2);
+    expect(stage()?.hasAttribute('inert')).toBe(false);
+    expect(document.activeElement).toBe(el.querySelector('[aria-label="Open the sidebar"]'));
+    await unmount();
+    history.replaceState(null, '', '/');
+  });
+});
+
+describe('Escape inside the drawer', () => {
+  it('closes the search opened from the drawer, and leaves the drawer open', async () => {
+    const { el, unmount } = await open('/knowledge?embed=rock');
+    await act(async () => el.querySelector<HTMLButtonElement>('[aria-label="Open the sidebar"]')!.click());
+    await settle(2);
+    expect(el.querySelector('nav.side')).not.toBeNull();
+    await act(async () => setSearching(true));
+    const input = document.querySelector<HTMLInputElement>('dialog input')!;
+    await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+    await settle(2);
+    expect(el.querySelector('nav.side')).not.toBeNull();
+    await act(async () => setSearching(false));
+    await unmount();
+    history.replaceState(null, '', '/');
+  });
+});
+
 describe('a search that could not reach the knowledge base', () => {
   it('says so, instead of saying nothing in the knowledge base matches', async () => {
     const { el, unmount, fake } = await open('/');
@@ -436,6 +597,62 @@ describe('starting a conversation from the home page', () => {
     await act(async () => retry?.click());
     await settle(8);
     expect(starts()).toBe(2);
+    await unmount();
+  });
+});
+
+describe('a file attached on the home page and never sent', () => {
+  async function attachOnHome() {
+    const got = useFake('staff', 0.02);
+    update((s) => ({ ...s, phase: 'booting' }));
+    await act(async () => navigate('/'));
+    const view = await render(<App />);
+    await until(() => getState().phase !== 'booting');
+    await settle(6);
+    const before = new Set(getState().conversations.map((c) => c.id));
+    const pick = view.el.querySelector<HTMLInputElement>('input[type="file"]');
+    expect(pick).not.toBeNull();
+    await act(async () => {
+      Object.defineProperty(pick!, 'files', { configurable: true, value: [new File(['hello'], 'notes.txt', { type: 'text/plain' })] });
+      pick!.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await settle(6);
+    const made = getState().conversations.find((c) => !before.has(c.id));
+    expect(made).toBeDefined();
+    return { ...view, ...got, id: made!.id };
+  }
+
+  it('takes away the empty conversation started for it when the person leaves', async () => {
+    const { unmount, id } = await attachOnHome();
+    await act(async () => navigate('/knowledge'));
+    await settle(8);
+    expect(getState().conversations.some((c) => c.id === id)).toBe(false);
+    await unmount();
+  });
+
+  it('keeps it when the person opens that conversation', async () => {
+    const { unmount, id } = await attachOnHome();
+    await act(async () => navigate(`/ask/${id}`));
+    await settle(8);
+    expect(getState().conversations.some((c) => c.id === id)).toBe(true);
+    await unmount();
+  });
+});
+
+describe('the access log', () => {
+  it('names a locked conversation as the sidebar does', async () => {
+    const { el, unmount } = await open('/you');
+    const now = new Date().toISOString();
+    await act(async () =>
+      update((s) => ({
+        ...s,
+        conversations: [{ id: 'c-sealed', owner: s.viewerId, title: '', startedAt: now, updatedAt: now, busy: false, artifact: null, protection: 'device', deviceKeyId: 'key-held-elsewhere', messages: [] }, ...s.conversations],
+        privacy: { deviceKeys: s.privacy?.deviceKeys ?? [], accessLog: [{ id: 'log-sealed', conversationId: 'c-sealed', at: now, reason: 'a synthetic review', outcome: 'device-locked' }] },
+      })),
+    );
+    await settle(2);
+    const line = [...el.querySelectorAll('ul.access li')].map((x) => x.textContent).join(' ');
+    expect(line).toContain('“Locked conversation”');
     await unmount();
   });
 });
@@ -748,6 +965,25 @@ describe('an owner deciding what B3 raised', () => {
     await one.unmount();
   });
 
+  it('offers only keeping a proposal written on an older version, which the service will not publish', async () => {
+    const { el, unmount } = await open('/knowledge/needs-a-person/esc-1', 'owner');
+    await act(async () =>
+      update((s) => ({
+        ...s,
+        // Written on version 1; readers see version 2.
+        escalations: s.escalations.map((x) => (x.id === 'esc-1' && x.proposal ? { ...x, proposal: { ...x.proposal, from: 1 } } : x)),
+        articles: { ...s.articles, 'email-cut-offs': { ...s.articles['email-cut-offs']!, version: 2 } },
+      })),
+    );
+    await settle(4);
+    expect(visibleText(el)).toMatch(/can’t be published as it is/);
+    const [publish, keep] = [...el.querySelectorAll<HTMLInputElement>('input[name="choice"]')];
+    expect(publish?.disabled).toBe(true);
+    expect(keep?.checked).toBe(true);
+    expect([...el.querySelectorAll('button')].some((b) => b.textContent === 'publish the new version')).toBe(false);
+    await unmount();
+  });
+
   it('reads the article again after a stale refusal, so the next try names the current revision', async () => {
     const { el, unmount, fake, calls } = await open('/knowledge/needs-a-person/esc-1', 'owner');
     const { setFetch } = await import('../src/api/http');
@@ -1050,6 +1286,51 @@ describe('deleting every conversation', () => {
     expect(getState().conversations).toHaveLength(before);
     await unmount();
   });
+
+  it('counts one the service no longer has as deleted, and goes on to the rest', async () => {
+    const { el, unmount, fake } = await open('/you');
+    expect(getState().conversations.length).toBeGreaterThan(1);
+    const { setFetch } = await import('../src/api/http');
+    let first = true;
+    setFetch(async (input, init) => {
+      if ((init?.method ?? 'GET').toUpperCase() === 'DELETE' && input.includes('/conversations/') && first) {
+        first = false;
+        return new Response(JSON.stringify({ error: 'not_found' }), { status: 404, headers: { 'content-type': 'application/json' } });
+      }
+      return fake.fetch(input, init);
+    });
+    const all = [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'delete all')!;
+    await act(async () => all.click());
+    const yes = [...document.querySelectorAll<HTMLButtonElement>('dialog button')].find((b) => b.textContent === 'delete all of them')!;
+    await act(async () => yes.click());
+    await settle(8);
+    expect(getState().conversations).toHaveLength(0);
+    expect(el.querySelector('[role="alert"]')?.textContent ?? '').not.toContain('didn’t delete');
+    await unmount();
+  });
+
+  it('tries every one even when one fails, and says so once', async () => {
+    const { el, unmount, fake } = await open('/you');
+    const before = getState().conversations.length;
+    expect(before).toBeGreaterThan(1);
+    const { setFetch } = await import('../src/api/http');
+    let first = true;
+    setFetch(async (input, init) => {
+      if ((init?.method ?? 'GET').toUpperCase() === 'DELETE' && input.includes('/conversations/') && first) {
+        first = false;
+        return new Response('{}', { status: 503, headers: { 'content-type': 'application/json' } });
+      }
+      return fake.fetch(input, init);
+    });
+    const all = [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'delete all')!;
+    await act(async () => all.click());
+    const yes = [...document.querySelectorAll<HTMLButtonElement>('dialog button')].find((b) => b.textContent === 'delete all of them')!;
+    await act(async () => yes.click());
+    await settle(8);
+    expect(getState().conversations).toHaveLength(1);
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain('didn’t delete');
+    await unmount();
+  });
 });
 
 describe('deleting one conversation from the sidebar', () => {
@@ -1072,6 +1353,49 @@ describe('deleting one conversation from the sidebar', () => {
     await settle(4);
     expect(row!.querySelector('[role="alert"]')?.textContent).toContain('couldn’t delete it');
     expect(getState().conversations).toHaveLength(before);
+    await unmount();
+  });
+
+  it('names a conversation with no title as the list does, not with empty quotes', async () => {
+    const { el, unmount } = await open('/');
+    const now = new Date().toISOString();
+    await act(async () =>
+      actions.putConversation({ id: 'c-untitled', owner: getState().viewerId, title: '', startedAt: now, updatedAt: now, busy: false, artifact: null, messages: [{ id: 'm-untitled', from: 'you', text: 'Synthetic question.' }] }),
+    );
+    const row = [...el.querySelectorAll<HTMLLIElement>('li.conv')].find((r) => r.textContent?.includes('New conversation'));
+    expect(row).toBeDefined();
+    await act(async () => row!.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!.click());
+    const remove = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent === 'Delete')!;
+    await act(async () => remove.click());
+    expect(document.querySelector('dialog')?.textContent).toContain('“New conversation” goes for good');
+    await unmount();
+  });
+});
+
+describe('moving between pages', () => {
+  it('moves focus to the new page’s heading when the pressed link went away with its page', async () => {
+    const { el, unmount } = await open('/knowledge');
+    const link = [...el.querySelectorAll<HTMLAnchorElement>('.view a[href="/basecamp-101"]')][0];
+    if (!link) throw new Error('no link to the article');
+    link.focus();
+    await act(async () => link.click());
+    await until(() => el.querySelector('.view h1')?.textContent?.includes('Basecamp 101') === true);
+    await until(() => document.activeElement?.tagName === 'H1');
+    expect(document.activeElement?.textContent).toContain('Basecamp 101');
+    await unmount();
+  });
+});
+
+describe('the tab title', () => {
+  it('names the kind of page and never an article or conversation title', async () => {
+    const { unmount } = await open('/basecamp-101');
+    expect(document.title).toBe('article · idk.favor.church');
+    await act(async () => navigate('/knowledge'));
+    await settle(4);
+    expect(document.title).toBe('knowledge · idk.favor.church');
+    await act(async () => navigate('/'));
+    await settle(4);
+    expect(document.title).toBe('idk.favor.church');
     await unmount();
   });
 });

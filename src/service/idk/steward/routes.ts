@@ -1,12 +1,15 @@
 import { z } from 'zod';
 import { AgentVersionBody, AudienceSettings, SettingsBody, StateSetting } from '../knowledge/settings.js';
 import { b3Kinds } from '../../../domain/idk/activity.js';
+import { LIMITS } from '../../../domain/idk/blocks.js';
 import { gapResolutions, gapStatuses, gapTriages } from '../../../domain/idk/steward.js';
 import type { PublishOutcome } from '../../../ports/idk/publisher.js';
-import type { RequestAuthenticator } from '../../../ports/idk/request-context.js';
-import { jsonResponse, type RouteDefinition } from '../../router.js';
+import type { RequestAuthenticator, WorkerContext } from '../../../ports/idk/request-context.js';
+import { jsonResponse, type RouteDefinition, type RouteHandler } from '../../router.js';
+import { TOOLS } from '../mcp/tools.js';
+import type { StewardConfig } from './config.js';
 import { ASSET_MEDIA_TYPES, type StewardControlPlane } from './control-plane.js';
-import { fail, readJson, requireScope, uuidParam, workerRoute } from './http.js';
+import { fail, HttpError, readJson, requireScope, uuidParam, workerRoute } from './http.js';
 
 /**
  * `/v1/steward/*`: Bananabot's control plane, version 1. Worker credential only, one scope per
@@ -70,13 +73,14 @@ const Publish = z.object({
   settings: SettingsBody.extend({ agentVersion: AgentVersionBody.nullable().optional() }).optional(),
   create: z.object({ slug: slugId, familyOf: uuid.optional(), nodeId: slugId.optional(), proposerId: text(150).optional() }).strict().optional(),
   title: text(200),
-  summary: z.string().max(600),
-  blocks: z.array(z.unknown()).max(400),
+  summary: z.string().max(LIMITS.summary),
+  blocks: z.array(z.unknown()).max(LIMITS.blocks),
   change: z.enum(['published', 'updated', 'corrected', 'rolled-back']),
   note: z.string().max(600),
-  sources: z.array(z.object({ sourceId: text(120), sourceVersion: text(120), evidenceId: text(200) }).strict()).max(50),
+  sources: z.array(z.object({ sourceId: text(120), sourceVersion: text(120), evidenceId: text(200) }).strict()).max(40),
 }).strict();
-const Rollback = z.object({ articleId: uuid, expectedRevisionId: uuid, reason: text(600) }).strict();
+// keepScope only narrows: a caller that may not change who reads an article asks for it.
+const Rollback = z.object({ articleId: uuid, expectedRevisionId: uuid, reason: text(600), keepScope: z.literal(true).optional() }).strict();
 const Deprecate = z.object({ articleId: uuid, expectedRevisionId: uuid, replacementId: uuid.nullable().default(null),
   reason: text(600) }).strict();
 const Source = z.object({
@@ -148,9 +152,46 @@ function gapFilter(url: URL) {
   };
 }
 
-export function stewardRoutes({ auth, plane }: { auth: RequestAuthenticator; plane: StewardControlPlane }): RouteDefinition[] {
+const ROUTE_TOOL_NAME = new Map<string, string>(
+  TOOLS.map((tool) => [`${tool.route.method} ${tool.route.pattern}`, tool.name]),
+);
+
+const sameStringSet = (a: readonly string[], b: readonly string[]): boolean => {
+  const left = new Set(a);
+  const right = new Set(b);
+  return left.size === right.size && [...left].every((item) => right.has(item));
+};
+
+export function stewardRoutes({ auth, plane, workerToolLimits }: {
+  auth: RequestAuthenticator;
+  plane: StewardControlPlane;
+  workerToolLimits?: StewardConfig['workerToolLimits'];
+}): RouteDefinition[] {
   const S = STEWARD_SCOPES;
-  return [
+  const checkPublishPolicy = async (worker: WorkerContext, input: z.infer<typeof Publish>): Promise<void> => {
+    if (workerToolLimits === undefined || !workerToolLimits.subjects.has(worker.principal.id)) return;
+    if (input.change === 'rolled-back' && !workerToolLimits.tools.has('knowledge_rollback')) fail(403, 'forbidden');
+    if (input.settings?.state === 'inactive' && !workerToolLimits.tools.has('knowledge_deprecate')) fail(403, 'forbidden');
+    if (input.gapCaseId !== undefined && !workerToolLimits.tools.has('questions_read')) fail(403, 'forbidden');
+    if (workerToolLimits.forbidAudienceChange && input.baseRevisionId !== null && input.settings !== undefined) {
+      let current: { audiences?: readonly string[]; campuses?: readonly string[] } | undefined;
+      try {
+        const read = await plane.article(worker, input.articleId) as { article?: { audiences?: readonly string[]; campuses?: readonly string[] } };
+        current = read.article;
+      } catch (error) {
+        // A refusal (no such article) stands. Otherwise the check could not be made, so the change
+        // is not let through unchecked.
+        if (error instanceof HttpError) throw error;
+        fail(503, 'unavailable');
+      }
+      if (current?.audiences !== undefined && current.campuses !== undefined &&
+          (!sameStringSet(current.audiences, input.settings.audiences) || !sameStringSet(current.campuses, input.settings.campuses))) {
+        fail(403, 'forbidden');
+      }
+    }
+  };
+
+  const rawRoutes: RouteDefinition[] = [
     {
       // What is waiting. Read-only: it leases nothing. Bananabot's queues and schedules live in Dots.
       pattern: '/v1/steward/work',
@@ -206,6 +247,12 @@ export function stewardRoutes({ auth, plane }: { auth: RequestAuthenticator; pla
           // Naming a question means reading it to check the message against it, so a space
           // message that names one needs the questions scope too.
           if (input.recipient.kind === 'space' && input.recipient.caseId !== undefined) requireScope(worker, S.gapsWrite);
+          // A worker held to a list of tools gets here the same limits as through MCP: writing to an
+          // asker is a follow-up, and naming a question reads it.
+          if (workerToolLimits !== undefined && workerToolLimits.subjects.has(worker.principal.id)) {
+            if (input.recipient.kind === 'asker' && !workerToolLimits.tools.has('questions_post_follow_up')) fail(403, 'forbidden');
+            if (input.recipient.kind === 'space' && input.recipient.caseId !== undefined && !workerToolLimits.tools.has('questions_read')) fail(403, 'forbidden');
+          }
           const result = await plane.chat(worker, input);
           return jsonResponse(result.created ? 201 : 200, result);
         }),
@@ -242,15 +289,22 @@ export function stewardRoutes({ auth, plane }: { auth: RequestAuthenticator; pla
     {
       pattern: '/v1/steward/publish',
       methods: {
-        POST: workerRoute(auth, S.knowledgePublish, async (worker, request) =>
-          published(await plane.publish(worker, await body(request, Publish, 262_144)))),
+        POST: workerRoute(auth, S.knowledgePublish, async (worker, request) => {
+          const input = await body(request, Publish, 262_144);
+          await checkPublishPolicy(worker, input);
+          return published(await plane.publish(worker, input));
+        }),
       },
     },
     {
       pattern: '/v1/steward/rollback',
       methods: {
-        POST: workerRoute(auth, S.knowledgePublish, async (worker, request) =>
-          published(await plane.rollback(worker, await body(request, Rollback)))),
+        POST: workerRoute(auth, S.knowledgePublish, async (worker, request) => {
+          const { keepScope, ...input } = await body(request, Rollback);
+          const locked = workerToolLimits !== undefined && workerToolLimits.subjects.has(worker.principal.id) &&
+            workerToolLimits.forbidAudienceChange;
+          return published(await plane.rollback(worker, { ...input, ...(locked || keepScope === true ? { keepScope: true } : {}) }));
+        }),
       },
     },
     {
@@ -344,4 +398,22 @@ export function stewardRoutes({ auth, plane }: { auth: RequestAuthenticator; pla
       },
     },
   ];
+  if (workerToolLimits === undefined) return rawRoutes;
+  return rawRoutes.map((route) => {
+    const wrapped: Record<string, RouteHandler> = {};
+    for (const [method, handler] of Object.entries(route.methods)) {
+      if (handler === undefined) continue;
+      const toolName = ROUTE_TOOL_NAME.get(`${method} ${route.pattern}`);
+      wrapped[method] = async (request, params) => {
+        const worker = await auth.worker(request);
+        if (worker !== null && workerToolLimits.subjects.has(worker.principal.id)) {
+          if (toolName === undefined || !workerToolLimits.tools.has(toolName)) {
+            return jsonResponse(403, { error: 'forbidden' });
+          }
+        }
+        return handler(request, params);
+      };
+    }
+    return { pattern: route.pattern, methods: wrapped };
+  });
 }

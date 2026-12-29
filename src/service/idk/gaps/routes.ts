@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { RequestAuthenticator } from '../../../ports/idk/request-context.js';
 import { jsonResponse, type RouteDefinition } from '../../router.js';
 import { fail, personRoute, readJson, uuidParam } from '../steward/http.js';
-import type { GapIntake } from './intake.js';
+import { CONVERSATION_MAX_CHARS, type GapIntake } from './intake.js';
 
 /** The person's side of sending a question to Bananabot. docs/architecture/idk-api.md. */
 
@@ -13,8 +13,12 @@ const Choice = z.object({
   shared: z.enum(['summary', 'conversation']),
   summary: z.string().max(4000).optional(),
   attachmentIds: z.array(uuid).max(20).default([]),
-  /** Device protection only, with `conversation`: the messages the person chose to send, opened by their browser. */
-  messages: z.array(z.object({ from: z.enum(['you', 'idk']), text: z.string().max(8000) }).strict()).max(200).optional(),
+  /**
+   * Device protection only, with `conversation`: the messages the person chose to send, opened by their browser.
+   * Bounded loosely here and by the body size: the service measures the conversation as a whole and
+   * says to send a summary instead, which a bare refusal here would not.
+   */
+  messages: z.array(z.object({ from: z.enum(['you', 'idk']), text: z.string().max(CONVERSATION_MAX_CHARS) }).strict()).max(1000).optional(),
 }).strict();
 const Send = Choice.extend({ digest: z.string().regex(/^[a-f0-9]{64}$/) }).strict();
 

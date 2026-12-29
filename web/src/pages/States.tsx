@@ -22,7 +22,7 @@ function takeSignInProblem(): string | null {
   if (problem === null) return null;
   url.searchParams.delete('signin');
   history.replaceState(history.state, '', `${url.pathname}${url.search}${url.hash}`);
-  return problem in SIGN_IN_PROBLEMS ? SIGN_IN_PROBLEMS[problem as keyof typeof SIGN_IN_PROBLEMS] : null;
+  return Object.hasOwn(SIGN_IN_PROBLEMS, problem) ? SIGN_IN_PROBLEMS[problem as keyof typeof SIGN_IN_PROBLEMS] : null;
 }
 
 export function SignIn() {

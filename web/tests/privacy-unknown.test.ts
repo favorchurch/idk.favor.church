@@ -4,7 +4,7 @@ import { setFetch } from '../src/api/http';
 import { createFakeApi } from '../src/dev/fake-api';
 import { PrivacyUnknownError, startConversation } from '../src/services/ask';
 import { boot } from '../src/store/boot';
-import { getState } from '../src/store/store';
+import { actions, devicePreferred, getState, loadPrivacy } from '../src/store/store';
 
 /** The fake API, with the privacy read failing while `down.privacy` is set. */
 function withPrivacy(down: { privacy: boolean }) {
@@ -45,5 +45,18 @@ describe('starting a conversation when privacy could not be read', () => {
     expect(getState().privacyUnknown).toBe(false);
     expect(await startConversation('Where is the roster?')).toBeTruthy();
     expect(started).toHaveLength(1);
+  });
+});
+
+describe('turning device protection on when the read after it fails', () => {
+  it('counts protection as on from the registered passkey, so new conversations are protected', async () => {
+    const down = { privacy: false };
+    withPrivacy(down);
+    await boot();
+    expect(devicePreferred(getState())).toBe(false);
+    down.privacy = true;
+    actions.keyAdded({ id: 'key-synthetic', credentialId: 'credential-synthetic', createdAt: new Date().toISOString(), lastUsedAt: null, disabled: false });
+    await loadPrivacy();
+    expect(devicePreferred(getState())).toBe(true);
   });
 });

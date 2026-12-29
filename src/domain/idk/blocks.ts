@@ -494,8 +494,15 @@ export interface Anchor {
  * Gives every heading a stable id. An id the writer or B3 already gave is kept, so a reworded
  * heading keeps its links. A heading without one gets one from its words, made unique.
  */
+/**
+ * Ids the article page gives its own parts (its sources, history, "was this useful?" and so on). A
+ * heading given one of these would take the page's links, so a new heading never gets one. The web
+ * client keeps the same list.
+ */
+export const PAGE_ANCHORS: readonly string[] = ['changes', 'useful', 'src', 'toc', 'rel', 'shelf'];
+
 export function withHeadingIds(blocks: readonly unknown[]): unknown[] {
-  const taken = new Set<string>();
+  const taken = new Set<string>(PAGE_ANCHORS);
   for (const b of blocks) {
     if (isObj(b) && (b.t === 'h2' || b.t === 'h3' || b.t === 'h4') && typeof b.id === 'string') taken.add(b.id);
   }

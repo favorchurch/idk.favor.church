@@ -35,9 +35,18 @@ export class PgliteDatabase implements Database {
       CREATE ROLE idk_system NOLOGIN NOINHERIT;
       DO $$ BEGIN EXECUTE format('GRANT CREATE ON DATABASE %I TO idk_migrator', current_database()); END $$;
       SET ROLE idk_migrator;`);
-    for (const name of migrationFiles()) {
-      if (options.upTo !== undefined && name > options.upTo) break;
-      await pglite.exec(readFileSync(join(MIGRATIONS, name), 'utf8'));
+    // The restore drill (db/restore-drill.sh) can hand the tests a schema restored from a dump in
+    // place of the migrations, so the whole suite checks the restored copy. Tests and local runs only.
+    const restored = options.upTo === undefined ? process.env['IDK_TEST_SCHEMA_SQL'] : undefined;
+    if (restored !== undefined && restored !== '') {
+      await pglite.exec(readFileSync(restored, 'utf8'));
+      // A dump empties search_path for the session; the service expects the default back.
+      await pglite.exec('RESET ALL; SET ROLE idk_migrator;');
+    } else {
+      for (const name of migrationFiles()) {
+        if (options.upTo !== undefined && name > options.upTo) break;
+        await pglite.exec(readFileSync(join(MIGRATIONS, name), 'utf8'));
+      }
     }
     await pglite.exec('RESET ROLE;');
     return new PgliteDatabase(pglite);

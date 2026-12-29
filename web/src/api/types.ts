@@ -40,8 +40,10 @@ export interface MeResponse {
   audiences: Audience[];
   viewRoles?: Record<ViewTier, readonly string[]>;
   basecampAvailable?: boolean;
+  basecampFiling?: boolean;
   favorSkillsUrl?: string;
-
+  /** idk can be read from the person's own assistant, so the sidebar offers to connect one. */
+  connectAi?: boolean;
 }
 
 /** Someone named on an article, a history line or a stamp. Only a name and whether it is B3. */
@@ -190,6 +192,7 @@ export interface FilingResult {
 /** GET /v1/connections/basecamp */
 export interface BasecampConnection {
   connected: boolean;
+  reconnect?: boolean;
   /** The Basecamp account requests file as. */
   account?: string;
   /** Set when connecting is not offered here at all, in the service's words. */

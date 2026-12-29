@@ -303,6 +303,25 @@ describe('key rotation', () => {
     expect((await db.admin<{ key_id: string }>('SELECT key_id FROM idk.conversations WHERE id = $1', [rows[0]?.id]))[0]?.key_id).toBe('k-2026a');
   });
 
+  it('pages on from where it stopped: each failed row is passed once and counted once', async () => {
+    const k1 = freshKey();
+    const before = await makeHarness({ db, cipher: testCipher({ keys: { 'k-2026a': k1 } }) });
+    for (let i = 0; i < 6; i += 1) await json(await before.call('ana', 'POST', '/v1/conversations', { title: `Synthetic paged ${String(i)}` }));
+    const rows = await db.admin<{ id: string; title_enc: Uint8Array }>('SELECT id, title_enc FROM idk.conversations ORDER BY owner_id, id');
+    // Two titles moved onto other conversations: the first row and the third.
+    await db.admin('UPDATE idk.conversations SET title_enc = $2 WHERE id = $1', [rows[0]?.id, rows[5]?.title_enc]);
+    await db.admin('UPDATE idk.conversations SET title_enc = $2 WHERE id = $1', [rows[2]?.id, rows[5]?.title_enc]);
+    const cipher = testCipher({ keys: { 'k-2026a': k1, 'k-2026b': freshKey() }, active: 'k-2026b' });
+
+    // Small pages: the first holds both failures, the next starts after them.
+    const first = await rewrapBatch(db, cipher, { limit: 3 });
+    expect(first).toMatchObject({ rewrapped: 3, failed: 2 });
+    const second = await rewrapBatch(db, cipher, { limit: 1000 });
+    expect(second).toMatchObject({ rewrapped: 1, failed: 2, remaining: expect.objectContaining({ conversations: 2 }) });
+    const left = await db.admin<{ id: string }>(`SELECT id FROM idk.conversations WHERE key_id = 'k-2026a' ORDER BY id`);
+    expect(left.map((r) => r.id).sort()).toEqual([rows[0]?.id, rows[2]?.id].sort());
+  });
+
   it('moves only its own environment’s rows on a shared database, and counts the others apart', async () => {
     const elsewhere = await makeHarness({ db, cipher: testCipher({ keys: { 'preview-2026a': freshKey() }, environment: 'preview' }) });
     // More rows from the other environment than one run will try, sorting ahead of ours.

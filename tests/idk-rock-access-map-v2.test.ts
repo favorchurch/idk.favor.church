@@ -98,4 +98,37 @@ describe('Rock access map v2', () => {
     expect(await reader.forEnvironment('preview')).toHaveLength(250);
     expect(logs).toEqual([]);
   });
+
+  it('reads the map in one request, as before paging, if Rock refuses the paged query', async () => {
+    const logs: string[] = [];
+    const asked: string[] = [];
+    const reader = createRockAccessMapV2({ apiUrl: 'https://rock.example.test/api', apiKey: 'synthetic', definedTypeGuid: TYPE,
+      environment: 'preview', log: (message) => logs.push(message), transport: (url) => {
+        const { pathname, searchParams } = new URL(url);
+        const path = pathname.split('/').at(-1) ?? '';
+        const fixed: Record<string, unknown[]> = {
+          DefinedTypes: [{ Id: 7 }], EntityTypes: [{ Id: 8 }],
+          Attributes: [{ Id: 1, Key: 'PrincipalKind' }, { Id: 2, Key: 'PrincipalGuid' }, { Id: 3, Key: 'Campus' }, { Id: 4, Key: 'GroupGuid' }],
+        };
+        if (path === 'DefinedValues') {
+          asked.push(searchParams.toString());
+          // A Rock that does not take $orderby or $skip here.
+          if (searchParams.has('$skip') || searchParams.has('$orderby')) return Promise.resolve(new Response('', { status: 400 }));
+          return Promise.resolve(Response.json([
+            { Id: 1, Value: 'view', IsActive: true }, { Id: 2, Value: 'view', IsActive: false },
+          ]));
+        }
+        if (path !== 'AttributeValues') return Promise.resolve(Response.json(fixed[path] ?? []));
+        const filter = searchParams.get('$filter') ?? '';
+        return Promise.resolve(Response.json([...filter.matchAll(/EntityId eq (\d+)/g)].flatMap((match) => [
+          { EntityId: Number(match[1]), AttributeId: 1, Value: 'SecurityRole' },
+          { EntityId: Number(match[1]), AttributeId: 2, Value: PRINCIPAL },
+          { EntityId: Number(match[1]), AttributeId: 3, Value: 'MNL' },
+        ])));
+      } });
+    // The inactive row is still left out, as before.
+    expect(await reader.forEnvironment('preview')).toHaveLength(1);
+    expect(asked).toHaveLength(2);
+    expect(logs).toEqual(['Rock access map: the paged read was refused; read it in one request instead.']);
+  });
 });

@@ -49,9 +49,10 @@ export function shorten(text: string, max: number): string {
  * nothing said yet (a file added first), the service titles it from the first message instead.
  */
 export async function startConversation(text: string, files: Pick<Attachment, 'name'>[] = []): Promise<string> {
-  // Whether this must be device-protected is unknown after a failed read: read again, and start
-  // nothing rather than guess "standard".
-  if (getState().privacyUnknown) await loadPrivacy();
+  // Read whether this must be device-protected now, not as it was when the tab opened: protection
+  // may have been turned on or off in another tab or on another device since. A failed read keeps
+  // what the tab knew, and after one with nothing known, nothing starts rather than guess "standard".
+  await loadPrivacy();
   if (getState().privacyUnknown) throw new PrivacyUnknownError();
   const conv = devicePreferred(getState())
     ? await api.startDeviceConversation(await deviceKeyForNew())
@@ -105,6 +106,8 @@ export function patchMessage(convId: string, messageId: string, fn: (m: Message)
 function settleArtifact(c: Conversation, next: Artifact | null | undefined): Conversation {
   if (next === undefined) return c;
   if (locked(c.artifact) && next && !locked(next) && c.artifact?.draftId === next.draftId) return c;
+  // An edit's answer may have landed with a newer revision of the same draft first.
+  if (next && c.artifact && c.artifact.draftId === next.draftId && c.artifact.revision > next.revision) return c;
   return { ...c, artifact: next };
 }
 
@@ -194,7 +197,12 @@ async function stream(convId: string, turn: { pending: string; youPending?: stri
   let stillWriting = false;
   try {
     await open((e) => {
-      if (e.event === 'message') token.replyId = e.data.replyId;
+      if (e.event === 'message') {
+        token.replyId = e.data.replyId;
+        // Stop was pressed before the service named the reply: stop it there now, so the model call
+        // ends too and the page hears "stopped" from the service as usual.
+        if (token.stopped) void stopNamed(convId, token);
+      }
       if (e.event === 'done' && e.data.status === 'streaming') stillWriting = true;
       if (e.event === 'done' || e.event === 'error') ended = true;
       applyTurnEvent(convId, e, turn);
@@ -241,30 +249,45 @@ async function stream(convId: string, turn: { pending: string; youPending?: stri
     // The first send is still being answered, by the service (or, with device protection, by the tab
     // that sent it, which seals and hands it back itself: nothing to seal or read back here).
     if (getState().conversations.find((c) => c.id === convId)?.protection === 'device') return;
-    // Read the saved reply until it settles, so the page does not stay on a half-written answer.
-    for (let i = 0; i < SETTLE_READS && !running.has(convId); i += 1) {
-      await pause(SETTLE_EVERY_MS);
-      if (running.has(convId)) return;
-      await loadConversation(convId, true).catch(() => {});
-      const reply = getState().conversations.find((c) => c.id === convId)?.messages.find((m) => m.id === turn.replyId);
-      if (!reply?.streaming) return;
-    }
+    await settle(convId, turn.replyId);
     return;
   }
   // Device protection: the service kept nothing of this turn it can read. Seal it here and hand it back.
   // If that fails, what this tab holds stays on screen: reading the service's copy now would blank it.
   if (!(await sealTurn(convId, turn))) return;
   // The reply as the service saved it (its sources, the request card, a decline) replaces what streamed.
-  if (!running.has(convId)) await loadConversation(convId, true).catch(() => {});
+  if (running.has(convId)) return;
+  await loadConversation(convId, true).catch(() => {});
+  // Cut off mid-reply, the service carries on writing it: read it back until it settles, so the page
+  // does not stay on a half-written answer that blocks the next message.
+  const saved = getState().conversations.find((c) => c.id === convId)?.messages.find((m) => m.id === turn.replyId);
+  if (saved?.streaming) await settle(convId, turn.replyId);
+}
+
+/** Reads the saved reply until it is no longer being written, so the page does not stay on a half-written answer. */
+async function settle(convId: string, replyId: string | null) {
+  for (let i = 0; i < SETTLE_READS && !running.has(convId); i += 1) {
+    await pause(SETTLE_EVERY_MS);
+    if (running.has(convId)) return;
+    await loadConversation(convId, true).catch(() => {});
+    const reply = getState().conversations.find((c) => c.id === convId)?.messages.find((m) => m.id === replyId);
+    if (!reply?.streaming) return;
+  }
 }
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
-/** How often, and how many times, a reply still being written elsewhere is read back: about four minutes. */
+/**
+ * How often, and how many times, a reply still being written elsewhere is read back: about six
+ * minutes, past the five after which the service calls a reply nobody is writing failed (and so
+ * offers to try it again).
+ */
 const SETTLE_EVERY_MS = 2_000;
-const SETTLE_READS = 120;
+const SETTLE_READS = 180;
 
 /** Why a new message did not send, in the service's own words where it gave some. */
 function notSent(error: ApiError): string {
+  if (error.code === 'busy' && error.detail.length === 0) return 'That did not send. idk is still writing the reply before it, here or in another tab. Send it again once that reply has finished.';
+  if (error.notFound) return 'That did not send. This conversation is no longer here, perhaps deleted in another tab.';
   const detail = error.detail.join(' ').trim();
   return `That did not send. ${detail || 'Try it again.'}`;
 }
@@ -355,20 +378,30 @@ export async function runTurn(id: string, text: string, files: Attachment[] = []
   );
 }
 
-/** Stops the reply being written, by its id. What has arrived stays, and is marked stopped. */
+/**
+ * Stops the reply being written, by its id. What has arrived stays, and is marked stopped. Before
+ * the service has named the reply, the stop waits for the name: cutting the read alone would leave
+ * the service writing (and the model running) with the page showing nothing of it.
+ */
 export async function stopTurn(id: string) {
   const token = running.get(id);
-  if (!token) return;
+  if (!token || token.stopped) return;
   token.stopped = true;
-  if (token.replyId) {
-    try {
-      await api.stopTurn(id, token.replyId);
-      return;
-    } catch {
-      // The service did not hear it. Stop reading here, so the page stops changing.
-    }
+  if (token.replyId) return stopNamed(id, token);
+  // A service that never names it: stop reading after a while, as before.
+  setTimeout(() => { if (token.replyId === null) token.controller.abort(); }, STOP_UNNAMED_MS);
+}
+
+/** How long a stop waits for the service to name the reply before it stops reading instead. */
+const STOP_UNNAMED_MS = 3_000;
+
+async function stopNamed(convId: string, token: Running) {
+  try {
+    await api.stopTurn(convId, token.replyId!);
+  } catch {
+    // The service did not hear it. Stop reading here, so the page stops changing.
+    token.controller.abort();
   }
-  token.controller.abort();
 }
 
 /** The reply to the last thing the person said. Anything B3 sent since is not it. */
@@ -412,6 +445,19 @@ export async function retry(id: string) {
     }),
   );
   await stream(id, turn, (onEvent, signal) => api.retryTurn(id, reply.id, onEvent, signal, again));
+}
+
+/**
+ * Opened while a reply is still being written by the service (the page was reloaded, or left mid-reply):
+ * reads it back until it settles. Not while this tab runs a turn, and not for device protection, whose
+ * replies are written and sealed by the tab that sent them.
+ */
+export async function followWriting(id: string) {
+  if (running.has(id)) return;
+  const c = getState().conversations.find((x) => x.id === id);
+  if (!c || c.protection === 'device') return;
+  const writing = c.messages.find((m) => m.from === 'idk' && m.streaming);
+  if (writing) await settle(id, writing.id);
 }
 
 /** Reads the conversation again, for what B3 sent while the page was elsewhere. Never during a turn. */

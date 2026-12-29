@@ -22,14 +22,16 @@ export async function renameConversation(
 ): Promise<RenameOutcome> {
   return db.transaction(scopeOf(person), async (tx) => {
     const owner = person.principal.id;
-    const conversation = await ownedConversation(tx, sealer, owner, id);
+    // Held for the rename, so a delete that lands meanwhile waits for it, or wins and this finds nothing.
+    const conversation = await ownedConversation(tx, sealer, owner, id, 'write');
     if (conversation === null) return { kind: 'not_found' as const };
     if (conversation.protection === 'device') return { kind: 'device_protected' as const };
     const at = new Date(now).toISOString();
     // The title is sealed like every other title (0013); a plaintext title is refused by the database.
-    await tx.query(`UPDATE idk.conversations SET title_enc = $3, key_id = $4, updated_at = $5
+    const updated = await tx.query(`UPDATE idk.conversations SET title_enc = $3, key_id = $4, updated_at = $5
       WHERE owner_id = $1 AND id = $2 AND deleted_at IS NULL`,
     [owner, id, await sealer.text(title, bind.conversationTitle(owner, id)), sealer.keyId, at]);
+    if (updated.rowCount !== 1) return { kind: 'not_found' as const };
     return { kind: 'renamed' as const, id, title, updatedAt: at };
   });
 }

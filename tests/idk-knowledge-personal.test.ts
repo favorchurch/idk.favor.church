@@ -29,6 +29,13 @@ describe('stars', () => {
     expect((await h.json<{ personal: { stars: string[] } }>('ana', '/v1/me/knowledge')).body.personal.stars).toEqual([]);
   });
 
+  it('takes a star off by the same slug it was put on by', async () => {
+    expect((await h.call('ana', '/v1/me/stars/weekend-email', { method: 'PUT' })).status).toBe(204);
+    expect((await h.json<{ personal: { stars: string[] } }>('ana', '/v1/me/knowledge')).body.personal.stars).toEqual(['weekend-email']);
+    expect((await h.call('ana', '/v1/me/stars/weekend-email', { method: 'DELETE' })).status).toBe(204);
+    expect((await h.json<{ personal: { stars: string[] } }>('ana', '/v1/me/knowledge')).body.personal.stars).toEqual([]);
+  });
+
   it('drops an article from the corner without a trace once the person may no longer read it', async () => {
     expect((await h.call('olu', `/v1/me/stars/${A.leaders}`, { method: 'PUT' })).status).toBe(204);
     expect((await h.call('olu', '/v1/me/reading', { method: 'POST', body: { articleId: A.leaders, version: 1, section: null, progress: 0.5 } })).status).toBe(200);
@@ -256,6 +263,24 @@ describe('contributions', () => {
     });
     expect(taken.body).not.toMatchObject({ id: first.body.id });
   });
+
+  it('gives back the correction already taken when it is sent again after the article changed', async () => {
+    const clientId = '00000000-0000-4000-8000-0000000c0de2';
+    const opened = await h.current(A.email);
+    const send = async () => h.json<{ id: string }>('ben', '/v1/knowledge/contributions', {
+      method: 'POST',
+      body: {
+        articleId: A.email, baseRevisionId: opened, title: 'The weekend email', summary: 'How the weekend email request works.',
+        blocks: [{ t: 'answer', text: 'Send the brief by **Monday noon**.[^1]' }, paragraph('Sent again after a lost answer.')], note: 'Again.', clientId,
+      },
+    });
+    const first = await send();
+    expect(first.status).toBe(201);
+    await h.publish(A.email, [paragraph('B3 updated it before the retry.')], { title: 'The weekend email' });
+    const again = await send();
+    expect(again.status).toBe(201);
+    expect(again.body.id).toBe(first.body.id);
+  });
 });
 
 describe('endorsements', () => {
@@ -376,5 +401,18 @@ describe('saved grounded answers', () => {
     // Another person never learns anything about these messages.
     const other = await savedAnswerVisibility(h.db, people.olu, all);
     expect([other.displayable.size, other.withheld.size]).toEqual([0, 0]);
+  });
+});
+
+describe('a source check', () => {
+  it('is shown only for the version it checked', async () => {
+    const checked = await h.current(A.email);
+    await h.db.admin(`INSERT INTO idk.article_checks (article_id, revision_id, checked_at, result) VALUES ($1, $2, now(), 'changed')`, [A.email, checked]);
+    const before = await h.json<{ check: { result: string } | null }>('ana', '/v1/knowledge/articles/weekend-email');
+    expect(before.body.check).toMatchObject({ result: 'changed' });
+    // B3 publishes the fix: nothing has checked the new version yet.
+    await h.publish(A.email, [paragraph('Synthetic fix after the source changed.')], { title: 'The weekend email' });
+    const after = await h.json<{ check: unknown }>('ana', '/v1/knowledge/articles/weekend-email');
+    expect(after.body.check).toBeNull();
   });
 });

@@ -59,6 +59,9 @@ export function lander(surface: Surface) {
     },
     /** A navigation that should leave the page where it is scrolled. */
     stay() {
+      // A landing still looking for its section belongs to the page being left: it must not
+      // scroll the page gone back to.
+      giveUp();
       waiting = null;
     },
     /** The destination is on the page. Lands whatever was waiting for it, once. */

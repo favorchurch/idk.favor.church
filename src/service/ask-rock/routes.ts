@@ -114,6 +114,11 @@ const DraftAnswerSchema = z.object({
     .default([]),
 });
 
+/** Said in place of the model's reply when the draft it changed was sent, or ended, while it was
+ *  answering: the reply would describe changes that are never saved. */
+const DRAFT_GONE_REPLY =
+  'That request was sent or closed while I was answering, so nothing in it changed. If you need something new or different, start a new request.';
+
 /** A sent request whose template has since been retired: it was sent, and nothing more is needed. */
 const SENT_BUT_TEMPLATE_GONE =
   'This request was already sent. Its form has since been retired, so idk can’t show it here any more. Nothing more needs sending.';
@@ -491,12 +496,19 @@ export function createAskRockRoutes(deps: AskRockDependencies): RouteDefinition[
             }
           }
         }
+        // The draft this turn changed was sent or ended meanwhile: nothing is saved to it, so the
+        // reply must not say it was changed.
+        const gone = draftUpdate !== null && draftUpdate.existingId !== null && next === null;
+        const said = gone ? DRAFT_GONE_REPLY : reply;
+        const told: Conversation = gone
+          ? { ...conversation, messages: conversation.messages.map((m, i, all) => (i === all.length - 1 ? { ...m, text: said } : m)) }
+          : conversation;
         // A template switch starts a new draft, and the conversation follows it.
-        const saved: Conversation = next === null ? conversation : { ...conversation, draftId: next.draft.draftId };
+        const saved: Conversation = next === null ? told : { ...told, draftId: next.draft.draftId };
         // Everything the page is told is prepared before the commit, so nothing can fail after it.
         const outcome: AskRockTurnEvent[] = [...events];
         if (next !== null) outcome.push({ event: 'artifact.updated', data: { artifact: await artifactFor(next, viewer) } });
-        outcome.push({ event: 'message.delta', data: { text: reply } });
+        outcome.push({ event: 'message.delta', data: { text: said } });
         if (declined !== null) outcome.push(declined);
         outcome.push({ event: 'turn.completed', data: {} });
         if (next !== null) {

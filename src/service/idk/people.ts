@@ -9,10 +9,21 @@ import type { PeopleNames, PersonName } from '../../ports/idk/people.js';
 
 const MAX_NAME = 120;
 
-/** One line, no control characters, at most 120 characters. Empty when nothing is left. */
+/**
+ * Characters that change how a name reads without showing: direction overrides and isolates (which
+ * can make "Ana" read as another name, or a byline seem to be B3's), zero-width spaces and the
+ * byte-order mark. The zero-width joiner stays, since emoji sequences need it.
+ */
+const INVISIBLE = /[\u061c\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]+/g;
+
+/**
+ * One line, no control or invisible formatting characters, at most 120 characters (never half of
+ * one). Empty when nothing is left.
+ */
 export function cleanName(raw: string): string {
   // eslint-disable-next-line no-control-regex
-  return raw.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_NAME).trim();
+  const line = raw.replace(INVISIBLE, '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return Array.from(line).slice(0, MAX_NAME).join('').trim();
 }
 
 export const firstNameOf = (name: string): string => name.split(' ')[0] ?? name;

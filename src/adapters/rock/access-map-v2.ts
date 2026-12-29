@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { GrantEnvironment } from '../../ports/idk/identity.js';
 import type { AccessMapGrant, AccessMapGrantKind } from '../../domain/idk/access-v2.js';
+import { RockAccessError } from './internal-access.js';
 import { createRockGet, idBatches, type RockReaderOptions } from './rest.js';
 
 const GRANTS: readonly string[] = ['tier-leaders', 'tier-staff', 'tier-admins', 'view', 'edit', 'bots', 'ask-testers', 'operate'];
@@ -49,10 +50,23 @@ export function createRockAccessMapV2(options: RockReaderOptions & {
     // A map larger than MAX_ROWS is refused as a whole rather than read in part.
     const seen = new Map<number, z.infer<typeof Value>>();
     for (let skip = 0; ; skip += PAGE) {
-      const page = await get('DefinedValues', {
-        $filter: `DefinedTypeId eq ${typeId} and IsActive eq true`, $select: 'Id,Value,IsActive', $orderby: 'Id',
-        $top: String(PAGE), $skip: String(skip),
-      }, Value);
+      let page: z.infer<typeof Value>[];
+      try {
+        page = await get('DefinedValues', {
+          $filter: `DefinedTypeId eq ${typeId} and IsActive eq true`, $select: 'Id,Value,IsActive', $orderby: 'Id',
+          $top: String(PAGE), $skip: String(skip),
+        }, Value);
+      } catch (error) {
+        // If Rock refuses the paged query itself (its first page answers 400), read the map as it was
+        // read before paging: one request, up to 100 rows. A map that small reads the same either way,
+        // so people keep their access rather than losing every grant from Rock.
+        if (skip !== 0 || !(error instanceof RockAccessError) || !/HTTP 400\b/.test(error.message)) throw error;
+        options.log('Rock access map: the paged read was refused; read it in one request instead.');
+        const values = await get('DefinedValues', { $filter: `DefinedTypeId eq ${typeId}`, $select: 'Id,Value,IsActive', $top: '101' }, Value);
+        if (values.length >= 101) throw new Error('access map exceeds limit', { cause: error });
+        for (const value of values) seen.set(value.Id, value);
+        break;
+      }
       const before = seen.size;
       for (const value of page) seen.set(value.Id, value);
       if (seen.size > MAX_ROWS) throw new Error('access map exceeds limit');

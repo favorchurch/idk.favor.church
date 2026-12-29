@@ -1,4 +1,5 @@
 import type { EnvSource } from '../../../config/environment.js';
+import { TOOL_BY_NAME } from '../mcp/tools.js';
 
 /**
  * Stewardship settings, read from environment variable names (values never logged). Every limit
@@ -33,6 +34,15 @@ export interface StewardConfig {
    * sent to the other one. Set with `IDK_STEWARD_KEEP_SUBMISSIONS=enabled`. Absent: false.
    */
   readonly keepSubmissions?: boolean;
+  /**
+   * Optional per-subject tool allowlist for direct worker JWT callers (`IDK_WORKER_SUBJECTS` +
+   * `IDK_WORKER_TOOLS`). Bridge identities enforce their own tool lists independently.
+   */
+  readonly workerToolLimits?: {
+    readonly subjects: ReadonlySet<string>;
+    readonly tools: ReadonlySet<string>;
+    readonly forbidAudienceChange: boolean;
+  };
 }
 
 function positive(raw: string | undefined, fallback: number, max: number): number {
@@ -46,10 +56,30 @@ function positive(raw: string | undefined, fallback: number, max: number): numbe
 
 const SPACE_KEY = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
+function workerToolLimitsFromEnv(env: EnvSource): StewardConfig['workerToolLimits'] {
+  const rawTools = env['IDK_WORKER_TOOLS']?.trim() ?? '';
+  const rawForbid = env['IDK_WORKER_FORBID_AUDIENCE_CHANGE']?.trim() ?? '';
+  if (rawTools === '' && rawForbid === '') return undefined;
+  const subjects = (env['IDK_WORKER_SUBJECTS'] ?? '').split(',').map((s) => s.trim()).filter((s) => s !== '');
+  if (subjects.length === 0) throw new Error('IDK_WORKER_TOOLS requires IDK_WORKER_SUBJECTS.');
+  if (rawForbid !== '' && rawForbid !== 'enabled') {
+    throw new Error('IDK_WORKER_FORBID_AUDIENCE_CHANGE must be "enabled" when set.');
+  }
+  const names = rawTools.split(',').map((s) => s.trim()).filter((s) => s !== '');
+  if (names.length === 0) throw new Error('IDK_WORKER_TOOLS must name at least one tool.');
+  if (names.some((name) => !TOOL_BY_NAME.has(name))) throw new Error('IDK_WORKER_TOOLS names an unknown tool.');
+  return {
+    subjects: new Set(subjects),
+    tools: new Set(names),
+    forbidAudienceChange: rawForbid === 'enabled',
+  };
+}
+
 export function stewardConfigFromEnv(env: EnvSource): StewardConfig {
   const origin = env['IDK_SERVICE_ORIGIN']?.trim();
   const spaces = (env['IDK_STEWARD_CHAT_SPACES'] ?? '').split(',').map((s) => s.trim()).filter((s) => s !== '');
   if (spaces.some((s) => !SPACE_KEY.test(s))) throw new Error('A chat space key is lower case words joined by dashes.');
+  const workerToolLimits = workerToolLimitsFromEnv(env);
   return {
     serviceOrigin: origin === undefined || origin === '' ? null : new URL(origin).origin,
     gapSendsPerDay: positive(env['IDK_GAP_SENDS_PER_DAY'], 20, 1000),
@@ -62,5 +92,6 @@ export function stewardConfigFromEnv(env: EnvSource): StewardConfig {
     stewardSubject: env['IDK_STEWARD_SUBJECT']?.trim() || 'worker:bananabot',
     runnerActor: 'runner:steward',
     keepSubmissions: env['IDK_STEWARD_KEEP_SUBMISSIONS']?.trim() === 'enabled',
+    ...(workerToolLimits === undefined ? {} : { workerToolLimits }),
   };
 }

@@ -12,7 +12,39 @@ import { releaseAll } from '../services/attachments';
 import { startLive } from '../services/live';
 import { boot } from '../store/boot';
 import { useStore, useViewer } from '../store/store';
-import { useRoute, type Route } from './router';
+import { useRoute, type Route, type RouteName } from './router';
+
+const SITE = 'idk.favor.church';
+
+/** The kind of page, never its content: an article's or a conversation's own title stays out of
+ * the tab, the browser's history and anything that syncs them. */
+const PLACE: Partial<Record<RouteName, string>> = {
+  conversation: 'conversation',
+  knowledge: 'knowledge',
+  explore: 'knowledge',
+  category: 'knowledge',
+  section: 'knowledge',
+  index: 'knowledge',
+  collections: 'knowledge',
+  collection: 'knowledge',
+  record: 'knowledge',
+  sent: 'knowledge',
+  yours: 'knowledge',
+  article: 'article',
+  edit: 'editor',
+  new: 'editor',
+  escalations: 'needs a person',
+  escalation: 'needs a person',
+  questions: 'questions sent to B3',
+  question: 'questions sent to B3',
+  model: 'model',
+  you: 'what idk knows about you',
+};
+
+export function titleFor(name: RouteName, phase: string): string {
+  const place = phase === 'signed-out' ? 'sign in' : phase === 'ready' ? PLACE[name] : undefined;
+  return place ? `${place} · ${SITE}` : SITE;
+}
 
 function page(route: Route) {
   switch (route.name) {
@@ -77,8 +109,8 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    document.title = 'idk.favor.church';
-  }, [route.path]);
+    document.title = titleFor(route.name, phase);
+  }, [route.name, phase]);
 
   // B3's activity, questions with B3, and the 30 days on files, only while someone is signed in.
   useEffect(() => (phase === 'ready' ? startLive() : undefined), [phase]);

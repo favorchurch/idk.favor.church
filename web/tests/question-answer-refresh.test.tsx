@@ -54,4 +54,39 @@ describe('adding an answer', () => {
     expect(el.textContent).not.toContain('couldn’t open that page');
     await unmount();
   });
+
+  it('reads the question again when it was taken back meanwhile, and stops offering the form', async () => {
+    let reads = 0;
+    setFetch((input, init) => {
+      const method = (init?.method ?? 'GET').toUpperCase();
+      const answer = (status: number, value: unknown) =>
+        Promise.resolve(new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } }));
+      if (input === `/v1/admin/gaps/${ID}` && method === 'GET') {
+        reads += 1;
+        return answer(200, { gap: reads === 1 ? GAP : { ...GAP, status: 'withdrawn', kept: false, shared: null }, answers: [] });
+      }
+      if (input === `/v1/admin/gaps/${ID}/answers` && method === 'POST') {
+        return answer(409, { error: 'not_kept', detail: ['This question was taken back or closed. There is nothing to answer.'] });
+      }
+      return answer(404, { error: 'not_found' });
+    });
+    update((s) => ({ ...s, phase: 'ready', capabilities: ['ask', 'operate'] }));
+    const { el, unmount } = await render(<QuestionPage id={ID} />);
+    await settle();
+    expect(el.textContent).toContain('Synthetic summary of a question.');
+    const box = el.querySelector<HTMLTextAreaElement>('#q-body');
+    if (!box) throw new Error('no answer box');
+    await act(async () => {
+      const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set;
+      set?.call(box, 'A synthetic answer.');
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => el.querySelector('form')?.requestSubmit());
+    await settle();
+    expect(reads).toBe(2);
+    expect(el.querySelector('form')).toBeNull();
+    expect(el.textContent).toContain('nothing to answer');
+    expect(el.textContent).not.toContain('Synthetic summary of a question.');
+    await unmount();
+  });
 });

@@ -3,4 +3,4 @@
 export { PgDatabase, withoutSslParameters, type PgDatabaseOptions } from './pg-database.js';
 export { SUPABASE_ROOT_CA_2021 } from './supabase-ca.js';
 export { PostgresCapabilityGrants } from './identity-grants.js';
-export { PostgresSessionStore, MAX_SESSION_STORE_TTL_SECONDS, SESSION_STORE_ACTOR, type PostgresSessionStoreOptions } from './session-store.js';
+export { PostgresSessionStore, MAX_LINK_STORE_TTL_SECONDS, MAX_SESSION_STORE_TTL_SECONDS, SESSION_STORE_ACTOR, type PostgresSessionStoreOptions } from './session-store.js';

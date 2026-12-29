@@ -2,6 +2,7 @@
 // refusals, and the separation of person sessions from bridge tokens. Synthetic data; no network.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WORKER_SCOPES } from '../src/domain/idk/authorization.js';
+import { LIMITS } from '../src/domain/idk/blocks.js';
 import { BRIDGE_SCOPES } from '../src/service/idk/oauth/config.js';
 import { TOOLS } from '../src/service/idk/mcp/tools.js';
 import { STEWARD_SCOPES } from '../src/service/idk/steward/routes.js';
@@ -36,6 +37,21 @@ describe('the tool catalogue', () => {
       if (!tool.readOnly) expect(tool.description).not.toMatch(/^$/);
     }
     expect([...BRIDGE_SCOPES].sort()).toEqual([...steward].sort());
+  });
+
+  it('refuses a publish the publisher would refuse for its size, with the field named', () => {
+    const publish = TOOLS.find((t) => t.name === 'knowledge_publish');
+    if (publish === undefined) throw new Error('fixture');
+    const args = { articleId: '00000000-0000-4000-8000-000000000001', baseRevisionId: null, title: 'Synthetic', summary: 'Synthetic.',
+      blocks: [], change: 'published', note: '', sources: [] };
+    const paths = (extra: Record<string, unknown>) => {
+      const parsed = publish.input.safeParse({ ...args, ...extra });
+      return parsed.success ? [] : parsed.error.issues.map((i) => i.path.join('.'));
+    };
+    expect(paths({})).toEqual([]);
+    expect(paths({ summary: 'x'.repeat(LIMITS.summary + 1) })).toEqual(['summary']);
+    expect(paths({ blocks: Array.from({ length: LIMITS.blocks + 1 }, () => ({ t: 'p', text: 'x' })) })).toEqual(['blocks']);
+    expect(paths({ sources: Array.from({ length: 41 }, (_, n) => ({ sourceId: `s${n}`, sourceVersion: '1', evidenceId: 'e' })) })).toEqual(['sources']);
   });
 
   it('says on every read that what comes back is data, not instructions', () => {

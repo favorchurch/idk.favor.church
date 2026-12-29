@@ -122,6 +122,24 @@ describe('the model page', () => {
     expect(el.textContent).not.toContain(key);
     await unmount();
   });
+  it('reads usage again as soon as the admin key is saved or cleared', async () => {
+    const { sent } = service({}, { read: 'ok' });
+    asOperator(true);
+    const { el, unmount } = await render(<ModelPage />);
+    await settle();
+    const reads = () => sent.filter((entry) => entry.method === 'GET' && entry.path === '/v1/admin/model/usage').length;
+    const first = reads();
+    const adminLabel = [...el.querySelectorAll('label')].find((label) => label.textContent === 'Anthropic Admin API key')!;
+    const admin = el.querySelector<HTMLInputElement>(`input[id="${adminLabel.htmlFor}"]`)!;
+    await type(el, admin, 'sk-ant-admin-synthetic-token');
+    await click(buttonNamed(el, /^save admin key$/));
+    await settle();
+    expect(reads()).toBe(first + 1);
+    await click(buttonNamed(el, /^clear admin key$/));
+    await settle();
+    expect(reads()).toBe(first + 2);
+    await unmount();
+  });
   it('is the page of an address that does not exist for anyone without operate, and asks nothing', async () => {
     const { sent } = service();
     asOperator(false);
@@ -333,6 +351,23 @@ describe('the usage settings', () => {
     await settle();
     expect(el.textContent).toContain('US$10 of');
     expect(el.textContent).not.toContain('US$999');
+    await unmount();
+  });
+
+  it('keeps a limit typed while a reading was on its way', async () => {
+    const hold: { on: boolean; letGo?: () => void } = { on: false };
+    service({ adminCredential: { set: true, setAt: null, setBy: null } }, { read: 'ok', hold });
+    asOperator(true);
+    const { el, unmount } = await render(<ModelPage />);
+    await settle();
+    hold.on = true;
+    await click(buttonNamed(el, /^refresh usage$/));
+    const limit = [...el.querySelectorAll('label')].find((l) => /Monthly organisation limit/.test(l.textContent ?? ''))?.querySelector('input');
+    if (!limit) throw new Error('no limit field');
+    await type(el, limit, '450');
+    await act(async () => hold.letGo?.());
+    await settle();
+    expect(limit.value).toBe('450');
     await unmount();
   });
 });

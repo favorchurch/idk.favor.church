@@ -126,9 +126,11 @@ async function rewrapRow(cipher: FieldCipher, spec: SealedTable, row: Row): Prom
 }
 
 /**
- * Rewrap up to `limit` rows onto the active key. Within one run, rows that fail are passed over
- * (they stay first in key order, so the offset skips them) and the scan stops after `limit` rows
- * have moved or `scanLimit` rows have been tried.
+ * Rewrap up to `limit` rows onto the active key. Each table is read in key order from where the
+ * last page ended, so a row that failed, or that another run holds locked, is passed over once and
+ * never counted twice. Paging by position instead let two runs at once skip good rows and count
+ * the same failure twice. The scan stops after `limit` rows have moved or `scanLimit` rows have
+ * been tried.
  */
 export async function rewrapBatch(
   db: Database, cipher: FieldCipher, options: { readonly limit?: number; readonly scanLimit?: number } = {},
@@ -141,18 +143,21 @@ export async function rewrapBatch(
   let failed = 0;
   let scanned = 0;
   for (const spec of SEALED_TABLES) {
-    let failedHere = 0;
+    let after: readonly unknown[] | null = null;
     for (;;) {
       if (rewrapped >= limit || scanned >= scanLimit) break;
       const page = Math.min(50, limit - rewrapped);
       const columns = [...Object.keys(spec.packed), ...Object.keys(spec.headers ?? {})];
-      const moved = await db.transaction(SYSTEM, async (tx) => {
+      const from: readonly unknown[] | null = after;
+      const moved: { seen: number; ok: number; bad: number; last: unknown[] | null } = await db.transaction(SYSTEM, async (tx) => {
+        const keys = spec.key.map((k) => `t.${k}`);
+        const past: string = from === null ? '' : `AND (${keys.join(', ')}) > (${spec.key.map((_, i) => `$${String(i + 4)}`).join(', ')})`;
         const rows = await tx.query<Row>(
-          `SELECT ${[...spec.key.map((k) => `t.${k}`), ...(spec.extra === undefined ? [] : [spec.extra]), ...columns.map((c) => `t.${c}`)].join(', ')}
+          `SELECT ${[...keys, ...(spec.extra === undefined ? [] : [spec.extra]), ...columns.map((c) => `t.${c}`)].join(', ')}
            FROM idk.${spec.table} t ${spec.join ?? ''}
-           WHERE t.key_id <> $1 AND t.key_id = ANY($4::text[])
-           ORDER BY ${spec.key.map((k) => `t.${k}`).join(', ')}
-           OFFSET $2 LIMIT $3 FOR UPDATE OF t SKIP LOCKED`, [active, failedHere, page, held]);
+           WHERE t.key_id <> $1 AND t.key_id = ANY($3::text[]) ${past}
+           ORDER BY ${keys.join(', ')}
+           LIMIT $2 FOR UPDATE OF t SKIP LOCKED`, [active, page, held, ...(from ?? [])]);
         let ok = 0;
         let bad = 0;
         for (const row of rows.rows) {
@@ -173,12 +178,13 @@ export async function rewrapBatch(
             [active, ...Object.values(changed), ...spec.key.map((k) => row[k])]);
           ok += 1;
         }
-        return { seen: rows.rows.length, ok, bad };
+        const last = rows.rows.at(-1);
+        return { seen: rows.rows.length, ok, bad, last: last === undefined ? null : spec.key.map((k) => last[k]) };
       });
       rewrapped += moved.ok;
       failed += moved.bad;
-      failedHere += moved.bad;
       scanned += moved.seen;
+      after = moved.last ?? after;
       if (moved.seen < page) break;
     }
   }

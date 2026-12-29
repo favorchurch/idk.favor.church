@@ -3,19 +3,20 @@
 // beside them when one is needed.
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ApiError } from '../api/http';
-import { Link, navigate, useRoute } from '../app/router';
+import { Link, navigate, parse, useRoute } from '../app/router';
 import type { Attachment, Conversation, Message } from '../data/types';
 import { AttachmentChip, Composer } from '../components/Composer';
-import { RequestPanel, STATE_LABEL, STATE_TONE } from '../components/RequestPanel';
+import { RequestPanel, requestStatus, STATE_TONE } from '../components/RequestPanel';
 import { GapReceipt, GapSheet } from '../components/Gap';
 import { OwnAIButton } from '../components/OwnAI';
+import { BasecampConnect, BasecampOutcome } from '../components/BasecampConnect';
 import { OutOfUsage, UsageMeter } from '../components/Usage';
 import { useUsage } from '../services/usage';
 import { ago, BasecampMark, Dots, Icon, Prose, Stripe } from '../components/ui';
-import { contextOf, PrivacyUnknownError, REQUEST_OPENER, retry, runTurn, startConversation, STARTERS, stopTurn, takeOffer } from '../services/ask';
+import { contextOf, followWriting, PrivacyUnknownError, replyToRetry, REQUEST_OPENER, retry, runTurn, startConversation, STARTERS, stopTurn, takeOffer } from '../services/ask';
 import { conversationsOf, readable, stampState } from '../store/access';
 import { setCorner, setSearching } from '../store/layout';
-import { actions, devicePreferred, isLocked, loadConversation, refreshConversations, shownTitle, useStore, useViewer } from '../store/store';
+import { actions, devicePreferred, getState, isLocked, loadConversation, refreshConversations, shownTitle, useStore, useViewer } from '../store/store';
 import { PASSKEY_TROUBLE, PRIVACY } from '../data/privacy';
 import { DeviceError, unlock } from '../services/device';
 import { Confirm } from '../components/ui';
@@ -77,6 +78,26 @@ export function HomePage() {
     });
     return starting;
   };
+  // Leaving the page without sending: a conversation started only to hold files has nothing in it,
+  // and the files go with the composer, so it goes too rather than sitting empty in the list.
+  // Leaving for that very conversation keeps it.
+  useEffect(
+    () => () => {
+      const pending = started.current;
+      if (!pending) return;
+      void pending
+        .then((cid) => {
+          const there = parse(location.href);
+          if (there.name === 'conversation' && there.id === cid) return;
+          const c = getState().conversations.find((x) => x.id === cid);
+          if (!c || c.messages.length || c.busy || c.artifact) return;
+          return actions.deleteConversation(viewer.id, cid);
+        })
+        .catch(() => {});
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once, when the page goes
+    [],
+  );
   // While a send is starting its conversation, a second send would start another one.
   const [sending, setSending] = useState(false);
 
@@ -106,40 +127,18 @@ export function HomePage() {
     document.getElementById('ask-input')?.focus();
   }
 
-  function connectBasecamp() {
-    setTrouble('');
-    void actions.setBasecamp(true).catch(() => setTrouble('Basecamp didn’t open. Try connecting again.'));
-  }
-
-  // Ask comes with a Basecamp connection. Without one, Ask is still here, greyed out, and one button
-  // connects it. Requests and answers go out as the person, so it is their Basecamp, not a shared one.
-  const locked = !canAsk;
-  // Connected, yet no Ask: the connection lapsed, or it is not the account the person uses at Favor.
-  const lapsed = locked && state.basecampConnected;
-  const lockedHint = trouble || (!state.basecampAvailable
-    ? 'Ask opens once Basecamp is set up for idk.'
-    : lapsed
-      ? 'Ask needs the Basecamp account you use at Favor. Connect it again to carry on.'
-      : 'Connect your Basecamp to start. idk files your requests as you.');
-
   return (
     <div className="home">
       <div className="home__in">
         <h1 className="title home__hi">what do you need, {viewer.first.toLowerCase()}?</h1>
         <p className="home__scope">
-          {viewer.idkRock || locked
+          {viewer.idkRock
             ? 'Tell idk what you need from Tech and it drafts the Basecamp request with you. Or ask how anything works at Favor.'
-            : 'Ask how anything works at Favor. idk answers from what B3 has checked, and says so when it does not know.'}
+            : canAsk
+              ? 'Ask how anything works at Favor. idk answers from what B3 has checked, and says so when it does not know.'
+              : 'Find answers in the knowledge B3 has checked.'}
         </p>
-        {locked ? <ConnectComposer
-          hint={lockedHint}
-          alert={trouble !== ''}
-          action={state.basecampAvailable ? (
-            <button className="btn btn--ink composer__connect" onClick={connectBasecamp}>
-              <BasecampMark size={18} /> {lapsed ? 'reconnect Basecamp' : 'connect your Basecamp'}
-            </button>
-          ) : null}
-        /> : <>{availability?.reason && <OutOfUsage reason={availability.reason} resetsAt={availability.resetsAt} action={<OwnAIButton className="btn btn--ink" label="use your own AI" question={text} />} />}<HeldWhileOut out={Boolean(availability?.reason)}><Composer
+        {!canAsk ? <Link className="btn btn--ink" to="/knowledge">open your knowledge</Link> : <>{availability?.reason && <OutOfUsage reason={availability.reason} resetsAt={availability.resetsAt} action={<OwnAIButton className="btn btn--ink" label="use your own AI" question={text} />} />}<HeldWhileOut out={Boolean(availability?.reason)}><Composer
           value={text}
           onChange={setText}
           onSend={send}
@@ -151,36 +150,42 @@ export function HomePage() {
           hint={trouble || (viewer.idkRock ? 'Nothing is filed until you confirm it.' : 'idk says so when it does not know.')}
           {...(protectedNew ? { noFiles: PRIVACY.noFiles } : {})}
         /></HeldWhileOut></>}
-        {!locked && <PrivacyLine device={protectedNew} />}
-        <div className="starts" data-locked={locked || undefined}>
+        {canAsk && <PrivacyLine device={protectedNew} />}
+        <div className="starts">
           <div className="starts__req" role="group" aria-labelledby="starts-req">
               <p className="starts__label" id="starts-req">
                 <BasecampMark size={16} /> Start a request to Tech
               </p>
-              <div className="starts__row">
-                {STARTERS.map((s) => (
-                  <button key={s.kind} className="chip chip--paper" disabled={!viewer.idkRock} onClick={() => fill(s.text)}>
-                    {s.label.replace(/^(report|request) /, '')}
-                  </button>
-                ))}
-              </div>
-              {!locked && <div className={viewer.idkRock ? 'starts__row starts__row--own' : 'starts__row starts__row--quiet'}>
-                {viewer.idkRock ? <>
-                  <span className="starts__or">or file it with</span>
-                  <OwnAIButton className={nearLimit && !availability?.reason ? 'btn btn--ink' : 'asklink'} label="your own AI" />
-                  {usage?.percent != null && <UsageMeter percent={usage.percent} resetsAt={usage.resetsAt} />}
-                </> : state.basecampAvailable
-                  ? <button className="asklink" onClick={connectBasecamp}>Connect Basecamp</button>
-                  : <span className="starts__or">Requests need a Basecamp connection.</span>}
-              </div>}
+              <BasecampOutcome />
+              {viewer.idkRock ? (
+                <>
+                  <div className="starts__row">
+                    {STARTERS.map((s) => (
+                      <button key={s.kind} className="chip chip--paper" onClick={() => fill(s.text)}>
+                        {s.label.replace(/^(report|request) /, '')}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="starts__row starts__row--own">
+                    <span className="starts__or">or file it with</span>
+                    <OwnAIButton className={nearLimit && !availability?.reason ? 'btn btn--ink' : 'asklink'} label="your own AI" />
+                    {usage?.percent != null && <UsageMeter percent={usage.percent} resetsAt={usage.resetsAt} />}
+                  </div>
+                </>
+              ) : state.basecampAvailable ? (
+                <div className="starts__row starts__row--quiet">
+                  <span className="starts__or">Connect your own Basecamp account to make requests to Tech.</span>
+                  <BasecampConnect className="btn btn--line" reconnect={state.basecampReconnect} />
+                </div>
+              ) : (
+                <div className="starts__row starts__row--quiet">
+                  <span className="starts__or">Basecamp connections are unavailable here. You can file directly in Basecamp.</span>
+                  <Link className="asklink" to="/you#basecamp">Basecamp settings</Link>
+                </div>
+              )}
             </div>
-          {!viewer.idkRock && !locked && <div className="starts__row starts__row--own"><OwnAIButton className={nearLimit && !availability?.reason ? 'btn btn--ink' : 'asklink'} label="use your own AI" question={text} />{usage?.percent != null && <UsageMeter percent={usage.percent} resetsAt={usage.resetsAt} />}</div>}
-          {locked ? (
-            <div className="starts__row">
-              <span className="starts__or">until then,</span>
-              <Link className="asklink" to="/knowledge">open your knowledge</Link>
-            </div>
-          ) : (
+          {!viewer.idkRock && canAsk && <div className="starts__row starts__row--own"><OwnAIButton className={nearLimit && !availability?.reason ? 'btn btn--ink' : 'asklink'} label="use your own AI" question={text} />{usage?.percent != null && <UsageMeter percent={usage.percent} resetsAt={usage.resetsAt} />}</div>}
+          {canAsk && (
             <div className="starts__row starts__row--quiet" role="group" aria-label={viewer.idkRock ? 'Or ask a question' : 'Things to ask'}>
               {viewer.idkRock && <span className="starts__or">or ask</span>}
               {questions.map((s) => (
@@ -198,31 +203,10 @@ export function HomePage() {
             </span>
             <Icon name="chev" size={16} />
             <span className="sr">
-              {STATE_LABEL[waiting.artifact.state]}. Pick up your {waiting.artifact.template.label.toLowerCase()}.
+              {requestStatus(waiting.artifact).label}. Pick up your {waiting.artifact.template.label.toLowerCase()}.
             </span>
           </Link>
         )}
-      </div>
-    </div>
-  );
-}
-
-/**
- * Ask before Basecamp is connected: the composer as it will be, greyed out, with the one thing to
- * do in place of Send. Nothing here can be typed, so nothing can be lost on the way to Basecamp.
- */
-function ConnectComposer({ hint, alert, action }: { hint: string; alert: boolean; action: ReactNode }) {
-  return (
-    <div className="composer" role="group" aria-label="Message to idk" data-locked="">
-      <label className="sr" htmlFor="ask-input">
-        Your message
-      </label>
-      <textarea id="ask-input" rows={1} disabled placeholder="Say what you need, or ask a question" aria-describedby="ask-hint" />
-      <div className="composer__foot">
-        <span id="ask-hint" className="composer__hint" role={alert ? 'alert' : undefined} data-nudge={alert ? '' : undefined}>
-          {hint}
-        </span>
-        {action}
       </div>
     </div>
   );
@@ -362,7 +346,7 @@ function RequestCard({ conv, onOpen }: { conv: Conversation; onOpen: () => void 
         </span>
       </span>
       <span className="pill" data-tone={STATE_TONE[a.state]}>
-        {STATE_LABEL[a.state]}
+        {requestStatus(a).label}
       </span>
       <span className="reqcard__open">
         open <Icon name="chev" size={16} />
@@ -555,10 +539,12 @@ function Reply({
               {copied === 'yes' ? 'copied' : copied === 'no' ? 'couldn’t copy' : 'copy'}
             </button>
           )}
-          {last && !conv.busy && !usageExhausted && (
+          {(m.failed || m.stopped) && m === replyToRetry(conv) && !conv.busy && !usageExhausted && (
+            // Only a reply that stopped or failed can be tried again (the service refuses any other),
+            // and only the one that answers the last message, even when B3 wrote after it.
             <button className="tool" onClick={() => void retry(conv.id)}>
               <Icon name="retry" size={15} />
-              {m.failed || m.stopped ? 'try again' : 'retry'}
+              try again
             </button>
           )}
           <span className="sr" role="status">
@@ -584,7 +570,9 @@ export function ConversationPage({ id }: { id: string }) {
   useEffect(() => {
     let live = true;
     setFailed(false);
-    loadConversation(id).catch((error: unknown) => {
+    loadConversation(id).then(() => {
+      if (live) void followWriting(id);
+    }, (error: unknown) => {
       if (!live) return;
       if (error instanceof ApiError && error.notFound) setMissing(true);
       else if (!(error instanceof ApiError && error.signedOut)) setFailed(true);

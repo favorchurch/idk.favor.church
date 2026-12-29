@@ -64,6 +64,17 @@ describe('knowledge', () => {
     expect(t.categories[0]).toMatchObject({ id: 'work', sections: [{ name: 'requests', slug: 'requests', subs: [{ id: 'email', name: 'email requests' }] }] });
     expect(t.owned).toEqual(['requests']);
   });
+  it('counts a category or subtopic the reader owns as theirs too, as the service does', () => {
+    const t = fromTree({
+      total: 1,
+      categories: [{ id: 'work', kind: 'category', name: 'work with Tech', summary: '', count: 1, owned: true, children: [
+        { id: 'requests', kind: 'section', name: 'requests', summary: '', count: 1, children: [
+          { id: 'email', kind: 'subtopic', name: 'email requests', summary: '', count: 1, owned: true, children: [] },
+        ] },
+      ] }],
+    });
+    expect(t.owned).toEqual(['work', 'email']);
+  });
   it('never claims a check or a stamp a list did not carry', () => {
     const s = fromSummary({ id: 'a1', slug: 'x', title: 'X', summary: 'S', kind: 'guide', visibility: 'signed-in', topic: 'requests', version: 2, updatedAt: '2026-12-01T00:00:00Z', firstPublishedAt: null, aiAuthored: true });
     expect(s).toMatchObject({ check: null, stamp: null, writtenBy: 'b3', topic: 'requests' });

@@ -213,8 +213,22 @@ export class AttachmentService {
         [id, person.principal.id, sha256, new Date(this.now()).toISOString(), sealed.header]));
       if (updated.rowCount === 0) {
         // Removed or expired meanwhile: the bytes must not outlive the row's say-so. Only this upload
-        // wrote them, because only this upload holds the claim.
-        await this.objects.remove(row.object_key).catch(() => undefined);
+        // wrote them, because only this upload holds the claim. A removal that already recorded the
+        // file as gone ran before these bytes existed, so if they can't be removed now the record is
+        // taken back, and the purge job removes them on its next run.
+        let gone: boolean;
+        try {
+          await this.objects.remove(row.object_key);
+          gone = await this.objects.absenceVerified(row.object_key);
+        } catch {
+          gone = false;
+        }
+        if (!gone) {
+          await this.db.transaction(this.#scope(person), (tx) => tx.query(
+            // Not purged after all; never readable again (only a ready file is), and due for the purge job.
+            `UPDATE idk.attachments SET state = 'rejected', cleanup_verified_at = NULL WHERE id = $1 AND owner_id = $2`, [id, person.principal.id]))
+            .catch(() => undefined);
+        }
         return { ok: false, error: 'not_found' };
       }
       return { ok: true };

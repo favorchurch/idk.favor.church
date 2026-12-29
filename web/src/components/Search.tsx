@@ -13,7 +13,7 @@ import { topicName } from '../data/taxonomy';
 import { ago, Icon } from './ui';
 
 /** Results for what was typed, from the service, a moment after typing stops. */
-function useFound(query: string) {
+function useFound(query: string, canAsk: boolean) {
   // A place that did not answer is said, not shown as "nothing matches".
   const [found, setFound] = useState<{ q: string; talks: ConversationItem[]; articles: ArticleSummary[]; unsearched: string[] }>({ q: '', talks: [], articles: [], unsearched: [] });
   useEffect(() => {
@@ -21,7 +21,8 @@ function useFound(query: string) {
     const controller = new AbortController();
     const t = setTimeout(() => {
       void Promise.all([
-        api.conversations(getState().viewerId, query, controller.signal).catch(() => null),
+        // Conversations are Ask's: without it there are none to search, and the service refuses.
+        canAsk ? api.conversations(getState().viewerId, query, controller.signal).catch(() => null) : Promise.resolve({ conversations: [] }),
         api.search(query, 20, controller.signal).catch(() => null),
       ]).then(([c, k]) => {
         if (controller.signal.aborted) return;
@@ -37,7 +38,7 @@ function useFound(query: string) {
       clearTimeout(t);
       controller.abort();
     };
-  }, [query]);
+  }, [query, canAsk]);
   return found.q === query ? found : null;
 }
 
@@ -57,13 +58,19 @@ export function Search() {
   const input = useRef<HTMLInputElement>(null);
   const [q, setQ] = useState('');
   const [active, setActive] = useState(0);
+  const canAsk = state.capabilities.includes('ask');
+  // A conversation that did not start: the search opens again with what was typed, and says so.
+  const retry = useRef<string | null>(null);
+  const [notStarted, setNotStarted] = useState(false);
 
   useEffect(() => {
     const el = dialog.current;
     if (!el) return;
     if (open && !el.open) {
       asking.current = false;
-      setQ('');
+      setQ(retry.current ?? '');
+      setNotStarted(retry.current !== null);
+      retry.current = null;
       setActive(0);
       el.showModal();
       input.current?.focus();
@@ -74,7 +81,7 @@ export function Search() {
   const query = q.trim();
   const mine = personalOf(state, viewer.id);
 
-  const found = useFound(query);
+  const found = useFound(query, canAsk);
   // Device-protected titles are opened only in this tab, so they are searched here, never by the service.
   const lockedHere = query
     ? conversationsOf(state, viewer).filter((c) => c.protection === 'device' && c.title.toLowerCase().includes(query.toLowerCase()))
@@ -102,38 +109,48 @@ export function Search() {
     if (asking.current) return;
     asking.current = true;
     setSearching(false);
-    void startConversation(query).then((id) => {
+    const asked = query;
+    void startConversation(asked).then((id) => {
       navigate(`/ask/${id}`);
-      void runTurn(id, query);
+      void runTurn(id, asked);
     }, () => {
       // Nothing was started (a passkey that did not open, or privacy that could not be read): the
-      // search stays, and asking can be tried again.
+      // search opens again with what was typed, and asking can be tried again.
       asking.current = false;
+      retry.current = asked;
+      setSearching(true);
     });
   }
+
+  // The highlighted result stays in view as the arrow keys move it down a long list.
+  useEffect(() => {
+    document.getElementById(`find-opt-${active}`)?.scrollIntoView?.({ block: 'nearest' });
+  }, [active]);
 
   function key(e: React.KeyboardEvent) {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       if (all.length) setActive((i) => (i + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length);
     }
-    if (e.key === 'Enter') {
+    // Enter acts only from the search box: a button inside the dialog (close, a result reached with
+    // Tab) handles its own, and an Enter that confirms typed IME text is not a choice.
+    if (e.key === 'Enter' && e.target === input.current && !e.nativeEvent.isComposing) {
       const hit = all[active];
       if (hit) go(hit.to);
-      // Only once the search has answered and found nothing, and only from the search box: a
-      // button handles its own Enter.
-      else if (query && found !== null && e.target === input.current) ask();
+      // Only once the search has answered and found nothing.
+      else if (query && found !== null && canAsk) ask();
     }
   }
 
   const list = (label: string, hits: Hit[], offset: number) =>
     hits.length > 0 && (
-      <section aria-label={label}>
-        <h3 className="find__label">{label}</h3>
-        <ul>
+      <section role="group" aria-label={label}>
+        <h3 className="find__label" aria-hidden="true">{label}</h3>
+        <ul role="presentation">
           {hits.map((h, i) => (
-            <li key={h.key}>
+            <li key={h.key} role="presentation">
               <button
+                id={`find-opt-${offset + i}`}
                 role="option"
                 aria-selected={active === offset + i}
                 className="find__hit"
@@ -174,6 +191,7 @@ export function Search() {
             value={q}
             onChange={(e) => {
               setQ(e.target.value);
+              setNotStarted(false);
               setActive(0);
             }}
             placeholder="Search your conversations and the knowledge base"
@@ -181,12 +199,20 @@ export function Search() {
             role="combobox"
             aria-expanded="true"
             aria-controls="find-results"
+            aria-autocomplete="list"
+            // The arrow keys move a highlight, not focus: this tells a screen reader which result it is on.
+            aria-activedescendant={all[active] ? `find-opt-${active}` : undefined}
           />
           <button className="find__esc" onClick={() => setSearching(false)}>
             esc
           </button>
         </div>
         <div className="find__results" id="find-results" role="listbox" aria-label="Results">
+          {notStarted && (
+            <p className="find__hint" role="status">
+              The conversation did not start, so nothing was asked. You can ask again.
+            </p>
+          )}
           {list(query ? 'Your conversations' : 'Recent conversations', talks, 0)}
           {list(query ? 'Knowledge' : 'Your starred articles', articles, talks.length)}
           {query && found && found.unsearched.length > 0 && (
@@ -199,14 +225,16 @@ export function Search() {
               <p className="title title--m">idk.</p>
               <p>
                 {found.unsearched.length === 0
-                  ? `Nothing of yours, and nothing in the knowledge base, matches “${query}”.`
+                  ? canAsk ? `Nothing of yours, and nothing in the knowledge base, matches “${query}”.` : `Nothing in the knowledge base matches “${query}”.`
                   : found.unsearched.length === 1
                     ? `Nothing in ${found.unsearched[0] === 'your conversations' ? 'the knowledge base' : 'your conversations'} matches “${query}”.`
                     : `Nothing could be searched for “${query}”.`}
               </p>
-              <button className="btn btn--ink" onClick={ask}>
-                ask idk instead
-              </button>
+              {canAsk && (
+                <button className="btn btn--ink" onClick={ask}>
+                  ask idk instead
+                </button>
+              )}
             </div>
           )}
           {!query && all.length === 0 && <p className="find__hint">Type to search what you asked before, and what Favor knows.</p>}

@@ -31,9 +31,16 @@ export async function star(tx: Queryable, reader: Reader, articleKey: string, at
   return done(null);
 }
 
-/** Unstarring never needs the article to be readable: a person may always clear their own state. */
-export async function unstar(tx: Queryable, reader: Reader, articleId: string): Promise<void> {
-  await tx.query('DELETE FROM idk.stars WHERE owner_id = $1 AND article_id::text = $2', [reader.actorId, articleId]);
+/**
+ * Unstarring never needs the article to be readable: a person may always clear their own state.
+ * It takes the same keys as starring: the article's id, its slug, or an old slug.
+ */
+export async function unstar(tx: Queryable, reader: Reader, articleKey: string): Promise<void> {
+  await tx.query(
+    `DELETE FROM idk.stars WHERE owner_id = $1 AND (article_id::text = $2
+       OR article_id IN (SELECT id FROM idk.articles WHERE slug = $2)
+       OR article_id IN (SELECT article_id FROM idk.article_slug_aliases WHERE slug = $2))`,
+    [reader.actorId, articleKey]);
 }
 
 // ------------------------------------------------------------------ was this useful?
@@ -110,6 +117,9 @@ export async function recordReading(tx: Queryable, reader: Reader, body: Record<
       (section !== null && section !== undefined && (typeof section !== 'string' || !SLUG.test(section) || section.length > 80))) {
     return fail('bad_request', 'Send { articleId, version, section, progress } with progress between 0 and 1.');
   }
+  // The same lock a preference change takes, so a pause that has been confirmed is never followed
+  // by one more entry from a reading that read the old setting.
+  await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended('idk.preferences:' || $1, 0))`, [reader.actorId]);
   const prefs = await tx.query<{ history_paused: boolean }>('SELECT history_paused FROM idk.preferences WHERE owner_id = $1', [reader.actorId]);
   if (prefs.rows[0]?.history_paused === true) return done({ recorded: false });
   const article = await findActive(tx, articleId);
@@ -315,6 +325,27 @@ export async function contribute(tx: Queryable, reader: Reader, person: Person, 
   }
   const article = await findActive(tx, articleId);
   if (article === null || article.published_revision_id === null) return fail('not_found');
+  await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('idk:suggest:' || $1, 0))", [person.id]);
+  // The same correction sent again (a double press, a retry after a lost answer) is the one already
+  // taken, not a second one that would also count against the day's limit.
+  // It is looked for before the article is checked: the article may have changed since the first
+  // send, and the writer must not be told to write a correction again that was already taken.
+  // Made from the writer and the page's id, so a retry finds the same row and nobody else's id can
+  // ever meet it.
+  const id = typeof clientId === 'string' ? contributionIdFor(person.id, clientId) : randomUUID();
+  if (typeof clientId === 'string') {
+    const had = await tx.query<{ owner_id: string; article_id: string; status: string; outcome: string | null; created_at: string | Date; title: string; version: number }>(
+      `SELECT c.owner_id, c.article_id, c.status, c.outcome, c.created_at, r.title, r.version
+       FROM idk.contributions c JOIN idk.revisions r ON r.article_id = c.article_id AND r.id = c.revision_id
+       WHERE c.id = $1 AND c.owner_id = $2`, [id, person.id]);
+    const row = had.rows[0];
+    if (row !== undefined) {
+      if (row.article_id !== article.id) return fail('bad_request', 'That correction id was used for another article.');
+      const createdAt = row.created_at instanceof Date ? row.created_at.toISOString() : new Date(row.created_at).toISOString();
+      return done({ id, articleId: article.id, slug: article.slug, title: row.title, status: row.status as ContributionView['status'],
+        outcome: row.outcome, from: row.version, at: createdAt });
+    }
+  }
   if (article.published_revision_id !== baseRevisionId) {
     return fail('stale', 'The article changed since you opened it. Read the current version and write your correction again.');
   }
@@ -335,25 +366,6 @@ export async function contribute(tx: Queryable, reader: Reader, person: Person, 
     actor: person, articleId: article.id, scope, title, summary: summary ?? '', note: note ?? '', blocks: normalized, sources,
   }, linkHosts);
   if (problems.length > 0) return fail('invalid', ...problems);
-  await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('idk:suggest:' || $1, 0))", [person.id]);
-  // The same correction sent again (a double press, a retry after a lost answer) is the one already
-  // taken, not a second one that would also count against the day's limit.
-  // Made from the writer and the page's id, so a retry finds the same row and nobody else's id can
-  // ever meet it.
-  const id = typeof clientId === 'string' ? contributionIdFor(person.id, clientId) : randomUUID();
-  if (typeof clientId === 'string') {
-    const had = await tx.query<{ owner_id: string; article_id: string; status: string; outcome: string | null; created_at: string | Date; title: string; version: number }>(
-      `SELECT c.owner_id, c.article_id, c.status, c.outcome, c.created_at, r.title, r.version
-       FROM idk.contributions c JOIN idk.revisions r ON r.article_id = c.article_id AND r.id = c.revision_id
-       WHERE c.id = $1 AND c.owner_id = $2`, [id, person.id]);
-    const row = had.rows[0];
-    if (row !== undefined) {
-      if (row.article_id !== article.id) return fail('bad_request', 'That correction id was used for another article.');
-      const createdAt = row.created_at instanceof Date ? row.created_at.toISOString() : new Date(row.created_at).toISOString();
-      return done({ id, articleId: article.id, slug: article.slug, title: row.title, status: row.status as ContributionView['status'],
-        outcome: row.outcome, from: row.version, at: createdAt });
-    }
-  }
   const count = await tx.query<{ n: number }>(
     'SELECT count(*)::int AS n FROM idk.contributions WHERE owner_id = $1 AND created_at >= $2::timestamptz',
     [person.id, new Date(at - 24 * 60 * 60 * 1000).toISOString()]);

@@ -4,6 +4,7 @@ import type { ActorScope } from '../src/ports/idk/database.js';
 import { cronRoutes, cronSecretFromEnv, cronSecretMatches } from '../src/service/idk/jobs/cron-route.js';
 import { JobQueue } from '../src/service/idk/jobs/queue.js';
 import { JobRunner, PermanentJobError } from '../src/service/idk/jobs/runner.js';
+import { switchedOff } from '../src/service/idk/steward/control-plane.js';
 import { createService } from '../src/service/router.js';
 import { ANA, CRON_SECRET, ORIGIN, asPerson, asWorker, reset, sharedWorld, type World } from './idk-steward-support.js';
 
@@ -131,6 +132,40 @@ describe('the job queue and cron', () => {
       now.ms += 60_000;
       expect(await jobs.runBatch('synthetic.slow', 10)).toMatchObject({ leased: 1, done: 1, deferred: 0 });
       expect([...worked].sort()).toEqual(['one', 'two']);
+    });
+
+    it('leases nothing while the steward switch is engaged, and the jobs keep their attempts', async () => {
+      await enqueue('held', 'synthetic.held');
+      const worked: unknown[] = [];
+      const jobs = new JobRunner({ db, queue, scope: runner, paused: (tx) => switchedOff(tx) })
+        .register('synthetic.held', async (job) => { worked.push(job.payload['n']); });
+      await db.admin(`INSERT INTO idk.kill_switches (name, engaged, reason, set_by, set_at) VALUES ('steward', true, 'synthetic', 'test', now())
+        ON CONFLICT (name) DO UPDATE SET engaged = true`);
+      try {
+        expect(await jobs.runBatch('synthetic.held', 10)).toMatchObject({ leased: 0, paused: true });
+        expect(worked).toEqual([]);
+        expect(await db.admin(`SELECT state, attempts FROM idk.jobs WHERE kind = 'synthetic.held'`)).toEqual([{ state: 'queued', attempts: 0 }]);
+      } finally {
+        await db.admin(`DELETE FROM idk.kill_switches WHERE name = 'steward'`);
+      }
+      expect(await jobs.runBatch('synthetic.held', 10)).toMatchObject({ leased: 1, done: 1, paused: false });
+      expect(worked).toEqual(['held']);
+    });
+
+    it('gives a job set aside for lack of lease its attempt back, so one on its last attempt still runs', async () => {
+      await enqueue('first', 'synthetic.last', 1);
+      await enqueue('second', 'synthetic.last', 1);
+      const worked: unknown[] = [];
+      const jobs = new JobRunner({ db, queue, scope: runner }).register('synthetic.last', async (job) => {
+        worked.push(job.payload['n']);
+        if (worked.length === 1) now.ms += 40_000;
+      });
+      expect(await jobs.runBatch('synthetic.last', 10)).toMatchObject({ leased: 2, done: 1, deferred: 1 });
+      // Due again at once, with its one attempt unspent.
+      expect(await jobs.runBatch('synthetic.last', 10)).toMatchObject({ leased: 1, done: 1, deferred: 0 });
+      const states = await db.admin<{ dedupe_key: string; state: string }>(
+        `SELECT dedupe_key, state FROM idk.jobs WHERE kind = 'synthetic.last' ORDER BY dedupe_key`);
+      expect(states).toEqual([{ dedupe_key: 'first', state: 'done' }, { dedupe_key: 'second', state: 'done' }]);
     });
 
     it('never marks done work failed because its record could not be written, and keeps going', async () => {

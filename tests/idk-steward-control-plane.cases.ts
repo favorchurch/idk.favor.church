@@ -268,6 +268,16 @@ describe('the control plane', () => {
       expect(await w.db.admin('SELECT * FROM idk.steward_outbox')).toEqual([]);
     });
 
+    it('refuses another question’s words in a message that names one question', async () => {
+      const first = await sendSummary(w, 'Synthetic summary: Ana asks where the weekend roster is kept.');
+      const otherWords = 'Synthetic summary: a private detail about the second question that only Ana chose to share.';
+      await sendSummary(w, otherWords);
+      // Named for the first question, carrying the second one's words.
+      expect((await message({ key: 'x1', recipient: { kind: 'space', space: 'synthetic-tech', caseId: first.caseId }, text: otherWords })).status).toBe(422);
+      expect((await message({ key: 'x2', recipient: { kind: 'asker', caseId: first.caseId }, text: otherWords })).status).toBe(422);
+      expect(await w.db.admin('SELECT * FROM idk.steward_outbox')).toEqual([]);
+    });
+
     it('is idempotent by key, capped per day, and cancelled when the question is taken back', async () => {
       configure(w, { chatMessagesPerDay: 2 });
       const { caseId, receipt } = await sendSummary(w);

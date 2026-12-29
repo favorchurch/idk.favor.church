@@ -26,6 +26,15 @@ describe('where a link lands', () => {
     return { s, calls, run };
   };
 
+  it('drops a landing still looking for its section when the reader goes back', () => {
+    const { s: surf, calls, run } = surface(null);
+    const l = lander(surf);
+    l.go('/knowledge#renamed-section', false);
+    l.stay();
+    run();
+    expect(calls).toEqual([]);
+  });
+
   it('starts a page without a fragment at the top', () => {
     const { s, calls } = surface(0);
     land('/knowledge', s);

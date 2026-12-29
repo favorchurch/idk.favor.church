@@ -54,3 +54,11 @@ export interface RockPersonStanding {
    */
   isActivePerson(rockPersonId: string): Promise<boolean>;
 }
+
+export interface ReaderTokenOwner {
+  /**
+   * The person who connected the assistant this token was given to, or null when the token is not
+   * live. Throws when that cannot be read. Says nothing about what the person may read.
+   */
+  ownerOf(token: string): Promise<{ readonly rockPersonId: string; readonly displayName: string } | null>;
+}

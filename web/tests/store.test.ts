@@ -2,7 +2,7 @@
 // and a star the service refuses does not stay on screen.
 import { describe, expect, it } from 'vitest';
 import { setFetch } from '../src/api/http';
-import { actions, getState, refreshGaps, isLocked, loadArticle, loadConversation, personalOf, signedOut } from '../src/store/store';
+import { actions, getState, refreshGaps, isLocked, loadArticle, loadConversation, personalOf, signedOut, uid } from '../src/store/store';
 import { withdraw } from '../src/services/gaps';
 import { bootAs } from './helpers';
 
@@ -193,5 +193,19 @@ describe('questions sent to B3', () => {
     release(new Response(JSON.stringify(listed), { status: 200, headers: { 'content-type': 'application/json' } }));
     await reading;
     expect(getState().gaps.find((g) => g.id === open!.id)?.status).toBe('withdrawn');
+  });
+});
+
+describe('ids this tab makes', () => {
+  it('are long enough for a filing key in a browser without randomUUID', () => {
+    const had = Object.getOwnPropertyDescriptor(crypto, 'randomUUID');
+    Object.defineProperty(crypto, 'randomUUID', { value: undefined, configurable: true });
+    try {
+      // The service takes a filing key of at least 16 characters.
+      expect(uid('file').length).toBeGreaterThanOrEqual(16);
+    } finally {
+      if (had) Object.defineProperty(crypto, 'randomUUID', had);
+      else delete (crypto as { randomUUID?: unknown }).randomUUID;
+    }
   });
 });

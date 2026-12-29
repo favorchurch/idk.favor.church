@@ -16,7 +16,7 @@ import { cronRoutes } from '../jobs/cron-route.js';
 import { JobQueue } from '../jobs/queue.js';
 import { JobRunner, type Batch } from '../jobs/runner.js';
 import type { StewardConfig } from './config.js';
-import { StewardControlPlane } from './control-plane.js';
+import { StewardControlPlane, switchedOff } from './control-plane.js';
 import { StewardOutbox } from './outbox.js';
 import { stewardRoutes } from './routes.js';
 
@@ -72,7 +72,8 @@ export function createSteward(deps: StewardDependencies) {
     db: deps.db, queue, publisher: deps.publisher, clock, config: deps.config, objects: deps.objects, scanner: deps.scanner,
     sealer: deps.sealer,
   });
-  const runner = new JobRunner({ db: deps.db, queue, scope: runnerScope })
+  // The steward switch stops B3's queued work too: a follow-up it queued is not posted while engaged.
+  const runner = new JobRunner({ db: deps.db, queue, scope: runnerScope, paused: (tx) => switchedOff(tx) })
     .register(FOLLOW_UP_KIND, followUpHandler({ db: deps.db, people: deps.people, clock, sealer: deps.sealer }));
   for (const [kind, handler] of Object.entries(deps.handlers ?? {})) runner.register(kind, handler);
   const outbox = new StewardOutbox({
@@ -90,7 +91,10 @@ export function createSteward(deps: StewardDependencies) {
       db: deps.db, auth: deps.auth, serviceOrigin: deps.config.serviceOrigin, clock, config: deps.config, sealer: deps.sealer,
     }),
     ...b3ActivityRoutes({ db: deps.db, auth: deps.auth, clock }),
-    ...stewardRoutes({ auth: deps.auth, plane }),
+    ...stewardRoutes({
+      auth: deps.auth, plane,
+      ...(deps.config.workerToolLimits === undefined ? {} : { workerToolLimits: deps.config.workerToolLimits }),
+    }),
     ...cronRoutes({ secret: deps.cronSecret, batches }),
   ];
   return { routes, queue, intake, plane, runner, outbox, batches };
