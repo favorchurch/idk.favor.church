@@ -21,7 +21,7 @@
     "smoke": "node scripts/smoke.mjs"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "^0.6.3",
+    "@electric-sql/pglite": "^0.6.4",
     "@eslint/js": "^10.0.1",
     "@types/node": "^22.20.7",
     "@types/pg": "^8.23.1",
