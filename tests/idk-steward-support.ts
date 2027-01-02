@@ -7,6 +7,7 @@ import type { KnowledgePublisher, PublishOutcome } from '../src/ports/idk/publis
 import type { ArticleRetirer, PersonAccessDirectory } from '../src/ports/idk/steward-runtime.js';
 import { createService } from '../src/service/router.js';
 import { createSteward, type StewardDependencies } from '../src/service/idk/steward/index.js';
+import { SCHEDULED_JOB_SETTINGS } from '../src/service/idk/jobs/cron-route.js';
 import type { StewardConfig } from '../src/service/idk/steward/config.js';
 import { STEWARD_SCOPES } from '../src/service/idk/steward/routes.js';
 import type { Sealer } from '../src/service/idk/sealing.js';
@@ -163,7 +164,7 @@ type Overrides = Partial<StewardConfig> & Partial<Pick<StewardDependencies, 'cha
 export function configure(w: World, overrides: Overrides = {}): void {
   const { chat, objects, scanner, savedAnswers, ...config } = overrides;
   w.steward = createSteward({
-    db: w.db, auth: fakeAuth, publisher: w.publisher, people: w.people, clock: w.clock, cronSecret: CRON_SECRET, sealer: w.sealer,
+    db: w.db, auth: fakeAuth, publisher: w.publisher, people: w.people, clock: w.clock, cronSecret: CRON_SECRET, cronJobs: new Set(Object.keys(SCHEDULED_JOB_SETTINGS)), sealer: w.sealer,
     config: {
       serviceOrigin: ORIGIN, gapSendsPerDay: 10, gapMaxPayloadBytes: 131_072, chatMessagesPerDay: 5,
       followUpsPerQuestion: 10, operatorAnswersPerDay: 50, deliveryEnabled: false, chatSpaces: ['synthetic-tech'],

@@ -40,6 +40,8 @@ export interface StewardDependencies {
   readonly people: PersonAccessDirectory;
   readonly config: StewardConfig;
   readonly cronSecret: string | undefined;
+  /** Scheduled jobs switched on, one setting each. Absent: none of them runs. */
+  readonly cronJobs?: ReadonlySet<string>;
   readonly clock?: () => number;
   readonly chat?: StewardChatChannel;
   /** Asset storage for Bananabot's uploads. Absent: uploads answer `503 storage_unbound`. */
@@ -95,7 +97,7 @@ export function createSteward(deps: StewardDependencies) {
       auth: deps.auth, plane,
       ...(deps.config.workerToolLimits === undefined ? {} : { workerToolLimits: deps.config.workerToolLimits }),
     }),
-    ...cronRoutes({ secret: deps.cronSecret, batches }),
+    ...cronRoutes({ secret: deps.cronSecret, batches, ...(deps.cronJobs === undefined ? {} : { switchedOn: deps.cronJobs }) }),
   ];
   return { routes, queue, intake, plane, runner, outbox, batches };
 }

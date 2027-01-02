@@ -546,6 +546,7 @@ describe('the sessions.purge job', () => {
       templates: { list: () => Promise.resolve([]) },
       steward: stewardConfigFromEnv({ IDK_SERVICE_ORIGIN: ORIGIN }),
       cronSecret: secret,
+      cronJobs: new Set(['sessions.purge']),
       now: () => T0 + 2 * 24 * 3600_000,
     });
     clock.now = T0;
