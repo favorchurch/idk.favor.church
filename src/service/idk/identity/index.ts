@@ -268,12 +268,11 @@ export function createIdentity(deps: IdentityDependencies): Identity {
     }
   };
 
-  const signOut: RouteHandler = async (request) => {
-    // Signing out still clears the cookie when the store cannot be read.
-    const session = await sessions.read(request).catch(() => null);
+  async function endSession(request: Request, clearOnFailure: boolean): Promise<Response> {
+    const session = await sessions.read(request, { renew: false }).catch(() => null);
     if (session !== null) decisions.forget(session.rockPersonId);
-    return sessions.signOut(request);
-  };
+    return sessions.signOut(request, { clearOnFailure });
+  }
 
   const people: PersonAccessDirectory = {
     async audiencesOf(personId) {
@@ -301,11 +300,11 @@ export function createIdentity(deps: IdentityDependencies): Identity {
     authenticator,
     policy,
     forget: (rockPersonId) => decisions.forget(rockPersonId),
-    signOutPerson: (request) => signOut(request, {}),
+    signOutPerson: (request) => endSession(request, true),
     routes: [
       { pattern: '/auth/sign-in', methods: { GET: guarded((request) => sessions.signIn(request)) } },
       { pattern: '/auth/callback', methods: { GET: guarded((request) => sessions.callback(request)) } },
-      { pattern: '/auth/sign-out', methods: { POST: guarded(signOut) } },
+      { pattern: '/auth/sign-out', methods: { POST: guarded((request) => endSession(request, false)) } },
       { pattern: '/v1/me', methods: { GET: guarded(me) } },
     ],
   };

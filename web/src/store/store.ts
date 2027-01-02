@@ -557,11 +557,8 @@ export const actions = {
     location.assign(api.signInUrl(location.pathname + location.search + location.hash));
   },
   async signOut() {
-    try {
-      await api.signOut();
-    } finally {
-      signedOut();
-    }
+    await api.signOut();
+    signedOut();
   },
   /** Applies the 30 days now. True when a file expired. Asked each minute, on return to the tab, before a turn and before filing. */
   sweepFiles(now = Date.now()): boolean {
