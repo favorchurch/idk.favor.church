@@ -181,7 +181,7 @@ export function createAuthorizationServerRoutes(deps: AuthorizationServerDepende
     const allowed = new Set<string>([...identityScopes(identity), OFFLINE_ACCESS]);
     const scopes = (requested ?? [...BRIDGE_SCOPES]).filter((s) => allowed.has(s));
     if (!scopes.some((s) => s !== OFFLINE_ACCESS)) return fail('invalid_scope', 'No tool scope requested');
-    if (await store.switchedOff()) return fail('temporarily_unavailable', 'Stewardship is switched off');
+    if (await store.switchedOff(identity.subject)) return fail('temporarily_unavailable', `${identity.name} is switched off`);
     let requestId: string;
     try {
       requestId = await store.createRequest({ clientId, clientName: client.clientName, redirectUri, state, scopes,
@@ -219,7 +219,7 @@ export function createAuthorizationServerRoutes(deps: AuthorizationServerDepende
         return consentPage({ requestId, pending, config, identity, operatorName: person.displayName,
           error: 'Choose at least one tool scope, or deny.' });
       }
-      if (await store.switchedOff()) return messagePage(503, 'Stewardship is switched off', 'Nothing was linked.');
+      if (await store.switchedOff(identity.subject)) return messagePage(503, `${identity.name} is switched off`, 'Nothing was linked.');
     }
     const decided = await store.decide(person.principal.id, requestId, approved).catch(() => null);
     if (decided === null) return messagePage(400, 'This link request has expired', 'Start connecting again from the dot.');
@@ -255,7 +255,9 @@ export function createAuthorizationServerRoutes(deps: AuthorizationServerDepende
     if (clientId instanceof Response) return clientId;
     const resource = form.get('resource') ?? null;
     if (resource !== null && resource !== config.resource) return tokenError('invalid_target');
-    if (await store.switchedOff()) return tokenError('temporarily_unavailable', 503);
+    const identity = identityOfClient(config, clientId);
+    if (identity === undefined) return tokenError('invalid_client', 401);
+    if (await store.switchedOff(identity.subject)) return tokenError('temporarily_unavailable', 503);
     let outcome: IssuedTokens | TokenError;
     switch (form.get('grant_type')) {
       case 'authorization_code':

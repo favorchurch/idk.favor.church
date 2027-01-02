@@ -174,7 +174,7 @@ export function createBridgeToolRunner(deps: McpDependencies): BridgeToolRunner 
       }
       if (check === 'unavailable') return { kind: 'internal' };
     }
-    if (await store.switchedOff()) {
+    if (await store.switchedOff(access.subject)) {
       await store.auditToolCall(access, tool.name, { refused: 'switched_off' }).catch(() => undefined);
       return { kind: 'result', status: 503, failed: true, payload: { error: 'switched_off' } };
     }

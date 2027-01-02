@@ -2,7 +2,7 @@ import type { Database } from '../../../ports/idk/database.js';
 import type { RequestAuthenticator } from '../../../ports/idk/request-context.js';
 import { jsonResponse, type RouteDefinition } from '../../router.js';
 import { createMcpRoutes } from '../mcp/server.js';
-import { personRoute, uuidParam } from '../steward/http.js';
+import { fail, personRoute, readJson, uuidParam } from '../steward/http.js';
 import { createBrowserBridgeRoutes } from './browser.js';
 import { createClientDirectory, type MetadataFetch } from './clients.js';
 import type { DotsBridgeConfig } from './config.js';
@@ -64,6 +64,24 @@ export function createDotsBridgeRoutes(deps: {
       methods: { GET: operatorOnly(async (operatorId) => jsonResponse(200, { grants: await store.listGrants(operatorId) })) },
     },
     {
+      // One switch per bot. Off stops its tool calls, links and token renewals; its link is kept,
+      // so on again needs no new approval. Cutting a link is the revoke route below.
+      pattern: '/v1/admin/mcp/bots',
+      methods: {
+        GET: operatorOnly(async (operatorId) => jsonResponse(200, await store.listBots(operatorId))),
+        POST: operatorOnly(async (operatorId, request) => {
+          const body = await readJson(request, 4096);
+          const subject = isRecord(body) ? body['subject'] : undefined;
+          const on = isRecord(body) ? body['on'] : undefined;
+          if (typeof subject !== 'string' || subject.length > 200 || typeof on !== 'boolean') {
+            fail(400, 'invalid_body', ['subject: a configured bot', 'on: true or false']);
+          }
+          if (!await store.setBot(operatorId, subject, on)) return jsonResponse(404, { error: 'not_found' });
+          return jsonResponse(200, { subject, on });
+        }),
+      },
+    },
+    {
       pattern: '/v1/admin/mcp/grants/:grantId/revoke',
       methods: {
         POST: operatorOnly(async (operatorId, _request, params) => {
@@ -74,3 +92,6 @@ export function createDotsBridgeRoutes(deps: {
     },
   ];
 }
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
