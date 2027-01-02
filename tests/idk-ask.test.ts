@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { PgliteDatabase } from '../src/adapters/postgres/pglite-database.js';
 import { DRAFT_PURPOSE, SCOPE_PURPOSE } from '../src/service/ask-rock/prompts.js';
-import { ANSWER_PURPOSE, IDK_DECLINE_TEXT, IDK_HELLO_TEXT, UNKNOWN_TEXT } from '../src/service/idk/ask/prompts.js';
+import { ANSWER_PURPOSE, IDK_DECLINE_TEXT, IDK_HELLO_TEXT, IDK_SCOPE_STATE, isShortFollowUp, UNKNOWN_TEXT } from '../src/service/idk/ask/prompts.js';
+import { routedKind } from '../src/service/idk/ask/turns.js';
 import { at } from '../src/service/idk/sealing.js';
 import { IdentityUnavailableError } from '../src/ports/idk/request-context.js';
 import { sealedMessage } from './idk-sealing-support.js';
@@ -444,6 +445,87 @@ describe('knowledge-grounded answers', () => {
     const deps = await h.db.admin<{ revision_id: string }>('SELECT revision_id FROM idk.saved_reply_dependencies WHERE message_id = $1', [reply.id]);
     expect(deps.map((d) => d.revision_id)).toEqual([REVISION]);
     expect(h.model.calledWith(ANSWER_PURPOSE)[0]?.input.some((p) => p.role === 'untrusted-record' && p.text.includes('Setup starts at seven'))).toBe(true);
+  });
+
+  describe('short follow-ups', () => {
+    // A scope step that guesses "request" for every short message, and a draft step that would open
+    // a request whenever it is asked: the worst case for both rules.
+    const guessing = (kindForShort: string) => {
+      h.model.script(SCOPE_PURPOSE, (request) => {
+        const text = request.input.filter((part) => part.role === 'staff').map((part) => part.text).join(' ');
+        if (/broken/i.test(text)) return JSON.stringify({ kind: 'in_scope' });
+        if (/^when /i.test(text)) return JSON.stringify({ kind: 'question' });
+        return JSON.stringify({ kind: kindForShort });
+      });
+    };
+
+    it('answers a short follow-up to an article answer from the articles, and never starts a request', async () => {
+      h = await harness();
+      await seedArticle(h);
+      guessing('in_scope');
+      h.model.script(DRAFT_PURPOSE, JSON.stringify({ reply: 'Opened a request.', templateId: 'synthetic-issue',
+        fields: { summary: 'Synthetic' }, unknowns: [] }));
+      const id = await newConversation(h);
+      await turn(h, id, 'When does Sunday setup start?');
+      h.clock.t += 1000;
+      await turn(h, id, 'And on weekdays?');
+      const conversation = await conversationOf(id);
+      expect(conversation.artifact).toBeNull();
+      expect(h.model.calledWith(DRAFT_PURPOSE)).toHaveLength(0);
+      expect(h.model.calledWith(ANSWER_PURPOSE)).toHaveLength(2);
+      expect(conversation.messages[3]).toMatchObject({ sources: ['sunday-setup'] });
+      // The scope step was told where the conversation stood.
+      const second = h.model.calledWith(SCOPE_PURPOSE)[1];
+      expect(second?.input.some((part) => part.role === 'untrusted-record' && part.text === IDK_SCOPE_STATE.answered)).toBe(true);
+      expect(second?.system).toMatch(/short follow-up to that answer/);
+    });
+
+    it('keeps a short answer to idk\'s question part of the request while one is being drafted', async () => {
+      h = await harness();
+      guessing('question');
+      const id = await newConversation(h);
+      await turn(h, id, 'The check-in page is broken');
+      expect((await conversationOf(id)).artifact).not.toBeNull();
+      h.clock.t += 1000;
+      await turn(h, id, 'Since Sunday?');
+      // Read like a question, but it answers the draft's question: the draft step handles it.
+      expect(h.model.calledWith(DRAFT_PURPOSE)).toHaveLength(2);
+      expect(h.model.calledWith(ANSWER_PURPOSE)).toHaveLength(0);
+      const second = h.model.calledWith(SCOPE_PURPOSE)[1];
+      expect(second?.input.some((part) => part.role === 'untrusted-record' && part.text === IDK_SCOPE_STATE.drafting)).toBe(true);
+    });
+
+    it('leaves a longer message to the scope step, and a first message gets no note', async () => {
+      h = await harness();
+      await seedArticle(h);
+      guessing('in_scope');
+      const id = await newConversation(h);
+      await turn(h, id, 'When does Sunday setup start?');
+      expect(h.model.calledWith(SCOPE_PURPOSE)[0]?.input.some((part) => part.text.startsWith('Where the conversation stands'))).toBe(false);
+      h.clock.t += 1000;
+      await turn(h, id, 'Actually the projector in the main hall has stopped turning on every Sunday since the update last month');
+      // Longer than a follow-up: the scope step's "request" stands and the draft step runs.
+      expect(h.model.calledWith(DRAFT_PURPOSE)).toHaveLength(1);
+    });
+
+    it('holds the rule only for short messages, and only where the conversation is known', () => {
+      expect(isShortFollowUp('And on weekdays?')).toBe(true);
+      expect(isShortFollowUp('  yes  ')).toBe(true);
+      expect(isShortFollowUp('')).toBe(false);
+      expect(isShortFollowUp('one two three four five six seven eight nine ten eleven twelve thirteen')).toBe(false);
+      expect(isShortFollowUp('first line\nsecond line')).toBe(false);
+      expect(isShortFollowUp('x'.repeat(101))).toBe(false);
+      const answered = { drafting: false, answered: true };
+      const drafting = { drafting: true, answered: false };
+      expect(routedKind('in_scope', answered, 'And on weekdays?')).toBe('question');
+      expect(routedKind('question', drafting, 'Since Sunday?')).toBe('in_scope');
+      // Other answers are the model's: a decline, a hello, or a question with no draft open.
+      for (const kind of ['unrelated', 'other_team', 'hello', 'adjacent']) expect(routedKind(kind, answered, 'ok')).toBe(kind);
+      expect(routedKind('hello', drafting, 'thanks')).toBe('hello');
+      expect(routedKind('in_scope', { drafting: false, answered: false }, 'And on weekdays?')).toBe('in_scope');
+      // A device-protected conversation: nothing is known here, nothing is changed.
+      expect(routedKind('in_scope', null, 'And on weekdays?')).toBe('in_scope');
+    });
   });
 
   it('withholds a saved answer once its revision is no longer readable, and keeps it from the model', async () => {

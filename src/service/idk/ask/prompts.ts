@@ -28,8 +28,26 @@ export const IDK_SCOPE_SYSTEM = [
   '- other_team: asking a team other than Tech to do something now that is none of the five kinds, such as Finance paying a bill or Facilities setting up a room.',
   '- unrelated: anything that is not about Favor or its work, such as writing, research, homework or general chat.',
   '',
-  'Earlier turns are context only. If the message is a short answer to a question idk asked, it is in_scope.',
+  'Earlier turns are context only. A note may say where the conversation stands.',
+  'While a request is being drafted, a short answer to a question idk asked about it is in_scope.',
+  'When idk last answered from Favor\'s articles and no request is being drafted, a short follow-up to that answer, such as "and on Sundays?" or "what about the other campus?", is question.',
 ].join('\n');
+
+/** Where the conversation stands, for the scope step. Facts idk knows, never the person's words. */
+export const IDK_SCOPE_STATE = {
+  drafting: 'Where the conversation stands: a request to Tech is being drafted.',
+  answered: 'Where the conversation stands: idk last answered from Favor\'s articles, and no request is being drafted.',
+} as const;
+
+/**
+ * A short follow-up: one line of at most twelve words. After an answer from the articles it stays a
+ * question; while a request is being drafted it stays part of the request.
+ */
+export function isShortFollowUp(text: string): boolean {
+  const trimmed = text.trim();
+  if (trimmed === '' || trimmed.length > 100 || /[\r\n]/.test(trimmed)) return false;
+  return trimmed.split(/\s+/).length <= 12;
+}
 
 /** Fixed replies, so the same message always gets the same words. */
 export const IDK_DECLINE_TEXT = {
