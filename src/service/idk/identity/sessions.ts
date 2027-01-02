@@ -66,6 +66,11 @@ const PendingRecord = z.object({
 }).strict();
 
 export interface SessionOptions {
+  /**
+   * Where a sign-in that the store could not save is reported: the step and the kind of failure,
+   * never a token, a name, a setting or what the store was asked.
+   */
+  readonly log?: (message: string) => void;
   readonly environment: GrantEnvironment;
   readonly store: StateStore;
   readonly signIn: SignInProvider;
@@ -119,7 +124,27 @@ const cookie = (name: string, value: string, seconds: number) =>
   `${name}=${value}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${String(seconds)}`;
 const clear = (name: string) => cookie(name, '', 0);
 
+/**
+ * The kind of failure, never what it carried: each error's class name and, where it has one that
+ * looks like a code (`08006`, `ECONNRESET`), its code, down three causes. A message can hold a
+ * value, so no message is read.
+ */
+export function failureKind(error: unknown): string {
+  const parts: string[] = [];
+  let current: unknown = error;
+  for (let depth = 0; depth < 3 && current instanceof Error; depth += 1) {
+    const name = /^[A-Za-z][A-Za-z0-9]{0,39}$/.test(current.name) ? current.name : 'Error';
+    const code = (current as { readonly code?: unknown }).code;
+    parts.push(typeof code === 'string' && /^[A-Z0-9_]{2,32}$/.test(code) ? `${name} ${code}` : name);
+    current = current.cause;
+  }
+  return parts.length === 0 ? 'not an error' : parts.join(', caused by ');
+}
+
 export function createPersonSessions(options: SessionOptions): PersonSessions {
+  // A store failure on the sign-in path used to answer 503 and say nothing, so a failed first
+  // sign-in after a cold start left no trace of why.
+  const report = (step: string, error: unknown) => options.log?.(`Sign-in ${step} (${failureKind(error)}).`);
   const random = options.random ?? randomBytes;
   const token = (bytes: number) => random(bytes).toString('base64url');
   const redirectUri = `${options.policy.serviceOrigin}/auth/callback`;
@@ -177,7 +202,8 @@ export function createPersonSessions(options: SessionOptions): PersonSessions {
       try {
         await options.store.set(pendingKey(state), JSON.stringify({ environment: options.environment, verifier, returnTo }),
           { ttlSeconds: SIGN_IN_SECONDS });
-      } catch {
+      } catch (error) {
+        report('start: the pending sign-in could not be saved', error);
         return json(503, { error: 'unavailable' });
       }
       const fresh = cookieValue(request, IDK_SIGNED_OUT_COOKIE) === '1' || params.get('fresh') === '1';
@@ -207,7 +233,8 @@ export function createPersonSessions(options: SessionOptions): PersonSessions {
         const parsed = PendingRecord.safeParse(JSON.parse(raw));
         if (!parsed.success || parsed.data.environment !== options.environment) return failed('expired');
         pending = parsed.data;
-      } catch {
+      } catch (error) {
+        report('finish: the pending sign-in could not be read', error);
         return failed('expired');
       }
       const result = await options.signIn.exchange({ code, codeVerifier: pending.verifier, redirectUri })
@@ -236,7 +263,8 @@ export function createPersonSessions(options: SessionOptions): PersonSessions {
       };
       try {
         await options.store.set(sessionKey(id), JSON.stringify(SessionRecord.parse(record)), { ttlSeconds: heldSeconds });
-      } catch {
+      } catch (error) {
+        report('finish: the session could not be saved', error);
         return json(503, { error: 'unavailable' }, [clear(IDK_SIGN_IN_COOKIE)]);
       }
       // The name goes to the directory as this person, for bylines. Never a reason to refuse sign-in.
