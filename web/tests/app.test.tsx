@@ -2,6 +2,7 @@
 import { act } from 'react';
 import { describe, expect, it } from 'vitest';
 import { App } from '../src/app/App';
+import { setFetch } from '../src/api/http';
 import { navigate } from '../src/app/router';
 import { setSearching } from '../src/store/layout';
 import { actions, getState, update } from '../src/store/store';
@@ -45,6 +46,55 @@ describe('signed out', () => {
     const again = await open('/?signin=anything-else', null);
     expect(again.el.querySelector('.signin__problem')).toBeNull();
     await again.unmount();
+  });
+
+  it('says when sign-out needs a retry and signs out after deletion succeeds', async () => {
+    const { el, unmount, fake } = await open('/knowledge');
+    let refuse = true;
+    setFetch((input, init) => {
+      if (input === '/auth/sign-out' && refuse) {
+        return Promise.resolve(new Response(JSON.stringify({ error: 'unavailable' }), { status: 503 }));
+      }
+      return fake.fetch(input, init);
+    });
+    async function signOutFromMenu() {
+      await act(async () => el.querySelector<HTMLButtonElement>('button.me')?.click());
+      const menu = el.querySelector('[role="menu"][aria-label="Your account"]');
+      const signOut = Array.from(menu?.querySelectorAll('button') ?? []).find((button) => button.textContent?.includes('Sign out'));
+      expect(signOut).toBeDefined();
+      await act(async () => signOut?.click());
+    }
+    await signOutFromMenu();
+    expect(getState().phase).toBe('ready');
+    expect(el.querySelector('.side__foot [role="alert"]')?.textContent).toContain('Couldn’t sign out.');
+    refuse = false;
+    await signOutFromMenu();
+    expect(getState().phase).toBe('signed-out');
+    await unmount();
+  });
+
+  it('offers a retry from the no-access screen if sign-out fails', async () => {
+    const { fake } = useFake('staff');
+    let refuse = true;
+    setFetch((input, init) => {
+      if (input === '/v1/me') return Promise.resolve(new Response(JSON.stringify({ error: 'no_access' }), { status: 403 }));
+      if (input === '/auth/sign-out' && refuse) return Promise.resolve(new Response(null, { status: 503 }));
+      return fake.fetch(input, init);
+    });
+    update((s) => ({ ...s, phase: 'booting' }));
+    const { el, unmount } = await render(<App />);
+    await until(() => getState().phase === 'no-access');
+    await settle();
+    const signOut = Array.from(el.querySelectorAll('button')).find((button) => button.textContent?.trim() === 'sign out');
+    expect(signOut).toBeDefined();
+    await act(async () => signOut?.click());
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain('Couldn’t sign out. Try again.');
+    expect(getState().phase).toBe('no-access');
+
+    refuse = false;
+    await act(async () => signOut?.click());
+    expect(getState().phase).toBe('signed-out');
+    await unmount();
   });
 
   it('drops everything it held when the session ends mid-visit', async () => {

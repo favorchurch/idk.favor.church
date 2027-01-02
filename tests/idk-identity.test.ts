@@ -1,6 +1,6 @@
 import { RockAccessError } from '../src/adapters/rock/internal-access.js';
 import { exportJWK, generateKeyPair, SignJWT, type CryptoKey, type JWK } from 'jose';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   audiencesFrom, capabilitiesFrom, decideCapabilities, personIdFor, rockPersonIdOf,
 } from '../src/domain/idk/authorization.js';
@@ -21,6 +21,7 @@ import {
 import { StateStoreUnavailableError } from '../src/ports/state-store.js';
 import { IdentityUnavailableError } from '../src/ports/idk/request-context.js';
 import { MAX_SESSION_STORE_TTL_SECONDS } from '../src/adapters/postgres/session-store.js';
+import { BROWSER_SESSION_IDLE_SECONDS } from '../src/service/idk/identity/sessions.js';
 import { InMemoryStateStore } from '../src/testing/in-memory-state-store.js';
 
 // Everything here is invented: hosts, groups, people, subjects. Keys are generated per run.
@@ -28,6 +29,7 @@ const ORIGIN = 'https://idk-preview.example.test';
 const PROD_ORIGIN = 'https://idk.example.test';
 const ROCK = 'https://rock-preview.example.test';
 const T0 = Date.parse('2026-12-10T08:00:00Z');
+const DAY_MS = 24 * 60 * 60 * 1000;
 const PERSON = '9001';
 const STAFF_GROUP = 11;
 const LEADER_GROUP = 12;
@@ -130,7 +132,9 @@ function setup(overrides: Partial<IdentityDependencies> = {}) {
   clock.now = T0;
   // The limit of the store idk's sign-in runs on in every deployment, so no flow here writes an
   // entry the real store would refuse (as #268's year-long session did, failing every sign-in).
-  const store = new InMemoryStateStore(() => clock.now, { maxTtlSeconds: MAX_SESSION_STORE_TTL_SECONDS });
+  const store = new InMemoryStateStore(() => clock.now, {
+    maxTtlSeconds: overrides.staySignedIn === true ? BROWSER_SESSION_IDLE_SECONDS : MAX_SESSION_STORE_TTL_SECONDS,
+  });
   const grants = new FakeGrants();
   const rock = new FakeRock();
   const standing = new FakeStanding();
@@ -303,19 +307,28 @@ describe('person sessions', () => {
     const s = setup({ signIn: fakeSignIn(PERSON, 3600_000), staySignedIn: true });
     const { callback, cookie } = await signIn(s);
     expect(callback.headers.getSetCookie().find((c) => c.startsWith(IDK_SESSION_COOKIE))).toContain('Max-Age=34560000');
-    // Held a day at a time, carried on by each use: the session store keeps no entry longer.
-    for (let day = 1; day <= 399; day += 1) {
-      clock.now += 24 * 3600_000 - 60_000;
+    for (const day of [89, 178, 267, 356, 399]) {
+      clock.now = T0 + day * DAY_MS;
       expect(await s.identity.authenticator.person(asPerson(cookie))).not.toBeNull();
     }
-    clock.now += 2 * 24 * 3600_000;
+    clock.now = T0 + 400 * DAY_MS;
     expect(await s.identity.authenticator.person(asPerson(cookie))).toBeNull();
   });
 
-  it('signs a person out after more than a day away, as the store holds a session a day at a time', async () => {
-    const s = setup({ signIn: fakeSignIn(PERSON, 3600_000), staySignedIn: true });
+  it('expires at 90 days of inactivity even while the cookie is still valid', async () => {
+    const s = setup({ staySignedIn: true });
     const { cookie } = await signIn(s);
-    clock.now += 25 * 3600_000;
+    clock.now = T0 + 90 * DAY_MS;
+    expect(await s.identity.authenticator.person(asPerson(cookie))).toBeNull();
+  });
+
+  it('still denies a persistent session when Rock removes the person’s access', async () => {
+    const s = setup({ staySignedIn: true });
+    const { cookie } = await signIn(s);
+    clock.now = T0 + 28 * DAY_MS;
+    expect(await s.identity.authenticator.person(asPerson(cookie))).not.toBeNull();
+    s.standing.active.delete(PERSON);
+    clock.now += DAY_MS;
     expect(await s.identity.authenticator.person(asPerson(cookie))).toBeNull();
   });
 
@@ -331,6 +344,25 @@ describe('person sessions', () => {
     const out = await s.handler(new Request(`${ORIGIN}/auth/sign-out`, { method: 'POST', headers: { cookie, origin: ORIGIN } }));
     expect(out.status).toBe(200);
     expect(out.headers.getSetCookie()).toContain(`${IDK_SESSION_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`);
+    expect(await s.identity.authenticator.person(asPerson(cookie))).toBeNull();
+  });
+
+  it('leaves a failed sign-out retryable without extending the session', async () => {
+    const s = setup({ staySignedIn: true });
+    const { cookie } = await signIn(s);
+    clock.now += DAY_MS;
+    const renew = vi.spyOn(s.store, 'applyIfUnchanged');
+    vi.spyOn(s.store, 'delete').mockRejectedValueOnce(new Error('Synthetic store failure'));
+    const end = () => s.handler(new Request(`${ORIGIN}/auth/sign-out`, { method: 'POST', headers: { cookie, origin: ORIGIN } }));
+
+    const failed = await end();
+    expect(failed.status).toBe(503);
+    expect(failed.headers.getSetCookie()).toHaveLength(0);
+    expect(renew).not.toHaveBeenCalled();
+
+    const retried = await end();
+    expect(retried.status).toBe(200);
+    expect(retried.headers.getSetCookie()).toContain(`${IDK_SESSION_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`);
     expect(await s.identity.authenticator.person(asPerson(cookie))).toBeNull();
   });
 

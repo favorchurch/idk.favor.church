@@ -42,7 +42,7 @@ export interface PostgresSessionStoreOptions {
   /** Every row names it and every lookup filters on it. */
   readonly environment: 'preview' | 'production';
   readonly now?: () => number;
-  /** A day unless given: `MAX_LINK_STORE_TTL_SECONDS` for the store that holds connected assistants. */
+  /** A day by default. Persistent browser sessions and assistant links can use migration 0030's ceiling. */
   readonly maxTtlSeconds?: number;
 }
 

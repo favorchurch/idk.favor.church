@@ -13,10 +13,9 @@ import type { WebPolicy } from './web-policy.js';
  * then a random session id in a host-only, script-proof, `SameSite=Lax` cookie. The store holds a
  * hash of the id, never the id. A session is bound to the environment that issued it. By default it
  * lasts no longer than the sign-in proof or eight hours. With `staySignedIn` (the Auth0 sign-in
- * people use every day) it lasts about a year, the longest a browser keeps a cookie: a person signs
- * in once on a browser and stays signed in until they sign out. What a person may see is not decided
- * by the session. It is asked of Rock again on the requests that follow, so removing someone's
- * access takes effect without waiting for the session to end.
+ * people use every day) it lasts at most 400 days, with a rolling 90-day inactivity limit. What a
+ * person may see is decided through Rock on subsequent requests, so removing someone's access
+ * takes effect without waiting for the session to end.
  *
  * Separate from Ask Rock's `__Host-ri_session` and its `/v1/auth/*` routes, which are untouched.
  */
@@ -32,12 +31,9 @@ const SIGNED_OUT_SECONDS = 30 * 24 * 60 * 60;
 const MAX_SESSION_SECONDS = 8 * 60 * 60;
 /** The sign-in proof is a token that lives hours. It says who someone is when they sign in, not how long they stay. */
 const STAY_SIGNED_IN_SECONDS = 400 * 24 * 60 * 60;
-/**
- * The session store holds an entry for a day at most (the Postgres store refuses longer, and its
- * table checks it). A longer session is held a day at a time: each use in its second half holds it
- * for another day, up to `expiresAt`. Someone away for more than a day signs in again.
- */
-const HELD_SECONDS = 24 * 60 * 60;
+/** Migration 0030 allows the browser session to be held this long since its last renewal. */
+export const BROWSER_SESSION_IDLE_SECONDS = 90 * 24 * 60 * 60;
+const RENEW_WHEN_REMAINING_MS = (BROWSER_SESSION_IDLE_SECONDS - 24 * 60 * 60) * 1000;
 /**
  * How long a started sign-in waits for its callback. A first sign-in can include verifying an email
  * and registering with Rock, which can take longer than ten minutes. The state is still single-use
@@ -80,10 +76,10 @@ export interface SessionOptions {
 
 export interface PersonSessions {
   /** The live session on this request, for this environment, or null. Throws only StateStoreUnavailableError. */
-  read(request: Request): Promise<SessionRecord | null>;
+  read(request: Request, options?: { renew?: boolean }): Promise<SessionRecord | null>;
   signIn(request: Request): Promise<Response>;
   callback(request: Request): Promise<Response>;
-  signOut(request: Request): Promise<Response>;
+  signOut(request: Request, options?: { clearOnFailure?: boolean }): Promise<Response>;
 }
 
 const hash = (value: string) => createHash('sha256').update(value).digest('base64url');
@@ -136,7 +132,7 @@ export function createPersonSessions(options: SessionOptions): PersonSessions {
     ]);
 
   return {
-    async read(request) {
+    async read(request, { renew = true } = {}) {
       const id = cookieValue(request, IDK_SESSION_COOKIE);
       if (id === null || !SESSION_ID.test(id)) return null;
       try {
@@ -145,11 +141,13 @@ export function createPersonSessions(options: SessionOptions): PersonSessions {
         const parsed = SessionRecord.safeParse(JSON.parse(raw));
         if (!parsed.success) return null;
         // A session from another environment never works here, whatever store it was found in.
-        if (parsed.data.environment !== options.environment || parsed.data.expiresAt <= options.now()) return null;
         const now = options.now();
-        const held = parsed.data.heldUntil ?? parsed.data.expiresAt;
-        if (parsed.data.expiresAt > held && held - now < (HELD_SECONDS * 1000) / 2) {
-          const heldUntil = Math.min(parsed.data.expiresAt, now + HELD_SECONDS * 1000);
+        const { expiresAt, heldUntil: held = expiresAt } = parsed.data;
+        if (parsed.data.environment !== options.environment || expiresAt <= now || held <= now) return null;
+        // A day of the rolling window has elapsed. This also picks up live legacy rows that were
+        // last held for one day. A short session has no hold separate from its absolute expiry.
+        if (renew && options.staySignedIn === true && expiresAt > held && held - now <= RENEW_WHEN_REMAINING_MS) {
+          const heldUntil = Math.min(expiresAt, now + BROWSER_SESSION_IDLE_SECONDS * 1000);
           const ttlSeconds = Math.floor((heldUntil - now) / 1000);
           // Only if the entry is still this one: a sign-out meanwhile is never undone.
           if (ttlSeconds > 0) {
@@ -222,7 +220,7 @@ export function createPersonSessions(options: SessionOptions): PersonSessions {
         : Math.min(result.identity.expiresAt.getTime(), now + MAX_SESSION_SECONDS * 1000);
       const seconds = Math.floor((expiresAt - now) / 1000);
       if (seconds <= 0) return failed('refused');
-      const heldSeconds = Math.min(seconds, HELD_SECONDS);
+      const heldSeconds = options.staySignedIn === true ? Math.min(seconds, BROWSER_SESSION_IDLE_SECONDS) : seconds;
       const id = token(32);
       // Shown as the byline everywhere, so the same rules as the names directory.
       const signedInAs = cleanName(result.displayName);
@@ -254,17 +252,19 @@ export function createPersonSessions(options: SessionOptions): PersonSessions {
       ]);
     },
 
-    async signOut(request) {
+    async signOut(request, { clearOnFailure = false } = {}) {
+      const cookies = [clear(IDK_SESSION_COOKIE), cookie(IDK_SIGNED_OUT_COOKIE, '1', SIGNED_OUT_SECONDS)];
       const id = cookieValue(request, IDK_SESSION_COOKIE);
       if (id !== null && SESSION_ID.test(id)) {
         try {
           await options.store.delete(sessionKey(id));
         } catch {
-          // The cookie is still cleared below; the stored session expires on its own.
-          return json(503, { error: 'unavailable' }, [clear(IDK_SESSION_COOKIE), cookie(IDK_SIGNED_OUT_COOKIE, '1', SIGNED_OUT_SECONDS)]);
+          // An explicit sign-out needs the cookie to retry deletion. A switch to the scoped
+          // publisher browser clears it locally even when the stored session cannot be removed.
+          return json(503, { error: 'unavailable' }, clearOnFailure ? cookies : []);
         }
       }
-      return json(200, { signedOut: true }, [clear(IDK_SESSION_COOKIE), cookie(IDK_SIGNED_OUT_COOKIE, '1', SIGNED_OUT_SECONDS)]);
+      return json(200, { signedOut: true }, cookies);
     },
   };
 }

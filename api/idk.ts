@@ -28,6 +28,7 @@ import { createIdkApplication } from '../src/service/idk/compose.js';
 import { cronSecretFromEnv } from '../src/service/idk/jobs/cron-route.js';
 import { createTemplateCatalog, filingTargetsFromEnv, TemplateCatalogError } from '../src/service/idk/ask/template-catalog.js';
 import { NATIVE_ASK_SETTINGS, nativeAskDepartures } from '../src/service/idk/ask/native-settings.js';
+import { BROWSER_SESSION_IDLE_SECONDS } from '../src/service/idk/identity/sessions.js';
 import { createWorkerTokenVerifier, type WorkerTokenVerifier } from '../src/service/idk/identity/worker-credentials.js';
 import { stewardConfigFromEnv } from '../src/service/idk/steward/config.js';
 // Dots bridge (docs/architecture/idk-dots-bridge.md).
@@ -102,8 +103,8 @@ export function createIdkFromEnv(
   // Auth0 is idk's sign-in. Until Favor's Auth0 client has idk's addresses, the preview may sign its
   // listed operators in with Vercel instead (founder, 2026-12-11). Auth0 wins when both are set.
   let signIn = createIdkSignInFromEnv(env, grantEnvironment, (url, init) => fetch(url, init));
-  // The Auth0 sign-in keeps a person signed in until they sign out. Sign in with Vercel (preview
-  // operators) stays tied to Vercel's one-hour proof.
+  // Auth0 allows a persistent browser session. Vercel sign-in for preview operators stays tied
+  // to Vercel's one-hour proof.
   const staySignedIn = signIn !== undefined;
   try {
     const vercel = createVercelSignInFromEnv(env, grantEnvironment, (url, init) => fetch(url, init),
@@ -143,7 +144,10 @@ export function createIdkFromEnv(
   });
   const now = Date.now;
   // Sessions and pending sign-ins: sealed with this environment's key, reached only by exact key hash.
-  const sessions = new PostgresSessionStore({ db, cipher, environment: grantEnvironment, now });
+  const sessions = new PostgresSessionStore({
+    db, cipher, environment: grantEnvironment, now,
+    ...(staySignedIn ? { maxTtlSeconds: BROWSER_SESSION_IDLE_SECONDS } : {}),
+  });
   // One least-privilege key for every Rock read idk makes: person standing, Ask Rock's internal-Rock
   // rule (ask, request) and the tier memberships. Never Ask Rock's ROCK_API_KEY, never an admin key.
   const modelSettings = new ModelSettings({ db, sealer: new Sealer(cipher), environment: grantEnvironment, available: modelMode === 'live', now });
