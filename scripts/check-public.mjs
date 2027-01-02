@@ -11,6 +11,13 @@
 // the exact approved content. Vendored and binary files must match .github/pinned-files.json instead.
 // Approval never excuses private content: the content rules always apply to text.
 //
+// A pin is one hash, or a list whose first hash is the file as it must be now and whose later hashes
+// are earlier versions a code owner also vouches for. Only --range reads those later hashes: a branch
+// that updates a pinned file in two commits lists the in-between version there, or is squashed.
+// In --range, an older version passes only what the head's settings vouch for, or if that exact
+// version is already in the base's tree. Settings changed inside the range vouch for nothing, so a
+// version pinned or approved only by its own commit, and gone again by the head, still fails.
+//
 // This is a net, not a judge. It cannot tell an article from a string in a code file. A person must.
 // CI logs are public, so in CI only rule names and counts are printed. Run it locally for details.
 import { Buffer } from 'node:buffer';
@@ -88,10 +95,18 @@ export function checkText(text) {
   return [...new Set(CONTENT_RULES.filter(([, rule]) => rule.test(text) || rule.test(readable)).map(([name]) => name))];
 }
 
-export function checkFile(path, bytes, { approvals = [], pins = {}, mode = '100644' } = {}) {
+/** The hashes a pin vouches for: the current one only, or, for an older version in a range, also the earlier ones. */
+function pinnedHashes(pin, earlier) {
+  const hashes = Array.isArray(pin) ? pin : [pin];
+  return (earlier ? hashes : hashes.slice(0, 1)).filter((hash) => typeof hash === 'string');
+}
+
+export function checkFile(path, bytes, { approvals = [], pins = {}, mode = '100644', earlier = false } = {}) {
   // Links and submodules point at content this check would never see.
   if (mode !== '100644' && mode !== '100755') return ['not-a-regular-file'];
-  if (PINNED_PATHS.some((rule) => rule.test(path))) return pins[path] === sha256(bytes) ? [] : ['not-the-pinned-file'];
+  if (PINNED_PATHS.some((rule) => rule.test(path))) {
+    return Object.hasOwn(pins, path) && pinnedHashes(pins[path], earlier).includes(sha256(bytes)) ? [] : ['not-the-pinned-file'];
+  }
   const approved = approvals.some((entry) => entry.path === path && entry.sha256 === sha256(bytes) && entry.approvedBy && entry.approvedOn);
   const found = [];
   if (!approved && !ALLOWED_PATHS.some((rule) => rule.test(path))) found.push('path-not-allowed');
@@ -173,6 +188,26 @@ function main(argv) {
 
   const range = option('--range');
   if (range) {
+    // A version already in the base's tree is already public and reviewed, so a range may bring it back.
+    // A base that can't be read clears nothing.
+    const inBase = (() => {
+      const match = /^([^.\s][^\s]*?)(\.\.\.?)([^.\s][^\s]*)$/.exec(range);
+      if (match === null) return new Set();
+      try {
+        const at = match[2] === '...' ? git('merge-base', match[1], match[3]).trim() : git('rev-parse', '--verify', `${match[1]}^{commit}`).trim();
+        return new Set(filesIn(at).map((file) => `${file.mode} ${file.id} ${file.path}`));
+      } catch {
+        return new Set();
+      }
+    })();
+    // An older version: the head's pins may vouch with their earlier hashes too. One already in the
+    // base's tree is cleared of the path and pin rules. Content rules are never cleared.
+    const older = (file, bytes) => {
+      const found = checkFile(file.path, bytes, { approvals, pins, mode: file.mode, earlier: true });
+      return inBase.has(`${file.mode} ${file.id} ${file.path}`)
+        ? found.filter((rule) => !['path-not-allowed', 'not-the-pinned-file', 'not-plain-text'].includes(rule))
+        : found;
+    };
     const seen = new Set(tracked.map((file) => `${file.mode} ${file.id} ${file.path}`));
     for (const commit of git('rev-list', range).split('\n').filter(Boolean)) {
       const short = commit.slice(0, 8);
@@ -182,7 +217,7 @@ function main(argv) {
         return !seen.has(key) && seen.add(key);
       });
       const versions = readAll(fresh.filter((file) => file.mode !== '160000').map((file) => file.id));
-      for (const file of fresh) check(`${file.path} at ${short}`, file, versions.get(file.id));
+      for (const file of fresh) add(`${file.path} at ${short}`, older(file, versions.get(file.id) ?? Buffer.alloc(0)));
     }
   }
   for (const name of (option('--text-env') ?? '').split(',').filter(Boolean)) add(`text in ${name}`, checkText(process.env[name] ?? ''));
