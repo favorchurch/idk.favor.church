@@ -202,6 +202,12 @@ function Sidebar({ onClose, embed, theme }: { onClose: () => void; embed: boolea
   const inQuestions = route.name === 'questions' || route.name === 'question';
   const inModel = route.name === 'model';
   const operator = state.capabilities.includes('operate');
+  const [signOutFailed, setSignOutFailed] = useState(false);
+
+  function signOut() {
+    setSignOutFailed(false);
+    void actions.signOut().catch(() => setSignOutFailed(true));
+  }
 
   return (
     <nav className="side" aria-label="idk">
@@ -311,7 +317,7 @@ function Sidebar({ onClose, embed, theme }: { onClose: () => void; embed: boolea
                 icon: paused ? 'play' : 'pause',
                 onSelect: () => actions.setB3({ paused: !paused }),
               },
-              { label: 'Sign out', icon: 'leave', onSelect: () => void actions.signOut() },
+              { label: 'Sign out', icon: 'leave', onSelect: signOut },
             ]}
           >
             <Avatar name={viewer.name} />
@@ -321,6 +327,7 @@ function Sidebar({ onClose, embed, theme }: { onClose: () => void; embed: boolea
             </span>
             <Icon name="more" size={18} />
           </Menu>
+          {signOutFailed && <p className="quiet" role="alert">Couldn’t sign out. Try again from your account menu.</p>}
         </div>
       )}
     </nav>

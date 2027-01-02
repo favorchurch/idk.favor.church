@@ -2,7 +2,7 @@ import { syntheticView } from '../src/testing/idk-view.js';
 // idk's own sessions in Postgres and the names directory (migration 0017). Real migrations, real
 // roles and policies, in-process. Every person, name, host and key here is synthetic.
 import { createHash } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PgliteDatabase } from '../src/adapters/postgres/pglite-database.js';
 import { PostgresSessionStore } from '../src/adapters/postgres/session-store.js';
 import { createModelGateway } from '../src/model-gateway/gateway.js';
@@ -11,7 +11,7 @@ import type { SignInProvider } from '../src/ports/sign-in.js';
 import { StateStoreUnavailableError, type StateStore } from '../src/ports/state-store.js';
 import { createIdkApplication } from '../src/service/idk/compose.js';
 import { createIdentity, IDK_SESSION_COOKIE, type IdentityDependencies } from '../src/service/idk/identity/index.js';
-import { IDK_SIGNED_OUT_COOKIE } from '../src/service/idk/identity/sessions.js';
+import { BROWSER_SESSION_IDLE_SECONDS, IDK_SIGNED_OUT_COOKIE } from '../src/service/idk/identity/sessions.js';
 import { purgeExpiredSessions } from '../src/service/idk/identity/session-purge.js';
 import { cleanName, namesDirectory, namesFor } from '../src/service/idk/people.js';
 import { stewardConfigFromEnv } from '../src/service/idk/steward/config.js';
@@ -24,6 +24,7 @@ import { ANA, asPerson, asWorker, json, MARCO, sendSummary, world, type World } 
 const ORIGIN = 'https://idk-preview.example.test';
 const PROD_ORIGIN = 'https://idk.example.test';
 const T0 = Date.parse('2026-12-10T08:00:00Z');
+const DAY_MS = 24 * 60 * 60 * 1000;
 const sha = (value: string) => createHash('sha256').update(value, 'utf8').digest('hex');
 
 let db: PgliteDatabase;
@@ -255,25 +256,94 @@ const sessionCookie = (response: Response) =>
   (response.headers.getSetCookie().find((c) => c.startsWith(`${IDK_SESSION_COOKIE}=`)) ?? '').split(';')[0] ?? '';
 
 describe('person sessions on the Postgres store', () => {
-  it('signs in with stay-signed-in, as the Auth0 sign-in does, and keeps the person signed in while they use idk', async () => {
+  const browserStore = () => new PostgresSessionStore({
+    db, cipher, environment: 'preview', now: () => clock.now, maxTtlSeconds: BROWSER_SESSION_IDLE_SECONDS,
+  });
+  const me = (handler: (r: Request) => Promise<Response>, cookie: string) =>
+    handler(new Request(`${ORIGIN}/v1/me`, { headers: { cookie } }));
+
+  it('keeps the persistent browser session after a restart and weeks away', async () => {
     clock.now = T0;
-    const { identity, handler } = identityOn(store(), { staySignedIn: true });
+    const { handler } = identityOn(browserStore(), { staySignedIn: true });
     const { state, signInCookie } = await start(handler);
     const done = await callback(handler, state, signInCookie);
     expect(done.status).toBe(302);
     expect(done.headers.getSetCookie().find((c) => c.startsWith(IDK_SESSION_COOKIE))).toContain('Max-Age=34560000');
     const cookie = sessionCookie(done);
-    const me = () => handler(new Request(`${ORIGIN}/v1/me`, { headers: { cookie } }));
-    // Each day of use carries the session on, a day at a time.
-    for (let day = 0; day < 5; day += 1) {
-      clock.now += 20 * 3600_000;
-      expect((await me()).status).toBe(200);
-    }
-    // The store holds it a day at a time: away for longer, the person signs in again.
-    clock.now += 25 * 3600_000;
-    expect((await me()).status).toBe(401);
+
+    const restarted = identityOn(browserStore(), { staySignedIn: true });
+    clock.now = T0 + 60 * DAY_MS;
+    expect((await me(restarted.handler, cookie)).status).toBe(200);
+    clock.now = T0 + 149 * DAY_MS;
+    expect((await me(restarted.handler, cookie)).status).toBe(200);
+    clock.now = T0 + 239 * DAY_MS;
+    expect((await me(restarted.handler, cookie)).status).toBe(401);
     clock.now = T0;
-    void identity;
+  });
+
+  it('renews at most daily and lets one concurrent store write win', async () => {
+    clock.now = T0;
+    const sessions = browserStore();
+    const { handler } = identityOn(sessions, { staySignedIn: true });
+    const { state, signInCookie } = await start(handler);
+    const cookie = sessionCookie(await callback(handler, state, signInCookie));
+    const renew = vi.spyOn(sessions, 'applyIfUnchanged');
+    clock.now = T0 + DAY_MS - 1000;
+    expect((await me(handler, cookie)).status).toBe(200);
+    expect(renew).not.toHaveBeenCalled();
+    clock.now += 1000;
+    const responses = await Promise.all([me(handler, cookie), me(handler, cookie)]);
+    expect(responses.map((response) => response.status)).toEqual([200, 200]);
+    expect((await Promise.all(renew.mock.results.map(({ value }) => value))).filter(Boolean)).toHaveLength(1);
+    renew.mockClear();
+    clock.now += 1000;
+    expect((await me(handler, cookie)).status).toBe(200);
+    expect(renew).not.toHaveBeenCalled();
+    clock.now = T0;
+  });
+
+  it('upgrades a live one-day row on its next use and leaves an expired row expired', async () => {
+    clock.now = T0;
+    const legacy = store();
+    const live = Buffer.alloc(32, 61).toString('base64url');
+    const expired = Buffer.alloc(32, 62).toString('base64url');
+    const record = JSON.stringify({
+      v: 1, environment: 'preview', rockPersonId: '9001', displayName: 'Alex Synthetic',
+      expiresAt: T0 + 400 * DAY_MS, heldUntil: T0 + DAY_MS,
+    });
+    for (const id of [live, expired]) {
+      const hash = createHash('sha256').update(id).digest('base64url');
+      await legacy.set(`idk:session:preview:${hash}`, record, { ttlSeconds: DAY_MS / 1000 });
+    }
+
+    const { handler } = identityOn(browserStore(), { staySignedIn: true });
+    clock.now = T0 + 6 * 3600_000;
+    expect((await me(handler, `${IDK_SESSION_COOKIE}=${live}`)).status).toBe(200);
+    clock.now = T0 + 60 * DAY_MS;
+    expect((await me(handler, `${IDK_SESSION_COOKIE}=${live}`)).status).toBe(200);
+    expect((await me(handler, `${IDK_SESSION_COOKIE}=${expired}`)).status).toBe(401);
+    clock.now = T0;
+  });
+
+  it('does not restore a session deleted while renewal is in flight', async () => {
+    clock.now = T0;
+    const sessions = browserStore();
+    const { handler } = identityOn(sessions, { staySignedIn: true });
+    const { state, signInCookie } = await start(handler);
+    const cookie = sessionCookie(await callback(handler, state, signInCookie));
+    const apply = sessions.applyIfUnchanged.bind(sessions);
+    clock.now = T0 + DAY_MS;
+    const renew = vi.spyOn(sessions, 'applyIfUnchanged').mockImplementationOnce(async (change) => {
+      const out = await handler(new Request(`${ORIGIN}/auth/sign-out`, {
+        method: 'POST', headers: { cookie, origin: ORIGIN },
+      }));
+      expect(out.status).toBe(200);
+      return apply(change);
+    });
+    await me(handler, cookie);
+    expect(renew).toHaveBeenCalled();
+    expect((await me(handler, cookie)).status).toBe(401);
+    clock.now = T0;
   });
 
   it('signs in, reads, signs out and expires, with idk needing no Redis', async () => {
