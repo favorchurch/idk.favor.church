@@ -21,7 +21,3 @@ img.drawing {
 .ownai .ab-code {
   margin-top: var(--s2);
 }
-.ownai pre {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}

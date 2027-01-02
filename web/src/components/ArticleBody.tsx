@@ -2,7 +2,7 @@
 // is data. Nothing here sets markup from a string, and a block the registry does not know, or
 // that fails its check, is replaced by a plain notice instead of being guessed at.
 // The contract is in services/content.ts and docs/design/content-rendering.md.
-import { useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Link, navigate } from '../app/router';
 import type { Block, CalloutTone, Figure, Item, RequestKind, Source } from '../data/types';
 import * as api from '../api/client';
@@ -242,9 +242,19 @@ function RequestBlock({ kind, text, inert }: { kind: RequestKind; text: string; 
   );
 }
 
-function Code({ lang, label, text }: { lang: string; label?: string; text: string }) {
+// The article contract uses the existing code block for both snippets and copyable plain text.
+const PLAIN_LANGUAGES = new Set(['text', 'txt', 'plain', 'plaintext', 'plain text', 'plain-text', 'email', 'template']);
+
+function CopyableBlock({ lang, label, text }: Extract<Block, { t: 'code' }>) {
   const [copied, setCopied] = useState<'yes' | 'no' | null>(null);
-  // A refused clipboard is said out loud too, so nobody pastes a command that was never copied.
+  const feedback = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(feedback.current), []);
+
+  const language = lang.trim();
+  const isText = PLAIN_LANGUAGES.has(language.toLowerCase());
+  const title = label ?? (isText ? 'Text' : 'Code');
+  const titleId = useId();
+
   async function copy() {
     let ok = false;
     try {
@@ -253,23 +263,30 @@ function Code({ lang, label, text }: { lang: string; label?: string; text: strin
     } catch {
       ok = false;
     }
+    clearTimeout(feedback.current);
     setCopied(ok ? 'yes' : 'no');
-    setTimeout(() => setCopied(null), ok ? 1800 : 4000);
+    feedback.current = setTimeout(() => setCopied(null), ok ? 1800 : 4000);
   }
+
   return (
     <figure className="ab-code">
       <figcaption>
-        <span>{label ?? 'Code'}</span>
-        <span className="ab-code__lang">{lang}</span>
-        <button className="textbtn" onClick={() => void copy()} aria-live="polite">
-          <Icon name={copied === 'yes' ? 'check' : 'copy'} size={16} />{' '}
-          {copied === 'yes' ? 'copied' : copied === 'no' ? 'couldn’t copy, select it instead' : 'copy'}
+        <span id={titleId} className="ab-code__title">
+          {title}
+          {!isText && <span className="ab-code__lang">{language}</span>}
+        </span>
+        <button type="button" className="btn btn--line btn--s ab-code__copy" aria-describedby={titleId} onClick={() => void copy()}>
+          <Icon name={copied === 'yes' ? 'check' : 'copy'} size={16} />
+          {copied === 'yes' ? 'copied' : 'copy'}
         </button>
       </figcaption>
-      {/* Shown character for character. It is never run, and never read for links or marks. */}
-      <pre tabIndex={0} aria-label={label ?? 'Code'}>
-        <code>{text}</code>
-      </pre>
+      {/* React renders the source literally. The clipboard always receives that same string. */}
+      {isText ? <div className="ab-code__text">{text}</div> : (
+        <pre tabIndex={0} aria-label={title}><code>{text}</code></pre>
+      )}
+      <p className={copied === 'no' ? 'ab-code__status' : 'sr'} role="status">
+        {copied === 'yes' ? 'Copied' : copied === 'no' ? 'Couldn’t copy. Select the text to copy it.' : ''}
+      </p>
     </figure>
   );
 }
@@ -647,7 +664,7 @@ export function ArticleBody({ blocks, sources = [], share, article, inert }: Pro
           case 'campus':
             return <Campus key={i} {...b} />;
           case 'code':
-            return <Code key={i} lang={b.lang} label={b.label} text={b.text} />;
+            return <CopyableBlock key={i} {...b} />;
           case 'params':
             return (
               <dl key={i} className="ab-params">

@@ -427,8 +427,7 @@
   font-family: var(--sans);
 }
 .ab-table:focus-visible,
-.ab-gallery:focus-visible,
-.ab-code pre:focus-visible {
+.ab-gallery:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
@@ -603,36 +602,44 @@
 /* ----- Technical ----- */
 
 .ab-code {
+  min-inline-size: 0;
+  max-inline-size: 100%;
   overflow: hidden;
-  border: 1.5px solid var(--ink);
+  border: 1px solid var(--rule);
   border-radius: var(--r-m);
+  background: var(--surface);
 }
 .ab-code figcaption {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: var(--s3);
+  gap: var(--s2);
   padding: var(--s2) var(--s3) var(--s2) var(--s4);
-  border-bottom: 1.5px solid var(--ink);
-  background: var(--surface);
-  font-family: var(--sans);
-  font-size: 0.9375rem;
-  font-weight: 700;
+  border-bottom: 1px solid var(--rule);
+  font: 700 0.9375rem/1.35 var(--sans);
 }
-.ab-code figcaption > span:first-child {
-  flex: 1;
-  min-width: 0;
+.ab-code__title {
+  overflow-wrap: anywhere;
 }
 .ab-code__lang {
+  display: block;
+  margin-top: 2px;
   color: var(--ink-2);
-  font-family: var(--mono);
   font-size: 0.8125rem;
   font-weight: 400;
 }
-.ab-code .textbtn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 32px;
+.ab-code .ab-code__copy {
+  min-height: 44px;
+  padding-inline: var(--s3);
+  white-space: nowrap;
+}
+.ab-code__text {
+  padding: var(--s4);
+  background: var(--paper);
+  color: var(--ink);
+  font: 1rem/1.55 var(--sans);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .ab-code pre {
   margin: 0;
@@ -640,25 +647,33 @@
   overflow-x: auto;
   background: var(--ink);
   color: var(--paper);
-  font-family: var(--mono);
-  font-size: 0.9375rem;
-  line-height: 1.6;
+  font: 0.9375rem/1.6 var(--mono);
   tab-size: 2;
+  overscroll-behavior-inline: contain;
+  scrollbar-color: color-mix(in srgb, currentColor 50%, transparent) transparent;
+}
+:root[data-theme='dark'] .ab-code pre {
+  background: var(--paper);
+  color: var(--ink);
 }
 .ab-code pre code {
+  display: block;
   padding: 0;
+  border: 0;
+  border-radius: 0;
   background: none;
-  font-size: inherit;
+  font: inherit;
   overflow-wrap: normal;
 }
 .ab-code pre:focus-visible {
-  outline-color: var(--paper);
+  outline: 2px solid currentColor;
   outline-offset: -4px;
 }
-.ab-code pre::selection,
-.ab-code pre ::selection {
-  background: var(--yellow);
+.ab-code__status {
+  padding: var(--s2) var(--s4);
+  border-top: 1px solid var(--rule);
   color: var(--ink);
+  font: 0.875rem/1.45 var(--sans);
 }
 
 .ab-params > div {
