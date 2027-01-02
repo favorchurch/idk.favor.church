@@ -11,6 +11,7 @@ import {
   browserIdentities,
   identityOfClient,
   identityScopes,
+  linkTools,
   OFFLINE_ACCESS,
   type BridgeIdentity,
   type DotsBridgeConfig,
@@ -303,7 +304,7 @@ function renderWorkspacePage(input: {
   readonly status?: number;
 }): Response {
   const { config, access, identity, result } = input;
-  const tools = describeTools(new Set(access.scopes), identity.tools);
+  const tools = describeTools(new Set(access.scopes), linkTools(identity, access.tools));
   const toolNames = tools.map((t) => String(t['name']));
   const resultHtml = result === undefined ? '' :
     `<section id="tool-result" class="${result.failed ? 'err' : 'ok'}" role="status">` +
