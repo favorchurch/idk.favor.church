@@ -28,10 +28,9 @@ export interface StewardConfig {
   /** The actor the scheduled runner records itself as. Never a person. */
   readonly runnerActor: string;
   /**
-   * When true, Bananabot may not close a question in the way that deletes what the person sent
-   * (`closed`): it answers 409 `purge_disabled`, and `insufficient-evidence` still works. For a
-   * deployment that shares its database with another, so a bot there cannot delete what people
-   * sent to the other one. Set with `IDK_STEWARD_KEEP_SUBMISSIONS=enabled`. Absent: false.
+   * When true, closing a question (`closed`) closes it and keeps everything the person sent: no
+   * bot deletes it. For a deployment that shares its database with another, so a bot there cannot
+   * delete what people sent to the other one. Set with `IDK_STEWARD_KEEP_SUBMISSIONS=enabled`. Absent: false.
    */
   readonly keepSubmissions?: boolean;
   /**

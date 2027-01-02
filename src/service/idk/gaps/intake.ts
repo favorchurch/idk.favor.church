@@ -98,6 +98,7 @@ export const RETENTION_NOTE = {
   kept: 'B3 keeps what you shared until you take it back. Deleting the conversation does not take it back; only taking it back here does. Files you shared are kept only as long as the file itself.',
   withdrawn: 'You took this back. What you shared has been deleted from B3’s side.',
   closed: 'B3 closed this and deleted what you shared from its side.',
+  closedKept: 'B3 closed this and keeps what you shared on its side.',
 } as const;
 
 export interface GapIntakeOptions {
@@ -143,11 +144,14 @@ interface ReceiptRow {
   shared_messages: number;
   shared_files: string[];
   updated_at: string | Date;
+  /** Whether the question behind it still holds what was shared. */
+  case_kept?: boolean | null;
 }
 
 const RECEIPT_SELECT = `SELECT r.id, r.owner_id, r.conversation_id, r.sent_at, r.shared, r.shared_description, r.question_enc,
     r.status, r.resolution, r.expected_by, r.outcome, a.slug, r.work_item_reference, r.work_item_title, r.told_founder, r.shared_messages,
-    r.shared_files_enc, r.updated_at
+    r.shared_files_enc, r.updated_at,
+    (SELECT c.cleared_at IS NULL FROM idk.gap_cases c WHERE c.receipt_id = r.id LIMIT 1) AS case_kept
   FROM idk.gap_receipts r LEFT JOIN idk.articles a ON a.id = r.article_id AND a.state IN ('active','outdated')
     AND idk.can_view(a.campuses, a.audiences) AND idk.revision_visible(a.id, a.published_revision_id)`;
 
@@ -177,7 +181,9 @@ async function selectReceipts(tx: Queryable, sealer: Sealer, sql: string, params
 
 function retention(row: ReceiptRow): GapReceiptView['retention'] {
   if (row.status === 'withdrawn') return { kept: false, note: RETENTION_NOTE.withdrawn };
-  if (gapIsFinal(row.status, row.resolution)) return { kept: false, note: RETENTION_NOTE.closed };
+  if (gapIsFinal(row.status, row.resolution)) {
+    return row.case_kept === true ? { kept: true, note: RETENTION_NOTE.closedKept } : { kept: false, note: RETENTION_NOTE.closed };
+  }
   return { kept: true, note: RETENTION_NOTE.kept };
 }
 

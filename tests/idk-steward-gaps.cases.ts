@@ -325,6 +325,15 @@ describe('questions sent to Bananabot', () => {
       expect((await messages()).at(-1)?.body).toBe(FOLLOW_UP_TEXT['insufficient-evidence']);
     });
 
+    it('says a closed question was kept, not deleted, where the deployment keeps what people sent', async () => {
+      configure(w, { keepSubmissions: true });
+      const { caseId } = await sendSummary(w);
+      await w.handler(asWorker('POST', `/v1/steward/gaps/${caseId}/outcome`, { resolution: 'closed', triage: 'neither' }));
+      await followUp(caseId, { key: 'k' });
+      await cron('gap.follow-up');
+      expect((await messages()).at(-1)?.body).toBe(FOLLOW_UP_TEXT.closedKept);
+    });
+
     it('waits, rather than guessing, when the asker’s access cannot be confirmed', async () => {
       const { caseId } = await sendSummary(w);
       await w.handler(asWorker('POST', `/v1/steward/gaps/${caseId}/outcome`, { resolution: 'closed', triage: 'neither' }));
