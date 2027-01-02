@@ -22,8 +22,8 @@ import {
  * - Everything goes through migration 0017's functions, on the interactive login, which may touch
  *   one exact key hash at a time and can never list or scan sessions. The transaction carries a
  *   fixed actor that is not a person id, because nobody is known yet when a session is read.
- * - Every entry expires, within a day: this is a store for short-lived sign-in state, not a
- *   general one. A write without a ttl, or with a longer one, is refused.
+ * - Every entry expires, within a day unless the store was built with a longer limit: this is a
+ *   store for sign-in state, not a general one. A write without a ttl, or with a longer one, is refused.
  * - `applyIfUnchanged` (and so `setIfAbsent`) locks every key it names for the rest of its
  *   transaction, reads, compares and writes in that one transaction. Every other write takes the
  *   same lock, so of any number of concurrent writers exactly one wins, as with Redis.
@@ -40,6 +40,8 @@ export interface PostgresSessionStoreOptions {
   /** Every row names it and every lookup filters on it. */
   readonly environment: 'preview' | 'production';
   readonly now?: () => number;
+  /** A day by default. Persistent browser sessions can use migration 0030's ceiling. */
+  readonly maxTtlSeconds?: number;
 }
 
 interface Row {
@@ -51,10 +53,10 @@ interface Row {
 const hashOf = (key: string): string => createHash('sha256').update(key, 'utf8').digest('hex');
 const iso = (ms: number): string => new Date(ms).toISOString();
 
-function requireTtl(ttlSeconds: number | undefined): number {
+function requireTtl(ttlSeconds: number | undefined, max: number): number {
   assertValidTtlSeconds(ttlSeconds);
-  if (ttlSeconds === undefined || ttlSeconds > MAX_SESSION_STORE_TTL_SECONDS) {
-    throw new RangeError(`Every session entry expires, within ${String(MAX_SESSION_STORE_TTL_SECONDS)} seconds.`);
+  if (ttlSeconds === undefined || ttlSeconds > max) {
+    throw new RangeError(`Every session entry expires, within ${String(max)} seconds.`);
   }
   return ttlSeconds;
 }
@@ -69,12 +71,14 @@ export class PostgresSessionStore implements StateStore {
   readonly #cipher: FieldCipher;
   readonly #environment: 'preview' | 'production';
   readonly #now: () => number;
+  readonly #maxTtl: number;
 
   constructor(options: PostgresSessionStoreOptions) {
     this.#db = options.db;
     this.#cipher = options.cipher;
     this.#environment = options.environment;
     this.#now = options.now ?? Date.now;
+    this.#maxTtl = options.maxTtlSeconds ?? MAX_SESSION_STORE_TTL_SECONDS;
   }
 
   async get(key: string): Promise<string | null> {
@@ -84,7 +88,7 @@ export class PostgresSessionStore implements StateStore {
   }
 
   async set(key: string, value: string, options?: StateStoreWriteOptions): Promise<void> {
-    const ttl = requireTtl(options?.ttlSeconds);
+    const ttl = requireTtl(options?.ttlSeconds, this.#maxTtl);
     const hash = hashOf(key);
     const sealed = await this.#seal(hash, value);
     await this.#run((tx) => this.#put(tx, hash, sealed, ttl));
@@ -108,7 +112,7 @@ export class PostgresSessionStore implements StateStore {
     const writes: { hash: string; ttl: number; value: string | null }[] = change.write.map((w) => ({
       hash: hashOf(w.key),
       value: w.value,
-      ttl: w.value === null ? 0 : requireTtl(w.ttlSeconds),
+      ttl: w.value === null ? 0 : requireTtl(w.ttlSeconds, this.#maxTtl),
     }));
     const sealed = await Promise.all(writes.map(async (w) => (w.value === null ? null : this.#seal(w.hash, w.value))));
     const expected = change.expect.map((e) => ({ hash: hashOf(e.key), value: e.value }));

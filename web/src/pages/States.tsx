@@ -89,6 +89,13 @@ export function NotLoaded({ onRetry }: { onRetry: () => void }) {
  * and anything else about them, is not shown: only what to do next.
  */
 export function NoAccess() {
+  const [signOutFailed, setSignOutFailed] = useState(false);
+
+  function signOut() {
+    setSignOutFailed(false);
+    void actions.signOut().catch(() => setSignOutFailed(true));
+  }
+
   useEffect(() => setCorner({ context: 'lost', slot: null, inset: 0, pose: 'think' }), []);
   return (
     <div className="page__in idk">
@@ -98,10 +105,11 @@ export function NoAccess() {
         check your Rock record, then sign in again.
       </p>
       <div className="acts">
-        <button className="btn btn--ink" onClick={() => void actions.signOut()}>
+        <button className="btn btn--ink" onClick={signOut}>
           sign out
         </button>
       </div>
+      {signOutFailed && <p role="alert">Couldn’t sign out. Try again.</p>}
     </div>
   );
 }
